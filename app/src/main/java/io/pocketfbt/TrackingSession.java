@@ -1,0 +1,53 @@
+package io.pocketfbt;
+
+import java.util.function.Consumer;
+
+import io.pocketfbt.core.Observation;
+import io.pocketfbt.core.TrackingFrame;
+import io.pocketfbt.osc.OscSender;
+import io.pocketfbt.osc.TrackerOutput;
+import io.pocketfbt.solve.PoseSolver;
+
+/** One explicit calibration attempt. Only the analyzer updates the solver. */
+final class TrackingSession implements AutoCloseable {
+    record Settings(int heightCm, String address, int port) {
+        Settings {
+            if (heightCm < 50 || heightCm > 300) throw new IllegalArgumentException("身高应在 50 到 300 厘米之间");
+            if (port < 1 || port > 65535) throw new IllegalArgumentException("端口应在 1 到 65535 之间");
+            address = address.trim();
+            if (!address.isEmpty()) {
+                try {
+                    OscSender.validateEndpoint(address, port);
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException("请输入有效的单播 IPv4 地址，或留空仅在本机追踪");
+                }
+            }
+        }
+        boolean local() { return address.isEmpty(); }
+    }
+
+    record Result(boolean calibrated, double progress, TrackingFrame trackers) {}
+    final Settings settings;
+    private final PoseSolver solver;
+    private final TrackerOutput output;
+    private volatile boolean closed;
+
+    TrackingSession(Settings settings, Consumer<String> onError) {
+        this.settings = settings;
+        solver = new PoseSolver(settings.heightCm() / 100.0);
+        output = settings.local() ? null : new TrackerOutput(settings.address(), settings.port(), onError);
+    }
+
+    Result process(Observation input) {
+        if (closed) return null;
+        TrackingFrame frame = solver.update(input);
+        if (closed) return null;
+        if (frame != null && output != null) output.submit(frame, solver.calibrationHead());
+        return new Result(solver.calibrated(), solver.progress(), frame);
+    }
+
+    @Override public void close() {
+        closed = true;
+        if (output != null) output.close();
+    }
+}

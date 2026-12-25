@@ -60,7 +60,7 @@ public final class OscSender implements Closeable {
     }
 
     // Literal dotted decimal only. Avoid DNS, shorthand, and ambiguous octal addresses.
-    static InetSocketAddress validateEndpoint(String value, int port) {
+    public static InetSocketAddress validateEndpoint(String value, int port) {
         if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid UDP port");
         if (value == null || !value.matches("[0-9]{1,3}(?:\\.[0-9]{1,3}){3}")) {
             throw new IllegalArgumentException("Expected an IPv4 address");
