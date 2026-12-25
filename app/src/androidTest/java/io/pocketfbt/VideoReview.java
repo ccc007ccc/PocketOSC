@@ -13,16 +13,24 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileWriter;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
 import io.pocketfbt.core.Joint;
+import io.pocketfbt.core.Observation;
 import io.pocketfbt.pose.PoseModels;
 
 /** Explicit offline evaluation only. The source is a framed stream of upright JPEGs and capture times. */
 final class VideoReview {
-    static void run(Context context, Bundle result, PoseModels model) throws Exception {
+    static void run(Context context, Bundle result, PoseModels model, int stance) throws Exception {
         File base = context.getFilesDir();
         int count = 0, detected = 0, feet = 0, headless = 0, hips = 0, valid = 0;
         int knees = 0, chest = 0, both = 0;
         var view = new Skeleton();
+        List<Observation> observations = new ArrayList<>();
+        List<Long> times = new ArrayList<>();
         var joints = Joint.values();
         try (var in = new DataInputStream(new BufferedInputStream(new FileInputStream(new File(base, "review.bin"))));
              var out = new BufferedWriter(new FileWriter(new File(base, "review.tsv")));
@@ -41,8 +49,11 @@ final class VideoReview {
                 in.readFully(buffer, 0, size);
                 Bitmap frame = BitmapFactory.decodeByteArray(buffer, 0, size);
                 DeviceChecks.require(frame != null, "Could not decode frame " + count);
-                var pose = estimator.estimate(frame, time + 1_000_000_000L,
+                long start = System.nanoTime();
+                var pose = estimator.estimate(frame, time + 1_200_000_000L,
                         1.05 * Math.hypot(frame.getWidth(), frame.getHeight()));
+                if (count >= 12) times.add(System.nanoTime() - start);
+                if (stance >= 0) observations.add(pose);
                 if (!frame.isRecycled()) frame.recycle();
                 view.update(pose);
                 var output = session.process(pose).trackers();
@@ -69,9 +80,41 @@ final class VideoReview {
                 if (++count % 180 == 0) out.flush();
             }
         }
+        if (!times.isEmpty()) {
+            Collections.sort(times);
+            int n = times.size();
+            result.putString("estimate", String.format(Locale.ROOT, "n=%d P50=%.1f P95=%.1fms", n,
+                    times.get((n-1)/2)/1e6, times.get((95*n-1)/100)/1e6));
+        }
+        if (stance >= 0) simulate(result, observations, stance);
         result.putString("video", model + " frames=" + count + " detected=" + detected + " hips=" + hips
-                + " hipsAndAnkles=" + feet + " noNoseWithAnkles=" + headless + " simulatedTracking=" + valid
+                + " hipsAndAnkles=" + feet + " noNoseWithAnkles=" + headless + " naturalTracking=" + valid
                 + " knees=" + knees + " chest=" + chest + " five=" + both);
+    }
+
+    // Report an explicit repeated-frame calibration separately from the unmodified timeline.
+    private static void simulate(Bundle result, List<Observation> observations, int stance) {
+        DeviceChecks.require(stance < observations.size(), "Missing stance frame");
+        var seed = observations.get(stance);
+        var solver = new io.pocketfbt.solve.PoseSolver(1.70, 6);
+        for (int i = 0; i < 12; i++) {
+            solver.update(new Observation(i*100_000_000L, seed.width(), seed.height(), seed.focalPixels(), seed.joints()));
+        }
+        if (!solver.calibrated()) {
+            result.putString("simulated", "Stance frame " + stance + " unsuitable for calibration");
+            return;
+        }
+        int waist = 0, feet = 0, five = 0, six = 0;
+        for (var observation : observations) {
+            var frame = solver.update(observation);
+            if (frame == null) continue;
+            waist++;
+            if ((frame.mask() & 7) == 7) feet++;
+            if ((frame.mask() & 31) == 31) five++;
+            if (frame.mask() == 63) six++;
+        }
+        result.putString("simulated", "repeatedStance=" + stance + " waist=" + waist
+                + " waistAndFeet=" + feet + " five=" + five + " six=" + six);
     }
 
     static void headless(Context context, Bundle result) throws Exception {
