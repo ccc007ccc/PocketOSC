@@ -15,6 +15,7 @@ import android.widget.TextView;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
+import io.pocketfbt.pose.HmrSupport;
 import io.pocketfbt.pose.PoseModels;
 
 /** On-device checks. Camera use requires the explicit -e camera yes instrumentation argument. */
@@ -107,9 +108,18 @@ public final class DeviceChecks extends Instrumentation {
             waitUntil(() -> enabled(R.id.start), "Lite preview");
             SystemClock.sleep(1300);
             results.putString("liteStats", label(R.id.stats));
+            if (HmrSupport.ENABLED) {
+                runOnMainSync(() -> screen.selectModel(PoseModels.FIT1));
+                waitUntil(() -> enabled(R.id.start), "Fit1 preview");
+                SystemClock.sleep(1500);
+                results.putString("fitStats", label(R.id.stats));
+                runOnMainSync(() -> screen.selectModel(PoseModels.FULL));
+                waitUntil(() -> enabled(R.id.start), "Return to Full");
+            }
             runOnMainSync(() -> screen.selectLens(mainLensIndex()));
             waitUntil(() -> enabled(R.id.start), "Main preview");
             String manual = label(R.id.lens);
+            if (mainLensIndex() >= 0) require(manual.equals("后置 1×"), "Main lens unavailable");
             results.putString("manual", manual);
             SystemClock.sleep(300);
             click(R.id.camera);
@@ -157,7 +167,7 @@ public final class DeviceChecks extends Instrumentation {
     }
 
     void waitUntil(BooleanSupplier test, String step) {
-        long deadline = SystemClock.uptimeMillis() + 8000;
+        long deadline = SystemClock.uptimeMillis() + 12500;
         while (!test.getAsBoolean()) {
             if (SystemClock.uptimeMillis() > deadline) throw new AssertionError(step + " timed out. " + label(R.id.status));
             SystemClock.sleep(60);

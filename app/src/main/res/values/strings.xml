@@ -6,15 +6,13 @@
     <string name="close">关闭相机</string>
     <string name="setup">先打开相机，再输入身高并校准。</string>
     <string name="host">VRChat IPv4</string>
-    <string name="local">留空仅本机</string>
     <string name="port">端口</string>
     <string name="height">身高 (cm)</string>
-    <string name="cm">必填</string>
     <string name="automatic">自动选镜</string>
     <string name="start">开始校准</string>
     <string name="start_network">校准并发送 OSC</string>
     <string name="stop">停止追踪</string>
-    <string name="privacy">画面仅在本机处理。切到后台会停止追踪。</string>
+    <string name="privacy">地址留空仅本机追踪，切到后台自动停止。</string>
     <string name="instruction">面向镜头站直，双脚略分，保持静止约一秒。</string>
     <string name="estimated_focal">当前镜头未提供焦距，正在使用估计值。</string>
     <string name="status_line">%1$d × %2$d   %3$d FPS   分析 %4$d ms</string>
@@ -34,4 +32,5 @@
     <string name="switch_warning">换镜头或模型会停止追踪，之后需重新校准。</string>
     <string name="loading">正在准备相机和模型…</string>
     <string name="stalled">画面中断，已停止追踪。请检查相机或重新打开。</string>
+    <string name="preparing_fit">正在准备 InstantHMR · 首次加载约需几秒。</string>
 </resources>

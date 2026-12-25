@@ -46,6 +46,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Owns only this preview and its analyzer. Call the control methods from the main thread. */
 @OptIn(markerClass = ExperimentalCamera2Interop.class)
@@ -60,6 +61,7 @@ public final class CameraController implements AutoCloseable {
     }
 
     private static final String TAG = "CameraController";
+    private static final AtomicLong NEXT_SOURCE = new AtomicLong();
     private static final String PREFERENCE = "lens";
     private static final long FIRST_FRAME_TIMEOUT_MS = 4500;
     private static final ResolutionSelector RESOLUTION = new ResolutionSelector.Builder()
@@ -93,6 +95,11 @@ public final class CameraController implements AutoCloseable {
     private boolean closed;
     private volatile Session current;
     private volatile long generation;
+
+    private void invalidateSource() {
+        generation = NEXT_SOURCE.incrementAndGet();
+        listener.onLensChanged(generation);
+    }
 
     public CameraController(ComponentActivity owner, PreviewView preview, Listener listener) {
         this.owner = owner;
@@ -166,7 +173,7 @@ public final class CameraController implements AutoCloseable {
     }
 
     private void open(int index, boolean remember, String reason) {
-        if (current == null) listener.onLensChanged(++generation);
+        if (current == null) invalidateSource();
         else release();
         if (index < 0) {
             listener.onStatus("没有可用的相机，请检查权限与占用情况");
@@ -188,7 +195,7 @@ public final class CameraController implements AutoCloseable {
         Session old = current;
         if (old == null) return;
         current = null;
-        listener.onLensChanged(++generation);
+        invalidateSource();
         main.removeCallbacks(old.timeout);
         if (old.camera != null) {
             old.camera.getCameraInfo().getCameraState().removeObserver(old.stateObserver);
@@ -233,6 +240,7 @@ public final class CameraController implements AutoCloseable {
                     .setTargetFrameRate(new Range<>(30, 30));
             ImageAnalysis.Builder a = new ImageAnalysis.Builder().setResolutionSelector(RESOLUTION)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                    .setOutputImageRotationEnabled(true)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST);
             if (lens.physicalId() != null) {
                 // Pin *both* streams to the same physical sensor in the logical session.
@@ -311,7 +319,7 @@ public final class CameraController implements AutoCloseable {
             if (timestamp != null) acceptFrom = timestamp;
             main.post(() -> {
                 if (current != this) return;
-                listener.onLensChanged(++generation);
+                invalidateSource();
                 listener.onStatus("系统已切换镜头，请重新校准");
                 ready = true;
             });

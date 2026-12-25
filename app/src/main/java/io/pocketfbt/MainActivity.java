@@ -114,7 +114,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         height.setText(preferences.getString("height", ""));
         port.setText(preferences.getString("port", "9000"));
         choice = PoseModels.FULL;
-        for (var item : PoseModels.values()) {
+        for (var item : PoseModels.available()) {
             if (item.name().equals(preferences.getString("model", ""))) choice = item;
         }
         model.setText(choice.label);
@@ -178,8 +178,8 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         if (camera == null) return;
         var old = camera;
         camera = null;
-        stopTracking();
         source = null;
+        stopTracking();
         old.afterFrame(analyzer::close);
         old.close();
         analyzer = new FrameAnalyzer(this);
@@ -204,7 +204,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     private void chooseModel() {
-        var values = PoseModels.values();
+        var values = PoseModels.available();
         String[] labels = new String[values.length];
         for (int i = 0; i < values.length; i++) labels[i] = values[i].label;
         new AlertDialog.Builder(this).setTitle(R.string.model_title)
@@ -305,7 +305,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     @Override public void onStatus(String message) {
-        status.setText(message);
+        if (!lenses.contains(message) || choice != PoseModels.FIT1) status.setText(message);
     }
 
     @Override public void onLensChanged(long generation) {
@@ -313,16 +313,16 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         clearFrame();
         source = camera == null ? null : new FrameAnalyzer.Source(generation, choice);
         if (camera != null) {
-            camera.afterFrame(analyzer::close);
-            status.setText(R.string.loading);
+            status.setText(choice == PoseModels.FIT1 ? R.string.preparing_fit : R.string.loading);
         }
     }
 
     @Override public void onFrame(ImageProxy image, double focal, long generation) {
-        var worker = analyzer;
         var input = source;
-        if (input == null || input.generation() != generation) return;
-        worker.analyze(image, focal, input, session, frame -> {
+        var tracking = session;
+        var worker = analyzer;
+        if (input == null || input.generation() != generation || source != input) return;
+        worker.analyze(image, focal, input, tracking, frame -> {
             if (source != input || frame.session() != session) return;
             if (latest.getAndSet(frame) == null) main.post(this::render);
         }, message -> main.post(() -> {

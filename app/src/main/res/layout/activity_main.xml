@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:background="#0B1216">
+    android:orientation="vertical">
     <FrameLayout android:id="@+id/viewfinder" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:background="#050A0D">
         <androidx.camera.view.PreviewView android:id="@+id/preview" android:layout_width="match_parent" android:layout_height="match_parent"/>
@@ -33,18 +33,18 @@
                     android:layout_marginEnd="8dp" android:text="@string/automatic"/>
                 <Button android:id="@+id/model" style="@style/Control" android:layout_width="0dp" android:layout_weight="1"/>
             </LinearLayout>
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:baselineAligned="false">
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:layout_weight="2.3" android:layout_marginEnd="8dp">
                     <TextView style="@style/Caption" android:labelFor="@id/address" android:text="@string/host"/>
-                    <EditText style="@style/Field" android:id="@+id/address" android:hint="@string/local" android:inputType="textNoSuggestions|textUri" android:maxLength="15" android:digits="0123456789."/>
+                    <EditText style="@style/Field" android:importantForAutofill="no" android:id="@+id/address" android:inputType="textNoSuggestions|textUri" android:maxLength="15" android:digits="0123456789."/>
                 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:layout_weight="1" android:layout_marginEnd="8dp">
                     <TextView style="@style/Caption" android:labelFor="@id/port" android:text="@string/port"/>
-                    <EditText style="@style/Field" android:id="@+id/port" android:inputType="number" android:maxLength="5"/>
+                    <EditText style="@style/Field" android:importantForAutofill="no" android:id="@+id/port" android:inputType="number" android:maxLength="5"/>
                 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:layout_weight="1.15">
                     <TextView style="@style/Caption" android:labelFor="@id/height" android:text="@string/height"/>
-                    <EditText style="@style/Field" android:id="@+id/height" android:hint="@string/cm" android:inputType="number" android:maxLength="3" android:imeOptions="actionDone"/>
+                    <EditText style="@style/Field" android:importantForAutofill="no" android:id="@+id/height" android:inputType="number" android:maxLength="3" android:imeOptions="actionDone"/>
                 </LinearLayout>
             </LinearLayout>
             <Button android:id="@+id/start" style="@style/Primary" android:text="@string/start" android:layout_marginTop="8dp"/>

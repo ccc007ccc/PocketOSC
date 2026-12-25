@@ -1,0 +1,48 @@
+// Opt-in, non-commercial research on SM8750. Release always uses the standard sources.
+def enabled = providers.gradleProperty('instantHmr').orElse('false').get().toBoolean()
+android.sourceSets.release.java.srcDir('src/standard/java')
+android.sourceSets.debug.java.srcDir(enabled ? 'src/instant/java' : 'src/standard/java')
+if (!enabled) return
+
+def localDir = rootProject.file('.local/qnn')
+def verified = [
+    'instanthmr-medium-fit1.onnx': '80ade00315dd38a3579c476a809efa3735374c0e127e9334d9cf05f5cf8a5311',
+    'mhr-body.onnx': 'eca2224d724f91b9e4f4bd7c86f6eafc74ab59ff0494bfb462e375cd04dac0fb',
+    'onnxruntime-android-1.30.0.aar': 'e7fb945e402205f6db858d65bb78d2bdb0812317b383976c9e3bceb4862c73f1',
+    'onnxruntime-android-qnn-2.9.0.aar': 'a232f448629c0207532193d72d16640c6f46eb5712cc5cdcfb63681278b2133a',
+    'qnn-runtime-2.53.0.aar': '19145be81c2a0d9d067a8b9570dbda29686946757f482337cff25fd8126bccb7'
+]
+def models = layout.buildDirectory.dir('generated/instant-assets')
+def prepare = tasks.register('prepareInstantHmr', Sync) {
+    from(localDir) { include verified.keySet().findAll { it.endsWith('.onnx') } }
+    into models
+    inputs.files(verified.keySet().collect { new File(localDir, it) })
+    inputs.properties(verified)
+    doFirst {
+        verified.each { fileName, hash ->
+            def file = new File(localDir, fileName)
+            if (!file.isFile()) throw new GradleException('Run tools/qnn-probe/prepare.sh in Ubuntu first')
+            def digest = java.security.MessageDigest.getInstance('SHA-256')
+            file.withInputStream { input ->
+                byte[] block = new byte[65536]
+                int n
+                while ((n = input.read(block)) > 0) digest.update(block, 0, n)
+            }
+            if (digest.digest().encodeHex().toString() != hash) throw new GradleException('SHA-256 mismatch for ' + fileName)
+        }
+    }
+}
+android.sourceSets.debug.assets.srcDir(models.get().asFile)
+android.sourceSets.debug.manifest.srcFile('src/instant/AndroidManifest.xml')
+android.androidResources.noCompress += ['onnx']
+android.packaging.jniLibs {
+    useLegacyPackaging = true
+    keepDebugSymbols += ['**/libQnn*.so']
+    excludes += ['**/libQnnDsp*.so', '**/libQnnGpu.so']
+    [68, 69, 73, 75, 81, 85].each { version -> excludes.add('**/libQnnHtpV' + version + '*.so') }
+}
+tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn prepare }
+dependencies {
+    debugImplementation files(verified.keySet().findAll { it.endsWith('.aar') }.collect { new File(localDir, it) })
+    debugImplementation 'com.google.ai.edge.litert:litert:2.4.2'
+}

@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.pocketfbt.pose.PoseModels;
+import io.pocketfbt.pose.HmrSupport;
 
 import static io.pocketfbt.DeviceChecks.require;
 
@@ -29,8 +30,37 @@ final class ReplayChecks {
         File file = new File(context.getFilesDir(), "pose_squats.mp4");
         try (var stream = new FileInputStream(file); var video = new MediaMetadataRetriever()) {
             video.setDataSource(stream.getFD());
-            for (var model : PoseModels.values()) check(context, model, video, out);
+            for (var model : PoseModels.available()) check(context, model, video, out);
+            if (HmrSupport.ENABLED) compare(context, video, out);
         }
+    }
+
+    private static void compare(Context context, MediaMetadataRetriever video, Bundle out) throws Exception {
+        int[] frames = {21, 11, 34};
+        var reference = new io.pocketfbt.core.Observation[frames.length];
+        double maxError = 0, worstPixel = 0;
+        int count = 0;
+        for (boolean npu : new boolean[]{false, true}) {
+            try (var model = HmrSupport.open(context, npu)) {
+                for (int k = 0; k < frames.length; k++) {
+                    var image = video.getFrameAtIndex(frames[k]);
+                    var pose = model.estimate(image, (k+1)*200_000_000L, 1200);
+                    if (!image.isRecycled()) image.recycle();
+                    if (!npu) { reference[k] = pose; continue; }
+                    for (var joint : io.pocketfbt.core.Joint.values()) {
+                        var a = reference[k].get(joint);
+                        var b = pose.get(joint);
+                        if (a == null || b == null) continue;
+                        count++;
+                        worstPixel = Math.max(worstPixel, Math.hypot(720*(a.u()-b.u()), 1280*(a.v()-b.v())));
+                        maxError = Math.max(maxError, a.point().subtract(b.point()).length());
+                    }
+                }
+            }
+        }
+        out.putString("fitComparison", String.format(Locale.ROOT,
+                "%d joints, max relative 3D delta %.1f mm, max pixel delta %.1f", count, 1000*maxError, worstPixel));
+        require(count >= 30 && Double.isFinite(maxError) && Double.isFinite(worstPixel), "Invalid comparison");
     }
 
     private static void check(Context context, PoseModels model, MediaMetadataRetriever video,
