@@ -60,7 +60,7 @@ final class ReplayChecks {
         }
         out.putString("fitComparison", String.format(Locale.ROOT,
                 "%d joints, max relative 3D delta %.1f mm, max pixel delta %.1f", count, 1000*maxError, worstPixel));
-        require(count >= 30 && Double.isFinite(maxError) && Double.isFinite(worstPixel), "Invalid comparison");
+        require(count >= 30 && maxError < 0.05 && worstPixel < 15, "Backend comparison exceeded tolerance");
     }
 
     private static void check(Context context, PoseModels model, MediaMetadataRetriever video,
@@ -71,7 +71,7 @@ final class ReplayChecks {
              var session = new TrackingSession(new TrackingSession.Settings(170, "127.0.0.1",
                      socket.getLocalPort()), failure::set)) {
             socket.setSoTimeout(1500);
-            long[] durations = new long[65];
+            long[] durations = new long[65], loopback = new long[65];
             int valid = 0, observed = 0, frames = 0;
             double lowest = 3, highest = 0;
             // Repeat one standing frame before replay. The first motion begins too soon to calibrate.
@@ -88,18 +88,21 @@ final class ReplayChecks {
                 if (frames++ == 0) readPair(socket, "head");
                 for (int n = 1; n <= 3; n++) readPair(socket, Integer.toString(n));
                 if (i >= 0) {
-                    valid++;
+                    loopback[valid++] = SystemClock.elapsedRealtimeNanos() - t;
                     double y = result.trackers().waist().position().y();
                     highest = Math.max(highest, y);
                     lowest = Math.min(lowest, y);
                 }
             }
             Arrays.sort(durations);
+            Arrays.sort(loopback, 0, valid);
+            if (valid > 0) out.putString("receive_" + model, String.format(Locale.ROOT,
+                    "P50=%.1f P95=%.1fms", loopback[(valid-1)/2]/1e6, loopback[(int) Math.ceil(valid*0.95)-1]/1e6));
             String summary = String.format(Locale.ROOT, "observed=%d valid=%d/65 waist=%.2f..%.2fm model P50=%.1f P95=%.1fms",
                     observed, valid, lowest, highest, durations[32]/1e6, durations[61]/1e6);
             out.putString("replay_" + model, summary);
             require(failure.get() == null, failure.get());
-            require(valid > 0 && highest - lowest > 0.15, model + " squat motion missing, " + summary);
+            require(valid >= 60 && highest - lowest > 0.15, model + " squat motion missing, " + summary);
             Bitmap blank = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888);
             blank.eraseColor(Color.BLACK);
             var lost = estimator.estimate(blank, 15_600_000_000L, 1200);

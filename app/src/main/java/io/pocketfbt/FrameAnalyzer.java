@@ -23,14 +23,17 @@ import io.pocketfbt.pose.PoseModels;
 final class FrameAnalyzer implements AutoCloseable {
     record Source(long generation, PoseModels model) {}
     record Frame(Source source, TrackingSession session, Observation pose, OutputTransform transform,
-                 TrackingSession.Result result, boolean approximate, int fps, int analysisMs) {}
+                 TrackingSession.Result result, boolean approximate, int fps, int validFps,
+                 int deliveryMs, int analysisMs, boolean expired) {}
 
     private final Context context;
     private final ImageProxyTransformFactory transforms = new ImageProxyTransformFactory();
     private Source opened;
     private PoseEstimator estimator;
     private long windowStart;
-    private int count, fps;
+    private int count, fps, valid, validFps;
+    private TrackingSession measuredSession;
+    private static final long MAX_AGE_NS = 250_000_000L;
 
     FrameAnalyzer(Context context) {
         this.context = context.getApplicationContext();
@@ -38,18 +41,26 @@ final class FrameAnalyzer implements AutoCloseable {
         transforms.setUsingCropRect(false);
     }
 
-    void analyze(ImageProxy image, double focal, Source source, TrackingSession session,
+    void analyze(ImageProxy image, double focal, Source source, TrackingSession session, long delivery,
                  Consumer<Frame> onResult, Consumer<String> onFailure) {
         if (source == null) return;
+        long deadline = System.nanoTime() + MAX_AGE_NS - Math.max(0, delivery);
         try {
             if (opened != source) {
                 close();
                 opened = source;
                 estimator = source.model().open(context);
                 windowStart = SystemClock.elapsedRealtimeNanos();
-                count = fps = 0;
+                count = fps = valid = validFps = 0;
+                // Discard a frame held during a long cold start before it enters temporal tracking.
+                if (System.nanoTime() - deadline >= 0) return;
             }
             if (estimator == null) return; // An initialization or inference failure needs explicit retry.
+            if (measuredSession != session) {
+                measuredSession = session;
+                windowStart = SystemClock.elapsedRealtimeNanos();
+                count = fps = valid = validFps = 0;
+            }
             long start = SystemClock.elapsedRealtimeNanos();
             var transform = transforms.getOutputTransform(image);
             var info = image.getImageInfo();
@@ -62,21 +73,27 @@ final class FrameAnalyzer implements AutoCloseable {
             } finally {
                 if (!upright.isRecycled()) upright.recycle();
             }
-            var result = session == null ? null : session.process(pose);
+            var result = session == null ? null : session.process(pose, deadline);
+            boolean expired = System.nanoTime() - deadline >= 0;
+            if (!expired && result != null && result.trackers() != null) valid++;
             long end = SystemClock.elapsedRealtimeNanos();
             count++;
             if (end - windowStart >= 1_000_000_000L) {
                 fps = (int) Math.round(count * 1e9 / (end - windowStart));
+                validFps = (int) Math.round(valid * 1e9 / (end - windowStart));
+                valid = 0;
                 windowStart = end;
                 count = 0;
             }
-            onResult.accept(new Frame(source, session, pose, transform, result, approximate, fps,
-                    (int) ((end - start) / 1_000_000L)));
+            onResult.accept(new Frame(source, session, pose, transform, result, approximate, fps, validFps,
+                    delivery < 0 ? -1 : (int) (delivery / 1_000_000L), (int) ((end - start) / 1_000_000L), expired));
         } catch (RuntimeException | LinkageError error) {
             Log.e("PocketFBT", "Analysis failed for " + source.model(), error);
             close();
             opened = source;
-            onFailure.accept("模型运行失败，请切换模型或重新打开相机");
+            onFailure.accept(source.model() == PoseModels.FIT1
+                    ? "Fit1 或 NPU 不可用，请切换到 MediaPipe Full 或 Lite。"
+                    : "模型运行失败，请切换模型或重新打开相机");
         }
     }
 
@@ -93,5 +110,6 @@ final class FrameAnalyzer implements AutoCloseable {
         if (estimator != null) estimator.close();
         estimator = null;
         opened = null;
+        measuredSession = null;
     }
 }

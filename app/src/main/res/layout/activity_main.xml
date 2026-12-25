@@ -6,7 +6,7 @@
         <androidx.camera.view.PreviewView android:id="@+id/preview" android:layout_width="match_parent" android:layout_height="match_parent"/>
         <io.pocketfbt.PoseOverlay android:id="@+id/overlay" android:layout_width="match_parent" android:layout_height="match_parent"/>
         <TextView android:id="@+id/stats" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|center_horizontal"
-            android:layout_margin="12dp" android:textSize="12sp" android:fontFamily="monospace"
+            android:layout_margin="12dp" android:gravity="center" android:textSize="12sp" android:fontFamily="monospace"
             android:paddingHorizontal="12dp" android:paddingVertical="6dp" android:background="@drawable/pill"
             android:textColor="#E2F8F4" android:visibility="gone" />
         <LinearLayout android:id="@+id/intro" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center"

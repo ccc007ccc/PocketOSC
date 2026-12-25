@@ -317,12 +317,12 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         }
     }
 
-    @Override public void onFrame(ImageProxy image, double focal, long generation) {
+    @Override public void onFrame(ImageProxy image, double focal, long generation, long deliveryNanos) {
         var input = source;
         var tracking = session;
         var worker = analyzer;
         if (input == null || input.generation() != generation || source != input) return;
-        worker.analyze(image, focal, input, tracking, frame -> {
+        worker.analyze(image, focal, input, tracking, deliveryNanos, frame -> {
             if (source != input || frame.session() != session) return;
             if (latest.getAndSet(frame) == null) main.post(this::render);
         }, message -> main.post(() -> {
@@ -350,24 +350,34 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         main.removeCallbacks(stalled);
         main.postDelayed(stalled, 2500);
         var pose = frame.pose();
-        overlay.show(pose, frame.transform(), preview.getOutputTransform());
+        if (frame.expired()) overlay.clear();
+        else overlay.show(pose, frame.transform(), preview.getOutputTransform());
         long now = SystemClock.uptimeMillis();
-        if (!hasFrame) {
+        if (!hasFrame && !frame.expired()) {
             hasFrame = true;
             controls();
             Log.i("PocketFBT", "Ready " + choice + " " + pose.width() + "x" + pose.height()
                     + " f=" + Math.round(pose.focalPixels()) + " estimated=" + frame.approximate());
         }
-        if (now >= nextStats) {
+        if (now >= nextStats && hasFrame) {
             nextStats = now + 500;
             stats.setVisibility(View.VISIBLE);
-            stats.setText(getString(R.string.status_line, pose.width(), pose.height(), frame.fps(), frame.analysisMs()));
+            String info = getString(R.string.status_line, pose.width(), pose.height(), frame.fps(), frame.analysisMs());
+            if (frame.deliveryMs() >= 0) info += getString(R.string.delivery, frame.deliveryMs());
+            if (session != null) info += getString(R.string.valid, frame.validFps());
+            stats.setText(info);
             if (frame.approximate()) hint.setText(R.string.estimated_focal);
+        }
+        if (frame.expired()) {
+            if (frame.result() != null) progress.setProgress((int) (100 * frame.result().progress()));
+            if (!stickyStatus) status.setText(R.string.expired);
+            return;
         }
         var result = frame.result();
         if (session == null) {
             if (stickyStatus) return;
-            status.setText(pose.joints().isEmpty() ? R.string.empty : R.string.detected);
+            String message = getString(pose.joints().isEmpty() ? R.string.empty : R.string.detected);
+            if (!message.contentEquals(status.getText())) status.setText(message);
         } else if (result != null) {
             int percent = (int) (100 * result.progress());
             progress.setProgress(percent);

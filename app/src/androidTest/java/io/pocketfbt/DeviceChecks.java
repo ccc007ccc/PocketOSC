@@ -116,10 +116,14 @@ public final class DeviceChecks extends Instrumentation {
                 runOnMainSync(() -> screen.selectModel(PoseModels.FULL));
                 waitUntil(() -> enabled(R.id.start), "Return to Full");
             }
-            runOnMainSync(() -> screen.selectLens(mainLensIndex()));
+            int[] main = {-1};
+            runOnMainSync(() -> {
+                main[0] = screen.lensLabels().indexOf("后置 1×");
+                if (main[0] >= 0) screen.selectLens(main[0]);
+            });
             waitUntil(() -> enabled(R.id.start), "Main preview");
             String manual = label(R.id.lens);
-            if (mainLensIndex() >= 0) require(manual.equals("后置 1×"), "Main lens unavailable");
+            if (main[0] >= 0) require(manual.equals("后置 1×"), "Main lens unavailable");
             results.putString("manual", manual);
             SystemClock.sleep(300);
             click(R.id.camera);
@@ -144,10 +148,6 @@ public final class DeviceChecks extends Instrumentation {
         var editor = prefs.edit();
         for (String key : keys) editor.putString(key, (String) values.get(key));
         editor.commit();
-    }
-
-    int mainLensIndex() {
-        return screen.lensLabels().indexOf("后置 1×");
     }
 
     void click(int id) {

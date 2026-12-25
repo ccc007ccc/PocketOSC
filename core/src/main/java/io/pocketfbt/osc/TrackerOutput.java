@@ -13,6 +13,7 @@ public final class TrackerOutput implements AutoCloseable {
     private final Object lock = new Object();
     private OscSender active;
     private TrackingFrame pending;
+    private long pendingDeadline;
     private Vec3 calibrationHead;
     private long lastTimestamp = Long.MIN_VALUE;
     private boolean closed;
@@ -28,11 +29,17 @@ public final class TrackerOutput implements AutoCloseable {
 
     /** The first submission fixes the alignment reference even if a newer frame replaces it. */
     public void submit(TrackingFrame frame, Vec3 calibrationHead) {
+        submit(frame, calibrationHead, 0);
+    }
+
+    /** Deadline is in System.nanoTime units. Zero is for untimed replay and tests. */
+    public void submit(TrackingFrame frame, Vec3 calibrationHead, long deadline) {
         synchronized (lock) {
             if (closed || frame.timestampNanos() <= lastTimestamp) return;
             if (lastTimestamp == Long.MIN_VALUE) this.calibrationHead = calibrationHead;
             lastTimestamp = frame.timestampNanos();
             pending = frame;
+            pendingDeadline = deadline;
             lock.notify();
         }
     }
@@ -47,13 +54,16 @@ public final class TrackerOutput implements AutoCloseable {
             while (true) {
                 TrackingFrame frame;
                 Vec3 head;
+                long deadline;
                 synchronized (lock) {
                     while (!closed && pending == null) lock.wait();
                     if (closed) return;
                     frame = pending;
+                    deadline = pendingDeadline;
                     pending = null;
                     head = calibrationHead;
                 }
+                if (deadline != 0 && System.nanoTime() - deadline >= 0) continue;
                 if (!aligned) {
                     sender.align(head, 0);
                     aligned = true;

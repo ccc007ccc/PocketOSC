@@ -16,6 +16,9 @@
     <string name="instruction">面向镜头站直，双脚略分，保持静止约一秒。</string>
     <string name="estimated_focal">当前镜头未提供焦距，正在使用估计值。</string>
     <string name="status_line">%1$d × %2$d   %3$d FPS   分析 %4$d ms</string>
+    <string name="expired">画面延迟过高，本帧已跳过。</string>
+    <string name="delivery">" · 交付 %1$d ms"</string>
+    <string name="valid">" · 有效 %1$d FPS"</string>
     <string name="calibrating">校准中 %1$d%%　请保持站姿</string>
     <string name="sending">正在发送 OSC · %1$s:%2$d</string>
     <string name="tracking">本机追踪中 · 腰和双脚有效</string>

@@ -46,6 +46,19 @@ public class TrackingSessionTest {
         }
     }
 
+    @Test public void expiredImagesCannotFinishCalibrationOrPublishAPose() {
+        try (var local = new TrackingSession(new Settings(175, "", 9000), e -> fail(e))) {
+            for (int i = 0; i < 20; i++) local.process(stance(i));
+            var expired = local.process(stance(20), System.nanoTime() - 1);
+            assertFalse(expired.calibrated());
+            assertEquals(0, expired.progress(), 0);
+            for (int i = 21; i < 41; i++) assertNull(local.process(stance(i)).trackers());
+            assertNotNull(local.process(stance(41)).trackers());
+            assertNull(local.process(stance(42), System.nanoTime() - 1).trackers());
+            assertNotNull(local.process(stance(43)).trackers());
+        }
+    }
+
     @Test public void calibrationToLoopbackStopsOnLossAndClose() throws Exception {
         var error = new AtomicReference<String>();
         try (var socket = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));

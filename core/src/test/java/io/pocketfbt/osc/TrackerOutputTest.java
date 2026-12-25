@@ -59,6 +59,16 @@ public class TrackerOutputTest {
         assertTrue(errors.isEmpty());
     }
 
+    @Test public void expiredMailboxEntrySendsNoAlignmentAndFreshFrameRecovers() throws IOException {
+        output.submit(frame(1), HEAD, System.nanoTime() - 1);
+        expectSilence();
+        receiver.setSoTimeout(2000);
+        output.submit(frame(2), HEAD, System.nanoTime() + 2_000_000_000L);
+        expect("head/position", 1.75f);
+        expect("head/rotation", 0);
+        expectTrackers(2);
+    }
+
     @Test public void immediateCloseCancelsAnIdleWorkerWithoutError() throws IOException {
         output.close();
         output.submit(frame(1), HEAD);

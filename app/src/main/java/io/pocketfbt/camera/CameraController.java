@@ -3,12 +3,14 @@ package io.pocketfbt.camera;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.CaptureResult;
 import android.hardware.camera2.TotalCaptureResult;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.util.Range;
 import android.util.Rational;
@@ -18,6 +20,7 @@ import androidx.activity.ComponentActivity;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
+import androidx.camera.camera2.interop.Camera2CameraInfo;
 import androidx.camera.camera2.interop.Camera2Interop;
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop;
 import androidx.camera.core.Camera;
@@ -56,8 +59,8 @@ public final class CameraController implements AutoCloseable {
         @MainThread void onStatus(String text);
         @MainThread void onLensChanged(long generation);
 
-        /** Borrowed image on the analysis thread. Focal length is approximate, zero if unknown. */
-        void onFrame(ImageProxy image, double focalPixels, long generation);
+        /** Borrowed image. Unknown focal length is zero, unknown delivery time is -1. */
+        void onFrame(ImageProxy image, double focalPixels, long generation, long deliveryNanos);
     }
 
     private static final String TAG = "CameraController";
@@ -228,6 +231,7 @@ public final class CameraController implements AutoCloseable {
         volatile long acceptFrom = Long.MIN_VALUE;
         String lastPhysical;
         boolean started;
+        boolean realtime;
 
         Session(int index, boolean remember) {
             this.index = index;
@@ -272,6 +276,10 @@ public final class CameraController implements AutoCloseable {
             UseCaseGroup group = new UseCaseGroup.Builder().setViewPort(viewPort)
                     .addUseCase(display).addUseCase(analysis).build();
             camera = provider.bindToLifecycle(owner, catalog.selector(lens), group);
+            var clock = Camera2CameraInfo.from(camera.getCameraInfo()).getCameraCharacteristic(
+                    CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE);
+            realtime = lens.physicalId() == null && clock != null
+                    && clock == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME;
             main.postDelayed(timeout, FIRST_FRAME_TIMEOUT_MS);
             camera.getCameraInfo().getCameraState().observe(owner, stateObserver);
             ZoomState zoomState = camera.getCameraInfo().getZoomState().getValue();
@@ -339,7 +347,8 @@ public final class CameraController implements AutoCloseable {
                 }
                 double focal = lens.optics().pixels(image.getWidth(), image.getHeight(), lens.zoom());
                 if (current == this && ready && image.getImageInfo().getTimestamp() >= acceptFrom) {
-                    listener.onFrame(image, focal, source);
+                    long delivery = realtime ? SystemClock.elapsedRealtimeNanos() - image.getImageInfo().getTimestamp() : -1;
+                    listener.onFrame(image, focal, source, Math.max(-1, delivery));
                 }
             } finally {
                 image.close();
