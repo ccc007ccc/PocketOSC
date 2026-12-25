@@ -7,6 +7,15 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.net.Uri;
+import android.hardware.display.DisplayManager;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import io.pocketfbt.core.Joint;
+import io.pocketfbt.core.TrackingFrame;
+import io.pocketfbt.solve.PoseSolver.Smoothing;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -64,6 +73,24 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     private boolean stickyStatus;
     private boolean settingsNeeded, hasFrame, resumeCamera;
     private long nextStats;
+    private Button smoothing, web, pointButton;
+    private static final int[] MODES = {3, 5, 6};
+    private int pointCount = 5;
+    private String[] trackerNames;
+    private Smoothing profile = Smoothing.STABLE;
+    private String[] profiles;
+    private int outputMask;
+    RemotePanel remote;
+    private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayChanged(int id) { rotationChanged(); }
+        @Override public void onDisplayAdded(int id) { }
+        @Override public void onDisplayRemoved(int id) { }
+    };
+    private final androidx.activity.result.ActivityResultLauncher<String> requestWeb =
+            registerForActivityResult(new RequestPermission(), granted -> {
+                if (granted && camera != null) remote.openWifi();
+                else if (!granted) showError(getString(R.string.local_permission));
+            });
 
     private final Runnable stalled = () -> {
         stopTracking();
@@ -110,6 +137,37 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         address = findViewById(R.id.address);
         port = findViewById(R.id.port);
         height = findViewById(R.id.height);
+        smoothing = findViewById(R.id.smoothing);
+        pointButton = findViewById(R.id.points);
+        trackerNames = getResources().getStringArray(R.array.tracker_names);
+        String savedPoints = preferences.getString("trackingPoints", "5");
+        for (int n : MODES) if (Integer.toString(n).equals(savedPoints)) pointCount = n;
+        pointButton.setText(getString(R.string.point_label, pointCount));
+        pointButton.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle(R.string.point_title)
+                .setSingleChoiceItems(R.array.point_modes, pointCount == 3 ? 0 : pointCount == 5 ? 1 : 2,
+                        (dialog, index) -> { dialog.dismiss(); if (session == null) setPoints(MODES[index]); }).show());
+        web = findViewById(R.id.remote);
+        remote = new RemotePanel(web, findViewById(R.id.remoteInfo), this::dispatch);
+        profiles = getResources().getStringArray(R.array.profiles);
+        for (Smoothing mode : Smoothing.values()) {
+            if (mode.name().equals(preferences.getString("smoothing", ""))) profile = mode;
+        }
+        smoothing.setText(getString(R.string.smoothing, profiles[profile.ordinal()]));
+        smoothing.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle(R.string.smooth_title)
+                .setSingleChoiceItems(profiles, profile.ordinal(), (dialog, index) -> {
+                    dialog.dismiss();
+                    smooth(Smoothing.values()[index]);
+                }).show());
+        web.setOnClickListener(v -> {
+            if (remote.enabled()) { remote.close(); return; }
+            new AlertDialog.Builder(this).setTitle(R.string.remote).setMessage(R.string.remote_confirm)
+                    .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.enable, (d, i) -> {
+                        if (camera == null) return;
+                        if (Build.VERSION.SDK_INT >= 37 && !granted(Manifest.permission.ACCESS_LOCAL_NETWORK))
+                            requestWeb.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
+                        else remote.openWifi();
+                    }).show();
+        });
         address.setText(preferences.getString("address", ""));
         height.setText(preferences.getString("height", ""));
         port.setText(preferences.getString("port", "9000"));
@@ -155,7 +213,50 @@ public final class MainActivity extends ComponentActivity implements CameraContr
             findViewById(R.id.viewfinder).setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
             int panelWidth = Math.round(Math.min(390, config.screenWidthDp / 2f) * getResources().getDisplayMetrics().density);
             findViewById(R.id.panel).setLayoutParams(new LinearLayout.LayoutParams(panelWidth, -1));
+        } else {
+            root.setOrientation(LinearLayout.VERTICAL);
+            findViewById(R.id.viewfinder).setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1));
+            findViewById(R.id.panel).setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         }
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        getSystemService(DisplayManager.class).registerDisplayListener(displayListener, main);
+    }
+
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        layoutPanel();
+        preview.post(this::rotationChanged);
+    }
+
+    private void rotationChanged() {
+        if (camera != null && camera.updateRotation()) status.setText(R.string.rotation_note);
+    }
+
+    private void setPoints(int count) {
+        if (session != null || (count != 3 && count != 5 && count != 6)) throw new IllegalArgumentException();
+        pointCount = count;
+        pointButton.setText(getString(R.string.point_label, count));
+        preferences.edit().putString("trackingPoints", Integer.toString(count)).apply();
+    }
+
+    private String labels(int mask) {
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < pointCount; i++) {
+            if ((mask & (1 << i)) == 0) continue;
+            if (names.length() > 0) names.append('、');
+            names.append(trackerNames[i]);
+        }
+        return names.toString();
+    }
+
+    private void smooth(Smoothing mode) {
+        profile = mode;
+        if (session != null) session.setSmoothing(mode);
+        preferences.edit().putString("smoothing", mode.name()).apply();
+        smoothing.setText(getString(R.string.smoothing, profiles[mode.ordinal()]));
     }
 
     private boolean granted(String permission) {
@@ -169,11 +270,13 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         close.setVisibility(View.VISIBLE);
         status.setText(R.string.loading);
         camera = new CameraController(this, preview, this);
+        controls();
         camera.start();
         preview.setKeepScreenOn(true);
     }
 
     private void closeCamera() {
+        remote.close();
         resumeCamera = false;
         if (camera == null) return;
         var old = camera;
@@ -245,7 +348,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         hideKeyboard();
         String ip = address.getText().toString().trim();
         try {
-            var settings = new TrackingSession.Settings(number(height), ip, ip.isEmpty() ? 9000 : number(port));
+            var settings = new TrackingSession.Settings(number(height), ip, ip.isEmpty() ? 9000 : number(port), pointCount);
             if (!settings.local() && Build.VERSION.SDK_INT >= 37 && !granted(Manifest.permission.ACCESS_LOCAL_NETWORK)) {
                 requestLocal.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
                 return;
@@ -257,6 +360,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
                 stopTracking();
                 showError(getString(R.string.send_error, message));
             }));
+            session.setSmoothing(profile);
             status.setText(R.string.instruction);
             controls();
         } catch (IllegalArgumentException error) {
@@ -278,12 +382,16 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         var old = session;
         session = null;
         if (old != null) old.close();
+        outputMask = 0;
         progress.setProgress(0);
         controls();
     }
 
     private void controls() {
         boolean active = session != null;
+        pointButton.setEnabled(!active);
+        web.setEnabled(camera != null);
+        web.setAlpha(camera != null ? 1 : 0.45f);
         address.setEnabled(!active);
         port.setEnabled(!active);
         height.setEnabled(!active);
@@ -350,6 +458,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         main.removeCallbacks(stalled);
         main.postDelayed(stalled, 2500);
         var pose = frame.pose();
+        outputMask = 0;
         if (frame.expired()) overlay.clear();
         else overlay.show(pose, frame.transform(), preview.getOutputTransform());
         long now = SystemClock.uptimeMillis();
@@ -376,7 +485,12 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         var result = frame.result();
         if (session == null) {
             if (stickyStatus) return;
-            String message = getString(pose.joints().isEmpty() ? R.string.empty : R.string.detected);
+            var s = overlay.skeleton;
+            boolean hips = s.visible(Joint.LEFT_HIP) && s.visible(Joint.RIGHT_HIP);
+            boolean feet = s.visible(Joint.LEFT_ANKLE) && s.visible(Joint.RIGHT_ANKLE);
+            boolean shoulders = s.visible(Joint.LEFT_SHOULDER) && s.visible(Joint.RIGHT_SHOULDER);
+            String message = getString(pose.joints().isEmpty() ? R.string.empty
+                    : hips && feet ? R.string.detected : hips && shoulders ? R.string.body_only : R.string.framing);
             if (!message.contentEquals(status.getText())) status.setText(message);
         } else if (result != null) {
             int percent = (int) (100 * result.progress());
@@ -384,9 +498,92 @@ public final class MainActivity extends ComponentActivity implements CameraContr
             if (!result.calibrated()) status.setText(percent == 0 ? getString(R.string.instruction)
                     : getString(R.string.calibrating, percent));
             else if (result.trackers() == null) status.setText(R.string.lost);
-            else if (session.settings.local()) status.setText(R.string.tracking);
-            else status.setText(getString(R.string.sending, session.settings.address(), session.settings.port()));
+            else {
+                TrackingFrame t = result.trackers();
+                outputMask = t.mask();
+                String labels = labels(outputMask);
+                String transport = session.settings.local() ? getString(R.string.tracking)
+                        : getString(R.string.sending, session.settings.address(), session.settings.port());
+                String msg = getString(R.string.output_mask, transport, labels,
+                        result.estimatedFloor() ? getString(R.string.floor_note) : "");
+                if (!msg.contentEquals(status.getText())) status.setText(msg);
+            }
         }
+    }
+
+    /** Remote controller requests are serialized with all physical controls on the UI thread. */
+    private JSONObject dispatch(JSONObject request) throws JSONException {
+        if (camera == null || !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED))
+            throw new IllegalArgumentException();
+        String action = request.getString("action");
+        int index = request.optInt("index", -1);
+        PoseModels[] models = action.equals("model") || request.optBoolean("full")
+                ? PoseModels.available() : null;
+        switch (action) {
+            case "state" -> { }
+            case "start" -> {
+                if (!hasFrame || session != null) throw new IllegalArgumentException();
+                String ip = request.getString("address").trim();
+                int cm = request.getInt("height"), udp = request.getInt("port");
+                new TrackingSession.Settings(cm, ip, udp, pointCount);
+                if (!ip.isEmpty() && !io.pocketfbt.osc.OscSender.validateEndpoint(ip, udp)
+                        .getAddress().isSiteLocalAddress()) {
+                    return new JSONObject().put("error", "网页只允许局域网 IPv4。留空可在手机本机追踪。");
+                }
+                address.setText(ip);
+                height.setText(String.valueOf(cm));
+                port.setText(String.valueOf(udp));
+                begin();
+            }
+            case "stop" -> { stopTracking(); status.setText(R.string.instruction); }
+            case "restart" -> {
+                if (!hasFrame || session == null) throw new IllegalArgumentException();
+                stopTracking();
+                begin();
+            }
+            case "points" -> setPoints(request.getInt("points"));
+            case "model" -> {
+                if (index < 0 || index >= models.length) throw new IllegalArgumentException();
+                selectModel(models[index]);
+            }
+            case "lens" -> {
+                if (index < 0 || index > lenses.size() || lenses.isEmpty()) throw new IllegalArgumentException();
+                selectLens(index);
+            }
+            case "smoothing" -> {
+                if (index < 0 || index >= profiles.length) throw new IllegalArgumentException();
+                smooth(Smoothing.values()[index]);
+            }
+            default -> throw new IllegalArgumentException();
+        }
+        boolean full = request.optBoolean("full");
+        JSONArray joints = new JSONArray();
+        Skeleton s = overlay.skeleton;
+        for (Joint joint : Joint.values()) {
+            if (!s.visible(joint)) { joints.put(JSONObject.NULL); continue; }
+            joints.put(new JSONArray().put(s.x(joint)).put(s.y(joint)));
+        }
+        JSONObject response = new JSONObject().put("status", status.getText().toString())
+                .put("stats", hasFrame ? stats.getText().toString() : "")
+                .put("ready", hasFrame).put("active", session != null).put("mask", outputMask)
+                .put("points", pointCount)
+                .put("progress", progress.getProgress()).put("width", s.width()).put("heightPx", s.height())
+                .put("front", camera.isFrontFacing()).put("joints", joints)
+                .put("model", choice.ordinal()).put("lens", selected).put("smoothing", profile.ordinal())
+                .put("height", height.getText().toString()).put("address", address.getText().toString())
+                .put("port", port.getText().toString());
+        if (full) {
+            JSONArray names = new JSONArray(), lines = new JSONArray();
+            for (var value : models) names.put(value.label);
+            for (var edge : PoseOverlay.BONES) {
+                lines.put(new JSONArray().put(edge[0].ordinal()).put(edge[1].ordinal())
+                        .put(edge[0].name().startsWith("RIGHT_")));
+            }
+            response.put("names", new JSONArray(trackerNames)).put("bones", lines).put("models", names)
+                    .put("lenses", new JSONArray(lenses).put(getString(R.string.restore)))
+                    .put("profiles", new JSONArray(profiles));
+        }
+        return response;
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -405,6 +602,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     @Override protected void onStop() {
+        getSystemService(DisplayManager.class).unregisterDisplayListener(displayListener);
         saveSettings();
         boolean wasOpen = resumeCamera;
         closeCamera();

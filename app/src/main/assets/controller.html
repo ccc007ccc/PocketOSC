@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PocketFBT · VR 控制</title>
+<style>
+*{box-sizing:border-box}body{--mint:#65f1cb;--orange:#ffbc86;--muted:#abc4cb;margin:0;background:#091316;color:#f4faf8;font:18px/1.45 system-ui,sans-serif}main{margin:auto;max-width:1150px;padding:clamp(14px,3vw,38px)}header,.row,.readout,.key{display:flex;gap:12px;align-items:center}header{justify-content:space-between;margin-bottom:1em}strong{letter-spacing:-.04em;font-size:1.45em}strong i{font-style:normal;color:var(--mint)}small,.key,label,p{color:var(--muted);font-size:.87em}#net{color:var(--orange)}#net.online,.left{color:var(--mint)}.right,#error{color:var(--orange)}[hidden]{display:none!important}#waiting{max-width:460px;margin:10vh auto}h1{margin:.1em 0;font-size:1.65em}button,input,select{appearance:auto;border:1px solid #38565d;border-radius:14px;background:#1c3238;font:inherit;color:inherit;padding:12px;min-height:56px;width:100%;min-width:0}button,select{cursor:pointer}button{font-weight:650;transition:background .15s}button:hover,select:hover{background:#28454b}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid white;outline-offset:3px}button:disabled,input:disabled{opacity:.52;cursor:default}.primary{background:var(--mint);color:#072b28;border:0}.primary:hover{background:#a1ffe3}#stop{background:#ffc4a8;color:#30190c}#console{display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,1fr);gap:22px}section,article{border:1px solid #264046;border-radius:24px;padding:clamp(14px,2.4vw,28px);background:#101f24}#stage{background:#081316;border-radius:16px;height:clamp(265px,52vh,555px);position:relative;display:grid;place-items:center;overflow:hidden}canvas{display:block;position:absolute;width:100%;height:100%}#empty{color:var(--muted);z-index:1}.key{justify-content:center;gap:24px;margin:12px 0}.readout span{border:1px solid #375058;border-radius:10px;color:var(--muted);background:#0b171d;flex:1;text-align:center;padding:10px 3px;font-size:.88em}.readout span.ok{color:var(--mint);border-color:#4b9785;background:#133c36}#stats{display:block;text-align:center;font-variant-numeric:tabular-nums;margin-top:12px;font-size:14px}#status{min-height:2.8em;margin:0;font-size:1.1em;overflow-wrap:anywhere}progress{display:block;accent-color:var(--mint);width:100%;height:10px;margin:10px 0 16px}fieldset{border:0;padding:0;margin:0;min-width:0}label{display:block;min-width:0;flex:1}label input,label select{margin:6px 0 12px;font-size:18px;color:#edf9fa}#target{flex:2}#actions{margin:4px 0 20px}.row>*{min-width:0}.sub{margin-top:0}#error{font-weight:600;overflow-wrap:anywhere}#error:empty{display:none}#profiles{margin:6px 0 14px}#profiles button.on{background:#244c47;border-color:var(--mint);color:var(--mint)}hr{border:0;border-top:1px solid #2c4146;margin:4px 0 18px}footer{font-size:14px;color:var(--muted);text-align:center;margin:16px 0}#exit{border:none;background:transparent;min-height:44px;width:auto;color:var(--muted);font-size:16px;padding:4px 10px}#exit:hover{color:white}
+@media(max-width:820px){#console{grid-template-columns:1fr}#stage{height:32vh;min-height:200px}header{font-size:15px}#settings{order:-1}#fields{flex-wrap:wrap}#fields label{flex:1;min-width:76px}#fields #target{flex:2;min-width:146px}}@media(max-height:620px) and (min-width:821px){main{padding-block:12px}header{margin-bottom:8px}article{padding:14px}#stage{height:44vh}}
+.readout{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#count{font-size:16px}#points {width:100%}#profiles button{padding-inline:6px}#stage{max-height:490px}
+</style>
+<main>
+<header><strong>Pocket<i>FBT</i></strong><div class="row"><small id="net">连接中</small><button hidden id="exit">断开</button></div></header>
+<section id="waiting"><h1>正在连接手机</h1><p>请保持手机在 PocketFBT 相机页面并开启 VR 网页。</p><button class="primary" id="retry">立即重试</button></section>
+<p id="error" role="alert"></p>
+<div id="console" hidden>
+<article><div id="stage"><canvas id="view" aria-label="实时骨架"></canvas><span id="empty">等待人体入镜</span></div><div class="key"><span class="left">● 左侧</span><span class="right">● 右侧</span><span id="direction"></span></div>
+<div class="readout" aria-label="正在输出的追踪点"></div><small id="stats"></small></article>
+<article id="settings"><h1 id="status"></h1><progress id="meter" max="100" value="0"></progress>
+<fieldset id="controls"><div class="row" id="actions"><button id="start" class="primary">开始校准</button><button id="restart" hidden>重新校准</button><button id="stop" hidden>停止追踪</button></div>
+<label>追踪点 · 停止后可切换<select id="points"><option value="3">3 点 · 腰和双脚</option><option value="5">5 点 · 加双膝</option><option value="6">6 点 · 再加胸口，需露出双肩</option></select></label>
+<label>防抖强度 · 可在追踪中调整</label><div class="row" id="profiles"></div>
+<div class="row"><label>姿态模型<select id="model"></select></label><label>镜头<select id="lens"></select></label></div><p class="sub">切换镜头、模型或旋转手机后需重新校准。</p><hr>
+<div class="row" id="fields"><label>身高 cm<input id="height" inputmode="numeric" maxlength="3"></label><label id="target">VRChat IPv4<input id="address" placeholder="留空仅本机" inputmode="decimal" maxlength="15"></label><label>UDP 端口<input id="port" inputmode="numeric" maxlength="5"></label></div>
+</fieldset><small>手机竖放，保持髋、膝和脚入镜。面向镜头站直，静止约一秒。</small></article></div>
+<footer>仅传输骨架和状态 · 断开网页后手机仍可追踪</footer></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let paused=false, busy=false, timer, generation=0, dirty=false, snapshot=null, initialized=false;
+function label(){ $('start').textContent=$('address').value.trim()?'校准并发送 OSC':'开始本机校准' }
+function field(id,options,index){const select=$(id);if(select.dataset.items!==JSON.stringify(options)){
+  select.replaceChildren(...options.map((s,i)=>new Option(s,i)));select.dataset.items=JSON.stringify(options)
+}if(document.activeElement!==select) select.selectedIndex=index}
+function draw(data){
+ const cv=$('view'),ctx=cv.getContext('2d'),ratio=Math.min(2,devicePixelRatio||1);
+ const w=Math.round(cv.clientWidth*ratio),h=Math.round(cv.clientHeight*ratio);
+ if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+ ctx.clearRect(0,0,w,h);const a=data.width||9,b=data.heightPx||16,k=Math.min((w-16)/a,(h-16)/b);
+ const dx=(w-k*a)/2,dy=(h-k*b)/2;
+ ctx.lineWidth=ratio;ctx.strokeStyle='#35535b';ctx.strokeRect(dx,dy,k*a,k*b);
+ ctx.setLineDash([4*ratio,5*ratio]);ctx.strokeStyle='#263b42';ctx.beginPath();ctx.moveTo(w/2,dy);ctx.lineTo(w/2,h-dy);ctx.moveTo(dx,h/2);ctx.lineTo(w-dx,h/2);ctx.stroke();ctx.setLineDash([]);
+ const p=data.joints.map(v=>v&&[dx+(data.front?1-v[0]:v[0])*a*k,dy+v[1]*b*k]);
+ $('empty').hidden=p.some(Boolean);ctx.lineCap='round';ctx.lineWidth=3*ratio;
+ for(const [i,j,right] of data.bones){if(!p[i]||!p[j])continue;ctx.beginPath();ctx.strokeStyle=right?'#ffbd87':'#67ffda';ctx.moveTo(...p[i]);ctx.lineTo(...p[j]);ctx.stroke()}
+ ctx.fillStyle='#fff';for(const pt of p)if(pt){ctx.beginPath();ctx.arc(...pt,4*ratio,0,Math.PI*2);ctx.fill()}
+}
+function render(s){
+ $('waiting').hidden=true;$('console').hidden=false;$('exit').hidden=false;$('controls').disabled=false;
+ $('net').textContent='已连接';$('net').className='online';$('status').textContent=s.status;$('stats').textContent=s.stats;$('meter').value=s.progress;
+ $('direction').textContent=s.width?(s.width>s.heightPx?'横屏':'竖屏')+(s.front?' · 镜像':''):'';
+ $('start').hidden=s.active;$('start').disabled=!s.ready;$('stop').hidden=$('restart').hidden=!s.active;
+ field('model',s.models,s.model);field('lens',s.lenses,s.lens);
+ const profiles=$('profiles');if(!profiles.children.length)s.profiles.forEach((title,index)=>{const btn=document.createElement('button');btn.textContent=title;btn.onclick=()=>send('smoothing',{index});profiles.append(btn)});
+ [...profiles.children].forEach((btn,i)=>{btn.classList.toggle('on',s.smoothing===i);btn.setAttribute('aria-pressed',String(s.smoothing===i))});
+ if(s.active)dirty=false;
+ for(const id of ['height','address','port']){if(!dirty&&document.activeElement!==$(id))$(id).value=s[id];$(id).disabled=s.active}
+ if(document.activeElement!==$('points'))$('points').value=String(s.points);$('points').disabled=s.active;
+ const points=document.querySelector('.readout');
+ if(points.children.length!==s.points)points.replaceChildren(...s.names.slice(0,s.points).map(name=>{const el=document.createElement('span');el.dataset.name=name;return el}));
+ label();draw(s);[...points.children].forEach((el,i)=>{const on=Boolean(s.mask&(1<<i));el.classList.toggle('ok',on);el.textContent=el.dataset.name+(on?' ✓':' —')})
+}
+function disconnect(reason=''){
+ paused=true;generation++;clearTimeout(timer);busy=false;initialized=false;snapshot=null;$('console').hidden=$('exit').hidden=true;
+ $('waiting').hidden=false;$('error').textContent=reason;$('net').className='';$('net').textContent='已断开';
+ $('waiting').querySelector('h1').textContent='已断开连接';
+}
+async function send(action,extra={}){
+ if(paused||document.hidden)return;
+ if(busy && action==='state')return;
+ if(busy && busy!=='state' && action!=='stop')return;
+ const ticket=++generation;busy=action;clearTimeout(timer);const controller=new AbortController(),abort=setTimeout(()=>controller.abort(),3200);
+ if(action!=='state')$('error').textContent='';
+ try{
+  const response=await fetch('/api',{method:'POST',cache:'no-store',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...extra,...(initialized?{}:{full:true})})});
+  if(ticket!==generation)return;
+  if(response.status===409)return disconnect('已有其他设备连接，请在手机上关闭网页后重新开启。');
+  if(response.status===403)return disconnect('请直接打开手机显示的完整 HTTP 地址。');
+  if(!response.ok)throw Error();const data=await response.json();if(ticket!==generation)return;
+  if(data.error){$('error').textContent=data.error;return}
+  snapshot=Object.assign(snapshot||{},data);render(snapshot);initialized=true;
+ }catch(e){if(ticket!==generation)return;
+  initialized=false;
+  if(!$('waiting').hidden)$('waiting').querySelector('h1').textContent='正在重试连接';
+  $('net').textContent='连接中断，重连中…';$('net').className='';$('controls').disabled=true;$('status').textContent='暂时收不到手机状态';$('stats').textContent='';$('view').width=0;$('empty').hidden=false;document.querySelectorAll('.readout span').forEach((el,i)=>{el.classList.remove('ok');el.textContent=el.dataset.name+' —'});
+ }finally{clearTimeout(abort);if(generation===ticket){busy=false;timer=setTimeout(()=>send('state'),$('controls').disabled?1500:200)}}
+}
+$('exit').onclick=()=>disconnect();
+$('retry').onclick=()=>{paused=false;$('error').textContent='';send('state')};
+document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden&&!paused)send('state')});
+window.addEventListener('pageshow',()=>{if(!paused)send('state')});
+for(const id of ['lens','model'])$(id).onchange=()=>{$(id).blur();send(id,{index:$(id).selectedIndex})};
+for(const id of ['height','address','port'])$(id).oninput=()=>{dirty=true;label()};
+$('points').onchange=()=>{$('points').blur();send('points',{points:Number($('points').value)})};
+$('stop').onclick=()=>send('stop');$('restart').onclick=()=>send('restart');
+$('start').onclick=()=>send('start',{height:$('height').value,port:$('port').value||'9000',address:$('address').value.trim()});
+send('state');
+</script></html>

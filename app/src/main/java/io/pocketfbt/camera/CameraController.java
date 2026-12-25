@@ -170,6 +170,14 @@ public final class CameraController implements AutoCloseable {
         return session != null && session.lens.kind() == Lens.Kind.FRONT;
     }
 
+    @MainThread public boolean updateRotation() {
+        if (!active() || current == null || preview.getDisplay() == null
+                || current.rotation == preview.getDisplay().getRotation()) return false;
+        // Recreate the shared viewport, including for half turns without a configuration change.
+        open(current.index, current.remember, "");
+        return true;
+    }
+
     /** Schedule model work/cleanup on the same serial worker as onFrame, before close(). */
     public void afterFrame(Runnable task) {
         analysisThread.execute(task);
@@ -222,6 +230,7 @@ public final class CameraController implements AutoCloseable {
         final int index;
         final Lens lens;
         final boolean remember;
+        final int rotation;
         final Runnable timeout = () -> reject("相机没有返回画面");
         final Observer<CameraState> stateObserver = this::onState;
         Camera camera;
@@ -236,15 +245,20 @@ public final class CameraController implements AutoCloseable {
         Session(int index, boolean remember) {
             this.index = index;
             this.remember = remember;
+            rotation = preview.getDisplay() == null ? android.view.Surface.ROTATION_0 : preview.getDisplay().getRotation();
             lens = catalog.lenses.get(index);
         }
 
         void bind() {
             Preview.Builder p = new Preview.Builder().setResolutionSelector(RESOLUTION)
+                    .setTargetRotation(rotation)
                     .setTargetFrameRate(new Range<>(30, 30));
             ImageAnalysis.Builder a = new ImageAnalysis.Builder().setResolutionSelector(RESOLUTION)
+                    .setTargetRotation(rotation)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                    .setOutputImageRotationEnabled(true)
+                    // Keep the sensor rotation in ImageInfo. FrameAnalyzer rotates the bitmap
+                    // once and the transform factory needs that same angle for the overlay.
+                    .setOutputImageRotationEnabled(false)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST);
             if (lens.physicalId() != null) {
                 // Pin *both* streams to the same physical sensor in the logical session.
@@ -268,7 +282,7 @@ public final class CameraController implements AutoCloseable {
             display.setSurfaceProvider(preview.getSurfaceProvider());
             analysis = a.build();
             analysis.setAnalyzer(analysisThread, this::analyze);
-            ViewPort viewPort = preview.getViewPort();
+            ViewPort viewPort = preview.getViewPort(rotation);
             if (viewPort == null) {
                 viewPort = new ViewPort.Builder(new Rational(16, 9), analysis.getTargetRotation())
                         .setScaleType(ViewPort.FIT).build();

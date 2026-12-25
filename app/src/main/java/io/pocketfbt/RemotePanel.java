@@ -1,0 +1,160 @@
+package io.pocketfbt;
+
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.widget.Button;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+
+/** Lives only while the user has enabled remote control in the foreground. */
+final class RemotePanel implements AutoCloseable {
+    interface Controller {
+        JSONObject dispatch(JSONObject request) throws JSONException;
+    }
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Button toggle;
+    private final TextView info;
+    private final ConnectivityManager network;
+    private final Controller controller;
+    private ConnectivityManager.NetworkCallback callback;
+    private ControlServer server;
+    private int generation;
+    private boolean enabled;
+
+    RemotePanel(Button toggle, TextView info, Controller controller) {
+        this.toggle = toggle;
+        this.info = info;
+        this.controller = controller;
+        network = toggle.getContext().getSystemService(ConnectivityManager.class);
+    }
+
+    boolean enabled() { return enabled; }
+
+    @SuppressWarnings("deprecation") // Include local Wi-Fi even when mobile data is the default route.
+    void openWifi() {
+        if (enabled) return;
+        try {
+            for (Network wifi : network.getAllNetworks()) {
+                var capabilities = network.getNetworkCapabilities(wifi);
+                if (capabilities == null || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        || !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) continue;
+                var properties = network.getLinkProperties(wifi);
+                if (properties == null) continue;
+                for (var link : properties.getLinkAddresses()) {
+                    InetAddress ip = link.getAddress();
+                    if (ip.isLoopbackAddress() || !ControlServer.localAddress(ip)) continue;
+                    open(ip, 8765);
+                    watch(wifi, ip);
+                    return;
+                }
+            }
+            fail(R.string.remote_wifi);
+        } catch (RuntimeException error) {
+            fail(R.string.remote_failed);
+        }
+    }
+
+    private void watch(Network wifi, InetAddress ip) {
+        int ticket = generation;
+        callback = new ConnectivityManager.NetworkCallback() {
+            @Override public void onLost(@NonNull Network lost) {
+                if (ticket == generation && wifi.equals(lost)) fail(R.string.remote_lost);
+            }
+            @Override public void onLinkPropertiesChanged(@NonNull Network changed, @NonNull LinkProperties props) {
+                if (ticket != generation || !wifi.equals(changed)) return;
+                for (var link : props.getLinkAddresses()) if (ip.equals(link.getAddress())) return;
+                fail(R.string.remote_lost);
+            }
+        };
+        network.registerNetworkCallback(new NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback, main);
+        var props = network.getLinkProperties(wifi);
+        if (props == null) fail(R.string.remote_lost);
+        else callback.onLinkPropertiesChanged(wifi, props);
+    }
+
+    void open(InetAddress ip, int port) {
+        if (enabled) return;
+        enabled = true;
+        int ticket = ++generation;
+        toggle.setText(R.string.remote_close);
+        info.setVisibility(View.VISIBLE);
+        info.setText(R.string.remote_starting);
+        Context context = toggle.getContext().getApplicationContext();
+        new Thread(() -> {
+            try (var stream = context.getAssets().open("controller.html")) {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                byte[] buffer = new byte[4096];
+                for (int n; (n = stream.read(buffer)) > 0;) bytes.write(buffer, 0, n);
+                var created = new ControlServer(ip, port, bytes.toByteArray(), data -> request(ticket, data));
+                main.post(() -> {
+                    if (generation != ticket) { created.close(); return; }
+                    server = created;
+                    info.setText(context.getString(R.string.remote_info, server.host));
+                });
+            } catch (IOException | RuntimeException error) {
+                main.post(() -> { if (ticket == generation) fail(R.string.remote_failed); });
+            }
+        }, "PocketFBT-bind").start();
+    }
+
+    private String request(int ticket, String data) {
+        FutureTask<String> task = new FutureTask<>(() -> {
+            if (ticket != generation || server == null) return null;
+            try {
+                return controller.dispatch(new JSONObject(data)).toString();
+            } catch (IllegalArgumentException | JSONException error) {
+                return new JSONObject().put("error", "操作或参数无效，请检查设置。").toString();
+            }
+        });
+        main.post(task);
+        try {
+            return task.get(1500, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException error) {
+            // Do not perform a timed out command later when the screen becomes responsive.
+        }
+        task.cancel(false);
+        return null;
+    }
+
+    private void fail(int message) {
+        close();
+        info.setVisibility(View.VISIBLE);
+        info.setText(message);
+    }
+
+    @Override public void close() {
+        generation++;
+        enabled = false;
+        if (server != null) server.close();
+        server = null;
+        if (callback != null) {
+            try { network.unregisterNetworkCallback(callback); }
+            catch (IllegalArgumentException ignored) { }
+            callback = null;
+        }
+        toggle.setText(R.string.remote);
+        info.setText("");
+        info.setVisibility(View.GONE);
+    }
+}
