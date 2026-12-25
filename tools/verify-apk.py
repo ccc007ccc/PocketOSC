@@ -1,0 +1,49 @@
+"""Check actual packaged models, independent of Gradle's selected source sets."""
+
+import argparse
+import hashlib
+from pathlib import Path
+from zipfile import ZipFile
+
+BASE = {
+    'assets/pose_landmarker_full.task': '5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1',
+    'assets/pose_landmarker_lite.task': '59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a',
+}
+RESEARCH = {
+    'assets/instanthmr-medium-fit1.onnx': '80ade00315dd38a3579c476a809efa3735374c0e127e9334d9cf05f5cf8a5311',
+    'assets/mhr-body.onnx': 'eca2224d724f91b9e4f4bd7c86f6eafc74ab59ff0494bfb462e375cd04dac0fb',
+}
+LIBRARIES = {'libQnnHtp', 'libQnnHtpPrepare', 'libQnnHtpV79Skel', 'libQnnHtpV79Stub',
+             'libQnnSystem', 'libonnxruntime', 'libonnxruntime4j_jni', 'libonnxruntime_providers_qnn'}
+
+
+def check(apk, research):
+    expected = BASE | RESEARCH if research else BASE
+    required = {'lib/arm64-v8a/' + name + '.so' for name in LIBRARIES} if research else set()
+    with ZipFile(apk) as archive:
+        entries = archive.namelist()
+        if len(entries) != len(set(entries)):
+            raise ValueError('duplicate entries')
+        models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite', '.mp4', '.webm'))}
+        runtime = {s for s in entries if Path(s).name.startswith(('libQnn', 'libonnxruntime'))}
+        if models != expected.keys() or runtime != required:
+            raise ValueError(f'unexpected or missing entries {sorted((models ^ expected.keys()) | (runtime ^ required))}')
+        for path, expected_hash in expected.items():
+            digest = hashlib.sha256()
+            with archive.open(path) as stream:
+                for block in iter(lambda: stream.read(65536), b''):
+                    digest.update(block)
+            if digest.hexdigest() != expected_hash:
+                raise ValueError(f'invalid digest for {path}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('variant', choices=('standard', 'research'))
+    parser.add_argument('apk', type=Path)
+    args = parser.parse_args()
+    try:
+        check(args.apk, args.variant == 'research')
+    except ValueError as error:
+        parser.error(str(error))
+    print(f'PASS {args.variant} {args.apk}')
