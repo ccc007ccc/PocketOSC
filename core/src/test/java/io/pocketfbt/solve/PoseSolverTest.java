@@ -1,0 +1,160 @@
+package io.pocketfbt.solve;
+
+import io.pocketfbt.core.Joint;
+import io.pocketfbt.core.Landmark;
+import io.pocketfbt.core.Observation;
+import io.pocketfbt.core.TrackingFrame;
+import io.pocketfbt.core.Vec3;
+import java.util.EnumMap;
+import java.util.Map;
+import org.junit.Test;
+
+import static io.pocketfbt.core.Joint.*;
+import static org.junit.Assert.*;
+
+public class PoseSolverTest {
+    private static final double HEIGHT = 1.8;
+    private static final double FOOT = HEIGHT * 0.045;
+    private static final Vec3 FORWARD = new Vec3(0, 0, 1);
+    private static final long PERIOD = 40_000_000L;
+    private final PoseSolver solver = new PoseSolver(HEIGHT);
+    private final Map<Joint, Vec3> room = new EnumMap<>(Joint.class);
+    private Vec3 translation = Vec3.ZERO;
+
+    public PoseSolverTest() {
+        room.put(LEFT_SHOULDER, new Vec3(-0.23, 0.815 * HEIGHT, 0));
+        room.put(RIGHT_SHOULDER, new Vec3(0.23, 0.815 * HEIGHT, 0));
+        room.put(LEFT_HIP, new Vec3(-0.14, 0.54 * HEIGHT, 0));
+        room.put(RIGHT_HIP, new Vec3(0.14, 0.54 * HEIGHT, 0));
+        room.put(LEFT_KNEE, new Vec3(-0.15, 0.27 * HEIGHT, 0));
+        room.put(RIGHT_KNEE, new Vec3(0.15, 0.27 * HEIGHT, 0));
+        room.put(LEFT_ANKLE, new Vec3(-0.16, FOOT, 0));
+        room.put(RIGHT_ANKLE, new Vec3(0.16, FOOT, 0));
+        room.put(LEFT_HEEL, new Vec3(-0.16, 0, -0.06));
+        room.put(RIGHT_HEEL, new Vec3(0.16, 0, -0.06));
+        room.put(LEFT_TOE, new Vec3(-0.16, 0, 0.17));
+        room.put(RIGHT_TOE, new Vec3(0.16, 0, 0.17));
+    }
+
+    // A camera off the body centreline, with an independent image projection. Translation
+    // is intentionally absent from the model's hip-relative points, as with Pose Landmarker.
+    private Observation image(int frame) {
+        Map<Joint, Landmark> marks = new EnumMap<>(Joint.class);
+        Vec3 camera = new Vec3(0.13, 1.20, 3.2);
+        Vec3 pelvis = room.get(LEFT_HIP).add(room.get(RIGHT_HIP)).scale(0.5);
+        for (Map.Entry<Joint, Vec3> entry : room.entrySet()) {
+            Vec3 position = entry.getValue();
+            Vec3 p = camera.subtract(position.add(translation));
+            double u = 0.5 + 840 * p.x() / (1280 * p.z());
+            double v = 0.5 + 840 * p.y() / (960 * p.z());
+            marks.put(entry.getKey(), new Landmark(u, v, pelvis.subtract(position), 1));
+        }
+        return new Observation(frame * PERIOD, 1280, 960, 840, marks);
+    }
+
+    private TrackingFrame calibrate() {
+        for (int i = 0; i < 25; i++) assertNull(solver.update(image(i)));
+        assertFalse(solver.calibrated());
+        assertNull(solver.calibrationHead());
+        assertTrue(solver.progress() > 0);
+        TrackingFrame first = solver.update(image(25));
+        assertNotNull(first);
+        assertTrue(solver.calibrated());
+        assertEquals(1, solver.progress(), 0);
+        return first;
+    }
+
+    private static void near(Vec3 expected, Vec3 actual, double tolerance) {
+        assertEquals(expected.x(), actual.x(), tolerance);
+        assertEquals(expected.y(), actual.y(), tolerance);
+        assertEquals(expected.z(), actual.z(), tolerance);
+    }
+
+    @Test public void frontFacingStancePreservesSidesAndGroundWithoutNose() {
+        TrackingFrame first = calibrate();
+        assertEquals(25 * PERIOD, first.timestampNanos());
+        near(new Vec3(0, HEIGHT * 0.88, 0), solver.calibrationHead(), 1e-6);
+        near(new Vec3(0, HEIGHT * 0.54, 0), first.waist().position(), 1e-6);
+        near(room.get(LEFT_ANKLE), first.leftFoot().position(), 1e-6);
+        near(room.get(RIGHT_ANKLE), first.rightFoot().position(), 1e-6);
+        near(FORWARD, first.waist().rotation().rotate(FORWARD), 1e-6);
+        near(FORWARD, first.leftFoot().rotation().rotate(FORWARD), 1e-6);
+    }
+
+    @Test public void movementTowardsCameraComesFromPerspective() {
+        calibrate();
+        translation = new Vec3(0.25, 0, 0.5);
+        TrackingFrame pose = null;
+        for (int i = 26; i < 46; i++) pose = solver.update(image(i));
+        near(new Vec3(0.25, HEIGHT * 0.54, 0.5), pose.waist().position(), 0.01);
+        near(room.get(RIGHT_ANKLE).add(translation), pose.rightFoot().position(), 0.01);
+    }
+
+    @Test public void plantedFootResistsSmallJitterAndReleasesAtLift() {
+        calibrate();
+        for (int i = 26; i <= 30; i++) solver.update(image(i));
+        translation = new Vec3(0.02, 0, 0.02);
+        TrackingFrame planted = solver.update(image(31));
+        near(room.get(LEFT_ANKLE), planted.leftFoot().position(), 1e-6);
+        Vec3 lift = new Vec3(0, 0.25, 0);
+        for (Joint joint : new Joint[]{LEFT_ANKLE, LEFT_HEEL, LEFT_TOE}) {
+            room.put(joint, room.get(joint).add(lift));
+        }
+        TrackingFrame moving = solver.update(image(32));
+        assertTrue(moving.leftFoot().position().y() > FOOT + 0.18);
+        near(room.get(RIGHT_ANKLE), moving.rightFoot().position(), 1e-6);
+    }
+
+    @Test public void crouchingKeepsTheCalibratedScale() {
+        calibrate();
+        for (Joint j : new Joint[]{LEFT_SHOULDER, RIGHT_SHOULDER, LEFT_HIP, RIGHT_HIP}) {
+            room.put(j, room.get(j).subtract(new Vec3(0, 0.3, 0)));
+        }
+        room.put(LEFT_KNEE, new Vec3(-0.15, 0.35, 0.24));
+        room.put(RIGHT_KNEE, new Vec3(0.15, 0.35, 0.24));
+        TrackingFrame pose = solver.update(image(35));
+        near(new Vec3(0, HEIGHT * 0.54 - 0.3, 0), pose.waist().position(), 1e-6);
+        near(room.get(LEFT_ANKLE), pose.leftFoot().position(), 1e-6);
+        solver.reset();
+        for (int i = 0; i < 40; i++) assertNull(solver.update(image(i)));
+        assertFalse(solver.calibrated());
+    }
+
+    @Test public void declinesOldAndIncompleteFramesAndCanRestartWithANewClock() {
+        calibrate();
+        assertNull(solver.update(image(25)));
+        assertNull(solver.update(image(24)));
+        Vec3 ankle = room.remove(LEFT_ANKLE);
+        assertNull(solver.update(image(26)));
+        room.put(LEFT_ANKLE, ankle);
+        assertNotNull(solver.update(image(27)));
+        solver.reset();
+        assertNull(solver.calibrationHead());
+        assertEquals(0, solver.progress(), 0);
+        calibrate();
+    }
+
+    @Test public void temporaryLossOfFootHeadingUsesRecentDirectionThenPelvis() {
+        calibrate();
+        room.put(LEFT_TOE, room.get(LEFT_HEEL).add(new Vec3(0.22, 0, 0)));
+        TrackingFrame pivot = solver.update(image(35));
+        near(new Vec3(1, 0, 0), pivot.leftFoot().rotation().rotate(FORWARD), 1e-6);
+        room.remove(LEFT_TOE);
+        TrackingFrame hidden = solver.update(image(36));
+        near(new Vec3(1, 0, 0), hidden.leftFoot().rotation().rotate(FORWARD), 1e-6);
+        TrackingFrame expired = solver.update(image(45));
+        near(FORWARD, expired.leftFoot().rotation().rotate(FORWARD), 1e-6);
+    }
+
+    @Test public void ignoresSwapsAndLowConfidence() {
+        calibrate();
+        Vec3 original = room.put(LEFT_ANKLE, room.get(RIGHT_ANKLE));
+        room.put(RIGHT_ANKLE, original);
+        assertNull(solver.update(image(26)));
+        Observation sample = image(35);
+        Map<Joint, Landmark> marks = new EnumMap<>(sample.joints());
+        Landmark a = marks.get(RIGHT_ANKLE);
+        marks.put(RIGHT_ANKLE, new Landmark(a.u(), a.v(), a.point(), 0.01));
+        assertNull(solver.update(new Observation(sample.timestampNanos(), 1280, 960, 840, marks)));
+    }
+}
