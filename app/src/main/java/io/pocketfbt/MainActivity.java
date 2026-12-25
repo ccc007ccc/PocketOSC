@@ -327,6 +327,8 @@ public final class MainActivity extends ComponentActivity implements CameraContr
 
     List<String> lensLabels() { return lenses; }
 
+    void measureFrames(FrameAnalyzer.TimingListener listener) { analyzer.timings = listener; }
+
     void selectLens(int index) {
         if (camera == null) return;
         if (index == lenses.size()) camera.resetSelection();

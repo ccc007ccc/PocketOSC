@@ -21,6 +21,13 @@ import io.pocketfbt.pose.PoseModels;
 /** Lives on CameraController's serial analysis thread. No live camera buffers leave this class. */
 @OptIn(markerClass = TransformExperimental.class)
 final class FrameAnalyzer implements AutoCloseable {
+    /** Opt-in benchmark sink. Never receives images or coordinates. */
+    interface TimingListener {
+        void sample(PoseModels model, long end, long delivery, long prepare, long total,
+                    boolean observed, long[] stages);
+    }
+    volatile TimingListener timings;
+
     record Source(long generation, PoseModels model) {}
     record Frame(Source source, TrackingSession session, Observation pose, OutputTransform transform,
                  TrackingSession.Result result, boolean approximate, int fps, int validFps,
@@ -67,6 +74,7 @@ final class FrameAnalyzer implements AutoCloseable {
             boolean approximate = !(focal > 0 && Double.isFinite(focal));
             if (approximate) focal = 1.05 * Math.hypot(image.getWidth(), image.getHeight());
             Bitmap upright = rotate(image.toBitmap(), info.getRotationDegrees());
+            long prepared = SystemClock.elapsedRealtimeNanos();
             Observation pose;
             try {
                 pose = estimator.estimate(upright, info.getTimestamp(), focal);
@@ -77,6 +85,9 @@ final class FrameAnalyzer implements AutoCloseable {
             boolean expired = System.nanoTime() - deadline >= 0;
             if (!expired && result != null && result.trackers() != null) valid++;
             long end = SystemClock.elapsedRealtimeNanos();
+            var listener = timings;
+            if (listener != null) listener.sample(source.model(), end, delivery, prepared - start, end - start,
+                    !pose.joints().isEmpty(), estimator instanceof PoseEstimator.Profiled m ? m.timingNanos() : null);
             count++;
             if (end - windowStart >= 1_000_000_000L) {
                 fps = (int) Math.round(count * 1e9 / (end - windowStart));

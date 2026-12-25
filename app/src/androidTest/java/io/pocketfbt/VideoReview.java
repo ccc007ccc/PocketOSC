@@ -1,0 +1,107 @@
+package io.pocketfbt;
+
+import android.content.Context;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
+import android.graphics.Bitmap;
+import android.os.Bundle;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedWriter;
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileWriter;
+
+import io.pocketfbt.core.Joint;
+import io.pocketfbt.pose.PoseModels;
+
+/** Explicit offline evaluation only. The source is a framed stream of upright JPEGs and capture times. */
+final class VideoReview {
+    static void run(Context context, Bundle result, PoseModels model) throws Exception {
+        File base = context.getFilesDir();
+        int count = 0, detected = 0, feet = 0, headless = 0, hips = 0, valid = 0;
+        int knees = 0, chest = 0, both = 0;
+        var view = new Skeleton();
+        var joints = Joint.values();
+        try (var in = new DataInputStream(new BufferedInputStream(new FileInputStream(new File(base, "review.bin"))));
+             var out = new BufferedWriter(new FileWriter(new File(base, "review.tsv")));
+             var estimator = model.open(context);
+             var session = new TrackingSession(new TrackingSession.Settings(170, "", 9000, 6),
+                     error -> { throw new AssertionError(error); })) {
+            for (Joint joint : joints) out.write("\t" + joint.name());
+            out.newLine();
+            byte[] buffer = new byte[1024 * 1024];
+            while (true) {
+                long time = in.readLong();
+                if (time < 0) break;
+                int size = in.readInt();
+                DeviceChecks.require(size > 0 && size < 12*1024*1024, "Invalid frame size");
+                if (size > buffer.length) buffer = new byte[size];
+                in.readFully(buffer, 0, size);
+                Bitmap frame = BitmapFactory.decodeByteArray(buffer, 0, size);
+                DeviceChecks.require(frame != null, "Could not decode frame " + count);
+                var pose = estimator.estimate(frame, time + 1_000_000_000L,
+                        1.05 * Math.hypot(frame.getWidth(), frame.getHeight()));
+                if (!frame.isRecycled()) frame.recycle();
+                view.update(pose);
+                var output = session.process(pose).trackers();
+                if (output != null) {
+                    valid++;
+                    if (output.leftKnee() != null && output.rightKnee() != null) knees++;
+                    if (output.chest() != null) chest++;
+                    if ((output.mask() & 31) == 31) both++;
+                }
+                if (!pose.joints().isEmpty()) detected++;
+                if (view.visible(Joint.LEFT_HIP) && view.visible(Joint.RIGHT_HIP)) {
+                    hips++;
+                    if (view.visible(Joint.LEFT_ANKLE) && view.visible(Joint.RIGHT_ANKLE)) {
+                        feet++;
+                        if (!view.visible(Joint.NOSE)) headless++;
+                    }
+                }
+                out.write(Long.toString(time));
+                for (Joint joint : joints) {
+                    out.write('\t');
+                    if (view.visible(joint)) out.write(view.x(joint) + "," + view.y(joint));
+                }
+                out.newLine();
+                if (++count % 180 == 0) out.flush();
+            }
+        }
+        result.putString("video", model + " frames=" + count + " detected=" + detected + " hips=" + hips
+                + " hipsAndAnkles=" + feet + " noNoseWithAnkles=" + headless + " simulatedTracking=" + valid
+                + " knees=" + knees + " chest=" + chest + " five=" + both);
+    }
+
+    static void headless(Context context, Bundle result) throws Exception {
+        try (var input = new FileInputStream(new File(context.getFilesDir(), "pose_squats.mp4"));
+             var video = new MediaMetadataRetriever()) {
+            video.setDataSource(input.getFD());
+            for (var model : PoseModels.available()) {
+                try (var estimator = model.open(context)) {
+                    for (int mode = 0; mode < 2; mode++) {
+                        try (var session = new TrackingSession(new TrackingSession.Settings(170, "", 9000),
+                                error -> { throw new AssertionError(error); })) {
+                            int ready = 0, body = 0;
+                            for (int i = 0; i < 30; i++) {
+                                Bitmap src = video.getFrameAtIndex(21);
+                                Bitmap pic = mode == 1 && i < 15 ? src : Bitmap.createBitmap(src, 0, 307, 720, 973);
+                                var pose = estimator.estimate(pic, ((mode * 50L) + i + 1)*100_000_000L, 1200);
+                                if (!pic.isRecycled()) pic.recycle();
+                                if (!src.isRecycled()) src.recycle();
+                                var frame = session.process(pose).trackers();
+                                if (i >= 15 && frame != null) {
+                                    ready++;
+                                    if (frame.leftFoot() != null && frame.rightFoot() != null) body++;
+                                }
+                            }
+                            result.putString("nohead_" + model + (mode == 0 ? "_cold" : "_after"),
+                                    "waist=" + ready + "/15 feet=" + body + "/15");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
