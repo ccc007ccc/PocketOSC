@@ -62,6 +62,10 @@ public final class MediaPipePose implements PoseEstimator {
             case NOSE -> 0;
             case LEFT_SHOULDER -> 11;
             case RIGHT_SHOULDER -> 12;
+            case LEFT_ELBOW -> 13;
+            case RIGHT_ELBOW -> 14;
+            case LEFT_WRIST -> 15;
+            case RIGHT_WRIST -> 16;
             case LEFT_HIP -> 23;
             case RIGHT_HIP -> 24;
             case LEFT_KNEE -> 25;

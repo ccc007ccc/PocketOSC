@@ -69,10 +69,10 @@ final class ReplayChecks {
         try (var estimator = model.open(context);
              var socket = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));
              var session = new TrackingSession(new TrackingSession.Settings(170, "127.0.0.1",
-                     socket.getLocalPort()), failure::set)) {
+                     socket.getLocalPort(), 6), failure::set)) {
             socket.setSoTimeout(1500);
             long[] durations = new long[65], loopback = new long[65];
-            int valid = 0, observed = 0, frames = 0;
+            int valid = 0, observed = 0, frames = 0, knees = 0, chest = 0;
             double lowest = 3, highest = 0;
             // Repeat one standing frame before replay. The first motion begins too soon to calibrate.
             for (int i = -12; i < 65; i++) {
@@ -86,9 +86,15 @@ final class ReplayChecks {
                 var result = session.process(pose);
                 if (result.trackers() == null) continue;
                 if (frames++ == 0) readPair(socket, "head");
-                for (int n = 1; n <= 3; n++) readPair(socket, Integer.toString(n));
+                require(result.trackers().leftFoot() != null && result.trackers().rightFoot() != null,
+                        model + " lost feet on full-body clip at " + i);
+                for (int n = 1; n <= 6; n++) {
+                    if (result.trackers().tracker(n) != null) readPair(socket, Integer.toString(n));
+                }
                 if (i >= 0) {
                     loopback[valid++] = SystemClock.elapsedRealtimeNanos() - t;
+                    if (result.trackers().leftKnee() != null && result.trackers().rightKnee() != null) knees++;
+                    if (result.trackers().chest() != null) chest++;
                     double y = result.trackers().waist().position().y();
                     highest = Math.max(highest, y);
                     lowest = Math.min(lowest, y);
@@ -100,7 +106,8 @@ final class ReplayChecks {
                     "P50=%.1f P95=%.1fms", loopback[(valid-1)/2]/1e6, loopback[(int) Math.ceil(valid*0.95)-1]/1e6));
             String summary = String.format(Locale.ROOT, "observed=%d valid=%d/65 waist=%.2f..%.2fm model P50=%.1f P95=%.1fms",
                     observed, valid, lowest, highest, durations[32]/1e6, durations[61]/1e6);
-            out.putString("replay_" + model, summary);
+            out.putString("replay_" + model, summary + " knees=" + knees + " chest=" + chest);
+            require(knees >= 50 && chest >= 50, model + " missing new trackers");
             require(failure.get() == null, failure.get());
             require(valid >= 60 && highest - lowest > 0.15, model + " squat motion missing, " + summary);
             Bitmap blank = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888);
@@ -113,6 +120,42 @@ final class ReplayChecks {
                 socket.receive(new DatagramPacket(new byte[128], 128));
                 throw new AssertionError("Extra OSC packet");
             } catch (SocketTimeoutException expected) { /* silence */ }
+        }
+    }
+
+    static void partial(Context context, Bundle out) throws Exception {
+        try (var stream = new FileInputStream(new File(context.getFilesDir(), "pose_squats.mp4"));
+             var video = new MediaMetadataRetriever()) {
+            video.setDataSource(stream.getFD());
+            for (var model : PoseModels.available()) {
+                try (var estimator = model.open(context);
+                     var socket = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));
+                     var session = new TrackingSession(new TrackingSession.Settings(170, "127.0.0.1",
+                             socket.getLocalPort()), error -> { throw new AssertionError(error); })) {
+                    socket.setSoTimeout(1200);
+                    int partial = 0, full = 0, frames = 0;
+                    for (int i = 0; i < 40; i++) {
+                        Bitmap source = video.getFrameAtIndex(21);
+                        Bitmap image = i < 30 ? Bitmap.createBitmap(source, 0, 0, 720, 800) : source;
+                        var pose = estimator.estimate(image, (i+1L)*100_000_000, 1200);
+                        if (!image.isRecycled()) image.recycle();
+                        if (!source.isRecycled()) source.recycle();
+                        var result = session.process(pose);
+                        var f = result.trackers();
+                        if (f == null) continue;
+                        if (frames++ == 0) readPair(socket, "head");
+                        readPair(socket, "1");
+                        if (f.leftFoot() != null) readPair(socket, "2");
+                        if (f.rightFoot() != null) readPair(socket, "3");
+                        if (f.leftKnee() != null) readPair(socket, "4");
+                        if (f.rightKnee() != null) readPair(socket, "5");
+                        if (i < 30 && result.estimatedFloor() && f.leftFoot() == null && f.rightFoot() == null) partial++;
+                        if (i >= 30 && f.leftFoot() != null && f.rightFoot() != null) full++;
+                    }
+                    out.putString("partial_" + model, "waist=" + partial + "/20 recovered=" + full + "/10");
+                    require(partial >= 16 && full >= 6, model + " cropped calibration or recovery failed");
+                }
+            }
         }
     }
 

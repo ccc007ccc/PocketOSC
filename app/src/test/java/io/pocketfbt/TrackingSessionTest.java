@@ -70,7 +70,7 @@ public class TrackingSessionTest {
             socket.setSoTimeout(2000);
             for (int i = 20; i <= 21; i++) {
                 assertNotNull(session.process(stance(i)).trackers());
-                for (int id = i == 20 ? 0 : 1; id <= 3; id++) {
+                for (int id = i == 20 ? 0 : 1; id <= 5; id++) {
                     for (String type : new String[]{"position", "rotation"}) {
                         packet.setLength(128);
                         socket.receive(packet);

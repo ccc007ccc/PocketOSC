@@ -16,6 +16,9 @@ final class StandingCalibration {
     private int count;
     private double progress;
     private Vec3 ankles = Vec3.ZERO;
+    private Vec3 hips = Vec3.ZERO;
+    private int fullSamples;
+    private boolean estimatedFloor;
     private Vec3 shoulders = Vec3.ZERO;
     private Vec3 lateral = Vec3.ZERO;
 
@@ -35,47 +38,66 @@ final class StandingCalibration {
         return progress;
     }
 
+    boolean estimatedFloor() { return estimatedFloor; }
+
     void reset() {
         count = 0;
         progress = 0;
-        ankles = shoulders = lateral = Vec3.ZERO;
+        ankles = shoulders = hips = lateral = Vec3.ZERO;
+        fullSamples = 0;
+        estimatedFloor = false;
         head = null;
     }
 
     void observe(CameraPose pose, long time) {
-        if (pose.point(LEFT_SHOULDER) == null || pose.point(RIGHT_SHOULDER) == null
-                || pose.point(LEFT_HEEL) == null || pose.point(RIGHT_HEEL) == null
-                || pose.point(LEFT_TOE) == null || pose.point(RIGHT_TOE) == null
-                || !straight(pose, LEFT_HIP, LEFT_KNEE, LEFT_ANKLE)
-                || !straight(pose, RIGHT_HIP, RIGHT_KNEE, RIGHT_ANKLE)) {
+        boolean left = pose.point(LEFT_ANKLE) != null;
+        boolean rightLeg = pose.point(RIGHT_ANKLE) != null;
+        boolean torso = pose.point(LEFT_SHOULDER) != null && pose.point(RIGHT_SHOULDER) != null;
+        if ((!torso && !(left && rightLeg))
+                || (left && !straight(pose, LEFT_HIP, LEFT_KNEE, LEFT_ANKLE))
+                || (rightLeg && !straight(pose, RIGHT_HIP, RIGHT_KNEE, RIGHT_ANKLE))) {
             reset();
             return;
         }
 
-        Vec3 a = pose.midpoint(LEFT_ANKLE, RIGHT_ANKLE);
-        Vec3 s = pose.midpoint(LEFT_SHOULDER, RIGHT_SHOULDER);
-        Vec3 span = s.subtract(a);
-        Vec3 across = pose.point(RIGHT_HIP).subtract(pose.point(LEFT_HIP))
-                .add(pose.point(RIGHT_SHOULDER).subtract(pose.point(LEFT_SHOULDER)));
-        Vec3 stance = pose.point(RIGHT_ANKLE).subtract(pose.point(LEFT_ANKLE));
+        Vec3 a = left && rightLeg ? pose.midpoint(LEFT_ANKLE, RIGHT_ANKLE) : null;
+        Vec3 h = pose.midpoint(LEFT_HIP, RIGHT_HIP);
+        // When a small room clips the shoulders, estimate the standing reference from the legs.
+        Vec3 s = torso ? pose.midpoint(LEFT_SHOULDER, RIGHT_SHOULDER)
+                : a.add(h.subtract(a).scale(0.77 / 0.495));
+        Vec3 span = s.subtract(a == null ? h : a);
+        Vec3 hipLine = pose.point(RIGHT_HIP).subtract(pose.point(LEFT_HIP));
+        Vec3 across = torso ? hipLine.add(pose.point(RIGHT_SHOULDER).subtract(pose.point(LEFT_SHOULDER)))
+                : hipLine.scale(2);
+        Vec3 stance = a == null ? null : pose.point(RIGHT_ANKLE).subtract(pose.point(LEFT_ANKLE));
         // Camera x points to the viewer's right, opposite a facing player's right.
-        if (span.length() < 0.5 || span.y() > -0.75 * span.length()
+        if (span.length() < (a == null ? 0.2 : 0.5) || span.y() > -0.75 * span.length()
                 || across.x() > -0.25 || across.x() > -0.75 * across.length()
-                || stance.x() > -0.04 || Math.abs(stance.dot(span.normalized())) > 0.10) {
+                || (stance != null && (stance.x() > -0.04 || Math.abs(stance.dot(span.normalized())) > 0.10))) {
             reset();
             return;
         }
-        if (count > 0 && (a.subtract(ankles).length() > 0.18 || s.subtract(shoulders).length() > 0.18)) {
+        if (count > 0 && (h.subtract(hips).length() > 0.18 || s.subtract(shoulders).length() > 0.18
+                || (a != null && fullSamples > 0 && a.subtract(ankles).length() > 0.18))) {
             reset();
         }
         if (count == 0) start = time;
         count++;
-        ankles = accumulate(ankles, a);
+        if (a != null) ankles = ankles.add(a.subtract(ankles).scale(1.0 / ++fullSamples));
+        hips = accumulate(hips, h);
         shoulders = accumulate(shoulders, s);
         lateral = accumulate(lateral, across);
         progress = Math.min(1, Math.min((time - start) / (double) DURATION_NS, count / (double) MIN_SAMPLES));
         if (progress < 1) return;
 
+        // A fluctuating ankle at the edge must not restart the timer. Use one reference
+        // for the whole session. The inferred floor never creates a foot tracker.
+        estimatedFloor = fullSamples * 2 < count;
+        if (estimatedFloor) {
+            Vec3 trunk = shoulders.subtract(hips);
+            if (trunk.length() < 0.2 || trunk.y() > -0.75 * trunk.length()) { reset(); return; }
+            ankles = shoulders.subtract(trunk.scale(0.77 / 0.275));
+        }
         Vec3 vertical = shoulders.subtract(ankles);
         up = vertical.normalized();
         forward = up.cross(lateral).normalized();

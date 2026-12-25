@@ -113,7 +113,7 @@ public class PoseSolverTest {
         near(new Vec3(0, 1, 0), result.waist().rotation().rotate(new Vec3(0, 1, 0)), 1e-6);
     }
 
-    @Test public void degenerateOrClippedProjectionCannotProduceAnOutput() {
+    @Test public void degenerateProjectionStopsOutputAndClippingDropsOnlyTheAffectedFoot() {
         calibrate();
         Observation sample = image(26);
         Map<Joint, Landmark> marks = new EnumMap<>(Joint.class);
@@ -124,7 +124,9 @@ public class PoseSolverTest {
         assertNull(solver.update(new Observation(27 * PERIOD, 1280, 960, Double.NaN, sample.joints())));
         marks.putAll(sample.joints());
         marks.put(LEFT_ANKLE, new Landmark(0.4, 1.12, sample.get(LEFT_ANKLE).point(), 1));
-        assertNull(solver.update(new Observation(28 * PERIOD, 1280, 960, 840, marks)));
+        var clipped = solver.update(new Observation(28 * PERIOD, 1280, 960, 840, marks));
+        assertNull(clipped.leftFoot());
+        assertNotNull(clipped.rightFoot());
         assertNotNull(solver.update(image(29)));
     }
 
@@ -158,14 +160,14 @@ public class PoseSolverTest {
         assertFalse(solver.calibrated());
     }
 
-    @Test public void declinesOldAndIncompleteFramesAndCanRestartWithANewClock() {
+    @Test public void declinesOldFramesAndCanRestartWithANewClock() {
         calibrate();
         assertNull(solver.update(image(25)));
         assertNull(solver.update(image(24)));
         Vec3 ankle = room.remove(LEFT_ANKLE);
-        assertNull(solver.update(image(26)));
+        assertNull(solver.update(image(26)).leftFoot());
         room.put(LEFT_ANKLE, ankle);
-        assertNotNull(solver.update(image(27)));
+        assertNotNull(solver.update(image(27)).leftFoot());
         solver.reset();
         assertNull(solver.calibrationHead());
         assertEquals(0, solver.progress(), 0);
@@ -193,6 +195,87 @@ public class PoseSolverTest {
         Map<Joint, Landmark> marks = new EnumMap<>(sample.joints());
         Landmark a = marks.get(RIGHT_ANKLE);
         marks.put(RIGHT_ANKLE, new Landmark(a.u(), a.v(), a.point(), 0.01));
-        assertNull(solver.update(new Observation(sample.timestampNanos(), 1280, 960, 840, marks)));
+        var filtered = solver.update(new Observation(sample.timestampNanos(), 1280, 960, 840, marks));
+        assertNull(filtered.rightFoot());
+        assertNotNull(filtered.leftFoot());
+    }
+
+    @Test public void shouldersAndHipsSufficeFromFirstFrameAndRecoverWithoutChangingScale() {
+        var original = new EnumMap<>(room);
+        room.keySet().retainAll(java.util.Set.of(LEFT_HIP, RIGHT_HIP, LEFT_SHOULDER, RIGHT_SHOULDER));
+        var first = calibrate();
+        assertTrue(solver.estimatedFloor());
+        near(new Vec3(0, 0.54 * HEIGHT, 0), first.waist().position(), 1e-6);
+        assertNull(first.leftFoot());
+        assertNull(first.rightFoot());
+        for (int i = 26; i < 120; i++) {
+            translation = new Vec3(0.25, 0, 0.15);
+            var partial = solver.update(image(i));
+            assertNull(partial.leftFoot());
+            assertNull(partial.rightFoot());
+        }
+        room.putAll(original);
+        var full = solver.update(image(120));
+        near(new Vec3(0.25, HEIGHT * 0.54, 0.15), full.waist().position(), 0.001);
+        near(room.get(LEFT_ANKLE).add(translation), full.leftFoot().position(), 0.001);
+        var missing = new EnumMap<>(image(121).joints());
+        missing.remove(RIGHT_HIP);
+        assertNull(solver.update(new Observation(121*PERIOD,1280,960,840,missing)));
+    }
+
+    @Test public void kneesAreIndependentOfAnklesAndNoStaleChestSurvivesOcclusion() {
+        var six = new PoseSolver(HEIGHT, 6);
+        var three = new PoseSolver(HEIGHT, 3);
+        for (int i = 0; i < 25; i++) { six.update(image(i)); three.update(image(i)); }
+        var full = six.update(image(25));
+        assertEquals(63, full.mask());
+        assertEquals(7, three.update(image(25)).mask());
+        near(room.get(LEFT_KNEE), full.leftKnee().position(), 1e-6);
+        near(room.get(RIGHT_KNEE), full.rightKnee().position(), 1e-6);
+        near(new Vec3(0, HEIGHT * (0.54 + 0.275 * 0.76), 0), full.chest().position(), 1e-6);
+        near(FORWARD, full.chest().rotation().rotate(FORWARD), 1e-6);
+        room.remove(LEFT_ANKLE);
+        room.remove(RIGHT_KNEE);
+        var partial = six.update(image(26));
+        assertEquals(1 | 4 | 8 | 32, partial.mask());
+        assertNull(partial.rightKnee());
+        assertNotNull(partial.leftKnee());
+        room.put(LEFT_ANKLE, new Vec3(-0.16, FOOT, 0));
+        room.remove(LEFT_SHOULDER);
+        var hidden = six.update(image(27));
+        assertNull(hidden.chest());
+        assertEquals(15, hidden.mask());
+        assertThrows(IllegalArgumentException.class, () -> new PoseSolver(HEIGHT, 4));
+    }
+
+    @Test public void legsAloneCanCalibrateFromTheFirstFrame() {
+        room.remove(LEFT_SHOULDER);
+        room.remove(RIGHT_SHOULDER);
+        var output = calibrate();
+        assertFalse(solver.estimatedFloor());
+        assertEquals(31, output.mask());
+        near(new Vec3(0, 0.54 * HEIGHT, 0), output.waist().position(), 1e-6);
+        near(room.get(LEFT_ANKLE), output.leftFoot().position(), 1e-6);
+        near(room.get(RIGHT_ANKLE), output.rightFoot().position(), 1e-6);
+    }
+
+    @Test public void smoothingSuppressesRestNoiseButAllowsFastStepsAndPivots() {
+        calibrate();
+        double total = 0;
+        TrackingFrame last = null;
+        for (int i = 26; i <= 75; i++) {
+            translation = new Vec3(0, 0, i % 2 == 0 ? 0.009 : -0.009);
+            var pose = solver.update(image(i));
+            if (last != null) total += last.waist().position().subtract(pose.waist().position()).length();
+            last = pose;
+        }
+        assertTrue(total / 49 < 0.003);
+        translation = new Vec3(0.16, 0, 0);
+        room.put(LEFT_TOE, room.get(LEFT_HEEL).add(new Vec3(0.22, 0, 0)));
+        var step = solver.update(image(76));
+        assertTrue(step.waist().position().x() > 0.14);
+        assertTrue(step.leftFoot().rotation().rotate(FORWARD).x() > 0.96);
+        solver.setSmoothing(PoseSolver.Smoothing.RESPONSIVE);
+        assertNotNull(solver.update(image(77)));
     }
 }

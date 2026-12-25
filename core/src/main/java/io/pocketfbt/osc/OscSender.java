@@ -14,9 +14,7 @@ import java.net.UnknownHostException;
 /** Single-threaded VRChat output. Supply Unity-space poses in metres on a background thread. */
 public final class OscSender implements Closeable {
     private final DatagramSocket socket;
-    private final TrackerPackets waist;
-    private final TrackerPackets leftFoot;
-    private final TrackerPackets rightFoot;
+    private final TrackerPackets[] slots = new TrackerPackets[TrackingFrame.MAX_POINTS];
     private final TrackerPackets head;
 
     public OscSender(String ipv4, int port) throws IOException {
@@ -26,9 +24,9 @@ public final class OscSender implements Closeable {
     OscSender(InetSocketAddress endpoint) throws SocketException {
         InetAddress address = endpoint.getAddress();
         int port = endpoint.getPort();
-        waist = new TrackerPackets("1", address, port);
-        leftFoot = new TrackerPackets("2", address, port);
-        rightFoot = new TrackerPackets("3", address, port);
+        for (int i = 0; i < slots.length; i++) {
+            slots[i] = new TrackerPackets(Integer.toString(i + 1), address, port);
+        }
         head = new TrackerPackets("head", address, port);
         socket = new DatagramSocket();
         try {
@@ -40,13 +38,14 @@ public final class OscSender implements Closeable {
     }
 
     public void send(TrackingFrame frame) throws IOException {
-        // Encode all six messages first so invalid poses never send a partial update.
-        waist.set(frame.waist());
-        leftFoot.set(frame.leftFoot());
-        rightFoot.set(frame.rightFoot());
-        waist.send(socket);
-        leftFoot.send(socket);
-        rightFoot.send(socket);
+        // Validate the whole frame before sending even the first packet.
+        for (int i = 0; i < slots.length; i++) {
+            var tracker = frame.tracker(i + 1);
+            if (tracker != null) slots[i].set(tracker);
+        }
+        for (int i = 0; i < slots.length; i++) {
+            if (frame.tracker(i + 1) != null) slots[i].send(socket);
+        }
     }
 
     /** Call once at calibration with the head bone root. Repeated pulses trigger streaming alignment. */

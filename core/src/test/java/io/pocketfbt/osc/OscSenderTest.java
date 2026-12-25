@@ -55,6 +55,33 @@ public class OscSenderTest {
         expectNoPacket();
     }
 
+    @Test public void missingFeetNeverRepeatStalePacketsOrRenumberTheOtherSide() throws IOException {
+        Tracker t = new Tracker(new Vec3(0, 1, 0), Quat.IDENTITY);
+        for (int mask = 0; mask < 4; mask++) {
+            sender.send(new TrackingFrame(mask, t, (mask & 1) != 0 ? t : null, (mask & 2) != 0 ? t : null));
+            for (int id = 1; id <= 3; id++) {
+                if (id == 1 || (mask & (id - 1)) != 0) {
+                    expect(id + "/position", 0, 1, 0);
+                    expect(id + "/rotation", 0, 0, 0);
+                }
+            }
+            expectNoPacket();
+        }
+    }
+
+    @Test public void isolatedKneeAndChestKeepTheirIdsAndValidateBeforeAnyPacket() throws IOException {
+        Tracker t = new Tracker(new Vec3(0, 1, 0), Quat.IDENTITY);
+        Tracker bad = new Tracker(new Vec3(Double.NaN, 0, 0), Quat.IDENTITY);
+        assertThrows(IllegalArgumentException.class, () -> sender.send(new TrackingFrame(1, t, t, t, t, t, bad)));
+        expectNoPacket();
+        sender.send(new TrackingFrame(2, t, null, t, null, t, t));
+        for (int id : new int[]{1, 3, 5, 6}) {
+            expect(id + "/position", 0, 1, 0);
+            expect(id + "/rotation", 0, 0, 0);
+        }
+        expectNoPacket();
+    }
+
     @Test public void preservesOrientationAtBothPitchPolesAndNearby() throws IOException {
         Vec3 origin = new Vec3(0, 0, 0);
         sender.send(new TrackingFrame(2,

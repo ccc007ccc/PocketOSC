@@ -185,6 +185,10 @@ public final class HmrSupport implements PoseEstimator {
             case NOSE -> 0;
             case LEFT_SHOULDER -> 5;
             case RIGHT_SHOULDER -> 6;
+            case LEFT_ELBOW -> 7;
+            case RIGHT_ELBOW -> 8;
+            case LEFT_WRIST -> 62;
+            case RIGHT_WRIST -> 41;
             case LEFT_HIP -> 9;
             case RIGHT_HIP -> 10;
             case LEFT_KNEE -> 11;

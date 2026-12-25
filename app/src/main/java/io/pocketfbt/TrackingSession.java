@@ -10,8 +10,10 @@ import io.pocketfbt.solve.PoseSolver;
 
 /** One explicit calibration attempt. Only the analyzer updates the solver. */
 final class TrackingSession implements AutoCloseable {
-    record Settings(int heightCm, String address, int port) {
+    record Settings(int heightCm, String address, int port, int points) {
+        Settings(int heightCm, String address, int port) { this(heightCm, address, port, 5); }
         Settings {
+            if (points != 3 && points != 5 && points != 6) throw new IllegalArgumentException("请选择 3、5 或 6 点");
             if (heightCm < 50 || heightCm > 300) throw new IllegalArgumentException("身高应在 50 到 300 厘米之间");
             if (port < 1 || port > 65535) throw new IllegalArgumentException("端口应在 1 到 65535 之间");
             address = address.trim();
@@ -26,7 +28,7 @@ final class TrackingSession implements AutoCloseable {
         boolean local() { return address.isEmpty(); }
     }
 
-    record Result(boolean calibrated, double progress, TrackingFrame trackers) {}
+    record Result(boolean calibrated, double progress, TrackingFrame trackers, boolean estimatedFloor) {}
     final Settings settings;
     private final PoseSolver solver;
     private final TrackerOutput output;
@@ -34,9 +36,11 @@ final class TrackingSession implements AutoCloseable {
 
     TrackingSession(Settings settings, Consumer<String> onError) {
         this.settings = settings;
-        solver = new PoseSolver(settings.heightCm() / 100.0);
+        solver = new PoseSolver(settings.heightCm() / 100.0, settings.points());
         output = settings.local() ? null : new TrackerOutput(settings.address(), settings.port(), onError);
     }
+
+    void setSmoothing(PoseSolver.Smoothing value) { solver.setSmoothing(value); }
 
     Result process(Observation input) {
         return process(input, 0);
@@ -46,12 +50,12 @@ final class TrackingSession implements AutoCloseable {
         if (closed) return null;
         if (deadline != 0 && System.nanoTime() - deadline >= 0) {
             if (!solver.calibrated()) solver.reset();
-            return new Result(solver.calibrated(), solver.progress(), null);
+            return new Result(solver.calibrated(), solver.progress(), null, solver.estimatedFloor());
         }
         TrackingFrame frame = solver.update(input);
         if (closed) return null;
         if (frame != null && output != null) output.submit(frame, solver.calibrationHead(), deadline);
-        return new Result(solver.calibrated(), solver.progress(), frame);
+        return new Result(solver.calibrated(), solver.progress(), frame, solver.estimatedFloor());
     }
 
     @Override public void close() {

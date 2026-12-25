@@ -31,11 +31,11 @@ final class CameraPose {
         double weight = 0, sumA = 0, sumB = 0, sumX = 0, sumY = 0;
         double sumRays = 0, sumProducts = 0, sumSquares = 0;
         for (Joint joint : JOINTS) {
-            if (joint == NOSE) continue; // A headset can obscure it even in the calibration pose.
+            // Arms and nose are preview-only. A headset or controller may obscure them.
+            if (joint == NOSE || joint == LEFT_ELBOW || joint == RIGHT_ELBOW
+                    || joint == LEFT_WRIST || joint == RIGHT_WRIST) continue;
             Landmark mark = input.get(joint);
-            if (mark == null || !Double.isFinite(mark.confidence()) || mark.confidence() < 0.35
-                    || !(mark.u() >= 0 && mark.u() <= 1 && mark.v() >= 0 && mark.v() <= 1)
-                    || mark.point() == null || !mark.point().finite()) continue;
+            if (mark == null || !mark.visible()) continue;
             Vec3 p = mark.point();
             pose.points[joint.ordinal()] = p;
             double w = Math.min(1, mark.confidence());
@@ -56,8 +56,11 @@ final class CameraPose {
             sumProducts += w * (a * x + b * y);
             sumSquares += w * (x * x + y * y);
         }
-        if (pose.point(LEFT_HIP) == null || pose.point(RIGHT_HIP) == null
-                || pose.point(LEFT_ANKLE) == null || pose.point(RIGHT_ANKLE) == null) return null;
+        if (pose.point(LEFT_HIP) == null || pose.point(RIGHT_HIP) == null) return null;
+        // A hip line alone is too short to infer depth reliably.
+        if ((pose.point(LEFT_SHOULDER) == null || pose.point(RIGHT_SHOULDER) == null)
+                && (pose.point(LEFT_KNEE) == null || pose.point(RIGHT_KNEE) == null)
+                && (pose.point(LEFT_ANKLE) == null || pose.point(RIGHT_ANKLE) == null)) return null;
 
         double variance = sumRays - (sumA * sumA + sumB * sumB) / weight;
         if (variance < weight * 1e-4) return null;

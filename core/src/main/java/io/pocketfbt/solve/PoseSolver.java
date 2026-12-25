@@ -19,10 +19,37 @@ public final class PoseSolver {
     private final TrackerFilter waist = new TrackerFilter();
     private final TrackerFilter left = new TrackerFilter();
     private final TrackerFilter right = new TrackerFilter();
+    private final TrackerFilter leftKnee = new TrackerFilter();
+    private final TrackerFilter rightKnee = new TrackerFilter();
+    private final TrackerFilter chest = new TrackerFilter();
+    private final int points;
+    private final double height;
+
+    public enum Smoothing {
+        STABLE(0.75, 0.9), BALANCED(1.5, 2.0), RESPONSIVE(3.5, 5.0);
+        final double positionHz, rotationHz;
+        Smoothing(double positionHz, double rotationHz) {
+            this.positionHz = positionHz;
+            this.rotationHz = rotationHz;
+        }
+    }
+
+    private volatile Smoothing smoothing = Smoothing.STABLE;
+
+    public void setSmoothing(Smoothing value) {
+        smoothing = java.util.Objects.requireNonNull(value);
+    }
+
+    public boolean estimatedFloor() { return calibration.estimatedFloor(); }
     private long lastInput = Long.MIN_VALUE;
     private long lastOutput;
 
-    public PoseSolver(double heightMeters) {
+    public PoseSolver(double heightMeters) { this(heightMeters, 5); }
+
+    public PoseSolver(double heightMeters, int points) {
+        if (points != 3 && points != 5 && points != 6) throw new IllegalArgumentException("Use 3, 5 or 6 points");
+        this.points = points;
+        height = heightMeters;
         if (!(heightMeters > 0 && heightMeters <= 3)) throw new IllegalArgumentException("Invalid height in metres");
         calibration = new StandingCalibration(heightMeters);
     }
@@ -46,7 +73,7 @@ public final class PoseSolver {
         clearMotion();
     }
 
-    /** Returns null during setup, for stale frames, or if the waist or either foot cannot be trusted. */
+    /** The waist anchors each frame. Missing ankles drop only their own tracker. */
     public TrackingFrame update(Observation observation) {
         long time = observation.timestampNanos();
         if (time <= lastInput) return null;
@@ -65,34 +92,93 @@ public final class PoseSolver {
         }
 
         Vec3 hips = calibration.room(pose.midpoint(LEFT_HIP, RIGHT_HIP));
-        Vec3 l = calibration.room(pose.point(LEFT_ANKLE));
-        Vec3 r = calibration.room(pose.point(RIGHT_ANKLE));
+        Vec3 l = ankle(pose, LEFT_ANKLE);
+        Vec3 r = ankle(pose, RIGHT_ANKLE);
         Vec3 across = calibration.room(pose.point(RIGHT_HIP)).subtract(calibration.room(pose.point(LEFT_HIP)));
         Vec3 forward = across.cross(UP);
-        if (forward.length() < 0.04 || across.length() > 0.7 || l.y() < -0.25 || r.y() < -0.25) return null;
+        if (forward.length() < 0.04 || across.length() > 0.7) return null;
         if (waist.previous != null && time - lastOutput < 120_000_000L && looksSwapped(across, l, r)) return null;
 
         // The hip line gives yaw and roll. Pitch is underdetermined, keep the pelvis upright.
         Vec3 x = across.normalized();
         Vec3 z = forward.normalized();
         Quat pelvis = Quat.fromBasis(x, z.cross(x), z);
-        Quat leftRotation = footRotation(pose, LEFT_HEEL, LEFT_TOE, left, pelvis);
-        Quat rightRotation = footRotation(pose, RIGHT_HEEL, RIGHT_TOE, right, pelvis);
-        double dt = waist.previous == null ? 0 : (time - lastOutput) * 1e-9;
+        Smoothing mode = smoothing;
         lastOutput = time;
-        return new TrackingFrame(time, waist.apply(hips, pelvis, dt, 0),
-                left.apply(l, leftRotation, dt, calibration.ankleHeight),
-                right.apply(r, rightRotation, dt, calibration.ankleHeight));
+        return new TrackingFrame(time, waist.apply(hips, pelvis, time, 0, mode),
+                foot(pose, l, LEFT_HEEL, LEFT_TOE, left, pelvis, mode),
+                foot(pose, r, RIGHT_HEEL, RIGHT_TOE, right, pelvis, mode),
+                points >= 5 ? knee(pose, LEFT_HIP, LEFT_KNEE, leftKnee, x, mode) : null,
+                points >= 5 ? knee(pose, RIGHT_HIP, RIGHT_KNEE, rightKnee, x, mode) : null,
+                points == 6 ? chest(pose, hips, mode) : null);
+    }
+
+    // A tracker just above the knee is attached to the thigh. Derive the long axis from
+    // hip to knee, using the pelvis for twist. This stays defined with a straight leg
+    // and does not require the ankle to be visible.
+    private Tracker knee(CameraPose pose, Joint hip, Joint joint, TrackerFilter filter, Vec3 side, Smoothing mode) {
+        if (pose.point(joint) == null) return filter.missing();
+        Vec3 position = calibration.room(pose.point(joint));
+        Vec3 thigh = calibration.room(pose.point(hip)).subtract(position);
+        double length = thigh.length();
+        if (length < 0.12 * height || length > 0.41 * height || position.y() < -0.08) return filter.missing();
+        return segment(filter, position, thigh, side, mode);
+    }
+
+    private Tracker chest(CameraPose pose, Vec3 hips, Smoothing mode) {
+        if (pose.point(LEFT_SHOULDER) == null || pose.point(RIGHT_SHOULDER) == null) return chest.missing();
+        Vec3 a = calibration.room(pose.point(LEFT_SHOULDER));
+        Vec3 b = calibration.room(pose.point(RIGHT_SHOULDER));
+        Vec3 trunk = a.add(b).scale(0.5).subtract(hips);
+        Vec3 side = b.subtract(a);
+        double width = side.length(), length = trunk.length();
+        if (width < 0.10 * height || width > 0.40 * height || length < 0.14 * height
+                || length > 0.45 * height) return chest.missing();
+        return segment(chest, hips.add(trunk.scale(0.76)), trunk, side.normalized(), mode);
+    }
+
+    private Tracker segment(TrackerFilter filter, Vec3 position, Vec3 axis, Vec3 side, Smoothing mode) {
+        Vec3 y = axis.normalized();
+        Vec3 z = side.cross(y);
+        // Very small cross products make twist unobservable. Never invent a half turn.
+        if (z.length() < 0.22) return filter.missing();
+        z = z.normalized();
+        Quat rotation = Quat.fromBasis(y.cross(z), y, z);
+        if (filter.previous != null && lastInput - filter.lastTime < 100_000_000L
+                && position.subtract(filter.previous.position()).length() > 0.22 * height) {
+            return filter.missing();
+        }
+        return filter.apply(position, rotation, lastInput, 0, mode);
+    }
+
+    private Vec3 ankle(CameraPose pose, Joint joint) {
+        if (pose.point(joint) == null) return null;
+        Vec3 p = calibration.room(pose.point(joint));
+        return p.y() < -0.25 ? null : p;
+    }
+
+    private Tracker foot(CameraPose pose, Vec3 p, Joint heel, Joint toe, TrackerFilter filter,
+                         Quat pelvis, Smoothing mode) {
+        if (p == null) {
+            filter.clear();
+            return null;
+        }
+        return filter.apply(p, footRotation(pose, heel, toe, filter, pelvis), lastInput,
+                calibration.ankleHeight, mode);
     }
 
     private void clearMotion() {
         waist.clear();
         left.clear();
         right.clear();
+        leftKnee.clear();
+        rightKnee.clear();
+        chest.clear();
     }
 
     private boolean looksSwapped(Vec3 across, Vec3 l, Vec3 r) {
         if (waist.previous.rotation().rotate(RIGHT).dot(across.normalized()) < -0.5) return true;
+        if (l == null || r == null || left.previous == null || right.previous == null) return false;
         Vec3 a = left.previous.position();
         Vec3 b = right.previous.position();
         double direct = l.subtract(a).length() + r.subtract(b).length();
@@ -112,33 +198,51 @@ public final class PoseSolver {
             }
         }
         // A single toe landmark cannot measure roll. Retain a recent heading briefly on occlusion.
-        if (foot.previous != null && lastInput - foot.lastDirection <= HISTORY_NS) return foot.previous.rotation();
+        if (foot.previous != null && foot.lastDirection != Long.MIN_VALUE
+                && lastInput - foot.lastDirection <= HISTORY_NS) return foot.previous.rotation();
         return pelvis;
     }
 
     private static final class TrackerFilter {
         private Tracker previous;
-        private long lastDirection;
+        private long lastDirection = Long.MIN_VALUE;
+        private long lastTime;
         private Vec3 anchor;
         private double stillSeconds;
 
+        Tracker missing() {
+            clear();
+            return null;
+        }
+
         void clear() {
             previous = null;
-            lastDirection = 0;
+            lastDirection = Long.MIN_VALUE;
             anchor = null;
             stillSeconds = 0;
         }
 
-        Tracker apply(Vec3 measured, Quat rotation, double dt, double ankleHeight) {
+        // Small alternating errors must not look like rapid motion just because FPS is high.
+        // Raise the cutoff on sustained displacement. A large step responds in its first frame.
+        private static double gain(double dt, double baseHz, double displacement, double quiet, double fast) {
+            double t = Math.max(0, Math.min(1, (displacement - quiet) / (fast - quiet)));
+            double hz = baseHz + (13 - baseHz) * t * t * (3 - 2 * t);
+            return 1 - Math.exp(-2 * Math.PI * hz * dt);
+        }
+
+        Tracker apply(Vec3 measured, Quat rotation, long time, double ankleHeight, Smoothing mode) {
             Vec3 position = measured;
             if (previous != null) {
+                double dt = (time - lastTime) * 1e-9;
                 Vec3 delta = measured.subtract(previous.position());
-                double speed = delta.length() / dt;
-                // Faster movements get a higher cut-off, independent of the camera frame rate.
-                double cutoff = 2.5 + Math.min(10, speed * 4);
-                double alpha = 1 - Math.exp(-2 * Math.PI * cutoff * dt);
+                double distance = delta.length();
+                double alpha = gain(dt, mode.positionHz, distance, 0.012, 0.095);
                 position = previous.position().add(delta.scale(alpha));
-                rotation = previous.rotation().slerp(rotation, 1 - Math.exp(-2 * Math.PI * 7 * dt));
+                Quat q = previous.rotation();
+                double dot = q.x()*rotation.x() + q.y()*rotation.y() + q.z()*rotation.z() + q.w()*rotation.w();
+                double angle = Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(dot))));
+                double hz = mode.rotationHz * (anchor == null ? 1 : 0.6);
+                rotation = q.slerp(rotation, gain(dt, hz, angle, 3, 24));
                 if (ankleHeight > 0) {
                     if (anchor != null && (measured.y() - ankleHeight > 0.045
                             || measured.subtract(anchor).length() > 0.065)) {
@@ -146,7 +250,7 @@ public final class PoseSolver {
                         stillSeconds = 0;
                     }
                     if (anchor == null) {
-                        if (speed < 0.28 && Math.abs(measured.y() - ankleHeight) < 0.025) {
+                        if (distance < 0.020 && Math.abs(measured.y() - ankleHeight) < 0.030) {
                             stillSeconds += dt;
                             if (stillSeconds >= 0.09) anchor = new Vec3(position.x(), ankleHeight, position.z());
                         } else {
@@ -159,6 +263,7 @@ public final class PoseSolver {
             if (ankleHeight > 0 && position.y() < ankleHeight) {
                 position = new Vec3(position.x(), ankleHeight, position.z());
             }
+            lastTime = time;
             previous = new Tracker(position, rotation);
             return previous;
         }
