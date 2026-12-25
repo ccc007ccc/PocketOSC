@@ -53,10 +53,10 @@ public final class CameraController implements AutoCloseable {
     public interface Listener {
         @MainThread void onLenses(List<String> labels, int selected);
         @MainThread void onStatus(String text);
-        @MainThread void onLensChanged();
+        @MainThread void onLensChanged(long generation);
 
         /** Borrowed image on the analysis thread. Focal length is approximate, zero if unknown. */
-        void onFrame(ImageProxy image, double focalPixels);
+        void onFrame(ImageProxy image, double focalPixels, long generation);
     }
 
     private static final String TAG = "CameraController";
@@ -92,6 +92,7 @@ public final class CameraController implements AutoCloseable {
     private boolean loading;
     private boolean closed;
     private volatile Session current;
+    private volatile long generation;
 
     public CameraController(ComponentActivity owner, PreviewView preview, Listener listener) {
         this.owner = owner;
@@ -165,7 +166,7 @@ public final class CameraController implements AutoCloseable {
     }
 
     private void open(int index, boolean remember, String reason) {
-        if (current == null) listener.onLensChanged();
+        if (current == null) listener.onLensChanged(++generation);
         else release();
         if (index < 0) {
             listener.onStatus("没有可用的相机，请检查权限与占用情况");
@@ -187,7 +188,7 @@ public final class CameraController implements AutoCloseable {
         Session old = current;
         if (old == null) return;
         current = null;
-        listener.onLensChanged();
+        listener.onLensChanged(++generation);
         main.removeCallbacks(old.timeout);
         if (old.camera != null) {
             old.camera.getCameraInfo().getCameraState().removeObserver(old.stateObserver);
@@ -310,7 +311,7 @@ public final class CameraController implements AutoCloseable {
             if (timestamp != null) acceptFrom = timestamp;
             main.post(() -> {
                 if (current != this) return;
-                listener.onLensChanged();
+                listener.onLensChanged(++generation);
                 listener.onStatus("系统已切换镜头，请重新校准");
                 ready = true;
             });
@@ -318,6 +319,7 @@ public final class CameraController implements AutoCloseable {
 
         void analyze(ImageProxy image) {
             try {
+                long source = generation;
                 if (current != this || !ready || image.getImageInfo().getTimestamp() < acceptFrom) return;
                 if (!started) {
                     started = true;
@@ -329,7 +331,7 @@ public final class CameraController implements AutoCloseable {
                 }
                 double focal = lens.optics().pixels(image.getWidth(), image.getHeight(), lens.zoom());
                 if (current == this && ready && image.getImageInfo().getTimestamp() >= acceptFrom) {
-                    listener.onFrame(image, focal);
+                    listener.onFrame(image, focal, source);
                 }
             } finally {
                 image.close();
