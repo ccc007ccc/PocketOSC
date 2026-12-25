@@ -90,6 +90,44 @@ public class PoseSolverTest {
         near(room.get(RIGHT_ANKLE).add(translation), pose.rightFoot().position(), 0.01);
     }
 
+    @Test public void calibrationRemovesFixedCameraRoll() {
+        double c = 0.96, s = 0.28;
+        TrackingFrame result = null;
+        for (int i = 0; i <= 25; i++) {
+            Observation source = image(i);
+            Map<Joint, Landmark> rolled = new EnumMap<>(Joint.class);
+            for (Map.Entry<Joint, Landmark> entry : source.joints().entrySet()) {
+                Landmark mark = entry.getValue();
+                Vec3 p = mark.point();
+                double u = (mark.u() - 0.5) * source.width();
+                double v = (mark.v() - 0.5) * source.height();
+                Vec3 q = new Vec3(c * p.x() - s * p.y(), s * p.x() + c * p.y(), p.z());
+                rolled.put(entry.getKey(), new Landmark(0.5 + (c*u - s*v) / source.width(),
+                        0.5 + (s*u + c*v) / source.height(), q, 1));
+            }
+            result = solver.update(new Observation(source.timestampNanos(), 1280, 960, 840, rolled));
+        }
+        assertNotNull(result);
+        near(room.get(LEFT_ANKLE), result.leftFoot().position(), 1e-6);
+        near(room.get(RIGHT_ANKLE), result.rightFoot().position(), 1e-6);
+        near(new Vec3(0, 1, 0), result.waist().rotation().rotate(new Vec3(0, 1, 0)), 1e-6);
+    }
+
+    @Test public void degenerateOrClippedProjectionCannotProduceAnOutput() {
+        calibrate();
+        Observation sample = image(26);
+        Map<Joint, Landmark> marks = new EnumMap<>(Joint.class);
+        for (Map.Entry<Joint, Landmark> e : sample.joints().entrySet()) {
+            marks.put(e.getKey(), new Landmark(0.5, 0.5, e.getValue().point(), 1));
+        }
+        assertNull(solver.update(new Observation(sample.timestampNanos(), 1280, 960, 840, marks)));
+        assertNull(solver.update(new Observation(27 * PERIOD, 1280, 960, Double.NaN, sample.joints())));
+        marks.putAll(sample.joints());
+        marks.put(LEFT_ANKLE, new Landmark(0.4, 1.12, sample.get(LEFT_ANKLE).point(), 1));
+        assertNull(solver.update(new Observation(28 * PERIOD, 1280, 960, 840, marks)));
+        assertNotNull(solver.update(image(29)));
+    }
+
     @Test public void plantedFootResistsSmallJitterAndReleasesAtLift() {
         calibrate();
         for (int i = 26; i <= 30; i++) solver.update(image(i));
