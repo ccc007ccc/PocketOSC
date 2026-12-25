@@ -19,13 +19,14 @@ import io.pocketfbt.pose.PoseModels;
 
 /** On-device checks. Camera use requires the explicit -e camera yes instrumentation argument. */
 public final class DeviceChecks extends Instrumentation {
-    private boolean camera;
+    private boolean camera, replay;
     private final Bundle results = new Bundle();
     private MainActivity screen;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
+        replay = arguments != null && "yes".equals(arguments.getString("replay"));
         start();
     }
 
@@ -34,6 +35,7 @@ public final class DeviceChecks extends Instrumentation {
         try {
             checkRotation();
             checkModels();
+            if (replay) ReplayChecks.run(getTargetContext(), results);
             if (camera) checkCamera();
             results.putString("result", "PASS");
         } catch (Throwable failure) {
