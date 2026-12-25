@@ -28,7 +28,11 @@ final class TrackingSession implements AutoCloseable {
         boolean local() { return address.isEmpty(); }
     }
 
-    record Result(boolean calibrated, double progress, TrackingFrame trackers, boolean estimatedFloor) {}
+    record Result(boolean calibrated, double progress, TrackingFrame trackers, boolean estimatedFloor) {
+        boolean completeLowerBody() {
+            return trackers != null && trackers.waist() != null && trackers.leftFoot() != null && trackers.rightFoot() != null;
+        }
+    }
     final Settings settings;
     private final PoseSolver solver;
     private final TrackerOutput output;

@@ -36,10 +36,8 @@ import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission;
-import androidx.annotation.OptIn;
 import androidx.camera.core.ImageProxy;
 import androidx.camera.view.PreviewView;
-import androidx.camera.view.TransformExperimental;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.Lifecycle;
@@ -51,7 +49,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import io.pocketfbt.camera.CameraController;
 import io.pocketfbt.pose.PoseModels;
 
-@OptIn(markerClass = TransformExperimental.class)
 public final class MainActivity extends ComponentActivity implements CameraController.Listener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final AtomicReference<FrameAnalyzer.Frame> latest = new AtomicReference<>();
@@ -63,6 +60,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     private EditText address, port, height;
     private ProgressBar progress;
     private SharedPreferences preferences;
+    String settingsName = "pocketfbt";
     private CameraController camera;
     private List<String> lenses = Collections.emptyList();
     private int selected;
@@ -119,7 +117,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         setContentView(R.layout.activity_main);
         layoutPanel();
-        preferences = getSharedPreferences("pocketfbt", MODE_PRIVATE);
+        preferences = getSharedPreferences(settingsName, MODE_PRIVATE);
         preview = findViewById(R.id.preview);
         preview.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         overlay = findViewById(R.id.overlay);
@@ -269,7 +267,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         intro.setVisibility(View.GONE);
         close.setVisibility(View.VISIBLE);
         status.setText(R.string.loading);
-        camera = new CameraController(this, preview, this);
+        camera = new CameraController(this, preview, this, getSharedPreferences(settingsName + ".camera", MODE_PRIVATE));
         controls();
         camera.start();
         preview.setKeepScreenOn(true);
@@ -462,7 +460,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         var pose = frame.pose();
         outputMask = 0;
         if (frame.expired()) overlay.clear();
-        else overlay.show(pose, frame.transform(), preview.getOutputTransform());
+        else overlay.show(pose, frame.crop(), camera.isFrontFacing());
         long now = SystemClock.uptimeMillis();
         if (!hasFrame && !frame.expired()) {
             hasFrame = true;

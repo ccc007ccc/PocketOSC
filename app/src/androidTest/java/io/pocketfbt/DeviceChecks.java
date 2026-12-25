@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -12,7 +11,6 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.widget.TextView;
 
-import java.util.Map;
 import java.util.Locale;
 import java.util.Arrays;
 import java.util.function.BooleanSupplier;
@@ -76,6 +74,10 @@ public final class DeviceChecks extends Instrumentation {
             int y = degrees == 0 || degrees == 90 ? 0 : result.getHeight()-1;
             require(result.getWidth() == (degrees % 180 == 0 ? 3 : 2) && result.getPixel(x, y) == Color.GREEN,
                     "Unmirrored rotation failed at " + degrees);
+            var crop = new android.graphics.RectF(0, 0, 1, 1);
+            FrameAnalyzer.rotateCrop(crop, 3, 2, degrees);
+            require(crop.left == x && crop.top == y && crop.width() == 1 && crop.height() == 1,
+                    "Rotation mismatch in preview crop at " + degrees);
             result.recycle();
         }
         results.putString("rotation", "PASS");
@@ -97,15 +99,20 @@ public final class DeviceChecks extends Instrumentation {
         }
     }
 
+    private static final String TEST_SETTINGS = "pocketfbt.instrumentation";
+
+    @Override public void callActivityOnCreate(Activity activity, Bundle savedInstanceState) {
+        if (activity instanceof MainActivity main) main.settingsName = TEST_SETTINGS;
+        super.callActivityOnCreate(activity, savedInstanceState);
+    }
+
     void checkCamera() throws Exception {
         Context context = getTargetContext();
-        var config = context.getSharedPreferences("pocketfbt", Context.MODE_PRIVATE);
-        var lenses = context.getSharedPreferences("pocketfbt.camera", Context.MODE_PRIVATE);
-        var settings = config.getAll();
-        var selection = lenses.getAll();
+        var config = context.getSharedPreferences(TEST_SETTINGS, Context.MODE_PRIVATE);
+        var lenses = context.getSharedPreferences(TEST_SETTINGS + ".camera", Context.MODE_PRIVATE);
         try {
-            config.edit().putString("height", "175").putString("address", "").putString("model", "FULL").commit();
-            lenses.edit().remove("lens").commit();
+            config.edit().clear().putString("height", "175").commit();
+            lenses.edit().clear().commit();
             Intent intent = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             screen = (MainActivity) startActivitySync(intent);
             waitForIdleSync();
@@ -115,6 +122,7 @@ public final class DeviceChecks extends Instrumentation {
             String first = label(R.id.lens);
             results.putString("first", first);
             measure(PoseModels.FULL);
+            checkAlignment("first");
             results.putString("fullStats", label(R.id.stats));
             require(label(R.id.address).isEmpty(), "Camera check requires local-only mode");
             checkRemote();
@@ -143,6 +151,7 @@ public final class DeviceChecks extends Instrumentation {
             if (main[0] >= 0) require(manual.equals("后置 1×"), "Main lens unavailable");
             results.putString("manual", manual);
             SystemClock.sleep(300);
+            checkAlignment("manual");
             click(R.id.camera);
             require(!enabled(R.id.start), "Camera close did not stop tracking");
             click(R.id.open);
@@ -156,9 +165,35 @@ public final class DeviceChecks extends Instrumentation {
                 waitForIdleSync();
                 SystemClock.sleep(450);
             }
-            restore(config, settings, "model", "address", "height", "port", "smoothing", "trackingPoints");
-            restore(lenses, selection, "lens");
+            config.edit().clear().commit();
+            lenses.edit().clear().commit();
         }
+    }
+
+    private void checkAlignment(String lens) {
+        float[] corners = new float[6];
+        int[] sizes = new int[4];
+        runOnMainSync(() -> {
+            PoseOverlay overlay = screen.findViewById(R.id.overlay);
+            var matrix = overlay.previewTransform();
+            if (matrix == null) return;
+            sizes[0] = overlay.skeleton.width();
+            sizes[1] = overlay.skeleton.height();
+            sizes[2] = overlay.getWidth();
+            sizes[3] = overlay.getHeight();
+            corners[2] = corners[4] = sizes[0];
+            corners[5] = sizes[1];
+            matrix.mapPoints(corners);
+        });
+        int w = sizes[0], h = sizes[1];
+        double width = Math.abs(corners[2]-corners[0]), height = corners[5]-corners[3];
+        results.putString("alignment_" + lens, Arrays.toString(corners));
+        require(width > 0 && height > 0 && Math.abs(corners[3]-corners[1]) < 2
+                && Math.abs(corners[2]-corners[4]) < 2 && Math.abs(width*h/(height*w)-1) < 0.02,
+                "Overlay rotated or stretched " + Arrays.toString(corners));
+        require(Math.abs(corners[0]+corners[4]-sizes[2]) < 0.04*width
+                && Math.abs(corners[1]+corners[5]-sizes[3]) < 0.04*height,
+                "Overlay off centre " + Arrays.toString(corners));
     }
 
     private void measure(PoseModels model) {
@@ -249,12 +284,6 @@ public final class DeviceChecks extends Instrumentation {
             while (!reader.readLine().isEmpty()) { }
             return new org.json.JSONObject(reader.readLine());
         }
-    }
-
-    static void restore(SharedPreferences prefs, Map<String, ?> values, String... keys) {
-        var editor = prefs.edit();
-        for (String key : keys) editor.putString(key, (String) values.get(key));
-        editor.commit();
     }
 
     void click(int id) {

@@ -3,14 +3,11 @@ package io.pocketfbt;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
+import android.graphics.RectF;
 import android.os.SystemClock;
 import android.util.Log;
 
-import androidx.annotation.OptIn;
 import androidx.camera.core.ImageProxy;
-import androidx.camera.view.TransformExperimental;
-import androidx.camera.view.transform.ImageProxyTransformFactory;
-import androidx.camera.view.transform.OutputTransform;
 
 import java.util.function.Consumer;
 
@@ -19,7 +16,6 @@ import io.pocketfbt.pose.PoseEstimator;
 import io.pocketfbt.pose.PoseModels;
 
 /** Lives on CameraController's serial analysis thread. No live camera buffers leave this class. */
-@OptIn(markerClass = TransformExperimental.class)
 final class FrameAnalyzer implements AutoCloseable {
     /** Opt-in benchmark sink. Never receives images or coordinates. */
     interface TimingListener {
@@ -29,12 +25,11 @@ final class FrameAnalyzer implements AutoCloseable {
     volatile TimingListener timings;
 
     record Source(long generation, PoseModels model) {}
-    record Frame(Source source, TrackingSession session, Observation pose, OutputTransform transform,
+    record Frame(Source source, TrackingSession session, Observation pose, RectF crop,
                  TrackingSession.Result result, boolean approximate, int fps, int validFps,
                  int deliveryMs, int analysisMs, boolean expired) {}
 
     private final Context context;
-    private final ImageProxyTransformFactory transforms = new ImageProxyTransformFactory();
     private Source opened;
     private PoseEstimator estimator;
     private long windowStart;
@@ -44,8 +39,6 @@ final class FrameAnalyzer implements AutoCloseable {
 
     FrameAnalyzer(Context context) {
         this.context = context.getApplicationContext();
-        transforms.setUsingRotationDegrees(true);
-        transforms.setUsingCropRect(false);
     }
 
     void analyze(ImageProxy image, double focal, Source source, TrackingSession session, long delivery,
@@ -69,8 +62,9 @@ final class FrameAnalyzer implements AutoCloseable {
                 count = fps = valid = validFps = 0;
             }
             long start = SystemClock.elapsedRealtimeNanos();
-            var transform = transforms.getOutputTransform(image);
             var info = image.getImageInfo();
+            RectF crop = new RectF(image.getCropRect());
+            rotateCrop(crop, image.getWidth(), image.getHeight(), info.getRotationDegrees());
             boolean approximate = !(focal > 0 && Double.isFinite(focal));
             if (approximate) focal = 1.05 * Math.hypot(image.getWidth(), image.getHeight());
             Bitmap upright = rotate(image.toBitmap(), info.getRotationDegrees());
@@ -83,7 +77,7 @@ final class FrameAnalyzer implements AutoCloseable {
             }
             var result = session == null ? null : session.process(pose, deadline);
             boolean expired = System.nanoTime() - deadline >= 0;
-            if (!expired && result != null && result.trackers() != null) valid++;
+            if (!expired && result != null && result.completeLowerBody()) valid++;
             long end = SystemClock.elapsedRealtimeNanos();
             var listener = timings;
             if (listener != null) listener.sample(source.model(), end, delivery, prepared - start, end - start,
@@ -96,7 +90,7 @@ final class FrameAnalyzer implements AutoCloseable {
                 windowStart = end;
                 count = 0;
             }
-            onResult.accept(new Frame(source, session, pose, transform, result, approximate, fps, validFps,
+            onResult.accept(new Frame(source, session, pose, crop, result, approximate, fps, validFps,
                     delivery < 0 ? -1 : (int) (delivery / 1_000_000L), (int) ((end - start) / 1_000_000L), expired));
         } catch (RuntimeException | LinkageError error) {
             Log.e("PocketFBT", "Analysis failed for " + source.model(), error);
@@ -106,6 +100,15 @@ final class FrameAnalyzer implements AutoCloseable {
                     ? "Fit1 或 NPU 不可用，请切换到 MediaPipe Full 或 Lite。"
                     : "模型运行失败，请切换模型或重新打开相机");
         }
+    }
+
+    static void rotateCrop(RectF crop, int width, int height, int degrees) {
+        if (degrees == 0) return;
+        Matrix matrix = new Matrix();
+        matrix.setRotate(degrees);
+        matrix.postTranslate(degrees == 90 ? height : degrees == 180 ? width : 0,
+                degrees == 270 ? width : degrees == 180 ? height : 0);
+        matrix.mapRect(crop);
     }
 
     static Bitmap rotate(Bitmap original, int degrees) {

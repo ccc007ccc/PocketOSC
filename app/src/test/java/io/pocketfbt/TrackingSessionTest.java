@@ -59,6 +59,19 @@ public class TrackingSessionTest {
         }
     }
 
+    @Test public void partialFramesStillTrackWithoutInflatingTheWaistAndFeetRate() {
+        try (var local = new TrackingSession(new Settings(175, "", 9000), e -> fail(e))) {
+            for (int i = 0; i < 20; i++) local.process(stance(i));
+            assertTrue(local.process(stance(20)).completeLowerBody());
+            Observation pose = stance(21);
+            var cropped = new EnumMap<>(pose.joints());
+            cropped.remove(LEFT_ANKLE);
+            var partial = local.process(new Observation(pose.timestampNanos(), 720, 720, 720, cropped));
+            assertNotNull(partial.trackers().waist());
+            assertFalse(partial.completeLowerBody());
+        }
+    }
+
     @Test public void calibrationToLoopbackStopsOnLossAndClose() throws Exception {
         var error = new AtomicReference<String>();
         try (var socket = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));

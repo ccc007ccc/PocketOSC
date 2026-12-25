@@ -1,6 +1,5 @@
 package io.pocketfbt.camera;
 
-import android.content.Context;
 import android.content.SharedPreferences;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
@@ -104,11 +103,12 @@ public final class CameraController implements AutoCloseable {
         listener.onLensChanged(generation);
     }
 
-    public CameraController(ComponentActivity owner, PreviewView preview, Listener listener) {
+    public CameraController(ComponentActivity owner, PreviewView preview, Listener listener,
+                            SharedPreferences preferences) {
         this.owner = owner;
         this.preview = preview;
         this.listener = listener;
-        preferences = owner.getSharedPreferences("pocketfbt.camera", Context.MODE_PRIVATE);
+        this.preferences = preferences;
         preview.setScaleType(PreviewView.ScaleType.FIT_CENTER);
         owner.getLifecycle().addObserver(lifecycle);
     }
@@ -256,9 +256,8 @@ public final class CameraController implements AutoCloseable {
             ImageAnalysis.Builder a = new ImageAnalysis.Builder().setResolutionSelector(RESOLUTION)
                     .setTargetRotation(rotation)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                    // Keep the sensor rotation in ImageInfo. FrameAnalyzer rotates the bitmap
-                    // once and the transform factory needs that same angle for the overlay.
-                    .setOutputImageRotationEnabled(false)
+                    // Rotate during native RGBA conversion, before copying into the model bitmap.
+                    .setOutputImageRotationEnabled(true)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST);
             if (lens.physicalId() != null) {
                 // Pin *both* streams to the same physical sensor in the logical session.

@@ -2,14 +2,11 @@ package io.pocketfbt;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
+import android.graphics.RectF;
 import android.graphics.Paint;
 import android.util.AttributeSet;
 import android.view.View;
-
-import androidx.annotation.OptIn;
-import androidx.camera.view.TransformExperimental;
-import androidx.camera.view.transform.CoordinateTransform;
-import androidx.camera.view.transform.OutputTransform;
 
 import io.pocketfbt.core.Joint;
 import io.pocketfbt.core.Observation;
@@ -17,7 +14,6 @@ import io.pocketfbt.core.Observation;
 import static io.pocketfbt.core.Joint.*;
 
 /** CameraX applies preview mirroring here. Inference and OSC always use anatomical sides. */
-@OptIn(markerClass = TransformExperimental.class)
 public final class PoseOverlay extends View {
     static final Joint[][] BONES = {
             {LEFT_SHOULDER, RIGHT_SHOULDER}, {LEFT_HIP, RIGHT_HIP},
@@ -31,6 +27,8 @@ public final class PoseOverlay extends View {
     private static final Joint[] JOINTS = Joint.values();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] xy = new float[JOINTS.length * 2];
+    private final Matrix imageToView = new Matrix();
+    private final RectF bounds = new RectF();
     final Skeleton skeleton = new Skeleton();
     private final float dp;
 
@@ -41,25 +39,33 @@ public final class PoseOverlay extends View {
     }
 
     void clear() {
+        mapped = false;
         skeleton.clear();
         invalidate();
     }
 
-    void show(Observation pose, OutputTransform input, OutputTransform preview) {
+    // Preview and analysis share a FIT_CENTER viewport. CameraX already rotated the
+    // crop rectangle with its pixels. Apply front-camera mirroring only for display.
+    void show(Observation pose, RectF crop, boolean front) {
         skeleton.update(pose);
-        if (preview == null) { mapped = false; invalidate(); return; }
+        bounds.set(0, 0, getWidth(), getHeight());
+        if (bounds.isEmpty() || crop.isEmpty()) { mapped = false; invalidate(); return; }
+        imageToView.setRectToRect(crop, bounds, Matrix.ScaleToFit.CENTER);
+        if (front) imageToView.postScale(-1, 1, bounds.centerX(), bounds.centerY());
         for (Joint joint : JOINTS) {
             int i = joint.ordinal();
             if (!skeleton.visible(joint)) continue;
             xy[i*2] = skeleton.x(joint) * pose.width();
             xy[i*2+1] = skeleton.y(joint) * pose.height();
         }
-        new CoordinateTransform(input, preview).mapPoints(xy);
+        imageToView.mapPoints(xy);
         mapped = true;
         invalidate();
     }
 
     private boolean mapped;
+
+    Matrix previewTransform() { return mapped ? new Matrix(imageToView) : null; }
 
     @Override protected void onDraw(Canvas canvas) {
         if (!mapped) return;
