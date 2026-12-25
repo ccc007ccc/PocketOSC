@@ -3,111 +3,84 @@ package io.pocketfbt.pose;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RectF;
+import android.graphics.Rect;
 
-import org.tensorflow.lite.Interpreter;
+import com.google.mediapipe.framework.image.BitmapImageBuilder;
+import com.google.mediapipe.tasks.core.BaseOptions;
+import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.FloatBuffer;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.zip.ZipInputStream;
+import java.util.Collections;
 
-/** The detector inside the verified Lite asset, without a second landmark network. */
+/** Person boxes can be acquired when the head is outside the frame. */
 final class PersonDetector implements AutoCloseable {
     record Region(double x, double y, double radius, double score) {}
-    private static final int SIDE = 224;
-    private static final int COUNT = 2254;
-    private static final int[] STRIDES = {8, 16, 32};
-    private final Bitmap letterbox = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888);
-    private final Canvas canvas = new Canvas(letterbox);
-    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final int[] pixels = new int[SIDE * SIDE];
-    private final float[] rgb = new float[SIDE * SIDE * 3];
-    private final FloatBuffer input = floats(rgb.length);
-    private final FloatBuffer boxes = floats(COUNT * 12);
-    private final FloatBuffer scores = floats(COUNT);
-    private final Map<Integer, Object> outputs = new HashMap<>();
-    private final Interpreter model;
+    private final ObjectDetector model;
+    private final Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private Region previous;
+    private long lastSeen;
+    private long lastDetection;
+    private boolean reuseOnce;
 
-    private static FloatBuffer floats(int n) {
-        return ByteBuffer.allocateDirect(4*n).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    PersonDetector(Context context) {
+        var base = BaseOptions.builder().setModelAssetPath("efficientdet_lite0.tflite").build();
+        model = ObjectDetector.createFromOptions(context, ObjectDetector.ObjectDetectorOptions.builder()
+                .setBaseOptions(base).setCategoryAllowlist(Collections.singletonList("person"))
+                .setMaxResults(1).setScoreThreshold(0.35f).build());
     }
 
-    PersonDetector(Context context) throws IOException {
-        try (var asset = context.getAssets().open("pose_landmarker_lite.task");
-             var zip = new ZipInputStream(asset)) {
-            // Lite float16/v1 aligns its stored TFLite payloads with two bytes before the ZIP header.
-            if (asset.read() != 0 || asset.read() != 0) throw new IOException("Unexpected Lite bundle prefix");
-            for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
-                if (!"pose_detector.tflite".equals(entry.getName())) continue;
-                var bytes = new ByteArrayOutputStream();
-                byte[] buffer = new byte[65536];
-                int read;
-                while ((read = zip.read(buffer)) > 0) bytes.write(buffer, 0, read);
-                var graph = ByteBuffer.allocateDirect(bytes.size()).order(ByteOrder.nativeOrder());
-                graph.put(bytes.toByteArray()).rewind();
-                model = new Interpreter(graph, new Interpreter.Options().setUseXNNPACK(true).setNumThreads(4));
-                for (int i = 0; i < model.getOutputTensorCount(); i++) {
-                    int size = model.getOutputTensor(i).numElements();
-                    if (size == boxes.capacity()) outputs.put(i, boxes);
-                    else if (size == scores.capacity()) outputs.put(i, scores);
-                }
-                if (outputs.size() == 2) return;
-                model.close();
-                throw new IOException("Unexpected detector tensors");
+    Region detect(Bitmap image, long time) {
+        // The fitted crop leaves room for small motion between detector passes. Run the
+        // expensive full-frame detector at 15 Hz while keeping Fit1 at camera rate.
+        if (previous != null && !reuseOnce && time > lastDetection
+                && time - lastDetection <= 100_000_000L) {
+            reuseOnce = true;
+            return previous;
+        }
+        reuseOnce = false;
+        lastDetection = time;
+        // MPImage may recycle its bitmap. Keep the Fit1 input intact.
+        int w = image.getWidth(), h = image.getHeight();
+        float down = Math.min(1f, 512f / Math.max(w, h));
+        int sw = Math.round(w*down), sh = Math.round(h*down);
+        Bitmap small = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
+        new Canvas(small).drawBitmap(image, null, new Rect(0, 0, sw, sh), filter);
+        try (var input = new BitmapImageBuilder(small).build()) {
+            var boxes = model.detect(input).detections();
+            if (boxes.isEmpty()) {
+                previous = null;
+                return null;
             }
+            var person = boxes.get(0);
+            var box = person.boundingBox();
+            double width = box.width() * w / sw, height = box.height() * h / sh;
+            double extra = box.top < sh * 0.035 ? 0.30 * height : 0;
+            double size = Math.max(width, height + extra);
+            if (size < Math.max(w,h) * 0.13) {
+                previous = null;
+                return null;
+            }
+            return stabilize(new Region(box.centerX() * w / sw, box.centerY() * h / sh - extra / 2,
+                    size / (2 * 0.866), person.categories().get(0).score()), time);
+        } finally {
+            if (!small.isRecycled()) small.recycle();
         }
-        throw new IOException("Missing pose detector");
     }
 
-    Region detect(Bitmap image) {
-        float scale = (float) SIDE / Math.max(image.getWidth(), image.getHeight());
-        float x0 = (SIDE - image.getWidth() * scale) * 0.5f;
-        float y0 = (SIDE - image.getHeight() * scale) * 0.5f;
-        canvas.drawColor(Color.BLACK);
-        canvas.drawBitmap(image, null, new RectF(x0, y0, SIDE - x0, SIDE - y0), paint);
-        letterbox.getPixels(pixels, 0, SIDE, 0, 0, SIDE, SIDE);
-        int i = 0;
-        for (int p : pixels) {
-            rgb[i++] = ((p >> 16) & 255) / 127.5f - 1;
-            rgb[i++] = ((p >> 8) & 255) / 127.5f - 1;
-            rgb[i++] = (p & 255) / 127.5f - 1;
-        }
-        input.rewind();
-        input.put(rgb).rewind();
-        boxes.rewind();
-        scores.rewind();
-        model.runForMultipleInputsOutputs(new Object[]{input}, outputs);
-        int best = 0;
-        for (int k = 1; k < COUNT; k++) if (scores.get(k) > scores.get(best)) best = k;
-        float logit = scores.get(best);
-        if (!Float.isFinite(logit) || logit < 0) return null;
-        // MediaPipe pose_detector_graph.cc uses two anchors per cell at 8 and 16, six at 32.
-        int offset = best;
-        for (int stride : STRIDES) {
-            int grid = SIDE / stride;
-            int perCell = stride == 32 ? 6 : 2;
-            int count = grid * grid * perCell;
-            if (offset >= count) { offset -= count; continue; }
-            int cell = offset / perCell;
-            int p = 12 * best + 4;
-            double x = (cell % grid + 0.5) * stride + boxes.get(p);
-            double y = (cell / grid + 0.5) * stride + boxes.get(p+1);
-            double r = Math.hypot(boxes.get(p+2)-boxes.get(p), boxes.get(p+3)-boxes.get(p+1));
-            if (!(r > 10 && r < SIDE && x > x0 && x < SIDE-x0 && y > y0 && y < SIDE-y0)) return null;
-            return new Region((x-x0)/scale, (y-y0)/scale, r/scale, 1.0/(1+Math.exp(-logit)));
-        }
-        return null;
+    // Keep the sampled pixels fixed for minor detector noise. Follow a genuine change of
+    // centre or scale quickly. Only successful detections can seed the next crop.
+    private Region stabilize(Region raw, long time) {
+        double dt = (time - lastSeen) * 1e-9;
+        lastSeen = time;
+        if (previous == null || dt <= 0 || dt > 0.25) return previous = raw;
+        double dx = raw.x - previous.x, dy = raw.y - previous.y, dr = raw.radius - previous.radius;
+        double distance = Math.max(Math.hypot(dx, dy), Math.abs(dr)) / previous.radius;
+        if (distance >= 0.20) return previous = raw;
+        double gain = 1 - Math.exp(-dt * (6 + 320 * distance));
+        gain *= Math.max(0, 1 - 0.012 / Math.max(0.012, distance));
+        return previous = new Region(previous.x + gain * dx, previous.y + gain * dy,
+                previous.radius + gain * dr, raw.score);
     }
 
-    @Override public void close() {
-        model.close();
-        letterbox.recycle();
-    }
+    @Override public void close() { model.close(); }
 }

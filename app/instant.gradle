@@ -4,8 +4,15 @@ android.sourceSets.release.java.srcDir('src/standard/java')
 android.sourceSets.debug.java.srcDir(enabled ? 'src/instant/java' : 'src/standard/java')
 if (!enabled) return
 
+// Research builds can compare ORT configurations without editing the inference code.
+def threads = providers.gradleProperty('bodyThreads').orElse('6').get().toInteger()
+if (threads < 1 || threads > 32) throw new GradleException('bodyThreads must be in 1..32')
+android.buildFeatures.buildConfig = true
+android.buildTypes.debug.buildConfigField 'int', 'BODY_THREADS', threads.toString()
+
 def localDir = rootProject.file('.local/qnn')
 def verified = [
+    'efficientdet_lite0.tflite': '0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb',
     'instanthmr-medium-fit1.onnx': '80ade00315dd38a3579c476a809efa3735374c0e127e9334d9cf05f5cf8a5311',
     'mhr-body.onnx': 'eca2224d724f91b9e4f4bd7c86f6eafc74ab59ff0494bfb462e375cd04dac0fb',
     'onnxruntime-android-1.30.0.aar': 'e7fb945e402205f6db858d65bb78d2bdb0812317b383976c9e3bceb4862c73f1',
@@ -14,7 +21,7 @@ def verified = [
 ]
 def models = layout.buildDirectory.dir('generated/instant-assets')
 def prepare = tasks.register('prepareInstantHmr', Sync) {
-    from(localDir) { include verified.keySet().findAll { it.endsWith('.onnx') } }
+    from(localDir) { include verified.keySet().findAll { it.endsWith('.onnx') || it.endsWith('.tflite') } }
     into models
     inputs.files(verified.keySet().collect { new File(localDir, it) })
     inputs.properties(verified)
@@ -34,7 +41,7 @@ def prepare = tasks.register('prepareInstantHmr', Sync) {
 }
 android.sourceSets.debug.assets.srcDir(models.get().asFile)
 android.sourceSets.debug.manifest.srcFile('src/instant/AndroidManifest.xml')
-android.androidResources.noCompress += ['onnx']
+android.androidResources.noCompress += ['onnx', 'tflite']
 android.packaging.jniLibs {
     useLegacyPackaging = true
     keepDebugSymbols += ['**/libQnn*.so']
@@ -44,5 +51,4 @@ android.packaging.jniLibs {
 tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn prepare }
 dependencies {
     debugImplementation files(verified.keySet().findAll { it.endsWith('.aar') }.collect { new File(localDir, it) })
-    debugImplementation 'com.google.ai.edge.litert:litert:2.4.2'
 }

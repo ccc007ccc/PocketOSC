@@ -15,6 +15,8 @@ fetch() {
     fi
     echo "$hash  $file" | sha256sum --check
 }
+fetch efficientdet_lite0.tflite 0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb \
+    "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite"
 fetch onnxruntime-android-1.30.0.aar e7fb945e402205f6db858d65bb78d2bdb0812317b383976c9e3bceb4862c73f1 \
     "$maven/com/microsoft/onnxruntime/onnxruntime-android/1.30.0/onnxruntime-android-1.30.0.aar"
 fetch onnxruntime-android-qnn-2.9.0.aar a232f448629c0207532193d72d16640c6f46eb5712cc5cdcfb63681278b2133a \

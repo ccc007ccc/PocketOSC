@@ -27,13 +27,14 @@ import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtHardwareDevice;
 import ai.onnxruntime.OrtSession;
+import io.pocketfbt.BuildConfig;
 import io.pocketfbt.core.Joint;
 import io.pocketfbt.core.Landmark;
 import io.pocketfbt.core.Observation;
 import io.pocketfbt.core.Vec3;
 
 /** Single-person Medium Fit1. HTP for the network, CPU for the body graph. */
-public final class HmrSupport implements PoseEstimator {
+public final class HmrSupport implements PoseEstimator.Profiled {
     public static final boolean ENABLED = true;
     private static final int SIDE = 288;
     private static final String PROVIDER = "QNNExecutionProvider";
@@ -50,6 +51,7 @@ public final class HmrSupport implements PoseEstimator {
     private PersonDetector detector;
     private OrtSession fit, body;
     private ByteBuffer networkBytes, bodyBytes;
+    private final long[] lastStageNanos = new long[5];
 
     private HmrSupport() {}
 
@@ -87,7 +89,7 @@ public final class HmrSupport implements PoseEstimator {
             options.addConfigEntry("session.disable_cpu_ep_fallback", "1");
             Map<String, String> settings = new HashMap<>();
             settings.put("backend_path", new File(directory, "libQnnHtp.so").getPath());
-            settings.put("htp_performance_mode", "sustained_high_performance");
+            settings.put("htp_performance_mode", "burst");
             options.addExecutionProvider(Collections.singletonList(ep), settings);
             return;
         }
@@ -106,6 +108,7 @@ public final class HmrSupport implements PoseEstimator {
         }
         try (var options = new OrtSession.SessionOptions()) {
             options.setSymbolicDimensionValue("batch", 1);
+            options.setIntraOpNumThreads(BuildConfig.BODY_THREADS);
             options.addConfigEntry("session.intra_op.allow_spinning", "0");
             body = env.createSession(bodyBytes, options);
         }
@@ -117,7 +120,7 @@ public final class HmrSupport implements PoseEstimator {
 
     private void prepare(Bitmap input, PersonDetector.Region region, double focal) {
         double cx = region.x(), cy = region.y();
-        // Detector supplies a circumscribed body radius, not the RF-DETR tight box.
+        // Radius includes compensation for a tight detection and clipping at the top.
         double size = 2 * region.radius() * 0.9;
         double half = 0.6 * size;
         int x0 = (int) Math.floor(cx-half), y0 = (int) Math.floor(cy-half);
@@ -144,33 +147,46 @@ public final class HmrSupport implements PoseEstimator {
     }
 
     @Override public Observation estimate(Bitmap input, long time, double focal) {
+        java.util.Arrays.fill(lastStageNanos, 0);
+        long stage = System.nanoTime();
         int width = input.getWidth(), height = input.getHeight();
         var marks = new EnumMap<Joint, Landmark>(Joint.class);
-        var region = detector.detect(input);
+        var region = detector.detect(input, time);
+        lastStageNanos[0] = System.nanoTime() - stage;
         if (region != null && focal > 0 && Double.isFinite(focal)) {
+            stage = System.nanoTime();
             prepare(input, region, focal);
+            lastStageNanos[1] = System.nanoTime() - stage;
+            stage = System.nanoTime();
             try (var fitOutput = fit.run(feeds)) {
+                lastStageNanos[2] = System.nanoTime() - stage;
                 read(fitOutput, "cam_trans", translation);
                 read(fitOutput, "joints_2d", uv);
                 var params = new HashMap<String, OnnxTensor>();
                 for (String key : new String[]{"mhr_params", "shape_params"}) {
                     params.put(key, (OnnxTensor) fitOutput.get(key).get());
                 }
+                stage = System.nanoTime();
                 try (var decoded = body.run(params, Collections.singleton("joints_3d"))) {
                     read(decoded, "joints_3d", xyz);
                 }
+                lastStageNanos[3] = System.nanoTime() - stage;
+                stage = System.nanoTime();
                 if (translation[2] > 0) {
                     for (Joint joint : Joint.values()) {
                         Landmark point = landmark(joint, region.score(), width, height, focal);
                         if (point != null) marks.put(joint, point);
                     }
                 }
+                lastStageNanos[4] = System.nanoTime() - stage;
             } catch (OrtException error) {
                 throw new IllegalStateException("InstantHMR inference failed", error);
             }
         }
         return new Observation(time, width, height, focal, marks);
     }
+
+    @Override public long[] timingNanos() { return lastStageNanos.clone(); }
 
     private static void read(OrtSession.Result outputs, String key, float[] dst) {
         var values = ((OnnxTensor) outputs.get(key).get()).getFloatBuffer();
