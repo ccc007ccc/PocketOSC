@@ -1,0 +1,29 @@
+# Android / Gradle
+.gradle/
+**/build/
+.kotlin/
+local.properties
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.apks
+*.jks
+*.keystore
+keystore.properties
+
+# Local experiments, media, binary model weights
+.local/
+*.task
+*.onnx
+*.onnx.data
+*.tflite
+*.mp4
+*.webm
+*.log
+.env
+
+# Editors
+.idea/
+*.iml
+.DS_Store
