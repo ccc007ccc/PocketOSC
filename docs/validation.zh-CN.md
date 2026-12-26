@@ -1,5 +1,13 @@
 # PocketOSC 验收记录
 
+## 开发版手动输入
+
+2026-12-26，一加 PJZ110，Android 16。由提交 `b63e9d1` 导出独立源码，在 Ubuntu chroot 里离线构建，关闭 Gradle 构建缓存。core 30 项、app 53 项单元测试全部通过。Debug 和 Release 的 Lint 均为 0 错误、3 条既有警告，详见下方 v0.3.0 记录。Debug 与未签名 Release 均通过 APK 资源及运行库清单校验。日常开发版覆盖安装后，两份日常偏好、17 个组件文件和手机原正式版 APK 的 SHA-256 均未变化。
+
+- 真机检查覆盖无目标编辑、键盘弹出、横竖屏、320 dp 窄屏、明暗主题、中文与表情、多行、计数超限、快捷键确认、取消、填入游戏草稿、成功后清空、切换模板和再次编辑。另模拟了文字处理失败和发送前取消，草稿及其版本号保持不变。
+- Chromium 通过手机上的回环网页验证 320、390、872、1190 像素布局，覆盖超长粘贴、输入法组字期间的快捷键、取消、发送后回到输入框、同步冲突、含 CRLF 的草稿在轮询时保留选区，以及断开时清除网页中的草稿。3 秒广播实测间隔约 3.01 秒。
+- OSC 只发往本机回环地址，检查了消息地址、草稿和公开发送标志、提示音及 UTF-8 原文。未连接头显、打开相机或向 VRChat 公开发送。游戏内显示仍需实测。
+
 ## PocketOSC v0.3.0
 
 2026-12-26，一加 PJZ110，Android 16，SM8750。应用统一为一个 ARM64 APK，最低 API 28，版本码 5，包名继续使用 `io.pocketfbt`。监控、文字、网页均可单独使用。测试没有向 VRChat 公开发送消息，也没有录制相机画面。
@@ -119,6 +127,10 @@ LiteRT 日志确认检测图 516/516 个节点交给 OpenCL。主网络仍用 QN
 **完整下载和卸载复验会清空测试包里的组件。** 在构建环境中用 `./gradlew -PcomponentCheck :app:assembleDebug :app:assembleDebugAndroidTest` 生成独立检查包。安装前核对元数据中的应用与测试包名分别为 `io.pocketfbt.check` 和 `io.pocketfbt.check.test`。此检查需要三种模型均可用、可访问下载源和足够存储。允许检查包显示通知后执行以下命令。
 
     su -c 'am instrument -w -e components yes -e notifications yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+
+手动输入和布局检查需要 Android 10 及以上，解锁手机并允许软键盘弹出。测试会切换前台并旋转应用，使用独立偏好及本机 UDP 接收器。仅绘制应用自己的视图，图片位于调试应用私有目录的 `cache/layout/` 下。
+
+    su -c 'am instrument -w -e layout yes io.pocketfbt.dev.test/io.pocketfbt.DeviceChecks'
 
 网页检查在手机上运行下面的命令，获得临时的本机地址。保持该测试运行，在同一台手机的 Ubuntu chroot 内使用已安装 Playwright 和 Chromium 的 Python 环境执行 `python3 tools/check-controller.py http://127.0.0.1:<端口>`。用输出的实际端口替换占位符。测试使用独立偏好和本机 UDP 接收器。
 

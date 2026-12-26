@@ -24,7 +24,13 @@ Allow two samples for the first CPU reading. The dashboard shows model, chipset,
 
 ## OSC text and chatbox
 
-Open **OSC 文本**. Choose **手写文字** to write a literal message without a headset connection. Free text stays in the current process. Choose **监控模板** for a saved template with live fields. Tap a field to insert it at the cursor, or try `{model} · CPU {cpu} · GPU {gpu} · RAM {ram}`. The app checks the rendered preview against 144 UTF-16 code units and nine lines. Some emoji count as two units.
+Open **OSC 文本 → 手动输入** to compose a message before setting an OSC destination. You can type without a headset connection or model download. Text such as `{cpu}` is sent literally. The development build defaults to manual input and respects your saved mode. In the v0.3.0 release, look for **手写文字**. The following editor improvements are available in the development build.
+
+- The phone and browser show line and UTF-16 counts. Messages can contain up to nine lines and 144 UTF-16 code units. Some emoji take two units. You can edit longer drafts. A paste that would exceed the editor’s 512-unit limit leaves the previous text intact and shows a warning.
+- Enter adds a line. Once a destination is set, **Ctrl + Enter** or **⌘ + Enter** opens a confirmation showing the message and destination.
+- Manual drafts stay in memory. **发送一次** clears the draft when the UDP send succeeds. Canceling, a failed send, filling a game draft, broadcasting and switching modes all preserve it. Use **同步到手机** to keep unsent browser edits on the phone before reloading the page.
+
+Choose **监控模板** for a saved template with live fields. Tap a field to insert it at the cursor, or try `{model} · CPU {cpu} · GPU {gpu} · RAM {ram}`. The same message limits apply to the rendered preview.
 
 | Control | Effect |
 | --- | --- |
