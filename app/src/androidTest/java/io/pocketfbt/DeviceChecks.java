@@ -20,7 +20,7 @@ import io.pocketfbt.pose.PoseModels;
 
 /** On-device checks. Camera use requires the explicit -e camera yes instrumentation argument. */
 public final class DeviceChecks extends Instrumentation {
-    private boolean camera, replay, stability, partial;
+    private boolean camera, replay, stability, partial, foreground;
     private String review;
     private int stance = -1;
     private int stride = 1;
@@ -31,6 +31,7 @@ public final class DeviceChecks extends Instrumentation {
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
+        foreground = arguments != null && "yes".equals(arguments.getString("foreground"));
         replay = arguments != null && "yes".equals(arguments.getString("replay"));
         partial = arguments != null && "yes".equals(arguments.getString("partial"));
         stability = arguments != null && "yes".equals(arguments.getString("stability"));
@@ -45,7 +46,14 @@ public final class DeviceChecks extends Instrumentation {
 
     @Override public void onStart() {
         int code = Activity.RESULT_OK;
+        Activity preview = null;
         try {
+            // Some phones suspend long-running instrumentation without a visible activity.
+            // The setup screen alone needs neither camera access nor a tracking session.
+            if (foreground && !camera) {
+                preview = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
             if (review != null) {
                 VideoReview.run(getTargetContext(), results, PoseModels.valueOf(review), stance, stride);
                 results.putString("result", "PASS");
@@ -63,6 +71,7 @@ public final class DeviceChecks extends Instrumentation {
             results.putString("failure", Log.getStackTraceString(failure));
             code = Activity.RESULT_CANCELED;
         } finally {
+            if (preview != null) runOnMainSync(preview::finish);
             finish(code, results);
         }
     }

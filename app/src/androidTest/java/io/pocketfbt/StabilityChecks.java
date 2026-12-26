@@ -80,6 +80,8 @@ final class StabilityChecks {
             require(model.estimate(frame, 145L*33_333_333, 1200).joints().isEmpty(),
                     "Reused detector box on a blank frame");
             frame.recycle(); still.recycle();
+            require(pairs >= 90, "Insufficient consecutive standing frames: " + pairs);
+            require(extras >= 90, "Insufficient six-tracker standing frames: " + extras);
             results.putString("fitJitter", String.format(Locale.ROOT,
                     "%d pairs RMS waist %.2fmm %.2fdeg feet %.2fmm %.2fdeg raw ankle %.2fpx", pairs,
                     1000*Math.sqrt(hip/pairs), Math.sqrt(yaw/pairs), 1000*Math.sqrt(foot/pairs),
@@ -92,9 +94,8 @@ final class StabilityChecks {
                     "%d frames avg %.1f ms detector %.1f crop %.1f fit %.1f body %.1f points %.1f",
                     96, frameNanos / 96e6, stageSums[0] / 96e6, stageSums[1] / 96e6,
                     stageSums[2] / 96e6, stageSums[3] / 96e6, stageSums[4] / 96e6));
-            require(extras >= 90 && Math.sqrt(knees/extras) < 0.005 && Math.sqrt(chest/extras) < 0.005,
+            require(Math.sqrt(knees/extras) < 0.005 && Math.sqrt(chest/extras) < 0.005,
                     "Additional tracker rest jitter");
-            require(pairs >= 90, "Insufficient consecutive standing frames");
             require(Math.sqrt(hip/pairs) < 0.002 && Math.sqrt(angle/pairs) < 0.5,
                     "Fit1 rest jitter regression");
         }
