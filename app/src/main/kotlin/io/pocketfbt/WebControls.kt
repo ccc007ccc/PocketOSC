@@ -164,7 +164,8 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
             .put("models", JSONArray(PoseModels.values().map { it.label }))
             .put("sizes", JSONArray(PoseModels.values().map { models[it].total }))
             .put("tokens", JSONArray(fields.map { JSONArray().put(it.key).put(it.value) }))
-            .put("chatLimit", CHAT_LIMIT).put("templateLimit", TEMPLATE_LIMIT).put("lineLimit", LINE_LIMIT)
+            .put("chatLimit", CHAT_LIMIT).put("editorLimit", EDITOR_LIMIT).put("lineLimit", LINE_LIMIT)
+            .put("templateLimit", EDITOR_LIMIT)
             .put("intervals", JSONArray(intervals)).put("standard", DEFAULT_TEMPLATE).put("shortText", SHORT_TEMPLATE)
     }
     return result

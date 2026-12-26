@@ -10,7 +10,8 @@ class ChatTextTest {
 
     @Test fun plainTextNeverExpandsOrNeedsAReading() {
         val text = "你好 🌍\n{cpu} {{model}}"
-        val manual = ChatText(telemetry = false).edit(text)
+        val manual = ChatText().edit(text)
+        assertFalse(manual.telemetry)
         assertEquals(text, manual.render(null))
         assertEquals(text, manual.render(quest))
         val template = manual.copy(telemetry = true).edit("{model} {unknown}")
@@ -21,7 +22,7 @@ class ChatTextTest {
 
     @Test fun everyTokenUsesTheBrowserDisplayValue() {
         val template = fields.keys.joinToString("|") { "{$it}" }
-        val all = ChatText(template = template)
+        val all = ChatText(telemetry = true, template = template)
         assertEquals("Quest 3|SXR2230P|Adreno|6|Android 14|0%|81%|75%|6.0 / 8.0 GiB", all.render(quest))
         assertEquals(fields.keys.joinToString("|") { fieldValue(it, quest) }, all.render(quest))
         assertEquals(fields.keys.joinToString("|") { "—" }, all.render(null))
@@ -36,8 +37,9 @@ class ChatTextTest {
         assertTrue(textProblem(" ").isNotEmpty())
         assertTrue(textProblem("💚".repeat(72)).isEmpty())
         assertTrue(textProblem("💚".repeat(73)).isNotEmpty())
-        assertTrue(textProblem(ChatText(template = "{model}".repeat(22)).render(quest)).isNotEmpty())
-        assertTrue(textProblem(ChatText(template = "{cpu}".repeat(30)).render(quest)).isEmpty())
+        val template = ChatText(telemetry = true)
+        assertTrue(textProblem(template.edit("{model}".repeat(22)).render(quest)).isNotEmpty())
+        assertTrue(textProblem(template.edit("{cpu}".repeat(30)).render(quest)).isEmpty())
     }
 
     @Test fun invalidEditorSettingsNeverReachTheSender() {
@@ -45,9 +47,39 @@ class ChatTextTest {
         for (bad in listOf(0, -1, 1, 2, 4, 600)) {
             assertThrows(IllegalArgumentException::class.java) { ChatText(seconds = bad) }
         }
-        assertThrows(IllegalArgumentException::class.java) { ChatText(template = "t".repeat(TEMPLATE_LIMIT+1)) }
-        assertThrows(IllegalArgumentException::class.java) { ChatText(plain = "t".repeat(CHAT_LIMIT+1)) }
+        assertThrows(IllegalArgumentException::class.java) { ChatText(template = "t".repeat(EDITOR_LIMIT+1)) }
+        assertThrows(IllegalArgumentException::class.java) { ChatText(plain = "t".repeat(EDITOR_LIMIT+1)) }
         assertThrows(IllegalArgumentException::class.java) { ChatText(template = "a\u0000b") }
+        assertThrows(IllegalArgumentException::class.java) { ChatText(plain = "a\u0000b") }
+    }
+
+    @Test fun longPasteStaysEditableButCannotBecomeAnOscPacket() {
+        for (n in listOf(CHAT_LIMIT + 1, EDITOR_LIMIT)) {
+            val message = "发".repeat(n)
+            val draft = ChatText(telemetry = false).edit(message)
+            assertEquals(message, draft.editor)
+            assertTrue(textProblem(draft.render(null)).isNotEmpty())
+            assertThrows(IllegalArgumentException::class.java) { Chatbox.packet(draft.editor, true) }
+            assertEquals("", textProblem(draft.edit(message.take(CHAT_LIMIT)).editor))
+        }
+    }
+
+    @Test fun manualLineCountIncludesEmptyLinesAndTreatsCrLfAsOneBreak() {
+        assertEquals(1, chatLines(""))
+        assertEquals(5, chatLines("\r\n\n今\r天\n"))
+        val message = "你好\r\n".repeat(8)
+        assertEquals(9, chatLines(message))
+        assertTrue(textProblem(message).isEmpty())
+        assertTrue(textProblem(message + "\r").isNotEmpty())
+    }
+
+    @Test fun incompleteEmojiCannotTurnIntoQuestionMarksOnTheWire() {
+        for (bad in listOf("\ud83d", "a\ud83c ", "\udf0d!", "🌍\udf0d")) {
+            assertThrows(IllegalArgumentException::class.java) { Chatbox.packet(bad, false) }
+        }
+        val text = "  你好\n🌍 {cpu}  "
+        val parts = String(Chatbox.packet(text, true), Charsets.UTF_8).split('\u0000').filter(String::isNotEmpty)
+        assertEquals(listOf("/chatbox/input", ",sTF", text), parts)
     }
 
     @Test fun publishAndSoundAreIndependentBooleans() {

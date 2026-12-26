@@ -17,7 +17,7 @@ internal class ChatSession(
     private val changed: () -> Unit
 ) {
     var input by mutableStateOf(ChatText(
-        telemetry = prefs.getBoolean("useTelemetry", true),
+        telemetry = prefs.getBoolean("useTelemetry", false),
         template = prefs.getString("template", DEFAULT_TEMPLATE) ?: DEFAULT_TEMPLATE,
         seconds = prefs.getInt("interval", 5).takeIf { it in intervals } ?: 5,
         sound = prefs.getBoolean("sound", false)
@@ -84,6 +84,12 @@ internal class ChatSession(
                         withContext(Dispatchers.IO) {
                             ensureActive()
                             Chatbox.send(address, text, mode != Delivery.DRAFT, source.sound)
+                        }
+                        // Only a completed one-off manual post consumes the draft. Invalidate
+                        // stale browser edits just as for a clear performed on the phone.
+                        if (mode == Delivery.POST && !source.telemetry && input == source) {
+                            input = source.copy(plain = "")
+                            revision++
                         }
                         sending = false
                         output = when (mode) {

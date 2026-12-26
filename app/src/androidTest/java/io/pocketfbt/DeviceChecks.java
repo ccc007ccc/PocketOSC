@@ -192,7 +192,8 @@ public final class DeviceChecks extends Instrumentation {
     // Explicitly opt in to a read-only ADB connection. OSC is always sent to loopback.
     private void checkQuest(String host) throws Exception {
         var config = getTargetContext().getSharedPreferences(TEST_SETTINGS, Context.MODE_PRIVATE);
-        config.edit().clear().putString("quest", host).putString("chatHost", "127.0.0.1").putString("chatPort", "9034").commit();
+        config.edit().clear().putBoolean("useTelemetry", true).putString("quest", host)
+                .putString("chatHost", "127.0.0.1").putString("chatPort", "9034").commit();
         screen = (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         QuestMonitor monitor = screen.monitor;

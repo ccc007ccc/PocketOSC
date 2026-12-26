@@ -33,6 +33,7 @@ function destination(s) { return {address: s.address, port: s.port} }
 function warn(message) { set('error', message); if (message) $('error').scrollIntoView({block:'nearest'}) }
 let snapshot, page = 'quest', online = false, paused = false, activeRequest, timer;
 let adbDirty = false, validateAdb = false, heightDirty = false, edit, originalTarget;
+let editorError = '', refocusAfterPost = false;
 
 // Only state requests are retried. A timed-out public send may already have arrived.
 function schedule(delay) {
@@ -43,6 +44,11 @@ function waiting(title, message, stop = false) {
   paused = stop;
   online = false;
   snapshot = edit = null;
+  editorError = '';
+  refocusAfterPost = false;
+  $('editor').value = '';
+  set('preview','');
+  set('confirmPreview','');
   adbDirty = validateAdb = heightDirty = false;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   $('waiting').hidden = false;
@@ -81,6 +87,9 @@ async function request(action, extra = {}) {
     if (result.closed) return waiting('网页控制已关闭', '其他任务仍在手机上运行。再次连接前，请在手机上开启网页。', true);
     if (result.error) { warn(result.error); return }
     if (['edit','post','draft','repeat'].includes(action)) edit = null;
+    // A rejected paste belongs to the old text. A replacement from the phone must be usable.
+    if (!edit && snapshot && result.revision !== snapshot.revision) editorError = '';
+    if (action === 'post') refocusAfterPost = page === 'text' && !extra.telemetry;
     if (action === 'connect' || result.running) adbDirty = validateAdb = false;
     if (action === 'height' || result.active) heightDirty = false;
     if (!snapshot) initialize(result);
@@ -110,7 +119,12 @@ async function request(action, extra = {}) {
     if (activeRequest === ticket) {
       activeRequest = null;
       $('controls').disabled = $('target').disabled = $('exit').disabled = $('quickStop').disabled = !online;
-      schedule(!online ? 1300 : page === 'tracking' && snapshot.cameraOpen ? 180 : 850);
+      if (refocusAfterPost && online && !snapshot.sending) {
+        refocusAfterPost = false;
+        if (page === 'text' && !snapshot.telemetry && !edit && document.activeElement === document.body) $('editor').focus();
+      }
+      const sendingOnce = online && snapshot.sending && !snapshot.publishing;
+      schedule(!online ? 1300 : sendingOnce ? 100 : page === 'tracking' && snapshot.cameraOpen ? 180 : 850);
     }
   }
 }
@@ -132,12 +146,19 @@ function confirmAction(title, preview, info, label, perform, danger = false) {
   $('confirm').showModal();
 }
 for (const node of document.querySelectorAll('[data-cancel]')) node.onclick = () => node.closest('dialog').close();
+$('confirm').onclose = () => {
+  if (!$('confirm').open) {
+    set('confirmPreview', '');
+    $('accept').onclick = null;
+  }
+};
 $('exit').onclick = () => confirmAction('关闭网页控制？', '', '手机将撤销本次授权。监控、广播和追踪会继续运行。', '关闭网页', () => request('closeWeb'), true);
 function selectPage(next) {
   if (page === next) return;
   const index = name => tabs.findIndex(tab => tab.dataset.page === name);
   const direction = Math.sign(index(next) - index(page));
   page = next;
+  refocusAfterPost = false;
   document.querySelector('nav').dataset.current = page;
   for (const tab of tabs) {
     const selected = tab.dataset.page === page;
@@ -146,7 +167,6 @@ function selectPage(next) {
   }
   $('skeleton').hidden = page !== 'tracking';
   $('chat').hidden = page === 'tracking';
-  $('kind').hidden = page !== 'text';
   $('edit').hidden = page !== 'quest';
   if (snapshot) render(snapshot);
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -264,31 +284,56 @@ function preview(s) {
 function problem(s, input, text) {
   if (input.telemetry && !s.connected) return '连接 Quest 后即可发送监控数据。';
   if (!text.trim()) return '请输入要发送的文字。';
+  if (text.includes('\0') || /[\ud800-\udfff]/u.test(text)) return '文字中含无效字符，请重新输入。';
   if (text.length > s.chatLimit) return '超出 '+(text.length-s.chatLimit)+' 个字符，请缩短内容。';
   if (text.split(/\r\n|\r|\n/).length > s.lineLimit) return '聊天框最多显示 '+s.lineLimit+' 行，请减少换行。';
   return '';
 }
+// Move the same controls between the editor and the preview; keep one set of handlers and locks.
+function placeDelivery(manual) {
+  const destination = $(manual ? 'manualDelivery' : 'panelDelivery');
+  if ($('outbox').parentNode !== destination) {
+    destination.append($('outbox'));
+    $(manual ? 'manualRepeat' : 'sendActions').append($('repeat'));
+    $('post').classList.toggle('primary', manual);
+    $('repeat').classList.toggle('primary', !manual);
+  }
+  set('chatTitle', manual ? '发送选项' : 'VRChat 聊天框');
+  $('previewBox').hidden = manual;
+  $('keyboardHint').hidden = !manual;
+  $('kind').hidden = page !== 'text' || manual;
+}
 function renderChat(s) {
   const input = edit || s, locked = s.publishing || s.sending;
+  const manual = page === 'text' && !input.telemetry;
+  placeDelivery(manual);
   const conflict = !!edit && edit.revision !== s.revision;
   const text = preview(s), issue = problem(s,input,text);
   const editor = $('editor'), value = input.telemetry ? input.template : input.plain;
   // Do not replace the selection or interrupt an IME composition during sampling.
-  if (editor.value !== value) editor.value = value;
-  editor.maxLength = input.telemetry ? s.templateLimit : s.chatLimit;
-  editor.placeholder = input.telemetry ? '点下方字段插入实时数据' : '输入要发到聊天框的文字';
+  // Textarea normalizes CR and CRLF to LF. Preserve the original message for OSC.
+  const displayValue = value.replace(/\r\n?/g, '\n');
+  if (editor.value !== displayValue) editor.value = displayValue;
+  editor.placeholder = input.telemetry ? '点下方字段插入实时数据' : '输入想说的话…';
   pressed($('manual'), !input.telemetry);
   pressed($('telemetry'), input.telemetry);
   $('macros').hidden = !input.telemetry;
-  $('literal').hidden = input.telemetry;
-  set('editorLabel', input.telemetry ? '编辑监控模板' : '发到聊天框的文字');
+  $('manualCount').hidden = input.telemetry;
+  const lines = displayValue.split('\n').length;
+  set('lines', lines+' / '+s.lineLimit+' 行');
+  set('length', value.length+' / '+s.chatLimit);
+  $('lines').classList.toggle('warn', lines > s.lineLimit);
+  $('length').classList.toggle('warn', value.length > s.chatLimit);
+  set('editorError', editorError);
+  editor.setAttribute('aria-invalid', String(!!editorError || (!input.telemetry && !!value && !!issue)));
+  set('editorLabel', input.telemetry ? '编辑监控模板' : 'VRChat 聊天框');
   $('editorControls').disabled = $('delivery').disabled = locked;
-  $('clear').disabled = locked || !value;
-  $('save').disabled = locked || conflict || !edit;
+  $('clear').disabled = locked || (!value && !editorError);
+  $('save').disabled = locked || conflict || !edit || !!editorError;
   $('conflict').hidden = !conflict;
   $('syncInline').hidden = !edit || page !== 'quest';
   set('edited', conflict ? '有编辑冲突' : edit ? '未同步 · 发送时同步' : '与手机同步');
-  set('kind', input.telemetry ? '监控模板' : '手写文字');
+  set('kind', input.telemetry ? '监控模板' : '手动输入');
   set('previewTitle', input.telemetry ? '实时预览' : '文字预览');
   set('preview', text.trim() ? text : '输入后在这里预览');
   set('counter', text.length+' / '+s.chatLimit);
@@ -298,9 +343,14 @@ function renderChat(s) {
   $('sendActions').hidden = !s.address || s.publishing;
   $('chooseTarget').hidden = !!s.address;
   $('mute').hidden = !s.publishing;
-  for (const id of ['draft','post','repeat']) $(id).disabled = locked || !!issue || conflict;
-  set('chatStatus', s.publishing ? s.output || '正在开启广播…' : conflict ? '手机上的文字已更改，请在 OSC 文本页确认版本。' :
-    (!edit && s.output) || issue || '草稿在游戏内确认。发送和广播对其他玩家可见。');
+  $('manualRepeat').hidden = s.publishing;
+  for (const id of ['draft','post','repeat']) $(id).disabled = !s.address || locked || !!issue || conflict || !!editorError;
+  const help = !s.address ? '填写运行 VRChat 的设备地址即可发送，无需连接 ADB。' :
+    manual ? '草稿在游戏内确认，直接发送对其他玩家可见。' : '草稿在游戏内确认。发送和广播对其他玩家可见。';
+  const hint = manual && !value ? '' : issue;
+  $('chatStatus').classList.toggle('warn', manual && !!hint);
+  set('chatStatus', s.publishing ? s.output || '正在开启广播…' : s.sending ? '正在发送…' :
+    conflict ? '手机上的文字已更改，请在 OSC 文本页确认版本。' : (!edit && s.output) || hint || help);
 }
 function change(patch) {
   if (!online || snapshot.sending || snapshot.publishing) return;
@@ -308,21 +358,35 @@ function change(patch) {
   if (JSON.stringify(edit) === JSON.stringify(inputFrom(snapshot))) edit = null;
   renderChat(snapshot);
 }
-function writeText(value) { change((edit || snapshot).telemetry ? {template:value} : {plain:value}) }
+function writeText(value) {
+  const input = edit || snapshot;
+  editorError = value.length > snapshot.editorLimit ? '编辑框最多容纳 '+snapshot.editorLimit+' 个字符，本次输入未写入。' :
+    value.includes('\0') ? '文字中含无效字符，本次输入未写入。' : '';
+  if (editorError) { renderChat(snapshot); return }
+  change(input.telemetry ? {template:value} : {plain:value});
+}
 $('editor').oninput = event => writeText(event.target.value);
-$('manual').onclick = () => change({telemetry:false});
-$('telemetry').onclick = () => change({telemetry:true});
+$('editor').onkeydown = event => {
+  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || event.keyCode === 229 ||
+      (edit || snapshot).telemetry) return;
+  event.preventDefault();
+  if (event.repeat || editorError || !$('conflict').hidden || problem(snapshot, edit || snapshot, preview(snapshot))) return;
+  if (!snapshot.address) openTarget();
+  else if (!$('post').disabled) sendChat('post');
+};
+$('manual').onclick = () => { editorError = ''; change({telemetry:false}); $('editor').focus() };
+$('telemetry').onclick = () => { editorError = ''; change({telemetry:true}) };
 $('standard').onclick = () => writeText(snapshot.standard);
 $('shortText').onclick = () => writeText(snapshot.shortText);
 $('clear').onclick = () => { writeText(''); $('editor').focus() };
 $('seconds').onchange = event => change({seconds:+event.target.value});
 $('sound').onchange = event => change({sound:event.target.checked});
-$('reload').onclick = () => { edit = null; warn(''); renderChat(snapshot) };
+$('reload').onclick = () => { edit = null; editorError = ''; warn(''); renderChat(snapshot) };
 $('keep').onclick = () => { warn(''); change({revision:snapshot.revision}) };
 $('save').onclick = () => request('edit', edit);
 function insertToken(key) {
   const editor = $('editor'), token = '{'+key+'}';
-  if (editor.value.length - (editor.selectionEnd-editor.selectionStart) + token.length > editor.maxLength) {
+  if (editor.value.length - (editor.selectionEnd-editor.selectionStart) + token.length > snapshot.editorLimit) {
     return warn('模板已达长度上限，请缩短后再插入字段。');
   }
   editor.setRangeText(token,editor.selectionStart,editor.selectionEnd,'end');

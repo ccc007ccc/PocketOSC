@@ -94,7 +94,7 @@ internal fun Tabs(tools: PocketSession, pager: PagerState) {
 /** Retain the single PreviewView even on the farthest page while a camera session is running. */
 @Composable
 internal fun ToolPages(activity: MainActivity, pager: PagerState, wide: Boolean, openTarget: () -> Unit,
-                      network: NetworkAction, modifier: Modifier = Modifier) {
+                      network: NetworkAccess, modifier: Modifier = Modifier) {
     HorizontalPager(state = pager, modifier = modifier.fillMaxWidth(), pageSpacing = 12.dp,
         beyondViewportPageCount = if (activity.ui.cameraOpen) Page.entries.lastIndex else 1) { index ->
         Box(Modifier.fillMaxSize().graphicsLayer {

@@ -98,6 +98,20 @@ button[aria-pressed=true] { background:var(--card); color:var(--accent); box-sha
 #sound:checked { background:var(--accent) }
 #sound:checked::before { transform:translateX(20px); background:var(--ink) }
 #sendActions>button,#actions>button { flex:1; padding-inline:4px; min-height:52px }
+#outbox { display:grid; gap:10px; min-width:0 }
+#manualDelivery:empty,#panelDelivery:empty,#manualRepeat:empty,#post svg { display:none }
+#manualCount { display:flex; gap:14px; font-size:.81rem; white-space:nowrap }
+#manualDelivery #post { flex:1.25; display:flex; align-items:center; justify-content:center; gap:8px }
+#manualDelivery #post svg { display:block; width:19px; height:19px; stroke:currentColor; stroke-width:2; fill:none;
+  stroke-linecap:round; stroke-linejoin:round }
+#manualRepeat button { width:100%; color:var(--accent); border-color:var(--outline) }
+#editorLabel { font-weight:600; color:var(--text) }
+#editor { margin-top:10px; border-color:var(--outline); caret-color:var(--accent) }
+#editor[aria-invalid=true] { border-color:var(--danger); outline-color:var(--danger) }
+#editorError { margin-top:8px }
+#syncEditor { border-top:1px solid var(--line); padding-top:12px }
+#syncEditor button { font-size:.87rem; min-height:44px }
+#keyboardHint { padding-top:14px; border-top:1px solid var(--line) }
 #chatStatus { min-height:1.5em }
 .wrap { flex-wrap:wrap; gap:7px; margin:10px 0 4px }
 .wrap button { padding:6px 12px; min-height:42px; font-size:.87rem; border-radius:12px; color:var(--accent) }
@@ -167,5 +181,9 @@ footer { text-align:center; padding:24px 0 6px; font-size:.78rem }
   #quickStop:not([hidden])+#target span:first-child { display:none }
   #net { font-size:.75rem } .brand svg { width:27px; height:27px }
   .row { gap:6px } #delivery label { font-size:.88rem }
+  #manualCount { gap:8px; font-size:.76rem }
+  #text,#editorControls { gap:12px }
+  #editor { min-height:100px; height:138px }
+  #clear { padding-inline:5px }
 }
 @media (prefers-reduced-motion:reduce) { *,*::before { animation:none !important; transition:none !important } }

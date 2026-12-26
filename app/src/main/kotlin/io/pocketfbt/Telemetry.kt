@@ -22,7 +22,7 @@ internal data class Reading(val hardware: Hardware, val cpu: Int?, val gpu: Int?
         usedKb == null -> "${gib(totalKb)} GiB"
         else -> "${gib(usedKb)} / ${gib(totalKb)} GiB"
     }
-    val message get() = ChatText().render(this)
+    val message get() = ChatText(telemetry = true).render(this)
 }
 
 internal fun usage(value: Int?) = value?.let { "$it%" } ?: "—"

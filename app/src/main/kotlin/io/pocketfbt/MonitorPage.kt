@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun MonitorPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, network: NetworkAction) {
+internal fun MonitorPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, network: NetworkAccess) {
     val m = tools.monitor
     val scroll = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
     val spacing = Arrangement.spacedBy(12.dp)
@@ -38,12 +38,12 @@ internal fun MonitorPage(tools: PocketSession, wide: Boolean, openTarget: () -> 
             ConnectPanel(m, network)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            ChatPanel(tools, openTarget, network, compact = true)
+            ChatPanel(tools, openTarget, network)
         }
     } else Column(Modifier.fillMaxSize().then(scroll), verticalArrangement = spacing) {
         DevicePanel(m)
         ConnectPanel(m, network)
-        ChatPanel(tools, openTarget, network, compact = true)
+        ChatPanel(tools, openTarget, network)
     }
 }
 
@@ -95,7 +95,7 @@ private fun Gauge(label: String, value: Int?, tint: Color) {
 }
 
 @Composable
-private fun ConnectPanel(m: QuestMonitor, network: NetworkAction) {
+private fun ConnectPanel(m: QuestMonitor, network: NetworkAccess) {
     val focus = LocalFocusManager.current
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {

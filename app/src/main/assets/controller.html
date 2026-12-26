@@ -54,32 +54,47 @@
           </section>
         </div>
         <section id="text" class="card" hidden>
-          <div class="between"><h2>文字编辑</h2><button class="quiet" id="clear">清空</button></div>
           <fieldset id="editorControls">
-            <div class="segments"><button id="manual">手写文字</button><button id="telemetry">监控模板</button></div>
-            <label><span id="editorLabel">聊天文字</span><textarea id="editor" rows="5" spellcheck="false" autocomplete="off"></textarea></label>
+            <div class="between"><div class="segments" role="group" aria-label="输入方式">
+              <button id="manual">手动输入</button><button id="telemetry">监控模板</button>
+            </div><button class="quiet" id="clear">清空</button></div>
+            <div>
+              <div class="between"><label id="editorLabel" for="editor">VRChat 聊天框</label>
+                <small id="manualCount"><span id="lines"></span><span id="length"></span></small>
+              </div>
+              <textarea id="editor" rows="5" dir="auto" aria-describedby="manualCount editorError" spellcheck="false" autocomplete="off"></textarea>
+              <p class="warn" id="editorError" role="alert"></p>
+            </div>
             <div id="macros"><p>在光标处插入实时数据</p><div id="tokens" class="wrap"></div>
               <div class="row"><button id="standard" class="quiet">默认模板</button><button id="shortText" class="quiet">精简模板</button></div>
             </div>
-            <p id="literal">手写文字只保留在本次会话，无需连接头显。</p>
           </fieldset>
           <div id="conflict" hidden><p>手机上的文字已更改。请选择要继续编辑的版本。</p>
             <div class="row"><button id="reload">载入手机版本</button><button id="keep">保留网页版本</button></div>
           </div>
-          <div class="between"><small id="edited"></small><button id="save">同步到手机</button></div>
+          <div id="manualDelivery"></div>
+          <div class="between" id="syncEditor"><small id="edited"></small><button id="save">同步到手机</button></div>
         </section>
         <section class="card" id="chat">
-          <div class="between"><h2>VRChat 聊天框</h2><button class="quiet" id="edit">编辑文字 ›</button><span class="pill" id="kind" hidden></span></div>
-          <div class="previewBox"><div class="between"><span id="previewTitle">实时预览</span><span id="counter"></span></div>
+          <div class="between"><h2 id="chatTitle">VRChat 聊天框</h2><button class="quiet" id="edit">编辑文字 ›</button><span class="pill" id="kind" hidden></span></div>
+          <div class="previewBox" id="previewBox"><div class="between"><span id="previewTitle">实时预览</span><span id="counter"></span></div>
             <div id="preview" dir="auto"></div></div>
           <fieldset id="delivery">
             <div class="between"><label class="row" for="seconds">间隔<select id="seconds"></select></label>
               <label class="row">提示音<input id="sound" type="checkbox" role="switch"></label></div>
           </fieldset>
-          <div id="sendActions" class="row"><button id="draft">填入草稿</button><button id="post">发送一次</button><button class="primary" id="repeat">定时广播</button></div>
-          <button class="primary block" id="chooseTarget" hidden>设置 OSC 目标</button>
-          <button class="danger block" id="mute" hidden>停止广播</button>
-          <p id="chatStatus" role="status"></p>
+          <div id="manualRepeat"></div>
+          <div id="panelDelivery">
+            <div id="outbox">
+              <div id="sendActions" class="row"><button id="draft">填入草稿</button>
+                <button id="post"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 14 21 10 14 3 10Z M10 14 21 3"/></svg>发送一次</button>
+                <button class="primary" id="repeat">定时广播</button></div>
+              <button class="primary block" id="chooseTarget" hidden>设置 OSC 目标</button>
+              <button class="danger block" id="mute" hidden>停止广播</button>
+              <p id="chatStatus" role="status"></p>
+            </div>
+          </div>
+          <small id="keyboardHint" hidden>回车换行，Ctrl 或 ⌘ + 回车打开确认框。手动输入的文字只保留在本次会话。</small>
           <div id="syncInline" class="between" hidden><small>网页有未同步的编辑</small><button id="goEdit" class="quiet">查看编辑 ›</button></div>
         </section>
         <section id="skeleton" class="card" hidden>

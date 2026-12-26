@@ -151,8 +151,13 @@ internal fun RowScope.Field(label: String, value: String, enabled: Boolean, ip: 
         keyboardOptions = KeyboardOptions(keyboardType = if (ip) KeyboardType.Phone else KeyboardType.Number))
 }
 
+internal fun interface NetworkAccess {
+    fun request(notifications: Boolean, action: () -> Unit)
+    operator fun invoke(action: () -> Unit) = request(notifications = true, action)
+}
+
 @Composable
-internal fun networkAction(a: MainActivity, localNetwork: Boolean = true): (() -> Unit) -> Unit {
+internal fun networkAction(a: MainActivity, localNetwork: Boolean = true): NetworkAccess {
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     val launcher = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
         if (!localNetwork || Build.VERSION.SDK_INT < 37 || a.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED)
@@ -160,11 +165,11 @@ internal fun networkAction(a: MainActivity, localNetwork: Boolean = true): (() -
         else a.tools.serviceError = a.getString(R.string.local_permission)
         pending = null
     }
-    return { action ->
+    return NetworkAccess { notifications, action ->
         val permissions = mutableListOf<String>()
         if (localNetwork && Build.VERSION.SDK_INT >= 37 && a.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED)
             permissions.add(Manifest.permission.ACCESS_LOCAL_NETWORK)
-        if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (notifications && Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             && !a.getPreferences(0).getBoolean("notificationAsked", false)) {
             permissions.add(Manifest.permission.POST_NOTIFICATIONS)
             a.getPreferences(0).edit { putBoolean("notificationAsked", true) }
@@ -175,7 +180,7 @@ internal fun networkAction(a: MainActivity, localNetwork: Boolean = true): (() -
 }
 
 @Composable
-private fun WebDialog(tools: PocketSession, network: (() -> Unit) -> Unit, close: () -> Unit) {
+private fun WebDialog(tools: PocketSession, network: NetworkAccess, close: () -> Unit) {
     val panel = tools.remote
     val info = tools.webInfo
     AlertDialog(onDismissRequest = close, title = { Text("网页控制") }, text = {
