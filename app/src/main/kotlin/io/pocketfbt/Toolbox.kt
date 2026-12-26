@@ -154,8 +154,9 @@ internal fun RowScope.Field(label: String, value: String, enabled: Boolean, ip: 
 @Composable
 private fun networkAction(a: MainActivity): (() -> Unit) -> Unit {
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val launcher = rememberLauncherForActivityResult(RequestMultiplePermissions()) { results ->
-        if (Build.VERSION.SDK_INT < 37 || results[Manifest.permission.ACCESS_LOCAL_NETWORK] != false) pending?.invoke()
+    val launcher = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
+        if (Build.VERSION.SDK_INT < 37 || a.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED)
+            pending?.invoke()
         else a.tools.serviceError = a.getString(R.string.local_permission)
         pending = null
     }

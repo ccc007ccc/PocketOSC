@@ -44,14 +44,15 @@ private fun Editor(chat: ChatSession) {
     }
     fun edit(next: TextFieldValue) {
         if (!chat.locked && next.text.length <= limit && '\u0000' !in next.text) {
+            if (input.telemetry != chat.input.telemetry || value.text != chat.input.editor) return
             value = next
-            chat.edit(input.edit(next.text))
+            chat.edit(chat.input.edit(next.text))
         }
     }
     Panel {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(!input.telemetry, { chat.edit(input.copy(telemetry = false)) }, { Text("手写文字") }, enabled = enabled)
-            FilterChip(input.telemetry, { chat.edit(input.copy(telemetry = true)) }, { Text("监控模板") }, enabled = enabled)
+            FilterChip(!input.telemetry, { chat.edit(chat.input.copy(telemetry = false)) }, { Text("手写文字") }, enabled = enabled)
+            FilterChip(input.telemetry, { chat.edit(chat.input.copy(telemetry = true)) }, { Text("监控模板") }, enabled = enabled)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { edit(TextFieldValue()) }, enabled = enabled && value.text.isNotEmpty()) { Text("清空") }
         }
@@ -69,8 +70,8 @@ private fun Editor(chat: ChatSession) {
                 }, enabled = enabled, label = { Text(title, fontSize = 12.sp) })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { chat.edit(input.edit(DEFAULT_TEMPLATE)) }, enabled = enabled) { Text("默认模板") }
-                TextButton(onClick = { chat.edit(input.edit(SHORT_TEMPLATE)) }, enabled = enabled) { Text("精简模板") }
+                TextButton(onClick = { chat.edit(chat.input.copy(template = DEFAULT_TEMPLATE)) }, enabled = enabled) { Text("默认模板") }
+                TextButton(onClick = { chat.edit(chat.input.copy(template = SHORT_TEMPLATE)) }, enabled = enabled) { Text("精简模板") }
             }
         } else Note("手写文字仅保留在本次会话，最多 144 个字符。")
     }
@@ -85,10 +86,10 @@ internal fun ChatPanel(tools: PocketSession, openTarget: () -> Unit, network: Ne
     val preview = chat.preview
     val valid = chat.problem.isEmpty() && editable
     val focus = LocalFocusManager.current
-    var confirmation by remember(chat.revision, target) { mutableStateOf<Delivery?>(null) }
+    val revision = chat.revision
+    var confirmation by remember(revision, target, chat.locked) { mutableStateOf<Delivery?>(null) }
     fun send(mode: Delivery) {
         focus.clearFocus()
-        val revision = chat.revision
         network { if (target == tools.osc.target && revision == chat.revision) chat.send(mode) }
     }
     Panel {
@@ -108,14 +109,14 @@ internal fun ChatPanel(tools: PocketSession, openTarget: () -> Unit, network: Ne
                     DropdownMenu(show, { show = false }) {
                         for (n in intervals) DropdownMenuItem({ Text("每 $n 秒") }, onClick = {
                             show = false
-                            if (!chat.locked) chat.edit(input.copy(seconds = n))
+                            chat.edit(chat.input.copy(seconds = n))
                         })
                     }
                 }
                 Spacer(Modifier.weight(1f))
                 Text("提示音", fontSize = 14.sp)
                 Spacer(Modifier.width(8.dp))
-                Switch(input.sound, { chat.edit(input.copy(sound = it)) }, enabled = editable)
+                Switch(input.sound, { chat.edit(chat.input.copy(sound = it)) }, enabled = editable)
             }
         }
         if (target.endpoint == null) OutlinedButton(onClick = openTarget, modifier = Modifier.fillMaxWidth()) {

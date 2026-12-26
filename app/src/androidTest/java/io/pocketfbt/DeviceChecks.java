@@ -241,6 +241,7 @@ public final class DeviceChecks extends Instrumentation {
                     && readUi(monitor::getRunning), "Stale data after socket EOF");
             waitUntil(() -> readUi(monitor::getReady), "Reconnect ADB");
             require(!readUi(screen.chat::getPublishing), "Unexpected automatic broadcast on reconnect");
+            require(readUi(screen.chat::getOutput).contains("监控广播已停止"), "Lost reason for stopped broadcast");
             require(readUi(monitor::getRetry) == 0, "Reconnect state not cleared");
             if (screenOff) require(!getTargetContext().getSystemService(android.os.PowerManager.class).isInteractive(),
                     "Display woke during ADB reconnection");
@@ -249,6 +250,8 @@ public final class DeviceChecks extends Instrumentation {
                 require(readUi(() -> screen.chat.send(Delivery.REPEAT)), "Background repeat");
                 receiver.setSoTimeout(3000);
                 receiver.receive(next);
+                runOnMainSync(() -> screen.chat.edit(screen.chat.getInput().edit("late edit")));
+                require(!readUi(screen.chat::getPreview).contains("late edit"), "Late editor changed broadcast");
                 useAction("停止广播");
                 waitUntil(() -> !readUi(screen.chat::getPublishing), "Notification mute");
                 require(readUi(monitor::getRunning), "Mute stopped monitoring");

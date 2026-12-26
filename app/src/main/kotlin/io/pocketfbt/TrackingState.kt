@@ -26,5 +26,4 @@ internal class TrackingState {
     var lensIndex by mutableIntStateOf(0)
     var lenses by mutableStateOf(emptyList<String>())
     var page by mutableStateOf(Page.QUEST)
-    val trackingPage get() = page == Page.TRACKING
 }

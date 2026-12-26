@@ -42,8 +42,8 @@ internal class ChatSession(
     private var job: Job? = null
 
     fun edit(value: ChatText) {
-        require(!locked)
-        if (input == value) return
+        // An approved browser can start a broadcast between rendering a phone control and its click.
+        if (locked || input == value) return
         val previous = input
         input = value
         revision++
@@ -109,6 +109,14 @@ internal class ChatSession(
         }
         job?.start()
         return true
+    }
+
+    fun telemetryDisconnected() {
+        if (!input.telemetry || !locked) return
+        val repeating = publishing
+        stop()
+        output = if (repeating) "头显连接中断，监控广播已停止。恢复连接后请手动开启。"
+            else "头显连接中断，请重新确认发送结果。"
     }
 
     fun stop() {

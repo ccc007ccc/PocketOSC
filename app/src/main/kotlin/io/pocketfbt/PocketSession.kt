@@ -77,7 +77,7 @@ internal class PocketSession private constructor(private val app: Application, v
     }
 
     private fun connectionChanged() {
-        if ((!monitor.running || monitor.retry > 0) && chat.input.telemetry) chat.stop()
+        if (!monitor.running || monitor.retry > 0) chat.telemetryDisconnected()
         updateService()
     }
 
