@@ -24,7 +24,9 @@ import io.pocketfbt.pose.PoseModels;
 
 /** Explicit offline evaluation only. The source is a framed stream of upright JPEGs and capture times. */
 final class VideoReview {
-    static void run(Context context, Bundle result, PoseModels model, int stance) throws Exception {
+    static void run(Context context, Bundle result, PoseModels model, int stance, int stride) throws Exception {
+        DeviceChecks.require(stride > 0 && (stance < 0 || stance % stride == 0), "Invalid stride or skipped stance");
+        int sourceIndex = 0;
         File base = context.getFilesDir();
         int count = 0, detected = 0, feet = 0, headless = 0, hips = 0, valid = 0;
         int knees = 0, chest = 0, both = 0;
@@ -47,6 +49,7 @@ final class VideoReview {
                 DeviceChecks.require(size > 0 && size < 12*1024*1024, "Invalid frame size");
                 if (size > buffer.length) buffer = new byte[size];
                 in.readFully(buffer, 0, size);
+                if (sourceIndex++ % stride != 0) continue;
                 Bitmap frame = BitmapFactory.decodeByteArray(buffer, 0, size);
                 DeviceChecks.require(frame != null, "Could not decode frame " + count);
                 long start = System.nanoTime();
@@ -86,16 +89,16 @@ final class VideoReview {
             result.putString("estimate", String.format(Locale.ROOT, "n=%d P50=%.1f P95=%.1fms", n,
                     times.get((n-1)/2)/1e6, times.get((95*n-1)/100)/1e6));
         }
-        if (stance >= 0) simulate(result, observations, stance);
+        if (stance >= 0) simulate(result, observations, stance, stride);
         result.putString("video", model + " frames=" + count + " detected=" + detected + " hips=" + hips
                 + " hipsAndAnkles=" + feet + " noNoseWithAnkles=" + headless + " naturalTracking=" + valid
                 + " knees=" + knees + " chest=" + chest + " five=" + both);
     }
 
     // Report an explicit repeated-frame calibration separately from the unmodified timeline.
-    private static void simulate(Bundle result, List<Observation> observations, int stance) {
-        DeviceChecks.require(stance < observations.size(), "Missing stance frame");
-        var seed = observations.get(stance);
+    private static void simulate(Bundle result, List<Observation> observations, int stance, int stride) {
+        DeviceChecks.require(stance / stride < observations.size(), "Missing stance frame");
+        var seed = observations.get(stance / stride);
         var solver = new io.pocketfbt.solve.PoseSolver(1.70, 6);
         for (int i = 0; i < 12; i++) {
             solver.update(new Observation(i*100_000_000L, seed.width(), seed.height(), seed.focalPixels(), seed.joints()));

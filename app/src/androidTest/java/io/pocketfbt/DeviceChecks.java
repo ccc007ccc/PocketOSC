@@ -23,6 +23,7 @@ public final class DeviceChecks extends Instrumentation {
     private boolean camera, replay, stability, partial;
     private String review;
     private int stance = -1;
+    private int stride = 1;
     private boolean headless;
     private final Bundle results = new Bundle();
     private MainActivity screen;
@@ -34,7 +35,10 @@ public final class DeviceChecks extends Instrumentation {
         partial = arguments != null && "yes".equals(arguments.getString("partial"));
         stability = arguments != null && "yes".equals(arguments.getString("stability"));
         review = arguments == null ? null : arguments.getString("review");
-        if (review != null) stance = Integer.parseInt(arguments.getString("stance", "-1"));
+        if (review != null) {
+            stance = Integer.parseInt(arguments.getString("stance", "-1"));
+            stride = Integer.parseInt(arguments.getString("stride", "1"));
+        }
         headless = arguments != null && "yes".equals(arguments.getString("headless"));
         start();
     }
@@ -43,7 +47,7 @@ public final class DeviceChecks extends Instrumentation {
         int code = Activity.RESULT_OK;
         try {
             if (review != null) {
-                VideoReview.run(getTargetContext(), results, PoseModels.valueOf(review), stance);
+                VideoReview.run(getTargetContext(), results, PoseModels.valueOf(review), stance, stride);
                 results.putString("result", "PASS");
                 return;
             }
