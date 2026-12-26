@@ -15,12 +15,15 @@ import java.io.FileWriter;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 
 import io.pocketfbt.core.Joint;
 import io.pocketfbt.core.Observation;
+import io.pocketfbt.pose.PoseEstimator;
 import io.pocketfbt.pose.PoseModels;
+import io.pocketfbt.solve.PoseSolver.CalibrationHint;
 
 /** Explicit offline evaluation only. The source is a framed stream of upright JPEGs and capture times. */
 final class VideoReview {
@@ -30,6 +33,10 @@ final class VideoReview {
         File base = context.getFilesDir();
         int count = 0, detected = 0, feet = 0, headless = 0, hips = 0, valid = 0;
         int knees = 0, chest = 0, both = 0;
+        var waiting = new EnumMap<CalibrationHint, Integer>(CalibrationHint.class);
+        double bestProgress = 0;
+        int calibratedAt = -1, overBudget = 0, decoded = 0;
+        long[] stages = new long[5];
         var view = new Skeleton();
         List<Observation> observations = new ArrayList<>();
         List<Long> times = new ArrayList<>();
@@ -55,11 +62,24 @@ final class VideoReview {
                 long start = System.nanoTime();
                 var pose = estimator.estimate(frame, time + 1_200_000_000L,
                         1.05 * Math.hypot(frame.getWidth(), frame.getHeight()));
-                if (count >= 12) times.add(System.nanoTime() - start);
+                if (count >= 12) {
+                    long elapsed = System.nanoTime() - start;
+                    times.add(elapsed);
+                    if (elapsed > 33_333_333L) overBudget++;
+                    if (estimator instanceof PoseEstimator.Profiled profiled) {
+                        long[] sample = profiled.timingNanos();
+                        if (sample[3] > 0) decoded++;
+                        for (int i = 0; i < stages.length; i++) stages[i] += sample[i];
+                    }
+                }
                 if (stance >= 0) observations.add(pose);
                 if (!frame.isRecycled()) frame.recycle();
                 view.update(pose);
-                var output = session.process(pose).trackers();
+                var tracking = session.process(pose);
+                bestProgress = Math.max(bestProgress, tracking.progress());
+                if (!tracking.calibrated()) waiting.merge(tracking.hint(), 1, Integer::sum);
+                else if (calibratedAt < 0) calibratedAt = sourceIndex - 1;
+                var output = tracking.trackers();
                 if (output != null) {
                     valid++;
                     if (output.leftKnee() != null && output.rightKnee() != null) knees++;
@@ -86,9 +106,17 @@ final class VideoReview {
         if (!times.isEmpty()) {
             Collections.sort(times);
             int n = times.size();
-            result.putString("estimate", String.format(Locale.ROOT, "n=%d P50=%.1f P95=%.1fms", n,
-                    times.get((n-1)/2)/1e6, times.get((95*n-1)/100)/1e6));
+            result.putString("estimate", String.format(Locale.ROOT, "n=%d P50=%.1f P95=%.1fms over33ms=%d", n,
+                    times.get((n-1)/2)/1e6, times.get((95*n-1)/100)/1e6, overBudget));
+            if (decoded > 0) {
+                double ms = n * 1e6;
+                result.putString("stages", String.format(Locale.ROOT,
+                        "decoded=%d avg/frame ms detector=%.1f crop=%.1f fit=%.1f body=%.1f points=%.1f",
+                        decoded, stages[0]/ms, stages[1]/ms, stages[2]/ms, stages[3]/ms, stages[4]/ms));
+            }
         }
+        result.putString("calibration", "firstSourceFrame=" + calibratedAt + " maxProgress="
+                + Math.round(100 * bestProgress) + "% waiting=" + waiting);
         if (stance >= 0) simulate(result, observations, stance, stride);
         result.putString("video", model + " frames=" + count + " detected=" + detected + " hips=" + hips
                 + " hipsAndAnkles=" + feet + " noNoseWithAnkles=" + headless + " naturalTracking=" + valid
