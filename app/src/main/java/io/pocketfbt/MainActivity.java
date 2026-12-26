@@ -501,6 +501,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
                     case FACE -> getString(R.string.face_camera);
                     case LEGS -> getString(R.string.straight_legs);
                     case STANCE -> getString(R.string.even_stance);
+                    case MOTION -> getString(R.string.hold_still);
                     case HOLD -> getString(R.string.calibrating, percent);
                 };
                 if (!message.contentEquals(status.getText())) status.setText(message);

@@ -41,7 +41,7 @@ public final class PoseSolver {
     }
 
     public boolean estimatedFloor() { return calibration.estimatedFloor(); }
-    public enum CalibrationHint { FRAME, LEGS, FACE, STANCE, HOLD }
+    public enum CalibrationHint { FRAME, LEGS, FACE, STANCE, MOTION, HOLD }
     public CalibrationHint calibrationHint() { return calibration.hint(); }
     private long lastInput = Long.MIN_VALUE;
     private long lastOutput;
@@ -85,7 +85,7 @@ public final class PoseSolver {
 
         CameraPose pose = CameraPose.reconstruct(observation);
         if (pose == null) {
-            if (!calibrated()) calibration.reset();
+            if (!calibrated()) calibration.missing(time, CalibrationHint.FRAME);
             return null;
         }
         if (!calibrated()) {

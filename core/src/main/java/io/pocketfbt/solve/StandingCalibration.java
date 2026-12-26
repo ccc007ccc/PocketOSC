@@ -9,11 +9,14 @@ import static io.pocketfbt.core.Joint.*;
 /** A fixed camera-to-room transform estimated once from an upright, front-facing stance. */
 final class StandingCalibration {
     private static final long DURATION_NS = 1_000_000_000L;
+    private static final long MAX_INTERRUPTION_NS = 150_000_000L;
     private static final int MIN_SAMPLES = 8;
 
     private final double height;
     final double ankleHeight;
     private long start;
+    private long lastValid, interrupted;
+    private boolean paused;
     private int count;
     private double progress;
     private Vec3 ankles = Vec3.ZERO;
@@ -50,6 +53,8 @@ final class StandingCalibration {
     private void reset(CalibrationHint reason) {
         hint = reason;
         count = 0;
+        interrupted = 0;
+        paused = false;
         progress = 0;
         ankles = shoulders = hips = lateral = Vec3.ZERO;
         fullSamples = 0;
@@ -57,12 +62,27 @@ final class StandingCalibration {
         head = null;
     }
 
+    // Missing landmarks may briefly pause the timer. Never count an unobserved interval
+    // towards the stance, or combine sparse sightings into a calibration.
+    void missing(long time, CalibrationHint reason) {
+        if (count == 0 || time - lastValid > MAX_INTERRUPTION_NS - interrupted) {
+            reset(reason);
+            return;
+        }
+        hint = reason;
+        paused = true;
+    }
+
     void observe(CameraPose pose, long time) {
         boolean left = pose.point(LEFT_ANKLE) != null;
         boolean rightLeg = pose.point(RIGHT_ANKLE) != null;
         boolean torso = pose.point(LEFT_SHOULDER) != null && pose.point(RIGHT_SHOULDER) != null;
         if (!torso && !(left && rightLeg)) {
-            reset();
+            missing(time, CalibrationHint.FRAME);
+            return;
+        }
+        if ((left && pose.point(LEFT_KNEE) == null) || (rightLeg && pose.point(RIGHT_KNEE) == null)) {
+            missing(time, CalibrationHint.LEGS);
             return;
         }
         if ((left && !straight(pose, LEFT_HIP, LEFT_KNEE, LEFT_ANKLE))
@@ -91,18 +111,26 @@ final class StandingCalibration {
             reset(CalibrationHint.STANCE);
             return;
         }
-        if (count > 0 && (h.subtract(hips).length() > 0.18 || s.subtract(shoulders).length() > 0.18
-                || (a != null && fullSamples > 0 && a.subtract(ankles).length() > 0.18))) {
-            reset();
+        if (paused) {
+            interrupted += time - lastValid;
+            if (interrupted > MAX_INTERRUPTION_NS) reset();
+            paused = false;
         }
+        boolean moved = count > 0 && (h.subtract(hips).length() > 0.18 || s.subtract(shoulders).length() > 0.18
+                || (a != null && fullSamples > 0 && a.subtract(ankles).length() > 0.18));
+        if (moved) reset();
         if (count == 0) start = time;
-        hint = CalibrationHint.HOLD;
+        lastValid = time;
+        // A single-frame reset is too brief to read on the phone or the polling controller.
+        hint = moved || (hint == CalibrationHint.MOTION && time - start < 400_000_000L)
+                ? CalibrationHint.MOTION : CalibrationHint.HOLD;
         count++;
         if (a != null) ankles = ankles.add(a.subtract(ankles).scale(1.0 / ++fullSamples));
         hips = accumulate(hips, h);
         shoulders = accumulate(shoulders, s);
         lateral = accumulate(lateral, across);
-        progress = Math.min(1, Math.min((time - start) / (double) DURATION_NS, count / (double) MIN_SAMPLES));
+        progress = Math.min(1, Math.min((time - start - interrupted) / (double) DURATION_NS,
+                count / (double) MIN_SAMPLES));
         if (progress < 1) return;
 
         // A fluctuating ankle at the edge must not restart the timer. Use one reference
@@ -133,7 +161,6 @@ final class StandingCalibration {
     }
 
     private static boolean straight(CameraPose pose, Joint hip, Joint knee, Joint ankle) {
-        if (pose.point(knee) == null) return false;
         Vec3 thigh = pose.point(knee).subtract(pose.point(hip));
         Vec3 shin = pose.point(ankle).subtract(pose.point(knee));
         return thigh.length() > 0.1 && shin.length() > 0.1

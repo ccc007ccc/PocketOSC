@@ -99,6 +99,41 @@ public class PoseSolverTest {
         assertEquals(PoseSolver.CalibrationHint.FACE, solver.calibrationHint());
     }
 
+    @Test public void briefOcclusionPausesRatherThanCompletesCalibration() {
+        for (int i = 0; i <= 20; i++) assertNull(solver.update(image(i)));
+        assertEquals(0.8, solver.progress(), 1e-6);
+        assertNull(solver.update(new Observation(21 * PERIOD, 1280, 960, 840, Map.of())));
+        assertEquals(PoseSolver.CalibrationHint.FRAME, solver.calibrationHint());
+        assertEquals(0.8, solver.progress(), 1e-6);
+        for (int i = 22; i < 27; i++) assertNull(solver.update(image(i)));
+        assertNotNull(solver.update(image(27)));
+        near(room.get(LEFT_ANKLE), solver.update(image(28)).leftFoot().position(), 1e-6);
+    }
+
+    @Test public void repeatedOrLongOcclusionAndRealMovementRestartCalibration() {
+        for (int i = 0; i <= 10; i++) solver.update(image(i));
+        Vec3 knee = room.remove(LEFT_KNEE);
+        solver.update(image(11));
+        assertEquals(PoseSolver.CalibrationHint.LEGS, solver.calibrationHint());
+        assertEquals(0.4, solver.progress(), 1e-6);
+        room.put(LEFT_KNEE, knee);
+        solver.update(image(12));
+        solver.update(new Observation(13 * PERIOD, 1280, 960, 840, Map.of()));
+        solver.update(image(14));
+        assertEquals(0, solver.progress(), 0);
+        solver.update(image(15));
+        for (int i = 16; i <= 19; i++) solver.update(new Observation(i * PERIOD, 1280, 960, 840, Map.of()));
+        assertEquals(0, solver.progress(), 0);
+        for (int i = 20; i <= 30; i++) solver.update(image(i));
+        translation = new Vec3(0.28, 0, 0);
+        solver.update(image(31));
+        assertEquals(0, solver.progress(), 0);
+        solver.update(image(32));
+        assertEquals(PoseSolver.CalibrationHint.MOTION, solver.calibrationHint());
+        for (int i = 33; i < 56; i++) assertNull(solver.update(image(i)));
+        assertNotNull(solver.update(image(56)));
+    }
+
     @Test public void movementTowardsCameraComesFromPerspective() {
         calibrate();
         translation = new Vec3(0.25, 0, 0.5);

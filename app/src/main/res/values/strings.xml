@@ -41,6 +41,7 @@
     <string name="face_camera">请站直，肩膀和髋部正对镜头。</string>
     <string name="straight_legs">请站直双腿，尽量让膝盖和脚踝一起入镜。</string>
     <string name="even_stance">请把双脚略分开，平放在同一高度。</string>
+    <string name="hold_still">检测到移动，请在原地站稳一秒。</string>
     <string name="smoothing">防抖 · %1$s</string>
     <string-array name="profiles"><item>稳定</item><item>均衡</item><item>灵敏</item></string-array>
     <string name="remote">VR 网页</string>
