@@ -4,9 +4,16 @@
 
 固定一部 Android 手机，用单目摄像头追踪一个人，通过局域网 OSC 把腰、双脚、双膝和可选的胸口位置与旋转发送给 VRChat。头和双手继续由头显和手柄追踪。当前原型支持 Android 9 及以上 ARM64 手机，实测机为一加 PJZ110（SM8750，Android 16）。
 
-[下载 PocketFBT.apk](https://github.com/ccc007ccc/PocketFBT/releases/latest/download/PocketFBT.apk) · [更新说明和校验文件](https://github.com/ccc007ccc/PocketFBT/releases/latest)
+## 选择安装包
 
-**公开版内置 MediaPipe Full 和 Lite**，安装使用无需 root，也无需电脑中转。手机和头显网页界面为简体中文。Fit1 · NPU 仅供本地研究。调试版与公开版包名相同、签名不同，无法直接覆盖安装，卸载会清空设置。
+| 下载 | 适用场景 |
+| --- | --- |
+| [PocketFBT-Fit1.apk 完整版](https://github.com/ccc007ccc/PocketFBT/releases/latest/download/PocketFBT-Fit1.apk) | 骁龙 8 Elite（SM8750）用户想用 **Fit1 · NPU**，尤其适合拍不到头的小空间。同时内置 Full 和 Lite。**仅限非商业使用**，见[许可与声明](app/src/instant/assets/FIT1-NOTICES.md)。 |
+| [PocketFBT.apk 标准版](https://github.com/ccc007ccc/PocketFBT/releases/latest/download/PocketFBT.apk) | 使用其他芯片，或希望安装更小的版本。内置 MediaPipe Full 和 Lite。 |
+
+两版均无需 root 或电脑中转。手机和头显网页界面为简体中文。两个发布包使用同一包名和签名，任选一个安装即可，都能更新 v0.2.0 公开版。调试版签名不同，无法直接覆盖安装，卸载会清空设置。[更新说明和校验文件](https://github.com/ccc007ccc/PocketFBT/releases/latest)
+
+**启用 Fit1** 时，点当前模型名（首次为 **MediaPipe Full**），选择 **Fit1 · NPU**，首次加载可能需要几秒。完整版配套高通 HTP V79 后端，其他机型的兼容性尚未验证。若初始化失败，可切回 Full 或 Lite。
 
 ## 第一次使用
 
@@ -18,7 +25,7 @@
 
 ### 场地小或戴头显时
 
-- **拍不到头**时，尽量保留双髋、双膝和双踝。解算器可用腿部建立站姿，研究版 Fit1 已通过从第一帧就不拍头的裁剪回放。普通版 Full 和 Lite 在同一测试中需要先拍到完整人体，再靠近镜头。
+- **拍不到头**时，尽量保留双髋、双膝和双踝。解算器可用腿部建立站姿，完整版 Fit1 已通过从第一帧就不拍头的裁剪回放。Full 和 Lite 在同一测试中需要先拍到完整人体，再靠近镜头。
 - **拍不到脚**时，双肩和双髋可用于估算地面并追踪腰部。站姿应尽量直立。界面会标注估算地面，精度受体型与视角影响。脚重新入镜后可恢复输出，条件允许时建议全身重新校准。
 - **选择点数**时，3 点为腰和双脚，默认 5 点加双膝，6 点再加胸口，胸口需要双肩可见。单个脚或膝丢失会暂停该点，腰部无法定位时整帧停发。防抖默认“稳定”，也可在追踪中切换“均衡”或“灵敏”。
 
@@ -36,7 +43,7 @@
 |---|---|---|
 | MediaPipe Full | 首次使用的基线 | 带人体检测和连续追踪，先检查机位与校准 |
 | MediaPipe Lite | 低开销对照 | 远距离脚部和遮挡要实测 |
-| Fit1 · NPU | 本地非商业研究版，供 SM8750 验证 | 首次加载约数秒，NPU 不可用时可手动切回 Full 或 Lite |
+| Fit1 · NPU | 非商业完整版，已在 SM8750 验证 | 首次加载约数秒，NPU 不可用时可手动切回 Full 或 Lite |
 
 Fit1 用 EfficientDet Lite0 FP16 检测人体，GPU 检测与当前帧姿态估计可以并行。短时复用的是裁剪框，每帧姿态仍由当前图像推理。检测器遇到可捕获的 GPU 初始化或运行异常会改用 CPU。Medium Fit1 主网络经 ORT QNN HTP 运行并禁用主图 CPU 回退，MHR 身体图默认由 6 个 CPU 线程解码。Fit1 用检测分数、画面边界和重投影误差筛选关节，多人同框时可能切换目标。
 
@@ -51,6 +58,12 @@ Fit1 用 EfficientDet Lite0 FP16 检测人体，GPU 检测与当前帧姿态估�
     ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
     python3 tools/verify-apk.py standard app/build/outputs/apk/release/app-release-unsigned.apk
 
+如需非商业完整版，请先阅读[附加许可](app/src/instant/assets/FIT1-NOTICES.md)。下载脚本需要 Bash、curl、unzip 和 sha256sum。Gradle 只从已忽略的 `.local/qnn/` 目录取用[校验清单](tools/qnn-probe/inputs.sha256)中列出的文件。APK 的 `assets/licenses/` 内附 SAM 协议、高通许可及第三方声明。两个 Release 构建任务分别输出到各自的目录。
+
+    bash tools/qnn-probe/fetch.sh
+    ./gradlew -PinstantHmr=true :app:lintFit1Release :app:assembleFit1Release
+    python3 tools/verify-apk.py fit1 app/build/outputs/apk/fit1Release/app-fit1Release-unsigned.apk
+
 ### 在 ARM64 手机的 Ubuntu chroot 中构建
 
 以下命令在项目根目录的 Termux 发起，Gradle、下载及交叉编译由真实 Ubuntu chroot 执行。已有 chroot 会话时直接在其中执行对应的内部命令。开发环境用 JDK 21、Gradle 9.8.0、AGP 9.4.1、SDK 37.2 和 Build-Tools 37.0.0。沿用工具链设置的本机 ARM64 AAPT2。未跟踪的 local.properties 指向共享 SDK 和 /usr 下的 CMake。首次构建需要联网获取依赖及经 SHA-256 校验的两个 MediaPipe 模型。
@@ -58,13 +71,13 @@ Fit1 用 EfficientDet Lite0 FP16 检测人体，GPU 检测与当前帧姿态估�
     ubuntu gradle --no-daemon :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
     ubuntu python3 tools/verify-apk.py standard app/build/outputs/apk/debug/app-debug.apk
 
-常规构建仅带 Full 和 Lite。研究版使用同一包名和输出位置，构建前请先阅读 [非商用权重及运行库说明](tools/qnn-probe/README.md)。模型和运行库保存在已忽略的 .local/qnn 目录。不要上传研究版 APK 或将这些资源提交到仓库。
+完整版调试包使用相同的 Debug 输出位置。请保留许可文件，勿将本机素材、模型权重、运行库或签名密钥提交到 Git。只编译 APK 时，下载构建输入即可。另做[原生探针测试](tools/qnn-probe/README.md)时才需要 prepare.sh 和 NDK。
 
-    ubuntu bash tools/qnn-probe/prepare.sh
+    ubuntu bash tools/qnn-probe/fetch.sh
     ubuntu gradle --no-daemon -PinstantHmr=true :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
-    ubuntu python3 tools/verify-apk.py research app/build/outputs/apk/debug/app-debug.apk
+    ubuntu python3 tools/verify-apk.py fit1 app/build/outputs/apk/debug/app-debug.apk
 
-若已有旧版研究模型，先重新运行准备脚本下载 FP16 检测器。研究版可用 `-PdetectorGpu=false` 单独将人体检测改用 CPU，用 `-PbodyThreads=6` 指定身体解码线程数。Release 即使开启研究属性也采用标准模型。构建后可按[真机测试步骤](docs/validation.zh-CN.md)运行回放和相机检查。
+旧版开发环境也需执行一次 fetch.sh 来补齐许可文件。完整版可用 `-PdetectorGpu=false` 单独将人体检测改用 CPU，用 `-PbodyThreads=6` 指定身体解码线程数。`assembleRelease` 始终使用标准模型。构建后可按[真机测试步骤](docs/validation.zh-CN.md)运行回放和相机检查。
 
 ## 代码入口
 

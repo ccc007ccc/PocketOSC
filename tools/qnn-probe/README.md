@@ -1,6 +1,8 @@
 # 在 OnePlus PJZ110 上验证 InstantHMR
 
-仅供本地非商业研究。先核对 [InstantHMR 权重条款](https://github.com/Naturalpad-studio/InstantHMR#licence)、[SAM License](https://github.com/Naturalpad-studio/InstantHMR/blob/6b187eada5cf1deac6a2eaa1a85edcad7bfba660/LICENSE-SAM) 和高通运行库许可。所有命令均从仓库根目录的 Termux 执行。第一条在真实 Ubuntu chroot 内下载、校验并交叉编译，其余运行 Android 二进制。下载及生成文件留在已忽略的 `.local/qnn/`。脚本只给探针进程设置库路径。
+这里的命令行探针仅供本地非商业研究。安装或构建 Fit1 完整版请看[中文使用说明](../../README.zh-CN.md)和[许可清单](../../app/src/instant/assets/FIT1-NOTICES.md)。只构建应用时运行 `bash tools/qnn-probe/fetch.sh` 即可备齐模型、Android 依赖和许可。不要单独分发高通运行库。
+
+以下探针命令均从仓库根目录的 Termux 执行。第一条在真实 Ubuntu chroot 内调用下载脚本、校验并交叉编译，其余运行 Android 二进制。下载及生成文件留在已忽略的 `.local/qnn/`。脚本只给探针进程设置库路径。
 
     ubuntu bash tools/qnn-probe/prepare.sh
     sh tools/qnn-probe/run.sh instanthmr-medium-fit1.onnx
