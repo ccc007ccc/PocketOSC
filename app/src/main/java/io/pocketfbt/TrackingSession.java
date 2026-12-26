@@ -28,7 +28,8 @@ final class TrackingSession implements AutoCloseable {
         boolean local() { return address.isEmpty(); }
     }
 
-    record Result(boolean calibrated, double progress, TrackingFrame trackers, boolean estimatedFloor) {
+    record Result(boolean calibrated, double progress, TrackingFrame trackers, boolean estimatedFloor,
+                  PoseSolver.CalibrationHint hint) {
         boolean completeLowerBody() {
             return trackers != null && trackers.waist() != null && trackers.leftFoot() != null && trackers.rightFoot() != null;
         }
@@ -54,12 +55,16 @@ final class TrackingSession implements AutoCloseable {
         if (closed) return null;
         if (deadline != 0 && System.nanoTime() - deadline >= 0) {
             if (!solver.calibrated()) solver.reset();
-            return new Result(solver.calibrated(), solver.progress(), null, solver.estimatedFloor());
+            return result(null);
         }
         TrackingFrame frame = solver.update(input);
         if (closed) return null;
         if (frame != null && output != null) output.submit(frame, solver.calibrationHead(), deadline);
-        return new Result(solver.calibrated(), solver.progress(), frame, solver.estimatedFloor());
+        return result(frame);
+    }
+
+    private Result result(TrackingFrame frame) {
+        return new Result(solver.calibrated(), solver.progress(), frame, solver.estimatedFloor(), solver.calibrationHint());
     }
 
     @Override public void close() {

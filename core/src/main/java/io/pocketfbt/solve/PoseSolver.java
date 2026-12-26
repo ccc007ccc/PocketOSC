@@ -41,6 +41,8 @@ public final class PoseSolver {
     }
 
     public boolean estimatedFloor() { return calibration.estimatedFloor(); }
+    public enum CalibrationHint { FRAME, LEGS, FACE, STANCE, HOLD }
+    public CalibrationHint calibrationHint() { return calibration.hint(); }
     private long lastInput = Long.MIN_VALUE;
     private long lastOutput;
 

@@ -495,9 +495,16 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         } else if (result != null) {
             int percent = (int) (100 * result.progress());
             progress.setProgress(percent);
-            if (!result.calibrated()) status.setText(percent == 0 ? getString(R.string.instruction)
-                    : getString(R.string.calibrating, percent));
-            else if (result.trackers() == null) status.setText(R.string.lost);
+            if (!result.calibrated()) {
+                String message = switch (result.hint()) {
+                    case FRAME -> getString(pose.joints().isEmpty() ? R.string.empty : R.string.framing);
+                    case FACE -> getString(R.string.face_camera);
+                    case LEGS -> getString(R.string.straight_legs);
+                    case STANCE -> getString(R.string.even_stance);
+                    case HOLD -> getString(R.string.calibrating, percent);
+                };
+                if (!message.contentEquals(status.getText())) status.setText(message);
+            } else if (result.trackers() == null) status.setText(R.string.lost);
             else {
                 TrackingFrame t = result.trackers();
                 outputMask = t.mask();

@@ -81,6 +81,24 @@ public class PoseSolverTest {
         near(FORWARD, first.leftFoot().rotation().rotate(FORWARD), 1e-6);
     }
 
+    @Test public void calibrationExplainsWhyItIsWaiting() {
+        solver.update(new Observation(0, 1280, 960, 840, Map.of()));
+        assertEquals(PoseSolver.CalibrationHint.FRAME, solver.calibrationHint());
+        Vec3 knee = room.remove(LEFT_KNEE);
+        assertNull(solver.update(image(1)));
+        assertEquals(PoseSolver.CalibrationHint.LEGS, solver.calibrationHint());
+        room.put(LEFT_KNEE, knee);
+        Vec3 ankle = room.put(LEFT_ANKLE, new Vec3(0.14, FOOT, 0));
+        assertNull(solver.update(image(2)));
+        assertEquals(PoseSolver.CalibrationHint.STANCE, solver.calibrationHint());
+        room.put(LEFT_ANKLE, ankle);
+        assertNull(solver.update(image(3)));
+        assertEquals(PoseSolver.CalibrationHint.HOLD, solver.calibrationHint());
+        room.replaceAll((joint, p) -> new Vec3(-p.x(), p.y(), p.z()));
+        assertNull(solver.update(image(4)));
+        assertEquals(PoseSolver.CalibrationHint.FACE, solver.calibrationHint());
+    }
+
     @Test public void movementTowardsCameraComesFromPerspective() {
         calibrate();
         translation = new Vec3(0.25, 0, 0.5);

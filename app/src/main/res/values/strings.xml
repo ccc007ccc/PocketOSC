@@ -38,6 +38,9 @@
     <string name="preparing_fit">正在准备 InstantHMR · 首次加载约需几秒。</string>
     <string name="body_only">已看到肩和髋，可估算地面并追踪腰部。</string>
     <string name="framing">请让双髋和两条腿入镜，或露出双肩和双髋。</string>
+    <string name="face_camera">请站直，肩膀和髋部正对镜头。</string>
+    <string name="straight_legs">请站直双腿，尽量让膝盖和脚踝一起入镜。</string>
+    <string name="even_stance">请把双脚略分开，平放在同一高度。</string>
     <string name="smoothing">防抖 · %1$s</string>
     <string-array name="profiles"><item>稳定</item><item>均衡</item><item>灵敏</item></string-array>
     <string name="remote">VR 网页</string>

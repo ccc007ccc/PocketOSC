@@ -2,6 +2,7 @@ package io.pocketfbt.solve;
 
 import io.pocketfbt.core.Joint;
 import io.pocketfbt.core.Vec3;
+import io.pocketfbt.solve.PoseSolver.CalibrationHint;
 
 import static io.pocketfbt.core.Joint.*;
 
@@ -19,6 +20,7 @@ final class StandingCalibration {
     private Vec3 hips = Vec3.ZERO;
     private int fullSamples;
     private boolean estimatedFloor;
+    private CalibrationHint hint = CalibrationHint.FRAME;
     private Vec3 shoulders = Vec3.ZERO;
     private Vec3 lateral = Vec3.ZERO;
 
@@ -39,8 +41,14 @@ final class StandingCalibration {
     }
 
     boolean estimatedFloor() { return estimatedFloor; }
+    CalibrationHint hint() { return hint; }
 
     void reset() {
+        reset(CalibrationHint.FRAME);
+    }
+
+    private void reset(CalibrationHint reason) {
+        hint = reason;
         count = 0;
         progress = 0;
         ankles = shoulders = hips = lateral = Vec3.ZERO;
@@ -53,10 +61,13 @@ final class StandingCalibration {
         boolean left = pose.point(LEFT_ANKLE) != null;
         boolean rightLeg = pose.point(RIGHT_ANKLE) != null;
         boolean torso = pose.point(LEFT_SHOULDER) != null && pose.point(RIGHT_SHOULDER) != null;
-        if ((!torso && !(left && rightLeg))
-                || (left && !straight(pose, LEFT_HIP, LEFT_KNEE, LEFT_ANKLE))
-                || (rightLeg && !straight(pose, RIGHT_HIP, RIGHT_KNEE, RIGHT_ANKLE))) {
+        if (!torso && !(left && rightLeg)) {
             reset();
+            return;
+        }
+        if ((left && !straight(pose, LEFT_HIP, LEFT_KNEE, LEFT_ANKLE))
+                || (rightLeg && !straight(pose, RIGHT_HIP, RIGHT_KNEE, RIGHT_ANKLE))) {
+            reset(CalibrationHint.LEGS);
             return;
         }
 
@@ -72,9 +83,12 @@ final class StandingCalibration {
         Vec3 stance = a == null ? null : pose.point(RIGHT_ANKLE).subtract(pose.point(LEFT_ANKLE));
         // Camera x points to the viewer's right, opposite a facing player's right.
         if (span.length() < (a == null ? 0.2 : 0.5) || span.y() > -0.75 * span.length()
-                || across.x() > -0.25 || across.x() > -0.75 * across.length()
-                || (stance != null && (stance.x() > -0.04 || Math.abs(stance.dot(span.normalized())) > 0.10))) {
-            reset();
+                || across.x() > -0.25 || across.x() > -0.75 * across.length()) {
+            reset(CalibrationHint.FACE);
+            return;
+        }
+        if (stance != null && (stance.x() > -0.04 || Math.abs(stance.dot(span.normalized())) > 0.10)) {
+            reset(CalibrationHint.STANCE);
             return;
         }
         if (count > 0 && (h.subtract(hips).length() > 0.18 || s.subtract(shoulders).length() > 0.18
@@ -82,6 +96,7 @@ final class StandingCalibration {
             reset();
         }
         if (count == 0) start = time;
+        hint = CalibrationHint.HOLD;
         count++;
         if (a != null) ankles = ankles.add(a.subtract(ankles).scale(1.0 / ++fullSamples));
         hips = accumulate(hips, h);
@@ -95,7 +110,7 @@ final class StandingCalibration {
         estimatedFloor = fullSamples * 2 < count;
         if (estimatedFloor) {
             Vec3 trunk = shoulders.subtract(hips);
-            if (trunk.length() < 0.2 || trunk.y() > -0.75 * trunk.length()) { reset(); return; }
+            if (trunk.length() < 0.2 || trunk.y() > -0.75 * trunk.length()) { reset(CalibrationHint.FACE); return; }
             ankles = shoulders.subtract(trunk.scale(0.77 / 0.275));
         }
         Vec3 vertical = shoulders.subtract(ankles);
