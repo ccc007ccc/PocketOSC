@@ -1,0 +1,239 @@
+"""Exercise the phone's loopback controller using Chromium and a local OSC receiver."""
+import argparse
+import re
+import socket
+from pathlib import Path
+from time import monotonic
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def check(page, url, receiver, quest, screenshots):
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('console', lambda entry: errors.append(entry.text) if entry.type == 'error' else None)
+    page.set_default_timeout(5000)
+    element = page.locator
+
+    def click(selector):
+        element(selector).click()
+
+    def tab(name):
+        click(f'nav [data-page="{name}"]')
+        expect(element('#' + name)).to_be_visible()
+
+    def capture(name):
+        page.wait_for_timeout(300)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'overflow at {name}'
+        if screenshots:
+            page.screenshot(path=screenshots / (name + '.png'), full_page=True)
+
+    def packet(tags, text=None):
+        data = receiver.recv(2048)
+        assert len(data) % 4 == 0
+        fields = [part.decode() for part in data.split(b'\0') if part]
+        assert fields[:2] == ['/chatbox/input', tags], fields
+        if text is not None:
+            assert fields[2] == text, fields
+        return fields[2]
+
+    def command(body):
+        return page.evaluate('''body => fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'},
+              body:JSON.stringify(body)}).then(r => r.json())''', body)
+
+    page.goto(url)
+    expect(element('#waiting h1')).to_have_text('请在手机上允许连接')
+    assert command({'action': 'state', 'full': True}) == {'pending': True}
+    expect(element('#console')).to_be_visible(timeout=8000)
+    expect(element('#destination')).to_have_text('仅本机')
+    expect(element('#net')).to_have_text('手机已连接')
+    assert command({'action': 'state'})['address'] == ''
+    capture('waiting-quest')
+    port = receiver.getsockname()[1]
+    click('#target')
+    for address in ('192.168.0.256', '192.168.001.2', '1.2.3.4', '172.32.0.1', 'quest.local'):
+        element('#address').fill(address)
+        expect(element('#setTarget')).to_be_disabled()
+        expect(element('#address')).to_have_attribute('aria-invalid', 'true')
+        expect(element('#targetTip')).to_contain_text('IPv4')
+    for address in ('', '10.0.0.2', '172.16.0.1', '172.31.255.21', '192.168.100.125'):
+        element('#address').fill(address)
+        expect(element('#setTarget')).to_be_enabled()
+    capture('target-dark')
+    page.set_viewport_size({'width':320,'height':580})
+    page.emulate_media(color_scheme='light')
+    capture('target-light')
+    assert element('#addressDialog').evaluate('d => d.scrollWidth <= d.clientWidth')
+    page.set_viewport_size({'width':1190,'height':780})
+    page.emulate_media(color_scheme='dark')
+    element('#address').fill('127.0.0.1')
+    element('#port').fill('0')
+    expect(element('#setTarget')).to_be_disabled()
+    element('#port').fill(str(port))
+    click('#setTarget')
+    expect(element('#destination')).to_have_text(f'127.0.0.1:{port}')
+    tab('text')
+    expect(element('nav')).to_have_attribute('data-current', 'text')
+    assert page.evaluate("getComputedStyle(document.querySelector('nav'),'::before').transform !== 'none'")
+    click('#shortText')
+    click('#manual')
+    text = 'PocketOSC · 你好 🌍\n{cpu} <b>文字</b>'
+    element('#editor').fill(text)
+    expect(element('#preview')).to_have_text(text)
+    expect(element('#preview b')).to_have_count(0)
+    element('#seconds').select_option('3')
+    click('#sound')
+    click('#save')
+    expect(element('#edited')).to_have_text('与手机同步')
+    before = command({'action':'state'})
+    assert before['plain'] == text and not before['telemetry'] and before['seconds'] == 3 and before['sound']
+    click('#draft')
+    packet(',sFT', text)
+    expect(element('#chatStatus')).to_contain_text('填入请求')
+    click('#post')
+    click('#confirm [data-cancel]')
+    click('#post')
+    click('#accept')
+    packet(',sTT', text)
+    expect(element('#chatStatus')).to_contain_text('发送一次')
+    click('#repeat')
+    click('#accept')
+    packet(',sTT', text)
+    started = monotonic()
+    expect(element('#editor')).to_be_disabled()
+    click('#target')
+    expect(element('#address')).to_be_disabled()
+    click('#addressDialog [data-cancel]')
+    assert 'error' in command({'action':'target', 'address':'', 'port':9000})
+    tab('tracking')
+    packet(',sTT', text)
+    interval = monotonic() - started
+    assert 2.6 < interval < 3.8, interval
+    click('#quickStop')
+    expect(element('#quickStop')).to_be_hidden()
+    print(f'PASS UTF-8 draft, post, sound, repeat at {interval:.2f}s, lock and stop', flush=True)
+    expect(element('#models .model')).to_have_count(3)
+    expect(element('#models')).to_contain_text('Fit1')
+    element('#height').fill('175')
+    click('#saveHeight')
+    expect(element('#heightActions')).to_be_hidden()
+    element('#points').select_option('6')
+    expect(element('.readout span')).to_have_count(6)
+    click('#profiles button:nth-child(2)')
+    expect(element('#profiles button:nth-child(2)')).to_have_attribute('aria-pressed','true')
+    state = command({'action':'state'})
+    assert state['height'] == '175' and state['points'] == 6 and state['smoothing'] == 1 and not state['cameraOpen']
+    for i, model in enumerate(state['downloads']):
+        if model['phase'] != 'READY':
+            continue
+        select = element('#models .model').nth(i).locator('button').first
+        if select.is_enabled():
+            select.click()
+        expect(select).to_have_text('已选用')
+        element('#models .model').nth(i).locator('button').last.click()
+        click('#confirm [data-cancel]')
+    capture('tracking')
+    tab('text')
+    element('#editor').fill('未同步的网页草稿')
+    change = {key:before[key] for key in ('plain','revision','telemetry','template','seconds','sound')}
+    change['plain'] = '来自手机的编辑'
+    assert 'error' not in command(dict(change, action='edit'))
+    expect(element('#conflict')).to_be_visible()
+    expect(element('#editor')).to_have_value('未同步的网页草稿')
+    expect(element('#post')).to_be_disabled()
+    assert 'error' in command(dict(change, action='post', address='127.0.0.1', port=port))
+    click('#reload')
+    expect(element('#editor')).to_have_value(change['plain'])
+    click('#post')
+    assert 'error' not in command({'action':'target','address':'127.0.0.1','port':port % 65535 + 1})
+    click('#accept')
+    expect(element('#error')).to_contain_text('OSC 目标已变化')
+    assert 'error' not in command({'action':'target','address':'127.0.0.1','port':port})
+    expect(element('#destination')).to_have_text(f'127.0.0.1:{port}')
+    click('#telemetry')
+    expect(element('#editor')).to_have_value(before['template'])
+    click('#clear')
+    click('#tokens button:first-child')
+    expect(element('#editor')).to_have_value('{model}')
+    element('#editor').fill('a\n'*9+'b')
+    expect(element('#post')).to_be_disabled()
+    click('#standard')
+    click('#save')
+    expect(element('#edited')).to_have_text('与手机同步')
+    print('PASS tracking settings, model selection, concurrent edits and stale destination rejection', flush=True)
+    page.emulate_media(reduced_motion='reduce')
+    tab('tracking')
+    assert page.evaluate("document.querySelector('nav').getAnimations({subtree:true}).length === 0")
+    page.emulate_media(reduced_motion='no-preference')
+    tab('quest')
+    element('#host').fill('172.32.0.1')
+    click('#connect')
+    expect(element('#error')).to_contain_text('IPv4')
+    expect(element('#sampling')).to_have_text('等待连接')
+    if quest:
+        element('#host').fill(quest)
+        click('#connect')
+        expect(element('#sampling')).to_have_text('每秒更新', timeout=39000)
+        click('#target')
+        click('#useQuest')
+        expect(element('#address')).to_have_value(quest)
+        click('#addressDialog [data-cancel]')
+        expect(element('#destination')).to_have_text(f'127.0.0.1:{port}')
+        expect(element('#preview')).to_contain_text('CPU ')
+        click('#draft')
+        assert 'CPU ' in packet(',sFT')
+        print('PASS live Quest ADB monitoring, template preview and loopback draft', flush=True)
+    for width,height,scheme in [(1190,780,'dark'),(872,520,'light'),(390,844,'light'),(320,650,'dark')]:
+        page.set_viewport_size({'width':width,'height':height})
+        page.emulate_media(color_scheme=scheme)
+        for name in ('quest','text','tracking'):
+            tab(name)
+            capture(f'{name}-{width}-{scheme}')
+    tab('quest')
+    if quest:
+        click('#connect')
+        expect(element('#sampling')).to_have_text('等待连接')
+    page.reload()
+    expect(element('#console')).to_be_visible()
+    expect(element('#destination')).to_have_text(f'127.0.0.1:{port}')
+    tab('text')
+    click('#manual')
+    expect(element('#editor')).to_have_value('来自手机的编辑')
+    click('#target')
+    click('#local')
+    click('#setTarget')
+    expect(element('#chooseTarget')).to_be_visible()
+    click('#exit')
+    click('#accept')
+    expect(element('#waiting h1')).to_have_text('网页控制已关闭')
+    assert not errors, errors
+    print('PASS responsive light/dark pages, reload, local-only mode and revocation')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('url', help='http://127.0.0.1:<port> from -e controller yes')
+    parser.add_argument('--quest', help='optional authorized Quest IPv4')
+    parser.add_argument('--screenshots', type=Path, help='local private output directory')
+    args = parser.parse_args()
+    if not re.fullmatch(r'http://127\.0\.0\.1:\d{1,5}', args.url):
+        parser.error('only the loopback instrumentation server is supported')
+    if args.screenshots:
+        args.screenshots.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as playwright, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
+        receiver.bind(('127.0.0.1',0))
+        receiver.settimeout(5)
+        browser = playwright.chromium.launch(args=['--disable-dev-shm-usage'])
+        page = browser.new_page(viewport={'width':1190,'height':780}, color_scheme='dark')
+        try:
+            check(page,args.url,receiver,args.quest,args.screenshots)
+        except Exception:
+            if args.screenshots:
+                page.screenshot(path=args.screenshots / 'failure.png', full_page=True)
+            raise
+        finally:
+            browser.close()
+
+
+if __name__ == '__main__':
+    main()

@@ -30,8 +30,8 @@ final class ReplayChecks {
         File file = new File(context.getFilesDir(), "pose_squats.mp4");
         try (var stream = new FileInputStream(file); var video = new MediaMetadataRetriever()) {
             video.setDataSource(stream.getFD());
-            for (var model : PoseModels.available()) check(context, model, video, out);
-            if (HmrSupport.ENABLED) compare(context, video, out);
+            for (var model : PoseModels.values()) check(context, model, video, out);
+            compare(context, video, out);
         }
     }
 
@@ -127,7 +127,7 @@ final class ReplayChecks {
         try (var stream = new FileInputStream(new File(context.getFilesDir(), "pose_squats.mp4"));
              var video = new MediaMetadataRetriever()) {
             video.setDataSource(stream.getFD());
-            for (var model : PoseModels.available()) {
+            for (var model : PoseModels.values()) {
                 try (var estimator = model.open(context);
                      var socket = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));
                      var session = new TrackingSession(new TrackingSession.Settings(170, "127.0.0.1",

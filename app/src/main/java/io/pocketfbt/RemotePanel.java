@@ -8,9 +8,6 @@ import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.View;
-import android.widget.Button;
-import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 
@@ -20,18 +17,20 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.util.HashMap;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
-/** Lives only while the user has enabled remote control in the foreground. */
+/** Lives only while the user has enabled remote control on the phone. */
 final class RemotePanel implements AutoCloseable {
     interface Controller {
-        JSONObject dispatch(JSONObject request) throws JSONException;
+        JSONObject dispatch(String peer, JSONObject request) throws JSONException;
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Button toggle;
-    private final TextView info;
+    private final Context context;
+    private final Consumer<String> info;
     private final ConnectivityManager network;
     private final Controller controller;
     private ConnectivityManager.NetworkCallback callback;
@@ -39,11 +38,11 @@ final class RemotePanel implements AutoCloseable {
     private int generation;
     private boolean enabled;
 
-    RemotePanel(Button toggle, TextView info, Controller controller) {
-        this.toggle = toggle;
+    RemotePanel(Context context, Consumer<String> info, Controller controller) {
+        this.context = context.getApplicationContext();
         this.info = info;
         this.controller = controller;
-        network = toggle.getContext().getSystemService(ConnectivityManager.class);
+        network = context.getSystemService(ConnectivityManager.class);
     }
 
     boolean enabled() { return enabled; }
@@ -95,32 +94,35 @@ final class RemotePanel implements AutoCloseable {
         if (enabled) return;
         enabled = true;
         int ticket = ++generation;
-        toggle.setText(R.string.remote_close);
-        info.setVisibility(View.VISIBLE);
-        info.setText(R.string.remote_starting);
-        Context context = toggle.getContext().getApplicationContext();
+        info.accept(context.getString(R.string.remote_starting));
         new Thread(() -> {
-            try (var stream = context.getAssets().open("controller.html")) {
-                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-                byte[] buffer = new byte[4096];
-                for (int n; (n = stream.read(buffer)) > 0;) bytes.write(buffer, 0, n);
-                var created = new ControlServer(ip, port, bytes.toByteArray(), data -> request(ticket, data));
+            try {
+                var assets = new HashMap<String, byte[]>();
+                for (String name : new String[]{"controller.html", "controller.js", "controller.css"}) {
+                    try (var stream = context.getAssets().open(name)) {
+                        var bytes = new ByteArrayOutputStream();
+                        byte[] buffer = new byte[4096];
+                        for (int n; (n = stream.read(buffer)) > 0;) bytes.write(buffer, 0, n);
+                        assets.put(name, bytes.toByteArray());
+                    }
+                }
+                var created = new ControlServer(ip, port, assets, (peer, data) -> request(ticket, peer, data));
                 main.post(() -> {
                     if (generation != ticket) { created.close(); return; }
                     server = created;
-                    info.setText(context.getString(R.string.remote_info, server.host));
+                    info.accept(context.getString(R.string.remote_info, server.host));
                 });
             } catch (IOException | RuntimeException error) {
                 main.post(() -> { if (ticket == generation) fail(R.string.remote_failed); });
             }
-        }, "PocketFBT-bind").start();
+        }, "PocketOSC-bind").start();
     }
 
-    private String request(int ticket, String data) {
+    private String request(int ticket, InetAddress peer, String data) {
         FutureTask<String> task = new FutureTask<>(() -> {
             if (ticket != generation || server == null) return null;
             try {
-                return controller.dispatch(new JSONObject(data)).toString();
+                return controller.dispatch(peer.getHostAddress(), new JSONObject(data)).toString();
             } catch (IllegalArgumentException | JSONException error) {
                 return new JSONObject().put("error", "操作或参数无效，请检查设置。").toString();
             }
@@ -139,8 +141,7 @@ final class RemotePanel implements AutoCloseable {
 
     private void fail(int message) {
         close();
-        info.setVisibility(View.VISIBLE);
-        info.setText(message);
+        info.accept(context.getString(message));
     }
 
     @Override public void close() {
@@ -153,8 +154,6 @@ final class RemotePanel implements AutoCloseable {
             catch (IllegalArgumentException ignored) { }
             callback = null;
         }
-        toggle.setText(R.string.remote);
-        info.setText("");
-        info.setVisibility(View.GONE);
+        info.accept("");
     }
 }

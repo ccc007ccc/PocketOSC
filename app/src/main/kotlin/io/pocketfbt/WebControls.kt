@@ -1,0 +1,154 @@
+package io.pocketfbt
+
+import android.Manifest
+import android.content.pm.PackageManager
+import io.pocketfbt.pose.PoseModels
+import io.pocketfbt.pose.files
+import io.pocketfbt.solve.PoseSolver.Smoothing
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Main-thread API. Phone and browser share settings, model files, output locks and validation. */
+internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
+    fun error(message: String) = JSONObject().put("error", message)
+    val action = q.getString("action")
+    val index = q.optInt("index", -1)
+    val owner = screen
+    val target = osc.target
+    val model = PoseModels.values().getOrNull(index)
+    fun sameTarget() = q.has("address") && q.has("port") &&
+        q.getString("address") == target.host && q.getInt("port") == target.port
+    when (action) {
+        "state" -> Unit
+        "closeWeb" -> {
+            remote.close()
+            return JSONObject().put("closed", true)
+        }
+        "target" -> {
+            if (q.has("previousAddress") && (q.getString("previousAddress") != target.host ||
+                    q.getInt("previousPort") != target.port)) return error("手机上的 OSC 目标已变化，请重新设置。")
+            if (!setTarget(OscTarget(q.getString("address").trim(), q.getInt("port"))))
+                return error("请先停止追踪和广播，再修改目标。")
+        }
+        "connect" -> {
+            require(!monitor.running)
+            val host = q.getString("host").trim()
+            val port = q.getInt("adbPort").toString()
+            localEndpoint(host, port)
+            monitor.host = host
+            monitor.port = port
+            monitor.start()
+        }
+        "disconnect" -> monitor.stop()
+        "edit", "draft", "post", "repeat" -> {
+            if (chat.locked) return error("正在发送，请先停止广播。")
+            if (q.getLong("revision") != chat.revision) return error("文字已在手机上修改，请重新载入后确认。")
+            if (action != "edit" && !sameTarget())
+                return error("OSC 目标已变化，请重新确认。")
+            val updated = ChatText(telemetry = q.getBoolean("telemetry"), sound = q.getBoolean("sound"),
+                seconds = q.getInt("seconds"), plain = q.getString("plain"), template = q.getString("template"))
+            if (action != "edit") {
+                if (target.endpoint == null) return error("请先设置 OSC 目标。")
+                chat.problemFor(updated).takeIf { it.isNotEmpty() }?.let { return error(it) }
+            }
+            chat.edit(updated)
+            if (action != "edit" && !chat.send(Delivery.valueOf(action.uppercase())))
+                return error(chat.problem.ifEmpty { "请先设置 OSC 目标。" })
+        }
+        "mute" -> chat.stop()
+        "download" -> models.download(requireNotNull(model))
+        "pause" -> models.pause(requireNotNull(model))
+        "remove" -> {
+            requireNotNull(model)
+            if (ui.cameraOpen && ui.model == model) return error("相机正在使用这个模型。")
+            models.remove(model)
+        }
+        "model" -> {
+            requireNotNull(model)
+            if (!models.ready(model)) return error("请先下载该模型。")
+            if (owner != null) owner.selectModel(model) else { ui.model = model; saveTracking() }
+        }
+        "camera" -> {
+            if (owner == null) return error("请将手机上的 PocketOSC 切到前台再开相机。")
+            if (!models.ready(ui.model)) return error("请先选择并下载一个模型。")
+            if (owner.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+                return error("首次使用请在手机上点击打开相机并授权。")
+            ui.page = Page.TRACKING
+            owner.requestPreview()
+        }
+        "closeCamera" -> owner?.closeCamera()
+        "height" -> {
+            require(!ui.active)
+            ui.height = q.getInt("height").also { require(it in 50..300) }.toString()
+            saveTracking()
+        }
+        "start", "restart" -> {
+            require(owner != null && ui.ready && ui.active == (action == "restart"))
+            if (!sameTarget()) return error("OSC 目标已变更，请重新确认。")
+            val cm = if (action == "restart") ui.height.toInt() else q.getInt("height")
+            target.tracking(cm, ui.points)
+            ui.height = cm.toString()
+            if (ui.active) owner.endTracking()
+            owner.startTracking()
+        }
+        "stop" -> owner?.endTracking()
+        "points" -> {
+            val count = q.getInt("points")
+            require(!ui.active && count in listOf(3, 5, 6))
+            if (owner != null) owner.setPoints(count) else { ui.points = count; saveTracking() }
+        }
+        "lens" -> {
+            require(owner != null && ui.cameraOpen && ui.lenses.isNotEmpty() && index in 0..ui.lenses.size)
+            owner.selectLens(index)
+        }
+        "smoothing" -> {
+            val mode = requireNotNull(Smoothing.values().getOrNull(index))
+            if (owner != null) owner.smooth(mode) else { ui.profile = mode; saveTracking() }
+        }
+        else -> return error("不支持的操作。")
+    }
+    return webState(q.optBoolean("full"))
+}
+
+private fun PocketSession.webState(full: Boolean): JSONObject {
+    val result = if (ui.cameraOpen) screen?.skeletonState() ?: JSONObject() else JSONObject()
+        .put("mask", 0).put("width", 0).put("heightPx", 0).put("front", false).put("joints", JSONArray())
+    val sample = monitor.reading
+    val hardware = sample?.hardware
+    result.put("address", osc.target.host).put("port", osc.target.port)
+        .put("host", monitor.host).put("adbPort", monitor.port).put("running", monitor.running)
+        .put("connected", monitor.fresh).put("retry", monitor.retry).put("connectionError", monitor.error)
+        .put("device", hardware?.model ?: "Meta Quest").put("chips", hardware?.chips.orEmpty())
+        .put("cores", hardware?.cores ?: JSONObject.NULL).put("android", hardware?.android.orEmpty())
+        .put("cpu", sample?.cpu ?: JSONObject.NULL).put("gpu", sample?.gpu ?: JSONObject.NULL)
+        .put("ram", sample?.ram ?: JSONObject.NULL).put("memory", sample?.memory.orEmpty())
+    val input = chat.input
+    result.put("revision", chat.revision).put("telemetry", input.telemetry).put("plain", input.plain)
+        .put("values", JSONObject(fields.keys.associateWith { fieldValue(it, sample) }))
+        .put("template", input.template).put("sound", input.sound).put("seconds", input.seconds)
+        .put("preview", chat.preview).put("problem", chat.problem).put("publishing", chat.publishing)
+        .put("sending", chat.sending).put("output", chat.output)
+    result.put("cameraOpen", ui.cameraOpen).put("foreground", screen != null)
+        .put("cameraAllowed", screen?.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+        .put("approximate", ui.approximate)
+        .put("ready", ui.ready).put("active", ui.active).put("stats", ui.stats).put("status", ui.status)
+        .put("points", ui.points).put("progress", ui.progress).put("height", ui.height)
+        .put("model", ui.model.ordinal).put("lens", ui.lensIndex).put("smoothing", ui.profile.ordinal)
+        .put("lenses", JSONArray(ui.lenses).put("恢复自动选镜"))
+        .put("downloads", JSONArray(PoseModels.values().map { model ->
+            val state = models[model]
+            JSONObject().put("phase", state.phase.name).put("bytes", state.bytes).put("error", state.error)
+        }))
+    if (full) {
+        val bones = JSONArray()
+        for (edge in PoseOverlay.BONES) bones.put(JSONArray().put(edge[0].ordinal).put(edge[1].ordinal)
+            .put(edge[0].name.startsWith("RIGHT_")))
+        result.put("bones", bones).put("profiles", JSONArray(profiles)).put("names", JSONArray(trackers))
+            .put("models", JSONArray(PoseModels.values().map { it.label }))
+            .put("sizes", JSONArray(PoseModels.values().map { it.files.sumOf { file -> file.bytes } }))
+            .put("tokens", JSONArray(fields.map { JSONArray().put(it.key).put(it.value) }))
+            .put("chatLimit", CHAT_LIMIT).put("templateLimit", TEMPLATE_LIMIT).put("lineLimit", LINE_LIMIT)
+            .put("intervals", JSONArray(intervals)).put("standard", DEFAULT_TEMPLATE).put("shortText", SHORT_TEMPLATE)
+    }
+    return result
+}

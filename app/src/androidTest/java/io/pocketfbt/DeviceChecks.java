@@ -2,6 +2,8 @@ package io.pocketfbt;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -9,19 +11,19 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
-import android.widget.TextView;
 
 import java.util.Locale;
 import java.util.Arrays;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
-import io.pocketfbt.pose.HmrSupport;
 import io.pocketfbt.pose.PoseModels;
 
 /** On-device checks. Camera use requires the explicit -e camera yes instrumentation argument. */
 public final class DeviceChecks extends Instrumentation {
-    private boolean camera, replay, stability, partial, foreground;
-    private String review;
+    private boolean camera, replay, stability, partial, foreground, controller, screenOff, layout, notifications;
+    private int screenSeconds;
+    private String review, quest, downloads;
     private int stance = -1;
     private int stride = 1;
     private boolean headless;
@@ -31,10 +33,17 @@ public final class DeviceChecks extends Instrumentation {
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
+        layout = arguments != null && "yes".equals(arguments.getString("layout"));
+        controller = arguments != null && "yes".equals(arguments.getString("controller"));
+        screenOff = arguments != null && "yes".equals(arguments.getString("screenOff"));
+        notifications = arguments != null && "yes".equals(arguments.getString("notifications"));
+        if (screenOff) screenSeconds = Math.max(13, Math.min(180, Integer.parseInt(arguments.getString("screenSeconds", "30"))));
         foreground = arguments != null && "yes".equals(arguments.getString("foreground"));
         replay = arguments != null && "yes".equals(arguments.getString("replay"));
         partial = arguments != null && "yes".equals(arguments.getString("partial"));
         stability = arguments != null && "yes".equals(arguments.getString("stability"));
+        downloads = arguments == null ? null : arguments.getString("download");
+        quest = arguments == null ? null : arguments.getString("quest");
         review = arguments == null ? null : arguments.getString("review");
         if (review != null) {
             stance = Integer.parseInt(arguments.getString("stance", "-1"));
@@ -50,6 +59,26 @@ public final class DeviceChecks extends Instrumentation {
         try {
             // Some phones suspend long-running instrumentation without a visible activity.
             // The setup screen alone needs neither camera access nor a tracking session.
+            if (layout) {
+                LayoutChecks.run(this, TEST_SETTINGS);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (controller) {
+                checkController();
+                results.putString("result", "PASS");
+                return;
+            }
+            if (quest != null) {
+                checkQuest(quest);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (downloads != null) {
+                checkDownloads();
+                results.putString("result", "PASS");
+                return;
+            }
             if (foreground && !camera) {
                 preview = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -64,7 +93,7 @@ public final class DeviceChecks extends Instrumentation {
             checkModels();
             if (replay) ReplayChecks.run(getTargetContext(), results);
             if (partial) ReplayChecks.partial(getTargetContext(), results);
-            if (stability && HmrSupport.ENABLED) StabilityChecks.run(getTargetContext(), results);
+            if (stability) StabilityChecks.run(getTargetContext(), results);
             if (camera) checkCamera();
             results.putString("result", "PASS");
         } catch (Throwable failure) {
@@ -121,6 +150,258 @@ public final class DeviceChecks extends Instrumentation {
         super.callActivityOnCreate(activity, savedInstanceState);
     }
 
+    // Optional browser integration test. Never bind Wi-Fi or touch the normal preferences.
+    private void checkController() throws Exception {
+        var config = getTargetContext().getSharedPreferences(TEST_SETTINGS, Context.MODE_PRIVATE);
+        config.edit().clear().commit();
+        screen = (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try {
+            var loopback = java.net.InetAddress.getByName("127.0.0.1");
+            runOnMainSync(() -> screen.remote.open(loopback, 0));
+            waitUntil(() -> readUi(screen.tools::getWebInfo).startsWith("http://"), "Controller bind");
+            String url = readUi(screen.tools::getWebInfo).split("\\s+")[0];
+            var urlStatus = new Bundle();
+            urlStatus.putString("controller", url);
+            sendStatus(1, urlStatus);
+            long end = SystemClock.elapsedRealtime() + 120_000;
+            while (readUi(screen.tools::getPeer).isEmpty() && SystemClock.elapsedRealtime() < end) SystemClock.sleep(100);
+            require("127.0.0.1".equals(readUi(screen.tools::getPeer)), "Missing loopback browser");
+            require(!readUi(screen.tools::getApproved), "Unexpected pre-approval");
+            SystemClock.sleep(1500);
+            runOnMainSync(screen.tools::allowPeer);
+            while (readUi(screen.remote::enabled) && SystemClock.elapsedRealtime() < end) SystemClock.sleep(150);
+            require(!readUi(screen.remote::enabled) && !readUi(screen.tools::getApproved), "Browser did not close the panel");
+            require(!readUi(screen.ui::getCameraOpen), "Camera opened during controller test");
+        } finally {
+            runOnMainSync(screen.tools::stopAll);
+            runOnMainSync(screen::finish);
+            waitForIdleSync();
+            config.edit().clear().commit();
+        }
+    }
+
+    // Explicitly opt in to a read-only ADB connection. OSC is always sent to loopback.
+    private void checkQuest(String host) throws Exception {
+        var config = getTargetContext().getSharedPreferences(TEST_SETTINGS, Context.MODE_PRIVATE);
+        config.edit().clear().putString("quest", host).putString("chatHost", "127.0.0.1").putString("chatPort", "9034").commit();
+        screen = (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        QuestMonitor monitor = screen.monitor;
+        try (var receiver = new java.net.DatagramSocket(0, java.net.InetAddress.getByName("127.0.0.1"))) {
+            require(new OscTarget("127.0.0.1", 9034).equals(readUi(screen.osc::getTarget))
+                    && !config.contains("chatHost") && !config.contains("chatPort"), "Legacy OSC migration");
+            receiver.setSoTimeout(3000);
+            runOnMainSync(() -> {
+                require(screen.setOscTarget(new OscTarget("127.0.0.1", receiver.getLocalPort())), "OSC selection");
+                require(screen.osc.getTarget().equals(new OscSettings(config).getTarget()), "Destination not saved");
+                require(host.equals(monitor.getHost()), "Changing OSC changed Quest ADB");
+                monitor.start();
+            });
+            long deadline = SystemClock.elapsedRealtime() + 39000;
+            while (!readUi(monitor::getReady) && readUi(monitor::getRunning)
+                    && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100);
+            require(readUi(monitor::getReady), "Quest ADB: " + readUi(monitor::getError));
+            Reading sample = readUi(monitor::getReading);
+            results.putString("sample", sample.getMessage());
+            require(sample.getCpu() != null && sample.getRam() != null, "Missing system counters");
+            for (boolean publish : new boolean[]{false, true}) {
+                runOnMainSync(() -> screen.chat.send(publish ? Delivery.REPEAT : Delivery.DRAFT));
+                var packet = new java.net.DatagramPacket(new byte[512], 512);
+                receiver.receive(packet);
+                String data = new String(packet.getData(), 0, packet.getLength(), java.nio.charset.StandardCharsets.UTF_8);
+                require(data.startsWith("/chatbox/input\0\0" + (publish ? ",sTF" : ",sFF")) && data.contains("CPU "), "Chatbox packet");
+                waitUntil(() -> !readUi(screen.chat::getSending), "OSC send");
+            }
+            long started = SystemClock.elapsedRealtime();
+            var oldScreen = screen;
+            runOnMainSync(oldScreen::recreate);
+            waitUntil(() -> readUi(() -> oldScreen.tools.getScreen() != null && oldScreen.tools.getScreen() != oldScreen), "Recreate");
+            screen = readUi(oldScreen.tools::getScreen);
+            require(screen.monitor == monitor && readUi(screen.chat::getPublishing), "Lost session on recreation");
+            runOnMainSync(() -> {
+                screen.ui.setPage(Page.TRACKING);
+                screen.moveTaskToBack(true);
+            });
+            waitUntil(() -> readUi(screen.tools::getScreen) == null, "Application backgrounded");
+            receiver.setSoTimeout(8500);
+            var next = new java.net.DatagramPacket(new byte[512], 512);
+            receiver.receive(next);
+            long interval = SystemClock.elapsedRealtime() - started;
+            require(interval > 4500 && interval < 5750, "Unexpected broadcast cadence");
+            results.putLong("intervalMs", interval);
+            require(readUi(screen.chat::getPublishing), "Tab change ended monitoring");
+            require(!readUi(() -> screen.setOscTarget(new OscTarget())), "Changed target while publishing");
+            require(readUi(monitor::getFresh), "No background samples");
+            results.putString("background", "fresh telemetry and OSC after activity recreation and background");
+            if (screenOff) checkScreenOff(receiver, monitor);
+            readUi(monitor::getSocket).shutdownInput();
+            waitUntil(() -> readUi(monitor::getRetry) > 0, "Lost ADB");
+            require(!readUi(screen.chat::getPublishing) && readUi(monitor::getReading) == null
+                    && readUi(monitor::getRunning), "Stale data after socket EOF");
+            waitUntil(() -> readUi(monitor::getReady), "Reconnect ADB");
+            require(!readUi(screen.chat::getPublishing), "Unexpected automatic broadcast on reconnect");
+            require(readUi(monitor::getRetry) == 0, "Reconnect state not cleared");
+            if (screenOff) require(!getTargetContext().getSystemService(android.os.PowerManager.class).isInteractive(),
+                    "Display woke during ADB reconnection");
+            results.putString("disconnect", "cleared, automatically reconnected, no broadcast");
+            if (notifications) {
+                require(readUi(() -> screen.chat.send(Delivery.REPEAT)), "Background repeat");
+                receiver.setSoTimeout(3000);
+                receiver.receive(next);
+                useAction("停止广播");
+                waitUntil(() -> !readUi(screen.chat::getPublishing), "Notification mute");
+                require(readUi(monitor::getRunning), "Mute stopped monitoring");
+                waitUntil(() -> notificationAction("停止广播") == null, "Remove stale mute action");
+            }
+            runOnMainSync(screen::finish);
+            waitUntil(() -> readUi(screen.tools::getScreen) == null, "Background");
+            SystemClock.sleep(2000);
+            require(readUi(monitor::getFresh), "Monitor stopped in background");
+            readUi(monitor::getSocket).shutdownInput();
+            waitUntil(() -> readUi(monitor::getRetry) > 0, "Reconnect cancellation");
+            if (notifications) useAction("全部停止");
+            else runOnMainSync(screen.tools::stopAll);
+            waitUntil(() -> !readUi(monitor::getRunning), "Explicit stop");
+            SystemClock.sleep(1700);
+            require(readUi(monitor::getSocket) == null, "Reconnected after stop");
+            require(!readUi(screen.chat::getPublishing) && readUi(monitor::getReading) == null, "Stale monitor state");
+            if (notifications) {
+                waitUntil(() -> notificationAction("全部停止") == null, "Dismiss foreground notification");
+                results.putString("notifications", "mute, continue monitoring, stop all, dismissed");
+            }
+            results.putString("chatbox", "loopback PASS");
+        } finally {
+            runOnMainSync(screen.tools::stopAll);
+            runOnMainSync(screen::finish);
+            waitForIdleSync();
+            config.edit().clear().commit();
+        }
+    }
+
+    private PendingIntent notificationAction(String title) {
+        var manager = getTargetContext().getSystemService(NotificationManager.class);
+        for (var item : manager.getActiveNotifications()) {
+            var actions = item.getNotification().actions;
+            if (actions == null) continue;
+            for (var action : actions) if (title.contentEquals(action.title)) return action.actionIntent;
+        }
+        return null;
+    }
+
+    private void useAction(String title) throws PendingIntent.CanceledException {
+        waitUntil(() -> notificationAction(title) != null, "Notification action " + title);
+        notificationAction(title).send();
+    }
+
+    // An external driver or the user turns the screen off. This test never dismisses a lock screen.
+    private void checkScreenOff(java.net.DatagramSocket receiver, QuestMonitor monitor) throws Exception {
+        Context context = getTargetContext();
+        var power = context.getSystemService(android.os.PowerManager.class);
+        var lock = context.getSystemService(android.app.KeyguardManager.class);
+        var signal = new Bundle();
+        signal.putString("screen", "ready");
+        sendStatus(1, signal);
+        waitUntil(() -> !power.isInteractive(), "Waiting for screen off");
+        long start = SystemClock.elapsedRealtime();
+        long previous = 0;
+        int count = 0;
+        boolean locked = false;
+        long uptime = SystemClock.uptimeMillis();
+        int baseline = readUi(monitor::getSampleCount);
+        receiver.setSoTimeout(1000);
+        while (SystemClock.elapsedRealtime() - start < screenSeconds * 1000L) {
+            var packet = new java.net.DatagramPacket(new byte[1024], 1024);
+            try {
+                receiver.receive(packet);
+            } catch (java.net.SocketTimeoutException pending) {
+                long elapsed = SystemClock.elapsedRealtime() - start;
+                var info = new Bundle();
+                info.putString("probe", elapsed + "ms, uptime=" + (SystemClock.uptimeMillis()-uptime)
+                        + " packets=" + count + " samples=" + readUi(monitor::getSampleCount)
+                        + " fresh=" + readUi(monitor::getFresh) + " running=" + readUi(monitor::getRunning)
+                        + " publishing=" + readUi(screen.chat::getPublishing) + " " + readUi(monitor::getError)
+                        + " " + readUi(screen.chat::getOutput) + " " + readUi(screen.tools::getServiceError));
+                sendStatus(1, info);
+                require(!power.isInteractive(), "Screen turned on");
+                require(readUi(monitor::getRunning) && readUi(screen.chat::getPublishing), "Background session stopped");
+                require(SystemClock.elapsedRealtime() - Math.max(start, previous) < 7500, "Missing scheduled packet");
+                continue;
+            }
+            long now = SystemClock.elapsedRealtime();
+            require(!power.isInteractive(), "Screen turned on");
+            locked |= lock.isKeyguardLocked();
+            require(readUi(monitor::getFresh), "Samples expired with screen off");
+            require(readUi(screen.tools::getScreen) == null, "Screen resumed");
+            String data = new String(packet.getData(), 0, packet.getLength(), java.nio.charset.StandardCharsets.UTF_8);
+            require(data.startsWith("/chatbox/input\0\0,sTF") && data.contains("CPU "), "Incorrect screen-off packet");
+            if (previous != 0) require(now - previous > 4400 && now - previous < 5900, "Screen-off cadence");
+            previous = now;
+            count++;
+        }
+        int samples = readUi(monitor::getSampleCount) - baseline;
+        require(count >= (screenSeconds - 2) / 5 && samples >= screenSeconds * 3 / 4,
+                "Too few screen-off packets or samples");
+        results.putString("screenOff", count + " packets, " + samples + " samples, "
+                + (SystemClock.elapsedRealtime()-start) + " ms, keyguard=" + locked);
+    }
+
+    // Use the real in-app downloader only when explicitly requested. No camera or OSC.
+    private void checkDownloads() {
+        var config = getTargetContext().getSharedPreferences(TEST_SETTINGS, Context.MODE_PRIVATE);
+        config.edit().clear().commit();
+        screen = (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try {
+            var library = screen.models;
+            runOnMainSync(() -> screen.ui.setPage(Page.TRACKING));
+            waitUntil(() -> !readUi(library::getChecking), "Model scan");
+            for (String name : downloads.split(",")) {
+                var model = PoseModels.valueOf(name);
+                if (readUi(() -> library.ready(model))) {
+                    results.putString(name, "already verified");
+                    continue;
+                }
+                var initial = readUi(screen.ui::getModel);
+                runOnMainSync(() -> screen.selectModel(model));
+                require(readUi(screen.ui::getModel) == initial, "Selected a missing model");
+                runOnMainSync(() -> library.download(model));
+                long deadline = SystemClock.elapsedRealtime() + 300_000;
+                boolean paused = false;
+                ModelState state;
+                while ((state = readUi(() -> library.get(model))).getBusy() && SystemClock.elapsedRealtime() < deadline) {
+                    if (model == PoseModels.FIT1 && !paused && state.getBytes() > 8_000_000
+                            && state.getPhase() == ModelPhase.DOWNLOADING) {
+                        runOnMainSync(() -> library.pause(model));
+                        waitUntil(() -> !readUi(() -> library.get(model).getBusy()), "Pause");
+                        var saved = readUi(() -> library.get(model));
+                        if (saved.getReady()) continue;
+                        require(saved.getPhase() == ModelPhase.MISSING && saved.getBytes() > 0, "No partial data");
+                        results.putLong("resumedAt", saved.getBytes());
+                        paused = true;
+                        runOnMainSync(() -> {
+                            screen.ui.setPage(Page.QUEST);
+                            library.download(model);
+                        });
+                    }
+                    SystemClock.sleep(50);
+                }
+                require(state.getReady(), name + " download: " + state);
+                results.putLong(name, state.getBytes());
+                runOnMainSync(() -> {
+                    screen.ui.setPage(Page.TRACKING);
+                    screen.selectModel(model);
+                });
+                require(readUi(screen.ui::getModel) == model, "Selection failed");
+                require(!readUi(screen.ui::getCameraOpen), "Download opened camera");
+            }
+        } finally {
+            runOnMainSync(screen::finish);
+            waitForIdleSync();
+            config.edit().clear().commit();
+        }
+    }
+
     void checkCamera() throws Exception {
         Context context = getTargetContext();
         var config = context.getSharedPreferences(TEST_SETTINGS, Context.MODE_PRIVATE);
@@ -130,49 +411,50 @@ public final class DeviceChecks extends Instrumentation {
             lenses.edit().clear().commit();
             Intent intent = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             screen = (MainActivity) startActivitySync(intent);
+            runOnMainSync(() -> screen.ui.setPage(Page.TRACKING));
             waitForIdleSync();
-            require(!enabled(R.id.start), "Tracking enabled before any image");
-            click(R.id.open);
-            waitUntil(() -> enabled(R.id.start), "First image");
-            String first = label(R.id.lens);
+            waitUntil(() -> readUi(() -> screen.models.ready(PoseModels.FULL)), "Full downloaded");
+            require(!readUi(screen.ui::getReady), "Tracking enabled before any image");
+            runOnMainSync(screen::requestPreview);
+            waitUntil(() -> readUi(screen.ui::getReady), "First image");
+            String first = readUi(() -> screen.ui.getLenses().get(screen.ui.getLensIndex()));
             results.putString("first", first);
             measure(PoseModels.FULL);
             checkAlignment("first");
-            results.putString("fullStats", label(R.id.stats));
-            require(label(R.id.address).isEmpty(), "Camera check requires local-only mode");
+            results.putString("fullStats", readUi(screen.ui::getStats));
+            require(readUi(() -> screen.osc.getTarget().getHost()).isEmpty(), "Camera check requires local-only mode");
             checkRemote();
-            click(R.id.start);
-            require(!enabled(R.id.address), "Missing session");
+            runOnMainSync(screen::toggleTracking);
+            require(readUi(screen.ui::getActive), "Missing session");
+            require(!readUi(() -> screen.setOscTarget(new OscTarget("127.0.0.1", 9001))), "Changed target during tracking");
             runOnMainSync(() -> screen.selectModel(PoseModels.LITE));
-            require(enabled(R.id.address), "Model switch did not stop session");
-            waitUntil(() -> enabled(R.id.start), "Lite preview");
+            require(!readUi(screen.ui::getActive), "Model switch did not stop session");
+            waitUntil(() -> readUi(screen.ui::getReady), "Lite preview");
             measure(PoseModels.LITE);
-            results.putString("liteStats", label(R.id.stats));
-            if (HmrSupport.ENABLED) {
-                runOnMainSync(() -> screen.selectModel(PoseModels.FIT1));
-                waitUntil(() -> enabled(R.id.start), "Fit1 preview");
-                measure(PoseModels.FIT1);
-                results.putString("fitStats", label(R.id.stats));
-                runOnMainSync(() -> screen.selectModel(PoseModels.FULL));
-                waitUntil(() -> enabled(R.id.start), "Return to Full");
-            }
+            results.putString("liteStats", readUi(screen.ui::getStats));
+            runOnMainSync(() -> screen.selectModel(PoseModels.FIT1));
+            waitUntil(() -> readUi(screen.ui::getReady), "Fit1 preview");
+            measure(PoseModels.FIT1);
+            results.putString("fitStats", readUi(screen.ui::getStats));
+            runOnMainSync(() -> screen.selectModel(PoseModels.FULL));
+            waitUntil(() -> readUi(screen.ui::getReady), "Return to Full");
             int[] main = {-1};
             runOnMainSync(() -> {
                 main[0] = screen.lensLabels().indexOf("后置 1×");
                 if (main[0] >= 0) screen.selectLens(main[0]);
             });
-            waitUntil(() -> enabled(R.id.start), "Main preview");
-            String manual = label(R.id.lens);
+            waitUntil(() -> readUi(screen.ui::getReady), "Main preview");
+            String manual = readUi(() -> screen.ui.getLenses().get(screen.ui.getLensIndex()));
             if (main[0] >= 0) require(manual.equals("后置 1×"), "Main lens unavailable");
             results.putString("manual", manual);
             SystemClock.sleep(300);
             checkAlignment("manual");
-            click(R.id.camera);
-            require(!enabled(R.id.start), "Camera close did not stop tracking");
-            click(R.id.open);
-            waitUntil(() -> enabled(R.id.start), "Reopening camera");
-            require(manual.equals(label(R.id.lens)), "Lens preference lost");
-            click(R.id.camera);
+            runOnMainSync(screen::closeCamera);
+            require(!readUi(screen.ui::getReady), "Camera close did not stop tracking");
+            runOnMainSync(screen::requestPreview);
+            waitUntil(() -> readUi(screen.ui::getReady), "Reopening camera");
+            require(manual.equals(readUi(() -> screen.ui.getLenses().get(screen.ui.getLensIndex()))), "Lens preference lost");
+            runOnMainSync(screen::closeCamera);
             results.putString("restore", "PASS");
         } finally {
             if (screen != null) {
@@ -189,7 +471,7 @@ public final class DeviceChecks extends Instrumentation {
         float[] corners = new float[6];
         int[] sizes = new int[4];
         runOnMainSync(() -> {
-            PoseOverlay overlay = screen.findViewById(R.id.overlay);
+            PoseOverlay overlay = screen.overlay;
             var matrix = overlay.previewTransform();
             if (matrix == null) return;
             sizes[0] = overlay.skeleton.width();
@@ -261,10 +543,12 @@ public final class DeviceChecks extends Instrumentation {
     private void checkRemote() throws Exception {
         var loopback = java.net.InetAddress.getByName("127.0.0.1");
         runOnMainSync(() -> screen.remote.open(loopback, 0));
-        waitUntil(() -> label(R.id.remoteInfo).startsWith("http://"), "Controller bind");
-        String info = label(R.id.remoteInfo);
+        waitUntil(() -> readUi(screen.tools::getWebInfo).startsWith("http://"), "Controller bind");
+        String info = readUi(screen.tools::getWebInfo);
         String host = info.split("\\s+")[0].substring(7);
         require(!info.contains("配对码"), "Unexpected code prompt");
+        require(command(host, "{\"action\":\"state\"}").getBoolean("pending"), "Phone must approve controller");
+        runOnMainSync(screen.tools::allowPeer);
         var full = command(host, "{\"action\":\"state\",\"full\":true}");
         require(full.getBoolean("ready") && full.has("models") && full.has("bones") && full.has("names"),
                 "Full controller state missing: " + full);
@@ -273,11 +557,13 @@ public final class DeviceChecks extends Instrumentation {
                 "Compact controller state missing: " + delta);
         require(command(host, "{\"action\":\"points\",\"points\":6}").getInt("points") == 6,
                 "Remote tracker selection");
-        require(command(host, "{\"action\":\"start\",\"height\":175,\"port\":9000,\"address\":\"\"}")
+        require(command(host, "{\"action\":\"start\",\"height\":175,\"port\":9001,\"address\":\"192.168.1.2\"}")
+                .has("error"), "Stale browser redirected OSC");
+        require(command(host, "{\"action\":\"start\",\"height\":175,\"address\":\"\",\"port\":9000}")
                 .getBoolean("active"), "Remote start");
         require(command(host, "{\"action\":\"smoothing\",\"index\":1}").getInt("smoothing") == 1,
                 "Remote smoothing");
-        require(command(host, "{\"action\":\"restart\"}").getBoolean("active"), "Remote restart");
+        require(command(host, "{\"action\":\"restart\",\"address\":\"\",\"port\":9000}").getBoolean("active"), "Remote restart");
         var reload = command(host, "{\"action\":\"state\",\"full\":true}");
         require(reload.getBoolean("active") && reload.getInt("points") == 6 && reload.has("models")
                 && reload.has("bones") && reload.has("names"), "Controller reload lost state");
@@ -291,7 +577,7 @@ public final class DeviceChecks extends Instrumentation {
             client.setSoTimeout(3000);
             var request = "POST /api HTTP/1.1\r\nHost: " + host + "\r\nOrigin: http://" + host
                     + "\r\nContent-Type: application/json"
-                    + "\r\nContent-Length: " + body.length() + "\r\n\r\n" + body;
+                    + "\r\nContent-Length: " + body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + "\r\n\r\n" + body;
             client.getOutputStream().write(request.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             var reader = new java.io.BufferedReader(new java.io.InputStreamReader(client.getInputStream(),
                     java.nio.charset.StandardCharsets.UTF_8));
@@ -301,26 +587,16 @@ public final class DeviceChecks extends Instrumentation {
         }
     }
 
-    void click(int id) {
-        runOnMainSync(() -> screen.findViewById(id).performClick());
-    }
-
-    boolean enabled(int id) {
-        boolean[] value = {false};
-        runOnMainSync(() -> value[0] = screen.findViewById(id).isEnabled());
-        return value[0];
-    }
-
-    String label(int id) {
-        String[] value = {""};
-        runOnMainSync(() -> value[0] = screen.<TextView>findViewById(id).getText().toString());
-        return value[0];
+    private <T> T readUi(Supplier<T> read) {
+        var result = new java.util.concurrent.atomic.AtomicReference<T>();
+        runOnMainSync(() -> result.set(read.get()));
+        return result.get();
     }
 
     void waitUntil(BooleanSupplier test, String step) {
         long deadline = SystemClock.uptimeMillis() + 12500;
         while (!test.getAsBoolean()) {
-            if (SystemClock.uptimeMillis() > deadline) throw new AssertionError(step + " timed out. " + label(R.id.status));
+            if (SystemClock.uptimeMillis() > deadline) throw new AssertionError(step + " timed out. " + readUi(screen.ui::getStatus));
             SystemClock.sleep(60);
         }
     }

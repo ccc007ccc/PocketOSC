@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = 'PocketFBT'
+rootProject.name = 'PocketOSC'
 include ':core', ':app'

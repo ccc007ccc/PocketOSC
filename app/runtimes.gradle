@@ -1,0 +1,46 @@
+// Only the native runtimes and their notices ship in the APK. No model weights.
+def threads = providers.gradleProperty('bodyThreads').orElse('6').get().toInteger()
+if (threads < 1 || threads > 32) throw new GradleException('bodyThreads must be in 1..32')
+def detectorGpu = providers.gradleProperty('detectorGpu').orElse('true').get().toBoolean()
+def localDir = rootProject.file('.local/qnn')
+def verified = rootProject.file('tools/qnn-probe/inputs.sha256').readLines('UTF-8').findAll {
+    it.endsWith('.aar') || it.contains('  licenses/')
+}.collectEntries { line ->
+    def (hash, path) = line.split('  ', 2)
+    [(path): hash]
+}
+def notices = layout.buildDirectory.dir('generated/runtime-notices')
+def prepare = tasks.register('prepareRuntimes', Sync) {
+    from(localDir) { include verified.keySet().findAll { !it.endsWith('.aar') } }
+    into notices
+    inputs.files(verified.keySet().collect { new File(localDir, it) })
+    inputs.properties(verified)
+    doFirst {
+        verified.each { fileName, hash ->
+            def file = new File(localDir, fileName)
+            if (!file.isFile()) throw new GradleException('Run bash tools/qnn-probe/fetch.sh first')
+            def digest = java.security.MessageDigest.getInstance('SHA-256')
+            file.withInputStream { input ->
+                byte[] block = new byte[65536]
+                int n
+                while ((n = input.read(block)) > 0) digest.update(block, 0, n)
+            }
+            if (digest.digest().encodeHex().toString() != hash) throw new GradleException('SHA-256 mismatch for ' + fileName)
+        }
+    }
+}
+
+def libraries = files(verified.keySet().findAll { it.endsWith('.aar') }.collect { new File(localDir, it) })
+android.defaultConfig {
+    buildConfigField 'int', 'BODY_THREADS', threads.toString()
+    buildConfigField 'boolean', 'DETECTOR_GPU', detectorGpu.toString()
+}
+android.sourceSets.main.assets.srcDir(notices.get().asFile)
+dependencies.add('implementation', libraries)
+tasks.named('preBuild').configure { dependsOn prepare }
+android.packaging.jniLibs {
+    useLegacyPackaging = true
+    keepDebugSymbols += ['**/libQnn*.so']
+    excludes += ['**/libQnnDsp*.so', '**/libQnnGpu.so']
+    [68, 69, 73, 75, 81, 85].each { version -> excludes.add('**/libQnnHtpV' + version + '*.so') }
+}

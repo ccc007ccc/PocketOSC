@@ -72,6 +72,23 @@ public class TrackingSessionTest {
         }
     }
 
+    @Test public void chatAndBodyUseOneOscDestination() throws Exception {
+        try (var socket = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"))) {
+            var target = new OscTarget("127.0.0.1", socket.getLocalPort());
+            socket.setSoTimeout(2000);
+            var packet = new DatagramPacket(new byte[128], 128);
+            try (var tracking = new TrackingSession(target.tracking(175, 3), e -> fail(e))) {
+                Chatbox.INSTANCE.send(target.getEndpoint(), "Quest 3", false, false);
+                socket.receive(packet);
+                assertTrue(new String(packet.getData(), StandardCharsets.US_ASCII).startsWith("/chatbox/input"));
+                for (int i = 0; i <= 20; i++) tracking.process(stance(i));
+                packet.setLength(128);
+                socket.receive(packet);
+                assertTrue(new String(packet.getData(), StandardCharsets.US_ASCII).startsWith("/tracking/trackers/head/"));
+            }
+        }
+    }
+
     @Test public void calibrationToLoopbackStopsOnLossAndClose() throws Exception {
         var error = new AtomicReference<String>();
         try (var socket = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));

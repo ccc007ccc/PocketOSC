@@ -34,9 +34,14 @@ public class ControlServerTest {
         var calls = new AtomicInteger();
         String first = "127.0.0.1", second = "127.0.0.2";
         for (int i = 0; i < 2; i++) {
-            try (var server = new ControlServer(InetAddress.getByName(first), 0, "page".getBytes(),
-                    data -> { calls.incrementAndGet(); return data; })) {
+            var assets = java.util.Map.of("controller.html", "page".getBytes(), "controller.js", "script".getBytes(),
+                    "controller.css", "style".getBytes());
+            try (var server = new ControlServer(InetAddress.getByName(first), 0, assets,
+                    (peer, data) -> { calls.incrementAndGet(); return data; })) {
                 assertTrue(request(server, "GET /", null, second).endsWith("page"));
+                assertTrue(request(server, "GET /controller.js", null, second).contains("Content-Type: text/javascript"));
+                assertTrue(request(server, "GET /controller.css", null, second).contains("Content-Type: text/css"));
+                assertTrue(request(server, "GET /other", null, second).startsWith("HTTP/1.1 404"));
                 assertTrue(request(server, "POST /api", "elsewhere", second).startsWith("HTTP/1.1 403"));
                 for (int reload = 0; reload < 3; reload++) {
                     assertTrue(request(server, "POST /api", server.host, first).endsWith("{}"));

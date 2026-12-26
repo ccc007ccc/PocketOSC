@@ -1,0 +1,122 @@
+package io.pocketfbt
+
+import android.content.SharedPreferences
+import androidx.compose.runtime.*
+import androidx.core.content.edit
+import kotlinx.coroutines.*
+
+internal enum class Delivery { DRAFT, POST, REPEAT }
+
+/** Captures a destination and an input snapshot for the entire send. Never persists free text. */
+internal class ChatSession(
+    private val prefs: SharedPreferences,
+    private val scope: CoroutineScope,
+    private val monitor: QuestMonitor,
+    private val osc: OscSettings,
+    private val processor: TextProcessor = TextProcessor { it },
+    private val changed: () -> Unit
+) {
+    var input by mutableStateOf(ChatText(
+        telemetry = prefs.getBoolean("useTelemetry", true),
+        template = prefs.getString("template", DEFAULT_TEMPLATE) ?: DEFAULT_TEMPLATE,
+        seconds = prefs.getInt("interval", 5).takeIf { it in intervals } ?: 5,
+        sound = prefs.getBoolean("sound", false)
+    ))
+        private set
+    var revision by mutableLongStateOf(0L)
+        private set
+    var publishing by mutableStateOf(false)
+        private set
+    var sending by mutableStateOf(false)
+        private set
+    var output by mutableStateOf("")
+        private set
+    val locked get() = publishing || sending
+    val preview get() = input.render(monitor.reading)
+    val problem get() = problemFor(input)
+    fun problemFor(value: ChatText) = when {
+        value.telemetry && !monitor.ready -> "连接 Quest 后即可发送监控数据。"
+        value.telemetry && !monitor.fresh -> "等待新的头显数据。"
+        else -> textProblem(value.render(monitor.reading))
+    }
+    private var job: Job? = null
+
+    fun edit(value: ChatText) {
+        require(!locked)
+        if (input == value) return
+        val previous = input
+        input = value
+        revision++
+        output = ""
+        if (previous.copy(plain = value.plain) != value) prefs.edit {
+            putBoolean("useTelemetry", value.telemetry)
+            putString("template", value.template)
+            putInt("interval", value.seconds)
+            putBoolean("sound", value.sound)
+        }
+    }
+
+    fun send(mode: Delivery): Boolean {
+        if (locked || problem.isNotEmpty()) return false
+        val address = osc.target.endpoint ?: return false
+        val source = input
+        output = ""
+        publishing = mode == Delivery.REPEAT
+        sending = true
+        changed()
+        if (!sending) return false
+        job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                do {
+                    val text = if (source.telemetry && !monitor.fresh) null
+                        else processor.process(source.render(monitor.reading))
+                    ensureActive()
+                    if (text == null || source.telemetry && !monitor.fresh) {
+                        sending = false
+                        output = "采样中断，已暂停发送。"
+                    } else {
+                        sending = true
+                        val error = textProblem(text)
+                        if (error.isNotEmpty()) {
+                            output = error
+                            break
+                        }
+                        withContext(Dispatchers.IO) {
+                            ensureActive()
+                            Chatbox.send(address, text, mode != Delivery.DRAFT, source.sound)
+                        }
+                        sending = false
+                        output = when (mode) {
+                            Delivery.REPEAT -> "每 ${source.seconds} 秒广播 · 后台继续发送"
+                            Delivery.POST -> "已发送一次，请在游戏里查看。"
+                            Delivery.DRAFT -> "已发出填入请求，请在游戏里确认。"
+                        }
+                    }
+                    if (publishing) delay(source.seconds * 1000L)
+                } while (publishing && isActive)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                output = "文字处理或发送失败，请检查网络和 OSC 目标。"
+            } finally {
+                if (job === coroutineContext.job) {
+                    sending = false
+                    publishing = false
+                    job = null
+                    changed()
+                }
+            }
+        }
+        job?.start()
+        return true
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        sending = false
+        publishing = false
+        output = ""
+        changed()
+    }
+}

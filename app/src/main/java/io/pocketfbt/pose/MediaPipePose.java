@@ -23,8 +23,8 @@ public final class MediaPipePose implements PoseEstimator {
     private long lastMs = -1;
 
     public MediaPipePose(Context context, boolean lite) {
-        String asset = lite ? "pose_landmarker_lite.task" : "pose_landmarker_full.task";
-        BaseOptions base = BaseOptions.builder().setModelAssetPath(asset).build();
+        var asset = lite ? ModelFile.LITE : ModelFile.FULL;
+        BaseOptions base = BaseOptions.builder().setModelAssetBuffer(asset.map(context)).build();
         model = PoseLandmarker.createFromOptions(context.getApplicationContext(),
                 PoseLandmarker.PoseLandmarkerOptions.builder()
                         .setBaseOptions(base)

@@ -152,7 +152,7 @@ final class VideoReview {
         try (var input = new FileInputStream(new File(context.getFilesDir(), "pose_squats.mp4"));
              var video = new MediaMetadataRetriever()) {
             video.setDataSource(input.getFD());
-            for (var model : PoseModels.available()) {
+            for (var model : PoseModels.values()) {
                 try (var estimator = model.open(context)) {
                     for (int mode = 0; mode < 2; mode++) {
                         try (var session = new TrackingSession(new TrackingSession.Settings(170, "", 9000),

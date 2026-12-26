@@ -1,8 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-    <application>
-        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
-        <uses-native-library android:name="libadsprpc.so" android:required="false" />
-        <provider android:name="ai.onnxruntime.TelemetryInitializer" tools:node="remove" />
-    </application>
-</manifest>

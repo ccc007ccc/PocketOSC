@@ -9,10 +9,6 @@ public enum PoseModels {
     public final String label;
     PoseModels(String label) { this.label = label; }
 
-    public static PoseModels[] available() {
-        return HmrSupport.ENABLED ? values() : new PoseModels[]{FULL, LITE};
-    }
-
     public PoseEstimator open(Context context) {
         return switch (this) {
             case FULL, LITE -> new MediaPipePose(context, this == LITE);

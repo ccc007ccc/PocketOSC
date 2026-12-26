@@ -2,7 +2,7 @@
 # Ubuntu chroot. Personal, non-commercial experiment. See README before use.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-bash tools/qnn-probe/fetch.sh
+bash tools/qnn-probe/fetch.sh --probe
 cd .local/qnn
 unzip -oq onnxruntime-android-1.30.0.aar 'headers/*'
 for archive in onnxruntime-android-1.30.0.aar onnxruntime-android-qnn-2.9.0.aar qnn-runtime-2.53.0.aar; do
