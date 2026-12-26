@@ -2,7 +2,13 @@
 
 2026-12-26，一加 PJZ110，Android 16，SM8750。测试只向 127.0.0.1 发包，未保存现场相机画面。个人动作样片与逐帧坐标仅在本机处理，未提交到 Git。头显跨设备控制、VRChat 内对齐、真人步距精度、持续有效帧率和半小时热稳定性仍需验收。
 
-## 构建与真机短测
+## v0.2.0 公开版
+
+从 Git 导出的独立目录构建，未复制本机样片或研究模型。标准配置通过 30 项 core 和 13 项 app 单元测试。离线运行的 Debug、Release Lint 各为 0 错误、2 警告，涉及 fullSensor 方向和 ChromeOS x86_64 支持。
+
+发布包为 Android 9 及以上 ARM64 的标准 Release，版本码 3。已检查 APK 签名、16 KiB 页对齐、Full 和 Lite 的模型摘要及包内资源。公开版不包含 Fit1、QNN、ONNX Runtime、测试视频或逐帧坐标。以下是发布前调试包的真机结果，Fit1 的测量数据仅供研究版对照。
+
+## 调试版构建与真机短测
 
 - 普通版与研究版的调试应用、仪器测试包均构建成功，APK 签名验证通过。两个配置分别通过 30 项 core 和 13 项 app 单测。两版 Lint 结果都是 0 错误、5 警告，包括 3 项 CameraX 依赖提示、fullSensor 方向提示和 ChromeOS x86_64 支持提示。Gradle 仍报告未来版本弃用项。
 - APK 逐项核对模型摘要和研究运行库，普通版及开启研究属性构建的未签名 Release 均不含研究模型、QNN 或 ONNX Runtime。研究版的 EfficientDet Lite0 FP16、Medium Fit1 和 MHR 均在打包后复核。
@@ -59,7 +65,7 @@ LiteRT 日志确认检测图 516/516 个节点交给 OpenCL。主网络仍用 QN
 
 ## 复验
 
-按 [README](../README.md) 构建并安装同一配置的应用和仪器测试 APK。两版使用同一包名，安装会替换现有版本。以下从项目根目录的 Termux 发起。默认真机检查只跑四向旋转及 Full、Lite 空图测试。每次检查应返回 `result=PASS` 和 `INSTRUMENTATION_CODE: -1`。回放的 PASS 表示检查执行成功，还要单独查看自然校准进度、检出率、模拟结果和耗时。
+按[中文构建说明](../README.zh-CN.md)构建并安装同一配置的调试应用和仪器测试 APK。普通调试版与研究调试版使用同一包名，相同签名下会互相替换。GitHub 上的公开 APK 使用独立发布签名，不能直接覆盖调试版。以下从项目根目录的 Termux 发起。默认真机检查只跑四向旋转及 Full、Lite 空图测试。每次检查应返回 `result=PASS` 和 `INSTRUMENTATION_CODE: -1`。回放的 PASS 表示检查执行成功，还要单独查看自然校准进度、检出率、模拟结果和耗时。
 
     su -c 'am instrument -w io.pocketfbt.test/io.pocketfbt.DeviceChecks'
 
