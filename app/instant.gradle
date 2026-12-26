@@ -1,36 +1,36 @@
-// Opt-in, non-commercial research on SM8750. Release always uses the standard sources.
+// Opt-in, non-commercial Fit1 builds. The ordinary release remains MediaPipe only.
 def enabled = providers.gradleProperty('instantHmr').orElse('false').get().toBoolean()
 android.sourceSets.release.java.srcDir('src/standard/java')
-android.sourceSets.debug.java.srcDir(enabled ? 'src/instant/java' : 'src/standard/java')
-if (!enabled) return
+if (!enabled) {
+    android.sourceSets.debug.java.srcDir('src/standard/java')
+    return
+}
 
-// Research builds can compare ORT configurations without editing the inference code.
+android.buildFeatures.buildConfig = true
+android.buildTypes.create('fit1Release') {
+    initWith android.buildTypes.release
+    matchingFallbacks = ['release']
+    debuggable = false
+}
+
 def threads = providers.gradleProperty('bodyThreads').orElse('6').get().toInteger()
 if (threads < 1 || threads > 32) throw new GradleException('bodyThreads must be in 1..32')
-android.buildFeatures.buildConfig = true
-android.buildTypes.debug.buildConfigField 'int', 'BODY_THREADS', threads.toString()
 def detectorGpu = providers.gradleProperty('detectorGpu').orElse('true').get().toBoolean()
-android.buildTypes.debug.buildConfigField 'boolean', 'DETECTOR_GPU', detectorGpu.toString()
-
 def localDir = rootProject.file('.local/qnn')
-def verified = [
-    'efficientdet_lite0_fp16.tflite': '4b59100025bea1235a84c1038879a6cccc9f6c49f5e41144e91e74d99e780993',
-    'instanthmr-medium-fit1.onnx': '80ade00315dd38a3579c476a809efa3735374c0e127e9334d9cf05f5cf8a5311',
-    'mhr-body.onnx': 'eca2224d724f91b9e4f4bd7c86f6eafc74ab59ff0494bfb462e375cd04dac0fb',
-    'onnxruntime-android-1.30.0.aar': 'e7fb945e402205f6db858d65bb78d2bdb0812317b383976c9e3bceb4862c73f1',
-    'onnxruntime-android-qnn-2.9.0.aar': 'a232f448629c0207532193d72d16640c6f46eb5712cc5cdcfb63681278b2133a',
-    'qnn-runtime-2.53.0.aar': '19145be81c2a0d9d067a8b9570dbda29686946757f482337cff25fd8126bccb7'
-]
+def verified = rootProject.file('tools/qnn-probe/inputs.sha256').readLines('UTF-8').collectEntries { line ->
+    def (hash, path) = line.split('  ', 2)
+    [(path): hash]
+}
 def models = layout.buildDirectory.dir('generated/instant-assets')
 def prepare = tasks.register('prepareInstantHmr', Sync) {
-    from(localDir) { include verified.keySet().findAll { it.endsWith('.onnx') || it.endsWith('.tflite') } }
+    from(localDir) { include verified.keySet().findAll { !it.endsWith('.aar') } }
     into models
     inputs.files(verified.keySet().collect { new File(localDir, it) })
     inputs.properties(verified)
     doFirst {
         verified.each { fileName, hash ->
             def file = new File(localDir, fileName)
-            if (!file.isFile()) throw new GradleException('Run tools/qnn-probe/prepare.sh in Ubuntu first')
+            if (!file.isFile()) throw new GradleException('Run bash tools/qnn-probe/fetch.sh first')
             def digest = java.security.MessageDigest.getInstance('SHA-256')
             file.withInputStream { input ->
                 byte[] block = new byte[65536]
@@ -41,16 +41,25 @@ def prepare = tasks.register('prepareInstantHmr', Sync) {
         }
     }
 }
-android.sourceSets.debug.assets.srcDir(models.get().asFile)
-android.sourceSets.debug.manifest.srcFile('src/instant/AndroidManifest.xml')
+
+def libraries = files(verified.keySet().findAll { it.endsWith('.aar') }.collect { new File(localDir, it) })
+['debug', 'fit1Release'].each { name ->
+    def build = android.buildTypes.getByName(name)
+    build.buildConfigField 'int', 'BODY_THREADS', threads.toString()
+    build.buildConfigField 'boolean', 'DETECTOR_GPU', detectorGpu.toString()
+    def source = android.sourceSets.getByName(name)
+    source.java.srcDir('src/instant/java')
+    source.assets.srcDir('src/instant/assets')
+    source.assets.srcDir(models.get().asFile)
+    source.res.srcDir('src/instant/res')
+    source.manifest.srcFile('src/instant/AndroidManifest.xml')
+    dependencies.add(name + 'Implementation', libraries)
+    tasks.matching { it.name == 'pre' + name.capitalize() + 'Build' }.configureEach { dependsOn prepare }
+}
 android.androidResources.noCompress += ['onnx', 'tflite']
 android.packaging.jniLibs {
     useLegacyPackaging = true
     keepDebugSymbols += ['**/libQnn*.so']
     excludes += ['**/libQnnDsp*.so', '**/libQnnGpu.so']
     [68, 69, 73, 75, 81, 85].each { version -> excludes.add('**/libQnnHtpV' + version + '*.so') }
-}
-tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn prepare }
-dependencies {
-    debugImplementation files(verified.keySet().findAll { it.endsWith('.aar') }.collect { new File(localDir, it) })
 }
