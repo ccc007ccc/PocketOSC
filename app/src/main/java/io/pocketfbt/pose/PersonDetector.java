@@ -15,6 +15,7 @@ import com.google.mediapipe.tasks.core.Delegate;
 import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector;
 import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetectorResult;
 
+import java.nio.ByteBuffer;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -26,6 +27,7 @@ import io.pocketfbt.BuildConfig;
 final class PersonDetector implements AutoCloseable {
     record Region(double x, double y, double radius, double score) {}
     private final Context context;
+    private final ByteBuffer weights;
     // Create, run and release the GPU delegate on the same thread.
     private ObjectDetector model;
     private boolean useGpu = BuildConfig.DETECTOR_GPU;
@@ -35,7 +37,7 @@ final class PersonDetector implements AutoCloseable {
     private long lastDetection;
     // One in-flight refresh. Only the analyzer thread changes tracking state.
     private final ExecutorService worker = Executors.newSingleThreadExecutor(
-            task -> new Thread(task, "PocketFBT-detect"));
+            task -> new Thread(task, "PocketOSC-detect"));
     private Future<Region> refresh;
     private int lastWidth, lastHeight;
     private boolean reacquire;
@@ -44,12 +46,13 @@ final class PersonDetector implements AutoCloseable {
     private static final long FAST_REFRESH_NS = 28_000_000L;
     private static final long MAX_AGE_NS = 100_000_000L;
 
-    PersonDetector(Context context) {
+    PersonDetector(Context context, ByteBuffer weights) {
         this.context = context.getApplicationContext();
+        this.weights = weights;
     }
 
     private ObjectDetector open(Delegate delegate) {
-        var base = BaseOptions.builder().setModelAssetBuffer(ModelFile.DETECTOR.map(context))
+        var base = BaseOptions.builder().setModelAssetBuffer(weights.duplicate())
                 .setDelegate(delegate).build();
         // The GPU calculator aborts with a single-class allowlist. Select people after detection.
         return ObjectDetector.createFromOptions(context, ObjectDetector.ObjectDetectorOptions.builder()
@@ -139,7 +142,7 @@ final class PersonDetector implements AutoCloseable {
                 if (model == null) model = open(Delegate.GPU);
                 return model.detect(input);
             } catch (RuntimeException | LinkageError unavailable) {
-                Log.w("PocketFBT", "GPU person detector unavailable, using CPU", unavailable);
+                Log.w("PocketOSC", "GPU person detector unavailable, using CPU", unavailable);
                 useGpu = false;
                 if (model != null) model.close();
                 model = null;
@@ -165,8 +168,19 @@ final class PersonDetector implements AutoCloseable {
     }
 
     @Override public void close() {
-        // Queue shutdown behind a possible last refresh. Do not close a model in use.
-        worker.execute(() -> { if (model != null) model.close(); });
+        // Finish the last refresh and GPU teardown before the analyzer releases the file lease.
+        var closed = worker.submit(() -> { if (model != null) model.close(); });
         worker.shutdown();
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try { closed.get(); break; }
+                catch (InterruptedException pending) { interrupted = true; }
+            }
+        } catch (ExecutionException error) {
+            Log.w("PocketOSC", "Closing person detector", error.getCause());
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import io.pocketfbt.components.Phase
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.solve.PoseSolver.Smoothing
 
@@ -110,7 +111,7 @@ private fun Controls(a: MainActivity, modifier: Modifier) {
         }
         for (model in PoseModels.values()) {
             val state = a.models[model]
-            if (state.busy || state.error.isNotEmpty()) TextButton(onClick = { manage = true }) {
+            if (state.busy || state.phase == Phase.FAILED) TextButton(onClick = { manage = true }) {
                 Text(model.label + if (state.busy) " 正在下载 · 查看进度" else " 下载失败 · 查看详情")
             }
         }

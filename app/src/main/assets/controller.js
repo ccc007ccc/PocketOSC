@@ -336,38 +336,53 @@ function initialize(s) {
   $('tokens').replaceChildren(...s.tokens.map(([key,title]) => button(title, () => insertToken(key))));
   $('seconds').replaceChildren(...s.intervals.map(n => new Option('每 '+n+' 秒',n)));
   $('profiles').replaceChildren(...s.profiles.map((title,index) => button(title, () => request('smoothing',{index}))));
-  $('models').replaceChildren(...s.models.map((title,index) => {
+  function card(title, note) {
     const node = $('modelItem').content.firstElementChild.cloneNode(true);
     node.querySelector('b').textContent = title;
-    node.querySelector('small').textContent = ['均衡 · 推荐首次使用','轻量 · 省空间','支持头部出框 · 需高通 HTP V79，仅限非商业使用'][index];
+    node.querySelector('small').textContent = note;
     return node;
-  }));
+  }
+  const notes = ['均衡 · 推荐首次使用','轻量 · 省空间','支持头部出框 · 需高通 HTP V79，仅限非商业使用'];
+  $('models').replaceChildren(...s.models.map((title,i) => card(title,notes[i])));
+  $('runtimes').replaceChildren(...s.runtimes.map(r => card(r.title,'v'+r.version.replace('-', ' · EP '))));
 }
-function renderModel(s, state, index) {
-  const node = $('models').children[index];
+function renderComponent(s, state, index, runtime) {
+  const node = $(runtime ? 'runtimes' : 'models').children[index];
   const [primary,remove] = node.querySelectorAll('button');
   const bar = node.querySelector('progress');
-  const ready = state.phase === 'READY', selected = ready && s.model === index;
+  const ready = state.phase === 'READY', selected = !runtime && ready && s.model === index;
   const editable = state.phase === 'MISSING' || state.phase === 'FAILED';
-  const downloading = state.phase === 'DOWNLOADING';
-  const percent = Math.min(100, Math.floor(100*state.bytes/s.sizes[index]));
-  bar.hidden = ready || (editable && !state.bytes) || state.phase === 'REMOVING';
+  const percent = Math.min(100, Math.floor(100*state.bytes/state.total));
+  const key = runtime ? {runtime:state.id} : {index};
+  const remaining = size(state.total-state.bytes);
+  bar.hidden = ready || (editable && !state.resumable) || ['REMOVING','UNSUPPORTED'].includes(state.phase);
   if (state.phase === 'CHECKING') bar.removeAttribute('value'); else bar.value = percent;
-  const action = ready ? 'model' : downloading ? 'pause' : 'download';
-  const names = {CHECKING:'校验中…', READY:selected ? '已选用' : '使用', PAUSING:'暂停中…', REMOVING:'移除中…',
-    VERIFYING:'校验中…', DOWNLOADING:'暂停', FAILED:'重试', MISSING:state.bytes ? '继续' : '下载'};
-  primary.textContent = names[state.phase];
-  primary.className = selected ? 'selected' : editable ? 'primary' : '';
-  primary.disabled = selected || !(ready || editable || downloading);
-  primary.onclick = () => request(action,{index});
+  const action = ready ? 'model' : state.canPause ? 'pause' : 'download';
+  const names = {CHECKING:'校验中…', READY:runtime ? '已安装' : selected ? '已选用' : '使用', PAUSING:'暂停中…',
+    REMOVING:'移除中…', UNSUPPORTED:'不可用', VERIFYING:'校验中…', FAILED:'重试',
+    MISSING:state.resumable ? '继续' : state.installed ? '补齐' : '下载'};
+  primary.textContent = state.canPause ? '暂停' : names[state.phase] || '下载中…';
+  primary.className = selected || (runtime && ready) ? 'selected' : editable ? 'primary' : '';
+  primary.disabled = !(editable || state.canPause || (ready && !runtime && !selected));
+  primary.onclick = () => request(action,key);
   const used = selected && s.cameraOpen;
-  node.querySelectorAll('small')[1].textContent = ready ? (used ? '相机使用中' : '已下载')+' · '+size(s.sizes[index]) :
-    (state.bytes ? (state.phase === 'MISSING' ? '已暂停 · ' : '')+size(state.bytes)+' / '+size(s.sizes[index])+' · '+percent+'%' : size(s.sizes[index]));
+  const status = [];
+  if (!bar.hidden) {
+    const speed = state.speed < 1048576 ? Math.round(state.speed/1024)+' KiB/s' : size(state.speed)+'/s';
+    status.push([state.phase === 'VERIFYING' ? '校验中' : state.phase === 'MISSING' ? '已暂停' : state.detail,
+      percent+'%', '剩余 '+remaining, state.speed && state.phase === 'DOWNLOADING' ? speed : ''].filter(Boolean).join(' · '));
+  } else if (editable) status.push('还需下载 '+remaining);
+  if (state.disk) status.push('本地 '+size(state.disk)+(used ? ' · 相机使用中' : ''));
+  if (state.requiredBy) status.push('依赖方  '+state.requiredBy);
+  node.querySelector('.dependencies').textContent = !ready && state.dependencies ? '依赖  '+state.dependencies : '';
+  node.querySelector('.transfer').textContent = status.join('\n');
   node.querySelector('p').textContent = state.error;
-  remove.hidden = used || !(ready || (editable && state.bytes));
-  remove.textContent = ready ? '移除' : '清除进度';
-  remove.onclick = () => confirmAction('移除 '+s.models[index]+'？', '', '将清除手机上 '+size(state.bytes)+' 的本地文件。需要时可重新下载。',
-    '移除', () => request('remove',{index}), true);
+  remove.hidden = used || !(state.removable || state.canPause);
+  remove.textContent = state.canPause ? '取消下载' : state.installed ? '移除' : '清除进度';
+  remove.onclick = () => state.canPause ? confirmAction('取消下载 '+state.title+'？', '',
+    '清除未完成的进度，保留已安装和其他任务正在下载的组件。', '取消下载', () => request('cancel',key), true) :
+    confirmAction('移除 '+state.title+'？', '', '将清除手机上 '+size(state.disk)+' 的本地文件。需要时可重新下载。',
+      '移除', () => request('remove',key), true);
 }
 function renderTracking(s) {
   const available = s.downloads[s.model].phase === 'READY';
@@ -395,7 +410,12 @@ function renderTracking(s) {
   options($('lens'),$('lens').disabled ? ['自动选镜'] : s.lenses,s.lens);
   [...$('profiles').children].forEach((node,i) => pressed(node,i === s.smoothing));
   set('trackingNote',(s.approximate ? '焦距使用估计值。' : '')+'旋转手机或切换镜头、模型后需重新校准。手机切到后台后，相机和追踪会停止。');
-  s.downloads.forEach((state,i) => renderModel(s,state,i));
+  s.downloads.forEach((state,i) => renderComponent(s,state,i,false));
+  $('shared').hidden = !s.runtimes.length;
+  set('runtimeTitle','共享运行库  '+s.runtimes.filter(r => r.phase === 'READY').length+'/'+s.runtimes.length+' · 管理');
+  s.runtimes.forEach((state,i) => renderComponent(s,state,i,true));
+  set('componentDisk',(s.backgroundLimited ? '系统限制了后台下载，请保持应用在前台。' : '')+
+    '本机组件共占用 '+size(s.componentDisk)+'。移除模型会保留共享运行库，可单独清理。');
   const points = document.querySelector('.readout');
   if (points.children.length !== s.points) points.replaceChildren(...s.names.slice(0,s.points).map(name => {
     const node = document.createElement('span'); node.dataset.name = name; return node;

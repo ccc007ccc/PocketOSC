@@ -142,6 +142,17 @@ internal object LayoutChecks {
                 SystemClock.sleep(530)
                 check(activity.ui.page == Page.TRACKING && find("无线 ADB") == null)
                 capture("$theme-tracking").recycle()
+                if (activity.models.ready(activity.ui.model)) {
+                    click(activity.ui.model.label)
+                    await("Component dialog") { find("模型与运行库") != null }
+                    SystemClock.sleep(310)
+                    capture("$theme-components", true).recycle()
+                    click("共享运行库")
+                    SystemClock.sleep(400)
+                    capture("$theme-runtimes", true).recycle()
+                    click("完成")
+                    SystemClock.sleep(320)
+                }
                 swipeBack()
             }
             repeat(15) { i ->

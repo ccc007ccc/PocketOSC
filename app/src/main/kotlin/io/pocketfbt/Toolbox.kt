@@ -51,7 +51,7 @@ internal fun ToolboxContent(activity: MainActivity) {
         val colors = MaterialTheme.colorScheme
         if (tools.peer.isNotEmpty() && !tools.approved) {
             AlertDialog(onDismissRequest = {}, title = { Text("允许网页控制？") }, text = {
-                Text(tools.peer + " 请求控制 PocketOSC。允许后可编辑和发送文字、修改 OSC 目标、管理模型及控制追踪。仅允许自己的设备。")
+                Text(tools.peer + " 请求控制 PocketOSC。允许后可编辑和发送文字、修改 OSC 目标、管理模型与运行库及控制追踪。仅允许自己的设备。")
             }, confirmButton = { Button(onClick = { tools.allowPeer(); web = false }) { Text("允许") } },
                 dismissButton = { TextButton(onClick = { tools.remote.close(); web = false }) { Text("拒绝并关闭") } })
         } else if (web) WebDialog(tools, network) { web = false }
@@ -152,17 +152,17 @@ internal fun RowScope.Field(label: String, value: String, enabled: Boolean, ip: 
 }
 
 @Composable
-private fun networkAction(a: MainActivity): (() -> Unit) -> Unit {
+internal fun networkAction(a: MainActivity, localNetwork: Boolean = true): (() -> Unit) -> Unit {
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     val launcher = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
-        if (Build.VERSION.SDK_INT < 37 || a.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED)
+        if (!localNetwork || Build.VERSION.SDK_INT < 37 || a.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED)
             pending?.invoke()
         else a.tools.serviceError = a.getString(R.string.local_permission)
         pending = null
     }
     return { action ->
         val permissions = mutableListOf<String>()
-        if (Build.VERSION.SDK_INT >= 37 && a.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED)
+        if (localNetwork && Build.VERSION.SDK_INT >= 37 && a.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED)
             permissions.add(Manifest.permission.ACCESS_LOCAL_NETWORK)
         if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             && !a.getPreferences(0).getBoolean("notificationAsked", false)) {

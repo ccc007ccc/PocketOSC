@@ -20,7 +20,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.pocketfbt.pose.PoseModels;
-import io.pocketfbt.pose.HmrSupport;
+import io.pocketfbt.pose.PoseEngine;
 
 import static io.pocketfbt.DeviceChecks.require;
 
@@ -41,7 +41,7 @@ final class ReplayChecks {
         double maxError = 0, worstPixel = 0;
         int count = 0;
         for (boolean npu : new boolean[]{false, true}) {
-            try (var model = HmrSupport.open(context, npu)) {
+            try (var model = PoseEngine.open(context, PoseModels.FIT1, npu)) {
                 for (int k = 0; k < frames.length; k++) {
                     var image = video.getFrameAtIndex(frames[k]);
                     var pose = model.estimate(image, (k+1)*200_000_000L, 1200);

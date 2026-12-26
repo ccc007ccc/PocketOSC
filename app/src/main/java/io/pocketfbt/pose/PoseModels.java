@@ -10,9 +10,6 @@ public enum PoseModels {
     PoseModels(String label) { this.label = label; }
 
     public PoseEstimator open(Context context) {
-        return switch (this) {
-            case FULL, LITE -> new MediaPipePose(context, this == LITE);
-            case FIT1 -> HmrSupport.open(context, true);
-        };
+        return PoseEngine.open(context, this, true);
     }
 }

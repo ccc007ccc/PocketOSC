@@ -36,7 +36,8 @@ internal class PocketSession private constructor(private val app: Application, v
     }
     val profiles = app.resources.getStringArray(R.array.profiles).toList()
     val trackers = app.resources.getStringArray(R.array.tracker_names).toList()
-    val models = ModelLibrary.get(app)
+    val components = ComponentLibrary.get(app)
+    val models = ModelLibrary(components)
     val osc = OscSettings(prefs)
     val monitor = QuestMonitor(app, prefs, scope, osc.target.host, ::connectionChanged)
     val chat = ChatSession(prefs, scope, monitor, osc, changed = ::updateService)
@@ -120,6 +121,7 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun stopAll() {
         stopping = true
+        components.pauseAll()
         chat.stop()
         monitor.stop()
         remote.close()

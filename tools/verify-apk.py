@@ -1,15 +1,20 @@
 """Reject bundled model weights, private files and unexpected native runtimes."""
 
 import argparse
+import base64
 import hashlib
+import subprocess
+import tempfile
 from pathlib import Path
 from zipfile import ZipFile
 
 LICENSES = {'SAM-LICENSE.txt', 'QNN-LICENSE.pdf', 'QNN-NOTICE.txt',
             'ONNXRuntime-LICENSE.txt', 'ONNXRuntime-ThirdPartyNotices.txt',
             'ONNXRuntime-QNN-LICENSE.txt', 'ONNXRuntime-QNN-ThirdPartyNotices.txt'}
-LIBRARIES = {'libQnnHtp', 'libQnnHtpPrepare', 'libQnnHtpV79Skel', 'libQnnHtpV79Stub',
-             'libQnnSystem', 'libonnxruntime', 'libonnxruntime4j_jni', 'libonnxruntime_providers_qnn'}
+BASE_LIBRARIES = {'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so', 'libsurface_util_jni.so'}
+SOURCE_ASSETS = {'assets/runtimes.txt', 'assets/runtimes.sig', 'assets/runtimes.pub',
+                 'assets/controller.html', 'assets/controller.js', 'assets/controller.css',
+                 'assets/THIRD_PARTY_NOTICES.txt', 'assets/FIT1-NOTICES.md'}
 PROFILES = {'assets/dexopt/baseline.prof', 'assets/dexopt/baseline.profm'}
 PRIVATE = ('.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.3gp', '.jpg', '.jpeg', '.heic',
            '.ass', '.srt', '.tsv', '.bin', '.log', '.jks', '.keystore', '.p12', '.pfx', '.pem', '.key', '.pass')
@@ -24,9 +29,10 @@ def check(apk):
             expected['assets/' + name] = digest
     if expected.keys() != {'assets/licenses/' + name for name in LICENSES}:
         raise ValueError('License list differs from the pinned inputs')
-    assets = {'assets/controller.html', 'assets/controller.js', 'assets/controller.css',
-              'assets/THIRD_PARTY_NOTICES.txt', 'assets/FIT1-NOTICES.md'} | expected.keys()
-    required = {'lib/arm64-v8a/' + name + '.so' for name in LIBRARIES}
+    for name in SOURCE_ASSETS:
+        expected[name] = hashlib.sha256((manifest.parents[2] / 'app/src/main' / name).read_bytes()).hexdigest()
+    assets = set(expected)
+    required = {'lib/arm64-v8a/' + name for name in BASE_LIBRARIES}
     with ZipFile(apk) as archive:
         entries = archive.namelist()
         if len(entries) != len(set(entries)):
@@ -37,9 +43,19 @@ def check(apk):
         if private or actual != assets:
             raise ValueError(f'private, unexpected or missing files {sorted(private | (actual ^ assets))}')
         models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite'))}
-        runtime = {s for s in entries if Path(s).name.startswith(('libQnn', 'libonnxruntime'))}
+        runtime = {s for s in entries if s.lower().endswith(('.so', '.aar', '.task', '.apk'))}
         if models or runtime != required:
             raise ValueError(f'unexpected or missing entries {sorted(models | (runtime ^ required))}')
+        with tempfile.TemporaryDirectory() as temporary:
+            catalog = Path(temporary) / 'catalog.txt'
+            key = Path(temporary) / 'runtime.pub'
+            catalog.write_bytes(archive.read('assets/runtimes.txt'))
+            key.write_bytes(archive.read('assets/runtimes.pub'))
+            signature = base64.b64decode(archive.read('assets/runtimes.sig').strip(), validate=True)
+            result = subprocess.run(['openssl', 'dgst', '-sha256', '-verify', key, '-signature', '/dev/stdin', catalog],
+                                    input=signature, capture_output=True)
+            if result.returncode:
+                raise ValueError('invalid runtime catalog signature')
         for path, expected_hash in expected.items():
             digest = hashlib.sha256()
             with archive.open(path) as stream:

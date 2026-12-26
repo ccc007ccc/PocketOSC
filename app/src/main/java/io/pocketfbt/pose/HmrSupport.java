@@ -25,6 +25,7 @@ import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtHardwareDevice;
 import ai.onnxruntime.OrtSession;
 import io.pocketfbt.BuildConfig;
+import io.pocketfbt.components.ComponentFiles;
 import io.pocketfbt.core.Joint;
 import io.pocketfbt.core.Landmark;
 import io.pocketfbt.core.Observation;
@@ -53,10 +54,10 @@ public final class HmrSupport implements PoseEstimator.Profiled {
 
     private HmrSupport() {}
 
-    public static PoseEstimator open(Context context, boolean npu) {
+    static PoseEstimator open(Context context, ComponentFiles files, boolean npu) {
         var result = new HmrSupport();
         try {
-            result.initialize(context.getApplicationContext(), npu);
+            result.initialize(context.getApplicationContext(), files, npu);
             return result;
         } catch (Exception | LinkageError failure) {
             result.close();
@@ -87,14 +88,15 @@ public final class HmrSupport implements PoseEstimator.Profiled {
         throw new IllegalStateException("QNN NPU unavailable");
     }
 
-    private void initialize(Context context, boolean npu) throws Exception {
+    private void initialize(Context context, ComponentFiles files, boolean npu) throws Exception {
         var env = OrtEnvironment.getEnvironment();
         env.setTelemetry(false);
-        detector = new PersonDetector(context);
-        networkBytes = ModelFile.FIT1.map(context);
-        bodyBytes = ModelFile.BODY.map(context);
+        String id = PoseCatalogKt.getComponentId(PoseModels.FIT1);
+        detector = new PersonDetector(context, files.map(id, PoseCatalog.DETECTOR));
+        networkBytes = files.map(id, PoseCatalog.FIT1);
+        bodyBytes = files.map(id, PoseCatalog.BODY);
         try (var options = new OrtSession.SessionOptions()) {
-            if (npu) configure(env, options, context.getApplicationInfo().nativeLibraryDir);
+            if (npu) configure(env, options, files.directory("qnn").getAbsolutePath());
             fit = env.createSession(networkBytes, options);
         }
         try (var options = new OrtSession.SessionOptions()) {
@@ -256,6 +258,6 @@ public final class HmrSupport implements PoseEstimator.Profiled {
 
     private static void release(OrtSession session) {
         if (session == null) return;
-        try { session.close(); } catch (OrtException error) { Log.w("PocketFBT", "Closing ONNX session", error); }
+        try { session.close(); } catch (OrtException error) { Log.w("PocketOSC", "Closing ONNX session", error); }
     }
 }

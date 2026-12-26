@@ -78,7 +78,7 @@ public final class CameraController implements AutoCloseable {
     private final SharedPreferences preferences;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService analysisThread = Executors.newSingleThreadExecutor(
-            task -> new Thread(task, "PocketFBT-analysis"));
+            task -> new Thread(task, "PocketOSC-analysis"));
     private final Set<Integer> failed = new HashSet<>();
     private final DefaultLifecycleObserver lifecycle = new DefaultLifecycleObserver() {
         @Override public void onStart(@NonNull LifecycleOwner owner) {

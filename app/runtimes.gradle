@@ -1,4 +1,4 @@
-// Only the native runtimes and their notices ship in the APK. No model weights.
+// Only Java bindings and notices ship in the APK. The signed catalog pins native libraries.
 def threads = providers.gradleProperty('bodyThreads').orElse('6').get().toInteger()
 if (threads < 1 || threads > 32) throw new GradleException('bodyThreads must be in 1..32')
 def detectorGpu = providers.gradleProperty('detectorGpu').orElse('true').get().toBoolean()
@@ -30,7 +30,7 @@ def prepare = tasks.register('prepareRuntimes', Sync) {
     }
 }
 
-def libraries = files(verified.keySet().findAll { it.endsWith('.aar') }.collect { new File(localDir, it) })
+def libraries = files(new File(localDir, 'onnxruntime-android-1.30.0.aar'))
 android.defaultConfig {
     buildConfigField 'int', 'BODY_THREADS', threads.toString()
     buildConfigField 'boolean', 'DETECTOR_GPU', detectorGpu.toString()
@@ -40,7 +40,6 @@ dependencies.add('implementation', libraries)
 tasks.named('preBuild').configure { dependsOn prepare }
 android.packaging.jniLibs {
     useLegacyPackaging = true
-    keepDebugSymbols += ['**/libQnn*.so']
-    excludes += ['**/libQnnDsp*.so', '**/libQnnGpu.so']
-    [68, 69, 73, 75, 81, 85].each { version -> excludes.add('**/libQnnHtpV' + version + '*.so') }
+    excludes += ['**/libQnn*.so', '**/libonnxruntime*.so', '**/libmediapipe*.so',
+                 '**/libLiteRt*.so', '**/liblitert_jni.so']
 }

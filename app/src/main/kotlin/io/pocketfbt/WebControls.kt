@@ -3,7 +3,7 @@ package io.pocketfbt
 import android.Manifest
 import android.content.pm.PackageManager
 import io.pocketfbt.pose.PoseModels
-import io.pocketfbt.pose.files
+import io.pocketfbt.pose.componentId
 import io.pocketfbt.solve.PoseSolver.Smoothing
 import org.json.JSONArray
 import org.json.JSONObject
@@ -56,12 +56,19 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
                 return error(chat.problem.ifEmpty { "请先设置 OSC 目标。" })
         }
         "mute" -> chat.stop()
-        "download" -> models.download(requireNotNull(model))
-        "pause" -> models.pause(requireNotNull(model))
-        "remove" -> {
-            requireNotNull(model)
-            if (ui.cameraOpen && ui.model == model) return error("相机正在使用这个模型。")
-            models.remove(model)
+        "download", "pause", "cancel", "remove" -> {
+            val id = if (q.has("runtime")) {
+                components.runtimes.find { it.id == q.getString("runtime") }?.id ?: return error("未知的运行库。")
+            } else model?.componentId ?: return error("未知的模型。")
+            if (action == "remove" && ui.cameraOpen && id in components.catalog.plan(ui.model.componentId))
+                return error("相机正在使用这个组件。")
+            val accepted = when (action) {
+                "download" -> components.download(id)
+                "pause" -> components.pause(id)
+                "cancel" -> components.cancel(id)
+                else -> components.remove(id)
+            }
+            if (!accepted) return error("组件正在使用或状态已变化，请刷新后重试。")
         }
         "model" -> {
             requireNotNull(model)
@@ -111,6 +118,16 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
 }
 
 private fun PocketSession.webState(full: Boolean): JSONObject {
+    fun component(id: String): JSONObject {
+        val state = components[id]
+        val spec = components.catalog[id]
+        return JSONObject().put("id", id).put("title", spec.title).put("version", spec.version)
+            .put("dependencies", components.dependencies(id)).put("requiredBy", state.requiredBy)
+            .put("phase", state.phase.name).put("bytes", state.bytes).put("total", state.total)
+            .put("disk", state.disk).put("ownBytes", state.ownBytes).put("speed", state.speed)
+            .put("detail", state.detail).put("error", state.error).put("installed", state.installed)
+            .put("canPause", state.canPause).put("removable", state.removable).put("resumable", state.resumable)
+    }
     val result = if (ui.cameraOpen) screen?.skeletonState() ?: JSONObject() else JSONObject()
         .put("mask", 0).put("width", 0).put("heightPx", 0).put("front", false).put("joints", JSONArray())
     val sample = monitor.reading
@@ -135,17 +152,17 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
         .put("points", ui.points).put("progress", ui.progress).put("height", ui.height)
         .put("model", ui.model.ordinal).put("lens", ui.lensIndex).put("smoothing", ui.profile.ordinal)
         .put("lenses", JSONArray(ui.lenses).put("恢复自动选镜"))
-        .put("downloads", JSONArray(PoseModels.values().map { model ->
-            val state = models[model]
-            JSONObject().put("phase", state.phase.name).put("bytes", state.bytes).put("error", state.error)
-        }))
+        .put("downloads", JSONArray(PoseModels.values().map { component(it.componentId) }))
+        .put("runtimes", JSONArray(components.runtimes.map { component(it.id) }))
+        .put("componentDisk", components.disk)
+        .put("backgroundLimited", components.backgroundLimited && components.downloadProgress() != null)
     if (full) {
         val bones = JSONArray()
         for (edge in PoseOverlay.BONES) bones.put(JSONArray().put(edge[0].ordinal).put(edge[1].ordinal)
             .put(edge[0].name.startsWith("RIGHT_")))
         result.put("bones", bones).put("profiles", JSONArray(profiles)).put("names", JSONArray(trackers))
             .put("models", JSONArray(PoseModels.values().map { it.label }))
-            .put("sizes", JSONArray(PoseModels.values().map { it.files.sumOf { file -> file.bytes } }))
+            .put("sizes", JSONArray(PoseModels.values().map { models[it].total }))
             .put("tokens", JSONArray(fields.map { JSONArray().put(it.key).put(it.value) }))
             .put("chatLimit", CHAT_LIMIT).put("templateLimit", TEMPLATE_LIMIT).put("lineLimit", LINE_LIMIT)
             .put("intervals", JSONArray(intervals)).put("standard", DEFAULT_TEMPLATE).put("shortText", SHORT_TEMPLATE)

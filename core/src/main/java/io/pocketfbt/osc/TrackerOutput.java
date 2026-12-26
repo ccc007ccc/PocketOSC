@@ -22,7 +22,7 @@ public final class TrackerOutput implements AutoCloseable {
     public TrackerOutput(String ipv4, int port, Consumer<String> onError) {
         InetSocketAddress endpoint = OscSender.validateEndpoint(ipv4, port);
         Objects.requireNonNull(onError);
-        Thread worker = new Thread(() -> run(endpoint, onError), "PocketFBT-OSC");
+        Thread worker = new Thread(() -> run(endpoint, onError), "PocketOSC-OSC");
         worker.setDaemon(true);
         worker.start();
     }

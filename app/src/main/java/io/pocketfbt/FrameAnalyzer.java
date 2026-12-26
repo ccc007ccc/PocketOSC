@@ -93,7 +93,7 @@ final class FrameAnalyzer implements AutoCloseable {
             onResult.accept(new Frame(source, session, pose, crop, result, approximate, fps, validFps,
                     delivery < 0 ? -1 : (int) (delivery / 1_000_000L), (int) ((end - start) / 1_000_000L), expired));
         } catch (RuntimeException | LinkageError error) {
-            Log.e("PocketFBT", "Analysis failed for " + source.model(), error);
+            Log.e("PocketOSC", "Analysis failed for " + source.model(), error);
             close();
             opened = source;
             onFailure.accept(source.model() == PoseModels.FIT1

@@ -1,3 +1,6 @@
+import com.android.build.api.instrumentation.*
+import org.objectweb.asm.*
+
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.plugin.compose'
@@ -8,6 +11,8 @@ android {
     namespace = 'io.pocketfbt'
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     buildToolsVersion = '37.0.0'
+    // Compress DEX for direct APK downloads. Android extracts it during installation.
+    packaging.dex.useLegacyPackaging = true
 
     defaultConfig {
         applicationId = 'io.pocketfbt'
@@ -20,7 +25,7 @@ android {
     }
     buildTypes {
         debug {
-            applicationIdSuffix = '.dev'
+            applicationIdSuffix = providers.gradleProperty('componentCheck').isPresent() ? '.check' : '.dev'
             versionNameSuffix = '-dev'
         }
         release {
@@ -55,3 +60,32 @@ dependencies {
 }
 
 apply from: 'runtimes.gradle'
+
+// Resolve these JNI bindings only through the verified runtime lease. Android may
+// otherwise find an unrelated system copy even after an explicit System.load().
+abstract class BindingLoader implements AsmClassVisitorFactory<InstrumentationParameters.None> {
+    @Override boolean isInstrumentable(ClassData data) {
+        return data.className in ['ai.onnxruntime.OnnxRuntime',
+            'com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker',
+            'com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector']
+    }
+    @Override ClassVisitor createClassVisitor(ClassContext context, ClassVisitor next) {
+        return new ClassVisitor(Opcodes.ASM9, next) {
+            @Override MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
+                def method = super.visitMethod(access, name, desc, signature, exceptions)
+                return new MethodVisitor(Opcodes.ASM9, method) {
+                    @Override void visitMethodInsn(int op, String owner, String member, String type, boolean itf) {
+                        if (op == Opcodes.INVOKESTATIC && owner == 'java/lang/System' &&
+                            member == 'loadLibrary' && type == '(Ljava/lang/String;)V') {
+                            owner = 'io/pocketfbt/components/NativeLibraries'
+                        }
+                        super.visitMethodInsn(op, owner, member, type, itf)
+                    }
+                }
+            }
+        }
+    }
+}
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.instrumentation.transformClassesWith(BindingLoader, InstrumentationScope.ALL) {}
+}

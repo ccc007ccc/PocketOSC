@@ -18,10 +18,12 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import io.pocketfbt.pose.PoseModels;
+import io.pocketfbt.components.ComponentState;
+import io.pocketfbt.components.Phase;
 
 /** On-device checks. Camera use requires the explicit -e camera yes instrumentation argument. */
 public final class DeviceChecks extends Instrumentation {
-    private boolean camera, replay, stability, partial, foreground, controller, screenOff, layout, notifications;
+    private boolean camera, replay, stability, partial, foreground, controller, screenOff, layout, notifications, components;
     private int screenSeconds;
     private String review, quest, downloads;
     private int stance = -1;
@@ -35,6 +37,7 @@ public final class DeviceChecks extends Instrumentation {
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
         layout = arguments != null && "yes".equals(arguments.getString("layout"));
         controller = arguments != null && "yes".equals(arguments.getString("controller"));
+        components = arguments != null && "yes".equals(arguments.getString("components"));
         screenOff = arguments != null && "yes".equals(arguments.getString("screenOff"));
         notifications = arguments != null && "yes".equals(arguments.getString("notifications"));
         if (screenOff) screenSeconds = Math.max(13, Math.min(180, Integer.parseInt(arguments.getString("screenSeconds", "30"))));
@@ -61,6 +64,11 @@ public final class DeviceChecks extends Instrumentation {
             // The setup screen alone needs neither camera access nor a tracking session.
             if (layout) {
                 LayoutChecks.run(this, TEST_SETTINGS);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (components) {
+                ComponentChecks.run(this, TEST_SETTINGS, results, notifications);
                 results.putString("result", "PASS");
                 return;
             }
@@ -371,15 +379,15 @@ public final class DeviceChecks extends Instrumentation {
                 runOnMainSync(() -> library.download(model));
                 long deadline = SystemClock.elapsedRealtime() + 300_000;
                 boolean paused = false;
-                ModelState state;
+                ComponentState state;
                 while ((state = readUi(() -> library.get(model))).getBusy() && SystemClock.elapsedRealtime() < deadline) {
                     if (model == PoseModels.FIT1 && !paused && state.getBytes() > 8_000_000
-                            && state.getPhase() == ModelPhase.DOWNLOADING) {
+                            && state.getPhase() == Phase.DOWNLOADING) {
                         runOnMainSync(() -> library.pause(model));
                         waitUntil(() -> !readUi(() -> library.get(model).getBusy()), "Pause");
                         var saved = readUi(() -> library.get(model));
                         if (saved.getReady()) continue;
-                        require(saved.getPhase() == ModelPhase.MISSING && saved.getBytes() > 0, "No partial data");
+                        require(saved.getPhase() == Phase.MISSING && saved.getBytes() > 0, "No partial data");
                         results.putLong("resumedAt", saved.getBytes());
                         paused = true;
                         runOnMainSync(() -> {

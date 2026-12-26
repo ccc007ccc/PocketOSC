@@ -101,7 +101,12 @@
             <div><p>防抖强度</p><div class="segments" id="profiles"></div></div>
             <p id="trackingNote"></p>
           </section>
-          <section class="card"><h2>姿态模型</h2><div id="models"></div></section>
+          <section class="card"><h2>姿态模型</h2>
+            <p>选择一个模型即可。自动下载缺少的运行库，相同组件只下载一次。</p>
+            <div id="models"></div>
+            <details id="shared"><summary id="runtimeTitle">共享运行库</summary><div id="runtimes"></div></details>
+            <small id="componentDisk"></small>
+          </section>
         </div>
       </div>
     </fieldset>
@@ -132,6 +137,7 @@
   </g></svg><div><strong>—</strong><span></span></div>
 </div></template>
 <template id="modelItem"><div class="model"><div class="between"><div><b></b><small></small></div><button></button></div>
-  <progress max="100"></progress><div class="between"><small></small><button class="quiet warn"></button></div><p class="warn"></p>
+  <small class="dependencies"></small><progress max="100"></progress>
+  <div class="between"><small class="transfer"></small><button class="quiet warn"></button></div><p class="warn"></p>
 </div></template>
 </body></html>

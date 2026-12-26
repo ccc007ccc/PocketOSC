@@ -10,6 +10,7 @@ import com.google.mediapipe.tasks.vision.core.RunningMode;
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker;
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarkerResult;
 
+import java.nio.ByteBuffer;
 import java.util.EnumMap;
 
 import io.pocketfbt.core.Joint;
@@ -22,9 +23,8 @@ public final class MediaPipePose implements PoseEstimator {
     private final PoseLandmarker model;
     private long lastMs = -1;
 
-    public MediaPipePose(Context context, boolean lite) {
-        var asset = lite ? ModelFile.LITE : ModelFile.FULL;
-        BaseOptions base = BaseOptions.builder().setModelAssetBuffer(asset.map(context)).build();
+    MediaPipePose(Context context, ByteBuffer weights) {
+        BaseOptions base = BaseOptions.builder().setModelAssetBuffer(weights).build();
         model = PoseLandmarker.createFromOptions(context.getApplicationContext(),
                 PoseLandmarker.PoseLandmarkerOptions.builder()
                         .setBaseOptions(base)
