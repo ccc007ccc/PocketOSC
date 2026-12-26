@@ -4,7 +4,7 @@
     <string name="intro">小空间优先竖放，镜头对准腰部。尽量拍到髋、膝和脚。</string>
     <string name="open">打开相机</string>
     <string name="close">关闭相机</string>
-    <string name="setup">先打开相机，再输入身高并校准。</string>
+    <string name="setup">相机画面在手机上处理。MediaPipe 会向 Google 发送使用和性能统计。</string>
     <string name="host">VRChat IPv4</string>
     <string name="port">端口</string>
     <string name="height">身高 (cm)</string>
