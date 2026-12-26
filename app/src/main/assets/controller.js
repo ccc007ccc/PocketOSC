@@ -32,7 +32,7 @@ function addressOf(s) { return s.address ? s.address + ':' + s.port : '仅本机
 function destination(s) { return {address: s.address, port: s.port} }
 function warn(message) { set('error', message); if (message) $('error').scrollIntoView({block:'nearest'}) }
 let snapshot, page = 'quest', online = false, paused = false, activeRequest, timer;
-let adbDirty = false, heightDirty = false, edit, originalTarget;
+let adbDirty = false, validateAdb = false, heightDirty = false, edit, originalTarget;
 
 // Only state requests are retried. A timed-out public send may already have arrived.
 function schedule(delay) {
@@ -43,7 +43,7 @@ function waiting(title, message, stop = false) {
   paused = stop;
   online = false;
   snapshot = edit = null;
-  adbDirty = heightDirty = false;
+  adbDirty = validateAdb = heightDirty = false;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   $('waiting').hidden = false;
   $('waiting').querySelector('h1').textContent = title;
@@ -81,7 +81,7 @@ async function request(action, extra = {}) {
     if (result.closed) return waiting('网页控制已关闭', '其他任务仍在手机上运行。再次连接前，请在手机上开启网页。', true);
     if (result.error) { warn(result.error); return }
     if (['edit','post','draft','repeat'].includes(action)) edit = null;
-    if (action === 'connect' || result.running) adbDirty = false;
+    if (action === 'connect' || result.running) adbDirty = validateAdb = false;
     if (action === 'height' || result.active) heightDirty = false;
     if (!snapshot) initialize(result);
     snapshot = Object.assign(snapshot || {}, result);
@@ -230,15 +230,24 @@ function renderMonitor(s) {
   $('adbFields').hidden = s.running;
   set('connect', s.connected ? '断开' : s.running ? '取消' : '连接头显');
   $('connect').className = s.running ? '' : 'primary';
-  $('adbStatus').classList.toggle('warn', !!s.connectionError && !adbDirty);
-  set('adbStatus', (!adbDirty && s.connectionError) || (s.running ? s.host+':'+s.adbPort+' · '+
+  const badHost = validateAdb && !localAddress($('host').value.trim());
+  const badPort = validateAdb && !validPort($('adbPort').value);
+  $('host').setAttribute('aria-invalid', String(badHost));
+  $('adbPort').setAttribute('aria-invalid', String(badPort));
+  const issue = badHost ? '请填写 Quest 的局域网 IPv4 地址。' : badPort ? 'ADB 端口应在 1 到 65535 之间。' :
+    !adbDirty && s.connectionError;
+  $('adbStatus').classList.toggle('warn', !!issue);
+  set('adbStatus', issue || (s.running ? s.host+':'+s.adbPort+' · '+
     (s.retry ? '正在重连（'+s.retry+'/3），重连后需手动开启监控广播。' : s.connected ? '切换应用后继续监控。请在手机上允许后台活动。' :
       '请在头显内允许调试，等待采样。') : '请开启头显的网络 ADB。首次连接需在头显内授权。'));
 }
-$('host').oninput = $('adbPort').oninput = () => { adbDirty = true };
+$('host').oninput = $('adbPort').oninput = () => { adbDirty = true; renderMonitor(snapshot) };
 $('connect').onclick = () => {
   if (snapshot.running) return request('disconnect');
-  if (!localAddress($('host').value.trim()) || !validPort($('adbPort').value)) return warn('请填写 Quest 的局域网 IPv4 和有效的 ADB 端口。');
+  validateAdb = true;
+  renderMonitor(snapshot);
+  const invalid = $('adbFields').querySelector('[aria-invalid="true"]');
+  if (invalid) { invalid.focus(); return }
   request('connect', {host:$('host').value.trim(), adbPort:+$('adbPort').value});
 };
 

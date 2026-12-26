@@ -1,6 +1,6 @@
 # 在 OnePlus PJZ110 上验证 InstantHMR
 
-这里的命令行探针仅供本地非商业研究。安装或构建 Fit1 完整版请看[中文使用说明](../../README.zh-CN.md)和[许可清单](../../app/src/instant/assets/FIT1-NOTICES.md)。只构建应用时运行 `bash tools/qnn-probe/fetch.sh` 即可备齐模型、Android 依赖和许可。不要单独分发高通运行库。
+这里的命令行探针仅供本地非商业研究。安装或构建 PocketOSC 请看[中文使用说明](../../README.zh-CN.md)和[许可清单](../../app/src/main/assets/FIT1-NOTICES.md)。只构建应用时运行 `bash tools/qnn-probe/fetch.sh` 即可备齐推理运行库和许可。模型在应用内按需下载。不要单独分发高通运行库。
 
 以下探针命令均从仓库根目录的 Termux 执行。第一条在真实 Ubuntu chroot 内调用下载脚本、校验并交叉编译，其余运行 Android 二进制。下载及生成文件留在已忽略的 `.local/qnn/`。脚本只给探针进程设置库路径。
 
@@ -13,11 +13,11 @@
 
 2026-12-26，Android 16 / SM8750，ORT Android 1.30.0，QNN EP 2.9.0，QAIRT 2.53.0。Fit1 用合成渐变图，身体图用独立的零参数。每个进程创建一个会话，预热 5 次，记录 51 次，每次检查输出为有限数。HTP 模式禁用 CPU 回退，额外检查 ORT 图分配。节点数指运行时优化后的分配记录。
 
-准备脚本也下载研究版使用的 EfficientDet Lite0 FP16 检测器。它在应用中由 MediaPipe 的 LiteRT GPU 委托运行，和此处探针枚举的 QNN 设备分开。应用检测图、主网络和身体图的组合耗时见[真机记录](../../docs/validation.zh-CN.md)。
+准备脚本传入 `--probe`，另取 Fit1 主网络和 MHR 身体图。应用内的 EfficientDet Lite0 FP16 检测器由 MediaPipe 的 LiteRT GPU 委托运行，和探针枚举的 QNN 设备分开。应用检测图、主网络和身体图的组合耗时见[真机记录](../../docs/validation.zh-CN.md)。
 
 ## 身体图线程对照
 
-线程模式校验与 APK 同一份 `mhr-body.onnx`，固定 batch 1，关闭线程自旋，只请求 `joints_3d`。按以下顺序串行测量，去掉每个进程的前 5 次，合并每档 255 个样本，取最近秩百分位。单次会话耗时会随调度、发热与后台负载变化。
+线程模式校验与应用下载内容相同的 `mhr-body.onnx`，固定 batch 1，关闭线程自旋，只请求 `joints_3d`。按以下顺序串行测量，去掉每个进程的前 5 次，合并每档 255 个样本，取最近秩百分位。单次会话耗时会随调度、发热与后台负载变化。
 
     for n in 1 2 4 6 8  8 6 4 2 1  4 8 1 6 2  2 6 1 8 4  6 1 8 2 4; do
         sh tools/qnn-probe/run.sh --threads "$n" mhr-body.onnx || break

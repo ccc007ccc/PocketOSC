@@ -48,9 +48,9 @@
           </section>
           <section class="card" id="adb">
             <div class="between"><h2>无线 ADB</h2><button class="primary" id="connect">连接头显</button></div>
-            <div class="pair" id="adbFields"><label>Quest IPv4<input id="host" maxlength="15" placeholder="头显 IP" inputmode="decimal" autocomplete="off"></label>
-              <label>ADB 端口<input id="adbPort" maxlength="5" inputmode="numeric" autocomplete="off"></label></div>
-            <p id="adbStatus"></p>
+            <div class="pair" id="adbFields"><label>Quest IPv4<input id="host" aria-describedby="adbStatus" maxlength="15" placeholder="头显 IP" inputmode="decimal" autocomplete="off"></label>
+              <label>ADB 端口<input id="adbPort" aria-describedby="adbStatus" maxlength="5" inputmode="numeric" autocomplete="off"></label></div>
+            <p id="adbStatus" role="status"></p>
           </section>
         </div>
         <section id="text" class="card" hidden>
