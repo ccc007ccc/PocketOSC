@@ -5,21 +5,30 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.util.Log;
 
 import com.google.mediapipe.framework.image.BitmapImageBuilder;
+import com.google.mediapipe.framework.image.MPImage;
+import com.google.mediapipe.tasks.components.containers.Detection;
 import com.google.mediapipe.tasks.core.BaseOptions;
+import com.google.mediapipe.tasks.core.Delegate;
 import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector;
+import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetectorResult;
 
-import java.util.Collections;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+
+import io.pocketfbt.BuildConfig;
 
 /** Person boxes can be acquired when the head is outside the frame. */
 final class PersonDetector implements AutoCloseable {
     record Region(double x, double y, double radius, double score) {}
-    private final ObjectDetector model;
+    private final Context context;
+    // Create, run and release the GPU delegate on the same thread.
+    private ObjectDetector model;
+    private boolean useGpu = BuildConfig.DETECTOR_GPU;
     private final Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
     private Region previous;
     private long lastSeen;
@@ -32,54 +41,54 @@ final class PersonDetector implements AutoCloseable {
     private boolean reacquire;
     private long lastFrame;
     private static final long REFRESH_NS = 55_000_000L;
+    private static final long FAST_REFRESH_NS = 28_000_000L;
     private static final long MAX_AGE_NS = 100_000_000L;
 
     PersonDetector(Context context) {
-        var base = BaseOptions.builder().setModelAssetPath("efficientdet_lite0.tflite").build();
-        model = ObjectDetector.createFromOptions(context, ObjectDetector.ObjectDetectorOptions.builder()
-                .setBaseOptions(base).setCategoryAllowlist(Collections.singletonList("person"))
-                .setMaxResults(1).setScoreThreshold(0.35f).build());
+        this.context = context.getApplicationContext();
+    }
+
+    private ObjectDetector open(Delegate delegate) {
+        var base = BaseOptions.builder().setModelAssetPath("efficientdet_lite0_fp16.tflite")
+                .setDelegate(delegate).build();
+        // The GPU calculator aborts with a single-class allowlist. Select people after detection.
+        return ObjectDetector.createFromOptions(context, ObjectDetector.ObjectDetectorOptions.builder()
+                .setBaseOptions(base).setScoreThreshold(0.35f).build());
     }
 
     Region detect(Bitmap image, long time) {
         int w = image.getWidth(), h = image.getHeight();
         long interval = time - lastFrame;
         lastFrame = time;
-        boolean reset = w != lastWidth || h != lastHeight || interval <= 0;
-        if (refresh != null) {
-            Region raw = finishRefresh();
-            previous = raw == null ? null : stabilize(raw, lastDetection);
-        }
+        boolean reset = w != lastWidth || h != lastHeight || interval <= 0 || interval > MAX_AGE_NS;
+        if (refresh != null) finishRefresh();
         long age = time - lastDetection;
-        if (reset) previous = null;
-        // Near an edge a small movement can take the person out of the crop entirely.
-        // Use a current-frame detection in that case and after losing either hip.
+        if (reset || reacquire) previous = null;
+        // Keep up with movement at the frame edge and at high input rates.
         boolean edge = previous != null && Math.min(previous.x, w - previous.x) < 0.45 * previous.radius;
-        // At high capture rates keep the crop at most one frame behind. A deferred
-        // refresh would be a second stale frame and tends to miss quick entrances.
-        boolean highRate = interval < 25_000_000L;
-        if (!reset && (highRate ? previous != null && age == interval
-                : !reacquire && age < (edge ? 30_000_000L : REFRESH_NS))) return previous;
+        long cadence = edge || interval < 25_000_000L ? FAST_REFRESH_NS : REFRESH_NS;
+        if (!reset && !reacquire && age < cadence) return previous;
         lastWidth = w;
         lastHeight = h;
         lastDetection = time;
         Bitmap small = downsample(image);
-        if (!highRate && !edge && !reacquire && previous != null && time - lastSeen <= MAX_AGE_NS) {
-            // The worker owns this independent copy, never a camera buffer. Fit1 runs on
-            // the current image with the last good box. Consume the result on the next frame.
-            refresh = worker.submit(() -> locate(small, w, h));
+        // The worker owns this copy, never a camera buffer. Overlap a refresh with Fit1
+        // only while a recent crop is usable. Wait for the current image after hip loss.
+        refresh = worker.submit(() -> locate(small, w, h));
+        if (previous != null && time - lastSeen <= MAX_AGE_NS) {
             return previous;
         }
         reacquire = false;
-        Region raw = locate(small, w, h);
-        return previous = raw == null ? null : stabilize(raw, time);
+        finishRefresh();
+        return previous;
     }
 
     void reacquire() { reacquire = true; }
 
-    private Region finishRefresh() {
+    private void finishRefresh() {
         try {
-            return refresh.get();
+            Region raw = refresh.get();
+            previous = raw == null ? null : stabilize(raw, lastDetection);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted during person detection", error);
@@ -103,9 +112,15 @@ final class PersonDetector implements AutoCloseable {
     private Region locate(Bitmap small, int w, int h) {
         int sw = small.getWidth(), sh = small.getHeight();
         try (var input = new BitmapImageBuilder(small).build()) {
-            var boxes = model.detect(input).detections();
-            if (boxes.isEmpty()) return null;
-            var person = boxes.get(0);
+            var boxes = detectObjects(input).detections();
+            Detection person = null;
+            for (var candidate : boxes) {
+                if (candidate.categories().isEmpty()) continue;
+                var category = candidate.categories().get(0);
+                if ("person".equals(category.categoryName())
+                        && (person == null || category.score() > person.categories().get(0).score())) person = candidate;
+            }
+            if (person == null) return null;
             var box = person.boundingBox();
             double width = box.width() * w / sw, height = box.height() * h / sh;
             double extra = box.top < sh * 0.035 ? 0.30 * height : 0;
@@ -118,25 +133,40 @@ final class PersonDetector implements AutoCloseable {
         }
     }
 
+    private ObjectDetectorResult detectObjects(MPImage input) {
+        if (useGpu) {
+            try {
+                if (model == null) model = open(Delegate.GPU);
+                return model.detect(input);
+            } catch (RuntimeException | LinkageError unavailable) {
+                Log.w("PocketFBT", "GPU person detector unavailable, using CPU", unavailable);
+                useGpu = false;
+                if (model != null) model.close();
+                model = null;
+            }
+        }
+        if (model == null) model = open(Delegate.CPU);
+        return model.detect(input);
+    }
+
     // Keep the sampled pixels fixed for minor detector noise. Follow a genuine change of
     // centre or scale quickly. Only successful detections can seed the next crop.
     private Region stabilize(Region raw, long time) {
         double dt = (time - lastSeen) * 1e-9;
         lastSeen = time;
-        if (previous == null || dt <= 0 || dt > 0.25) return previous = raw;
+        if (previous == null || dt <= 0 || dt > 0.25) return raw;
         double dx = raw.x - previous.x, dy = raw.y - previous.y, dr = raw.radius - previous.radius;
         double distance = Math.max(Math.hypot(dx, dy), Math.abs(dr)) / previous.radius;
-        if (distance >= 0.20) return previous = raw;
+        if (distance >= 0.20) return raw;
         double gain = 1 - Math.exp(-dt * (6 + 320 * distance));
         gain *= Math.max(0, 1 - 0.012 / Math.max(0.012, distance));
-        return previous = new Region(previous.x + gain * dx, previous.y + gain * dy,
+        return new Region(previous.x + gain * dx, previous.y + gain * dy,
                 previous.radius + gain * dr, raw.score);
     }
 
     @Override public void close() {
         // Queue shutdown behind a possible last refresh. Do not close a model in use.
-        if (refresh == null) model.close();
-        else worker.execute(model::close);
+        worker.execute(() -> { if (model != null) model.close(); });
         worker.shutdown();
     }
 }

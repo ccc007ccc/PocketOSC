@@ -10,7 +10,7 @@ BASE = {
     'assets/pose_landmarker_lite.task': '59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a',
 }
 RESEARCH = {
-    'assets/efficientdet_lite0.tflite': '0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb',
+    'assets/efficientdet_lite0_fp16.tflite': '4b59100025bea1235a84c1038879a6cccc9f6c49f5e41144e91e74d99e780993',
     'assets/instanthmr-medium-fit1.onnx': '80ade00315dd38a3579c476a809efa3735374c0e127e9334d9cf05f5cf8a5311',
     'assets/mhr-body.onnx': 'eca2224d724f91b9e4f4bd7c86f6eafc74ab59ff0494bfb462e375cd04dac0fb',
 }
