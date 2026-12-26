@@ -1,4 +1,4 @@
-"""Check actual packaged models, independent of Gradle's selected source sets."""
+"""Check packaged assets, research runtimes and model digests before distribution."""
 
 import argparse
 import hashlib
@@ -16,6 +16,10 @@ RESEARCH = {
 }
 LIBRARIES = {'libQnnHtp', 'libQnnHtpPrepare', 'libQnnHtpV79Skel', 'libQnnHtpV79Stub',
              'libQnnSystem', 'libonnxruntime', 'libonnxruntime4j_jni', 'libonnxruntime_providers_qnn'}
+ASSETS = {'assets/controller.html', 'assets/THIRD_PARTY_NOTICES.txt',
+          'assets/dexopt/baseline.prof', 'assets/dexopt/baseline.profm'}
+PRIVATE = ('.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.3gp', '.jpg', '.jpeg', '.heic',
+           '.ass', '.srt', '.tsv', '.bin', '.log', '.jks', '.keystore', '.p12', '.pfx', '.pem', '.key', '.pass')
 
 
 def check(apk, research):
@@ -25,7 +29,12 @@ def check(apk, research):
         entries = archive.namelist()
         if len(entries) != len(set(entries)):
             raise ValueError('duplicate entries')
-        models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite', '.mp4', '.webm'))}
+        # Kotlin coroutines packages a class file under this name, unrelated to replay data.
+        private = {s for s in entries if s != 'DebugProbesKt.bin' and s.lower().endswith(PRIVATE)}
+        unknown = {s for s in entries if s.startswith('assets/') and not s.endswith('/')} - ASSETS - expected.keys()
+        if private or unknown:
+            raise ValueError(f'unexpected assets or private files {sorted(private | unknown)}')
+        models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite'))}
         runtime = {s for s in entries if Path(s).name.startswith(('libQnn', 'libonnxruntime'))}
         if models != expected.keys() or runtime != required:
             raise ValueError(f'unexpected or missing entries {sorted((models ^ expected.keys()) | (runtime ^ required))}')

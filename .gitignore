@@ -10,16 +10,36 @@ local.properties
 *.apks
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.pass
+*.idsig
 keystore.properties
 
 # Local experiments, media, binary model weights
 .local/
+.pf-review-*/
+*.aar
 *.task
 *.onnx
 *.onnx.data
 *.tflite
-*.mp4
-*.webm
+*.[mM][pP]4
+*.[wW][eE][bB][mM]
+*.[mM][oO][vV]
+*.[mM][kK][vV]
+*.[aA][vV][iI]
+*.[mM]4[vV]
+*.3[gG][pP]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[hH][eE][iI][cC]
+*.ass
+*.srt
+*.bin
+*.tsv
 *.log
 .env
 
@@ -27,5 +47,3 @@ keystore.properties
 .idea/
 *.iml
 .DS_Store
-
-.pf-review-*/
