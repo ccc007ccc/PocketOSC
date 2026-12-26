@@ -118,7 +118,7 @@ public final class HmrSupport implements PoseEstimator.Profiled {
         feeds.put("cam", OnnxTensor.createTensor(env, camera, new long[]{1, 3}));
     }
 
-    private void prepare(Bitmap input, PersonDetector.Region region, double focal) {
+    private boolean prepare(Bitmap input, PersonDetector.Region region, double focal) {
         double cx = region.x(), cy = region.y();
         // Radius includes compensation for a tight detection and clipping at the top.
         double size = 2 * region.radius() * 0.9;
@@ -131,6 +131,11 @@ public final class HmrSupport implements PoseEstimator.Profiled {
         canvas.drawColor(Color.BLACK);
         canvas.drawBitmap(input, m, filter);
         crop.getPixels(pixels, 0, SIDE, 0, 0, SIDE, SIDE);
+        // A cached box on a blank frame must never turn into a guessed pose.
+        int sample = pixels[pixels.length / 2];
+        int first = 0;
+        while (first < pixels.length && pixels[first] == sample) first += 37;
+        if (first >= pixels.length) return false;
         int i = 0;
         for (int pixel : pixels) {
             rgb[i++] = (byte) (pixel >> 16);
@@ -144,6 +149,7 @@ public final class HmrSupport implements PoseEstimator.Profiled {
         square.put(0, x0).put(1, y0).put(2, w).put(3, h);
         cliff.put(0, (float) Math.atan((cx-x)/focal)).put(1, (float) Math.atan((cy-y)/focal))
                 .put(2, (float) (size/focal));
+        return true;
     }
 
     @Override public Observation estimate(Bitmap input, long time, double focal) {
@@ -155,7 +161,10 @@ public final class HmrSupport implements PoseEstimator.Profiled {
         lastStageNanos[0] = System.nanoTime() - stage;
         if (region != null && focal > 0 && Double.isFinite(focal)) {
             stage = System.nanoTime();
-            prepare(input, region, focal);
+            if (!prepare(input, region, focal)) {
+                detector.reacquire();
+                return new Observation(time, width, height, focal, marks);
+            }
             lastStageNanos[1] = System.nanoTime() - stage;
             stage = System.nanoTime();
             try (var fitOutput = fit.run(feeds)) {
@@ -178,6 +187,9 @@ public final class HmrSupport implements PoseEstimator.Profiled {
                         if (point != null) marks.put(joint, point);
                     }
                 }
+                // Never keep propagating a stale box when the hips leave the crop.
+                Landmark left = marks.get(Joint.LEFT_HIP), right = marks.get(Joint.RIGHT_HIP);
+                if (left == null || right == null || !left.visible() || !right.visible()) detector.reacquire();
                 lastStageNanos[4] = System.nanoTime() - stage;
             } catch (OrtException error) {
                 throw new IllegalStateException("InstantHMR inference failed", error);

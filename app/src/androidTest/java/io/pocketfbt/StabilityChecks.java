@@ -76,6 +76,9 @@ final class StabilityChecks {
                 }
                 x = mark.u(); y = mark.v(); last = next;
             }
+            frame.eraseColor(0xff000000);
+            require(model.estimate(frame, 145L*33_333_333, 1200).joints().isEmpty(),
+                    "Reused detector box on a blank frame");
             frame.recycle(); still.recycle();
             results.putString("fitJitter", String.format(Locale.ROOT,
                     "%d pairs RMS waist %.2fmm %.2fdeg feet %.2fmm %.2fdeg raw ankle %.2fpx", pairs,
