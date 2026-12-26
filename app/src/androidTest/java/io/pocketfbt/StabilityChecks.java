@@ -79,6 +79,12 @@ final class StabilityChecks {
             frame.eraseColor(0xff000000);
             require(model.estimate(frame, 145L*33_333_333, 1200).joints().isEmpty(),
                     "Reused detector box on a blank frame");
+            canvas.drawBitmap(still, 0, 0, null);
+            require(!model.estimate(frame, 146L*33_333_333, 1200).joints().isEmpty(),
+                    "Person was not reacquired after the blank frame");
+            frame.eraseColor(0xff888888);
+            require(model.estimate(frame, 147L*33_333_333, 1200).joints().isEmpty(),
+                    "Crop padding was mistaken for a person on a uniform grey frame");
             frame.recycle(); still.recycle();
             require(pairs >= 90, "Insufficient consecutive standing frames: " + pairs);
             require(extras >= 90, "Insufficient six-tracker standing frames: " + extras);

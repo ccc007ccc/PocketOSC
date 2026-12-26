@@ -37,10 +37,12 @@ import io.pocketfbt.core.Vec3;
 public final class HmrSupport implements PoseEstimator.Profiled {
     public static final boolean ENABLED = true;
     private static final int SIDE = 288;
+    private static final Joint[] JOINTS = Joint.values();
     private static final String PROVIDER = "QNNExecutionProvider";
     private static boolean registered;
     private final Bitmap crop = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888);
     private final Canvas canvas = new Canvas(crop);
+    private final Matrix transform = new Matrix();
     private final Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final int[] pixels = new int[SIDE*SIDE];
     private final byte[] rgb = new byte[SIDE*SIDE*3];
@@ -125,17 +127,13 @@ public final class HmrSupport implements PoseEstimator.Profiled {
         double half = 0.6 * size;
         int x0 = (int) Math.floor(cx-half), y0 = (int) Math.floor(cy-half);
         int w = (int) Math.ceil(cx+half) - x0, h = (int) Math.ceil(cy+half) - y0;
-        Matrix m = new Matrix();
-        m.setTranslate(-x0, -y0);
-        m.postScale((float) SIDE/w, (float) SIDE/h);
+        transform.setTranslate(-x0, -y0);
+        transform.postScale((float) SIDE/w, (float) SIDE/h);
         canvas.drawColor(Color.BLACK);
-        canvas.drawBitmap(input, m, filter);
+        canvas.drawBitmap(input, transform, filter);
         crop.getPixels(pixels, 0, SIDE, 0, 0, SIDE, SIDE);
-        // A cached box on a blank frame must never turn into a guessed pose.
-        int sample = pixels[pixels.length / 2];
-        int first = 0;
-        while (first < pixels.length && pixels[first] == sample) first += 37;
-        if (first >= pixels.length) return false;
+        // Ignore black padding around the actual image when checking a cached crop.
+        if (!hasDetail(input, x0, y0, w, h)) return false;
         int i = 0;
         for (int pixel : pixels) {
             rgb[i++] = (byte) (pixel >> 16);
@@ -150,6 +148,21 @@ public final class HmrSupport implements PoseEstimator.Profiled {
         cliff.put(0, (float) Math.atan((cx-x)/focal)).put(1, (float) Math.atan((cy-y)/focal))
                 .put(2, (float) (size/focal));
         return true;
+    }
+
+    private boolean hasDetail(Bitmap input, int x0, int y0, int width, int height) {
+        int left = Math.max(0, -x0 * SIDE / width) + 1;
+        int top = Math.max(0, -y0 * SIDE / height) + 1;
+        int right = Math.min(SIDE, (input.getWidth() - x0) * SIDE / width) - 1;
+        int bottom = Math.min(SIDE, (input.getHeight() - y0) * SIDE / height) - 1;
+        if (left >= right || top >= bottom) return false;
+        int first = pixels[top * SIDE + left];
+        for (int y = top; y < bottom; y += 5) {
+            for (int x = left; x < right; x += 5) {
+                if (pixels[y * SIDE + x] != first) return true;
+            }
+        }
+        return false;
     }
 
     @Override public Observation estimate(Bitmap input, long time, double focal) {
@@ -182,7 +195,7 @@ public final class HmrSupport implements PoseEstimator.Profiled {
                 lastStageNanos[3] = System.nanoTime() - stage;
                 stage = System.nanoTime();
                 if (translation[2] > 0) {
-                    for (Joint joint : Joint.values()) {
+                    for (Joint joint : JOINTS) {
                         Landmark point = landmark(joint, region.score(), width, height, focal);
                         if (point != null) marks.put(joint, point);
                     }
