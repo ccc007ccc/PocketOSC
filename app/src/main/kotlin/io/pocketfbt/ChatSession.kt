@@ -55,7 +55,7 @@ internal class ChatSession(
     var showOriginal by mutableStateOf(prefs.getBoolean("manualOriginal", false))
         private set
     val translationLabel get() = mtLanguages.getValue(translationLanguage)
-    val translationReady get() = translator != null && installed() && HyNative.available
+    val translationReady get() = translator != null && installed() && CpuNative.available
     var busyManual by mutableStateOf(false)
         private set
     private var composing = false

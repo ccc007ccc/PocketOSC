@@ -1,7 +1,6 @@
 package io.pocketfbt
 
 import android.widget.Toast
-import android.os.storage.StorageManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.pocketfbt.components.Phase
+import io.pocketfbt.translation.ASR_COMPONENT
+import io.pocketfbt.translation.ASR_SOURCE
 import io.pocketfbt.translation.MT_COMPONENT
 import io.pocketfbt.translation.MT_SOURCE
 import java.util.Locale
@@ -29,16 +30,29 @@ import kotlinx.coroutines.withContext
 
 private val targets = mapOf("zh" to "中文", "en" to "英语", "ja" to "日语", "ko" to "韩语")
 private enum class ModelAction { DOWNLOAD, CANCEL, REMOVE }
+private data class ModelRequest(val id: String, val action: ModelAction)
 
 private fun modelSize(bytes: Long) = if (bytes >= 1L shl 30) {
     String.format(Locale.ROOT, "%.2f GiB", bytes / 1073741824.0)
 } else String.format(Locale.ROOT, "%.1f MiB", bytes / 1048576.0)
 
+private fun exactSize(bytes: Long) = "${modelSize(bytes)}（${String.format(Locale.ROOT, "%,d", bytes)} 字节）"
+
 @Composable
 internal fun TranslationDialog(tools: PocketSession, close: () -> Unit) {
+    ModelsDialog(tools, speech = false, close = close)
+}
+
+@Composable
+internal fun SpeechModelsDialog(tools: PocketSession, close: () -> Unit) {
+    ModelsDialog(tools, speech = true, close = close)
+}
+
+@Composable
+private fun ModelsDialog(tools: PocketSession, speech: Boolean, close: () -> Unit) {
     val library = tools.components
-    val model = library.catalog[MT_COMPONENT]
-    var action by remember { mutableStateOf<ModelAction?>(null) }
+    val ids = if (speech) listOf(ASR_COMPONENT, MT_COMPONENT) else listOf(MT_COMPONENT)
+    var request by remember(speech) { mutableStateOf<ModelRequest?>(null) }
     // Keep the notification permission launcher alive after dismissing the download confirmation.
     val activity = LocalActivity.current as? MainActivity ?: tools.screen
     val notify = activity?.let { networkAction(it, localNetwork = false) }
@@ -50,22 +64,32 @@ internal fun TranslationDialog(tools: PocketSession, close: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("离线翻译", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    Text(if (speech) "语音翻译 · 离线模型" else "离线翻译", Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge)
                     TextButton(onClick = close) { Text("返回") }
                 }
-                TranslationSettings(tools, close)
-                ComponentCard(library, MT_COMPONENT, "GGUF · Q4_K_M · ${modelSize(model.installedBytes)}",
-                    download = { action = ModelAction.DOWNLOAD },
-                    notice = "腾讯官方翻译模型，不含语音识别。下载后校验 SHA-256，不会自动启用翻译。",
-                    confirm = { action = if (it) ModelAction.CANCEL else ModelAction.REMOVE })
-                if (library.backgroundLimited && library[MT_COMPONENT].requested) {
+                if (speech) {
+                    val total = ids.sumOf { library.catalog[it].installedBytes }
+                    Note("离线语音翻译需要以下两个模型，分别下载，全部安装占用 ${exactSize(total)}。" +
+                        "文字翻译模型与手动输入共用，无需重复下载。下载不会启动录音或翻译。")
+                } else TranslationSettings(tools, close)
+                for (id in ids) {
+                    val asr = id == ASR_COMPONENT
+                    val description = if (asr) "语音识别 · GGUF · Q8_0" else "文字翻译 · GGUF · Q4_K_M"
+                    ComponentCard(library, id, "$description · ${modelSize(library.catalog[id].installedBytes)}",
+                        download = { request = ModelRequest(it, ModelAction.DOWNLOAD) },
+                        notice = if (asr) "ggml-org 提供的主模型和音频投影文件，两个文件均通过 SHA-256 校验后一起安装。"
+                            else "腾讯官方翻译模型。下载后校验 SHA-256，不会自动启用翻译。",
+                        confirm = { request = ModelRequest(id, if (it) ModelAction.CANCEL else ModelAction.REMOVE) })
+                    ModelSource(id)
+                }
+                if (library.backgroundLimited && ids.any { library[it].requested }) {
                     Note("系统限制了后台下载，请保持应用在前台。中断后可继续。", error = true)
                 }
-                ModelSource()
             }
         }
     }
-    action?.let { ConfirmModelAction(tools, it, notify) { action = null } }
+    request?.let { ConfirmModelAction(tools, it, notify) { request = null } }
 }
 
 @Composable
@@ -124,31 +148,33 @@ private fun TranslationSettings(tools: PocketSession, close: () -> Unit) {
 }
 
 @Composable
-private fun ModelSource() {
+private fun ModelSource(id: String) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
+    val source = if (id == ASR_COMPONENT) ASR_SOURCE else MT_SOURCE
+    val publisher = if (id == ASR_COMPONENT) "ggml-org" else "腾讯"
     TextButton(onClick = {
-        try { uri.openUri(MT_SOURCE) }
+        try { uri.openUri(source) }
         catch (_: IllegalArgumentException) { Toast.makeText(context, "没有可打开链接的浏览器。", Toast.LENGTH_SHORT).show() }
-    }) { Text("查看模型来源与许可 · Hugging Face") }
+    }) { Text("查看来源与许可 · $publisher · Hugging Face") }
 }
 
 @Composable
-private fun ConfirmModelAction(tools: PocketSession, action: ModelAction, notify: NetworkAccess?, dismiss: () -> Unit) {
+private fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, notify: NetworkAccess?, dismiss: () -> Unit) {
+    val (id, action) = request
     val library = tools.components
-    val state = library[MT_COMPONENT]
-    val model = library.catalog[MT_COMPONENT]
+    val state = library[id]
+    val model = library.catalog[id]
     val context = LocalContext.current
-    val free by produceState<Long?>(null, action) {
+    val free by produceState<Long?>(null, request) {
         if (action == ModelAction.DOWNLOAD) value = withContext(Dispatchers.IO) {
-            val storage = context.getSystemService(StorageManager::class.java)
-            val dir = context.noBackupFilesDir
-            val free = dir.usableSpace
-            runCatching { maxOf(free, storage.getAllocatableBytes(storage.getUuidForPath(dir))) }.getOrDefault(free)
+            // Match ComponentStore's space check. These are raw files, not archives to unpack.
+            context.noBackupFilesDir.usableSpace
         }
     }
     val insufficient = free?.let { it < state.remaining } == true
-    fun inUse() = library[MT_COMPONENT].installed && (tools.chat.translate || tools.chat.locked)
+    fun inUse() = id == MT_COMPONENT && library[id].installed && (tools.chat.translate || tools.chat.locked)
+    fun unavailable() = Toast.makeText(context, "模型正在使用或状态已变，请稍后重试。", Toast.LENGTH_SHORT).show()
     val allowed = when (action) {
         ModelAction.DOWNLOAD -> notify != null && free != null && !insufficient &&
             (state.phase == Phase.MISSING || state.phase == Phase.FAILED)
@@ -165,17 +191,25 @@ private fun ConfirmModelAction(tools: PocketSession, action: ModelAction, notify
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (action) {
                 ModelAction.DOWNLOAD -> {
-                    Text("大文件：完整下载 ${modelSize(model.transferBytes)}，安装后占用 ${modelSize(model.installedBytes)}。")
-                    if (state.resumable) Note("还需下载 ${modelSize(state.remaining)}。若下载源不支持续传，将从头下载。")
+                    Text("完整下载 ${exactSize(model.transferBytes)}，安装后占用 ${modelSize(model.installedBytes)}，无需另留解压空间。")
+                    for (file in model.files) {
+                        Note(if (model.files.size > 1) "${file.name}\n${exactSize(file.bytes)}" else file.name)
+                    }
+                    if (state.resumable) {
+                        Note("本次还需下载并新增占用 ${exactSize(state.remaining)}。若下载源不支持续传，未完成的文件将从头下载。")
+                    }
+                    free?.let { Note("当前可用 ${exactSize(it)}。" + if (insufficient) "空间不足，请清理后重试。" else "",
+                        error = insufficient) } ?: Note("正在检查可用空间…")
                     Note("建议使用 Wi-Fi。使用或切换到移动网络可能产生流量费用。")
-                    free?.let { Note("本机可用 ${modelSize(it)}。" + if (insufficient) "空间不足，请清理后重试。" else "",
-                        error = insufficient) }
-                    Note("来源：腾讯 tencent/Hy-MT3-1.8B-GGUF。下载和使用前请阅读并遵守模型许可。")
-                    ModelSource()
+                    val repo = if (id == ASR_COMPONENT) "ggml-org/Qwen3-ASR-1.7B-GGUF" else "tencent/Hy-MT3-1.8B-GGUF"
+                    Note("来源：$repo。下载和使用前请阅读并遵守原模型及 GGUF 转换版本的许可条款。")
+                    ModelSource(id)
                 }
                 ModelAction.CANCEL -> Text("将丢弃未完成的下载。要保留进度，请返回选择「暂停」。")
                 ModelAction.REMOVE -> {
-                    Text("将删除 ${modelSize(state.disk)} 的本地文件。以后使用需重新下载。")
+                    Text("将删除 ${exactSize(state.disk)} 的本地文件。以后使用需重新下载。")
+                    if (id == ASR_COMPONENT) Note("主模型和音频投影文件将一起清除，不影响文字翻译模型。")
+                    else if (state.installed) Note("移除后，所有使用此模型的离线翻译功能都将不可用。")
                     if (inUse()) Note("请等待发送结束并停用翻译后再移除。", error = true)
                 }
             }
@@ -183,11 +217,9 @@ private fun ConfirmModelAction(tools: PocketSession, action: ModelAction, notify
     }, confirmButton = {
         TextButton(enabled = allowed, onClick = {
             when (action) {
-                ModelAction.DOWNLOAD -> notify?.invoke { library.download(MT_COMPONENT) }
-                ModelAction.CANCEL -> library.cancel(MT_COMPONENT)
-                ModelAction.REMOVE -> if (inUse() || !library.remove(MT_COMPONENT)) {
-                    Toast.makeText(context, "模型正在使用或状态已变，请稍后重试。", Toast.LENGTH_SHORT).show()
-                }
+                ModelAction.DOWNLOAD -> notify?.invoke { if (!library.download(id)) unavailable() }
+                ModelAction.CANCEL -> if (!library.cancel(id)) unavailable()
+                ModelAction.REMOVE -> if (inUse() || !library.remove(id)) unavailable()
             }
             dismiss()
         }) { Text(label) }

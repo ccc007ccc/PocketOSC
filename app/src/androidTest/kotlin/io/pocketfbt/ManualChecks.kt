@@ -5,6 +5,14 @@ import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import io.pocketfbt.translation.MT_COMPONENT
+import io.pocketfbt.translation.*
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -13,6 +21,40 @@ import java.util.concurrent.FutureTask
 
 /** Real CPU inference. No downloading, no microphone and no destination other than loopback. */
 internal object ManualChecks {
+    /** Explicit local opt-in: pre-stage one PCM fixture, do not print or persist its contents. */
+    @JvmStatic fun speech(test: Instrumentation, results: Bundle) {
+        val app = test.targetContext
+        check(app.packageName == "io.pocketfbt.check")
+        val repository = AppComponents.get(app)
+        val owner = CoroutineScope(SupervisorJob())
+        val source = File(app.cacheDir, "test-asr.pcm")
+        try {
+            check(source.length() in 2..16 * 32_000 && source.length() % 2 == 0L)
+            val bytes = source.readBytes()
+            check(source.delete())
+            val pcm = ShortArray(bytes.size / 2)
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
+            check(repository[ASR_COMPONENT].inspect().ready && repository[MT_COMPONENT].inspect().ready)
+            val recognizer = QwenRecognizer(repository, owner)
+            val translator = HyTranslator(repository, owner)
+            runBlocking {
+                val segment = AudioSegment(1, 1, 0, pcm.size / 16L, pcm, 0, AudioSegment.End.MUTED)
+                val start = SystemClock.elapsedRealtime()
+                val transcript = recognizer.recognize(segment)
+                val middle = SystemClock.elapsedRealtime()
+                results.putString("lang", transcript.language)
+                results.putInt("units", transcript.text.length)
+                results.putLong("asrMs", middle - start)
+                val translated = translator.translate(transcript, "en")
+                results.putLong("mtMs", SystemClock.elapsedRealtime() - middle)
+                results.putInt("translatedUnits", translated.length)
+                check(translated.any { it in 'A'..'Z' || it in 'a'..'z' })
+                val pages = PagePlanner.plan(listOf(TranslatedSentence(transcript, listOf(TranslationLine("en", translated)))), true, false)
+                check(pages.isNotEmpty() && pages.all { textProblem(it.text).isEmpty() })
+                results.putInt("pages", pages.size)
+            }
+        } finally { owner.cancel(); source.delete() }
+    }
     @JvmStatic fun run(test: Instrumentation, settings: String, results: Bundle) {
         val app = test.targetContext
         check(app.packageName == "io.pocketfbt.check")

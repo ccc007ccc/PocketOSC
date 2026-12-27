@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.translation.MT_COMPONENT
+import io.pocketfbt.translation.ASR_COMPONENT
 import io.pocketfbt.pose.componentId
 import io.pocketfbt.pose.description
 import io.pocketfbt.pose.hardwareNotice
@@ -230,7 +231,7 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
         .put("downloads", JSONArray(PoseModels.values().map { component(it.componentId) }))
         .put("runtimes", JSONArray(components.runtimes.map { component(it.id) }))
         .put("componentDisk", components.disk)
-        .put("translationDisk", components[MT_COMPONENT].disk)
+        .put("translationDisk", components[MT_COMPONENT].disk + components[ASR_COMPONENT].disk)
         .put("backgroundLimited", components.backgroundLimited && components.downloadProgress() != null)
     if (full) {
         val bones = JSONArray()
