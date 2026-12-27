@@ -2,6 +2,38 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
+## v0.5.0 正式包与最终复验
+
+2026 年 12 月 28 日，在 OnePlus PJZ110（Android 16、SM8750）复验。下表记录这次含 QNN 识别适配器的 ARM64 构建。安装包大小不包括可选模型和运行库。
+
+| 构建 | 字节数 | MiB |
+| --- | ---: | ---: |
+| 初版玻璃界面 | 6,488,505 | 6.19 |
+| 签名正式版 | 6,108,259 | 5.83 |
+| [重新压缩并签名](../tools/compact-apk.sh)后的直装版 | 5,874,799 | 5.60 |
+
+直装版比初版玻璃界面缩小 9.46%，比旧功能集的 0.4.4 增加 0.59 MiB。正式版与直装版的 432 个条目解压后逐字节相同，存储方式一致。[APK 校验](../tools/verify-apk.py)通过，包含四语资源、完整的两组 JNI 导出和 6 个满足 16 KiB 对齐的 ARM64 原生库。直装版包名 `io.pocketosc`，版本码 11。安装后的 APK 与交付文件 SHA-256 一致，签名证书与先前正式版一致。
+
+### 设置和模型
+
+在这台有 root 的开发手机上，单独迁移了应用设置、镜头偏好和 10 组组件。首次启动前后分别比对两份偏好文件和全部 32 个组件文件，6,563,178,854 字节的组件内容全部匹配。正式版模型中心显示 6.11 GiB，确认两套语音识别、文字翻译、三个追踪模型和四组运行库可用。迁移同时保留了原有的后端和追踪模型选择。
+
+这次开发机迁移需要跨应用私有目录访问权限。普通安装不会自动继承旧版设置、模型、系统权限或 Quest 调试授权。未复制调试密钥、权限询问记录、下载任务和缓存。
+
+在直装版的 **设置 → 性能测试** 中用两种后端各处理 4 轮固定英语样音。两组均识别为 “Please wait for me next to the blue portal.” 并译为“请在蓝色传送门旁等我。”。表中列出从开始识别到得到译文的用时。两次运行之间窗口状态和系统负载可能变化，不能据此判断代码压缩对速度的影响。
+
+| 语音识别 → 文字翻译 | 首轮含装载 | 后三轮中位 | 后三轮最慢 |
+| --- | ---: | ---: | ---: |
+| QNN → CPU | 5.49 秒 | 1.80 秒 | 1.98 秒 |
+| CPU → CPU | 6.94 秒 | 4.23 秒 | 4.50 秒 |
+
+### 工程、界面和回环
+
+- [工程检查](../tools/check-project.py)通过。核心 33 项、应用 236 项单测全部通过，无跳过项。调试版和正式版 Android Lint 均未报告问题。
+- 隔离包检查了四语、明暗主题、窄窗、横屏、玻璃与简化样式、键盘、屏幕保护和模拟 Quest 窗口。[导航检查](../app/src/androidTest/kotlin/io/pocketosc/LayoutChecks.kt)比对了正文横滑、按住底栏拖动、反向移动和取消时的中间帧。检查过聊天输入卡片左右阴影和两个玻璃菜单。
+- 两轮 Chromium 回环各通过 12 组检查。覆盖触摸横滑、导航拖动、原生横向滚动、取消，以及开启实时显示、快速撤销和输入法组字期间旧草稿保持私密。手机回环另确认修改广播间隔不会发送旧正文。
+- 隔离包重复检查了模拟语音发送、手动翻译和固定样音识别。此次从识别到译文的后三轮中位耗时为 CPU 2,475 毫秒、QNN 1,697 毫秒。三种追踪模型再次通过下方 65 帧公开样片回放与遮挡检查。跨设备和真实游戏的验证范围见[待测项](#仍需实机验收)。
+
 ## v0.5.0 开发阶段的隔离包
 
 2026 年 12 月 27–28 日，OnePlus PJZ110，Android 16，骁龙 8 Elite（SM8750）。本节记录应用包名已改为 `io.pocketosc`、项目工作目录迁移前的检查。实机运行的是 `io.pocketosc.check` 和对应的仪器测试包。旧应用与新应用使用不同包名，模型、偏好和授权不会自动跨包迁移。本组记录不涵盖正式签名安装或后续导航改动。
@@ -86,12 +118,25 @@ su -c 'am instrument -w io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 
 ```sh
 su -c 'am instrument -w -e layout yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
-su -c 'am instrument -w -e manualSpeech yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am instrument -w -e motion yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am instrument -w -e translation yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am instrument -w -e foreground yes -e manualSpeech yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 su -c 'am instrument -w -e manualMt yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 su -c 'am instrument -w -e foreground yes -e qnnAsr yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 ```
 
+导航检查在支持折射的手机上分别验证明暗主题、正文半程横滑和取消、底栏按住与反向拖动、跨页切换，以及定时广播与聊天菜单。横滑正文只改变标题与选中块位置，按住底栏才放大镜片。语音发送的 `-e foreground yes` 在相同回环会话打开测试窗口，可避免部分手机冻结无窗口的进程。两种方式均使用模拟转写，不用麦克风。
+
 ### 网页
+
+首次复验可在 Ubuntu chroot 内给浏览器准备独立环境。系统需要有中日韩和表情字体。依赖与浏览器放在本地缓存目录。
+
+```sh
+python3 -m venv .local/osc/web/venv
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.local/osc/web/browsers"
+.local/osc/web/venv/bin/python -m pip install playwright==1.66.1
+.local/osc/web/venv/bin/python -m playwright install chromium
+```
 
 先在 Termux 启动临时回环服务。要覆盖离线中译英，请先在隔离包安装 Hy-MT3，否则浏览器脚本会跳过该项。
 
@@ -99,7 +144,7 @@ su -c 'am instrument -w -e foreground yes -e qnnAsr yes io.pocketosc.check.test/
 su -c 'am instrument -w -e controller yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 ```
 
-保持上面的仪器测试运行。在同一部手机的 Ubuntu chroot 中，使用已经准备好 Playwright 和 Chromium 的 Python 环境，运行 `python3 tools/check-controller.py http://127.0.0.1:<端口>`，将 `<端口>` 替换为此轮控制服务输出的端口。服务等待窗口为 120 秒，同时核对浏览器脚本与手机仪器测试的结果。
+保持上面的仪器测试运行。在同一部手机的 Ubuntu chroot 中，使用已经准备好 Playwright 和 Chromium 的 Python 环境，运行 `.local/osc/web/venv/bin/python tools/check-controller.py http://127.0.0.1:<端口>`，将 `<端口>` 替换为此轮控制服务输出的端口。在新会话中需要重新设置 `PLAYWRIGHT_BROWSERS_PATH`。可加 `--screenshots .local/review/web-render` 留存测试画面。首次连接限时 120 秒，连接后另有 240 秒运行浏览器检查。请同时核对浏览器脚本与手机仪器测试的结果。
 
 ### 公开样片
 
@@ -117,6 +162,7 @@ su -c 'run-as io.pocketosc.check rm -f files/pose_squats.mp4'
 
 | 参数 | 范围和条件 |
 | --- | --- |
+| `-e screenProtection yes` | 检查纯黑常亮、点按显示解锁环、长按计时与退出后恢复原状态 |
 | `-e questWindow yes` | 在手机上模拟紧凑窗口、指针和方向键，真实头显仍需实测 |
 | `-e quest <头显 IPv4>` | 连接已开启网络 ADB 的 Quest，需在头显授权。监控数据通过手机本机 OSC 回环检查 |
 | `-e camera yes` | 会打开真实相机、切换镜头与模型。请先在隔离包授权并安装三种追踪模型 |
