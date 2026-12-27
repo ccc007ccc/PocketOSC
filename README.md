@@ -46,11 +46,17 @@ The editor has independent switches for **实时显示** (live display), **翻�
 
 Manual translation runs Hy-MT3 1.8B on your phone's CPU. Download the 1.26 GiB model from **发送选项 → 翻译设置** to enable translation into Chinese, English, Japanese or Korean. Manual translation needs no microphone permission or online translation service. If inference fails, the draft remains available to retry.
 
-1. Open **OSC 文本 → 语音翻译 → 离线模型** and install the speech recognition and translation models. Once installed, the local test works offline without a Quest connection or an OSC target.
-2. Hold **长按说话**, wait for the recording prompt, say a sentence, then release to translate. After granting microphone permission for the first time, press and hold again. Each recording lasts up to eight seconds. **试译结果** shows the translation, original transcript and pages. **查看固定样例** lets you try the layout without recording or downloading models.
-3. Open **VRChat 开麦联动** farther down the page to use the game's mute state. Select a VRChat device on your trusted LAN and confirm microphone access. Mute in VRChat first to synchronize, then unmute to speak. The microphone stays on during this session. The app discards new audio when the game is muted or its state is unknown. Stop the session from the page or notification.
+### Dictate into a draft
 
-Voice results stay on the device and never appear in the game or on the web controller. See the [implementation plan](docs/translation-plan.zh-CN.md) for details.
+In **OSC 文本 → 手动输入**, tap the microphone icon beside the input field. Hold to speak and release to transcribe into your editable draft. Slide up before releasing to cancel. Tap the keyboard icon to switch back. Dictation only needs the offline speech recognition model and works without a VRChat device. Keep **实时显示** off while dictating.
+
+### Show translated speech above your VRChat avatar
+
+1. Open **OSC 文本 → 语音翻译 → 离线模型** and install the speech recognition and translation models. Enable OSC in VRChat and select the PC or Quest running the game on your trusted LAN.
+2. Choose the subtitle languages and confirm **开启头顶字幕** (start overhead captions). Mute in VRChat to synchronize, then unmute and speak near the phone. PocketOSC uses the phone's microphone and sends translated text to your avatar's chatbox without a notification sound. Other players can see it.
+3. Use **停止翻译** or the notification to stop. The microphone remains on during the session. New audio is discarded while the game is muted or its state is unknown. If the client only reports mute changes, the app asks you to mute and unmute again after 12 seconds of continuous open mic.
+
+Audio and model inference stay on the phone. The app can show the latest text sent, and VRChat controls its display. The [implementation plan](docs/translation-plan.zh-CN.md) tracks the remaining PC and Quest validation.
 
 ## Background and lock screen
 
