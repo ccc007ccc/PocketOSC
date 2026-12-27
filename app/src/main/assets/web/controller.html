@@ -26,6 +26,10 @@
     <path d="M9.7 3a1.3 1.3 0 0 1 1.3-1h2a1.3 1.3 0 0 1 1.3 1l.5 1.9 2 .9 1.8-1a1.2 1.2 0 0 1 1.5.4l1.2 1.9a1.3 1.3 0 0 1-.3 1.6l-1.5 1.4v3.8l1.5 1.4a1.3 1.3 0 0 1 .3 1.6l-1.2 1.9a1.2 1.2 0 0 1-1.5.4l-1.8-1-2 .9-.5 1.9a1.3 1.3 0 0 1-1.3 1h-2a1.3 1.3 0 0 1-1.3-1l-.5-1.9-2-.9-1.8 1a1.2 1.2 0 0 1-1.5-.4l-1.2-1.9a1.3 1.3 0 0 1 .3-1.6l1.5-1.4v-3.8L3 8.7a1.3 1.3 0 0 1-.3-1.6l1.2-1.9a1.2 1.2 0 0 1 1.5-.4l1.8 1 2-.9Z"/>
     <circle class="inset" cx="12" cy="12" r="3.5"/>
   </symbol>
+  <symbol id="i-library" viewBox="0 0 24 24">
+    <path d="m12 2 10 5-10 5L2 7Zm-10 10 10 5 10-5M2 17l10 5 10-5"/>
+  </symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2 4 14h7l-1 8L20 10h-7Z"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24">
     <path d="M12 2.5V16m-5.5-5.5L12 16l5.5-5.5M3 15v3.5A2.5 2.5 0 0 0 5.5 21h13a2.5 2.5 0 0 0 2.5-2.5V15"/>
   </symbol>
@@ -54,7 +58,7 @@
       <button id="target" class="glass" aria-label="设置 OSC 目标" title="设置 OSC 目标">
         <svg aria-hidden="true"><use href="#i-target"/></svg><span class="targetLabel">OSC 目标</span><b id="destination"></b>
       </button>
-      <button class="glass round" id="modelHub" aria-label="模型中心" title="模型中心"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      <button class="glass round" id="modelHub" aria-label="模型中心" title="模型中心"><svg aria-hidden="true"><use href="#i-library"/></svg></button>
       <button class="glass round" id="exit" aria-label="关闭网页控制" title="关闭网页控制" hidden><svg aria-hidden="true"><use href="#i-power"/></svg></button>
     </div>
   </header>
@@ -288,7 +292,7 @@
                   <option value="ko" lang="ko">한국어</option>
                 </select></div>
                 <button class="line" id="settingsChooseTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>OSC 目标<b id="settingsTarget"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
-                <button class="line" id="settingsModels" data-models="voice"><svg class="glyph blue" aria-hidden="true"><use href="#i-down"/></svg>模型中心<b id="modelSummary"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+                <button class="line" id="settingsModels" data-models="voice"><svg class="glyph" aria-hidden="true"><use href="#i-library"/></svg>模型中心<b id="modelSummary"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
                 <button class="line" id="settingsLanguage"><svg class="glyph orange" aria-hidden="true"><use href="#i-language"/></svg>手动翻译<b id="settingsTargetLanguage"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
               </div>
             </div>
@@ -329,36 +333,54 @@
     </fieldset>
   </div>
 </main>
-<dialog id="modelsDialog" class="sheet" aria-labelledby="modelsTitle">
-  <div class="sheetHead">
-    <h2 id="modelsTitle">模型中心</h2>
-    <button data-cancel class="glass round" aria-label="关闭模型中心"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+<dialog id="modelsDialog" class="sheet" aria-labelledby="modelsTitle" closedby="any">
+  <div id="modelGrip" aria-hidden="true"></div>
+  <div id="modelHeader">
+    <svg aria-hidden="true"><use href="#i-library"/></svg>
+    <div><h2 id="modelsTitle">模型中心</h2><small id="componentDisk"></small></div>
+    <button data-cancel class="round" aria-label="关闭模型中心"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
-  <div class="segments" id="modelModes" role="group" aria-label="模型类别">
-    <button data-kind="voice" id="voiceMode" aria-controls="voiceModels">语音与翻译</button>
-    <button data-kind="pose" id="poseMode" aria-controls="poseModelsPanel">姿态模型</button>
-    <button data-kind="runtime" id="runtimeMode" aria-controls="shared">运行库</button>
+  <div class="segments" id="modelModes" role="tablist" aria-label="模型类别">
+    <button role="tab" data-kind="voice" id="voiceMode" aria-controls="voiceModels">语音翻译</button>
+    <button role="tab" data-kind="pose" id="poseMode" aria-controls="poseModelsPanel">身体追踪</button>
+    <button role="tab" data-kind="runtime" id="runtimeMode" aria-controls="shared">运行库</button>
   </div>
-  <div class="sheetBody" role="region" tabindex="0" aria-labelledby="voiceMode">
+  <div id="modelNotices">
+    <div id="modelTransfer" hidden><progress max="100" aria-labelledby="transferLabel"></progress><small id="transferLabel"></small></div>
+    <p id="modelBackground" class="warn"></p>
     <p id="modelError" role="alert" class="warn"></p>
-    <section id="voiceModels">
-      <div class="group" id="modelWarmup">
-        <div class="line"><div><strong>语音识别</strong><small id="asrStatus"></small></div><button id="asrWarm">预热</button></div>
-        <div class="line"><div><strong>文字翻译</strong><small id="mtStatus"></small></div><button id="mtWarm">预热</button></div>
+  </div>
+  <div id="modelStack">
+    <section id="voiceModels" class="sheetBody" role="tabpanel" tabindex="0" aria-labelledby="voiceMode">
+      <div id="captionCard">
+        <h3><svg aria-hidden="true"><use href="#i-wave"/></svg>头顶字幕<span id="packReady" class="pill" hidden>已就绪</span></h3>
+        <p>语音输入只需一种识别模型。头顶字幕还需要文字翻译，与聊天共用。</p>
+        <button id="captionPack" class="primary block" hidden><svg aria-hidden="true"><use href="#i-down"/></svg>补齐字幕模型</button>
       </div>
-      <p class="footnote" id="modelPermission"></p>
-      <button id="captionPack" class="primary block" hidden>补齐字幕模型</button>
-      <div id="translationModels" class="group"></div>
-      <p class="footnote">语音输入只需一种识别模型。头顶字幕还需要翻译模型，手动翻译与字幕共用。请在手机上测速或移除这些模型。</p>
+      <p class="modelIntro" id="modelPermission"></p>
+      <div id="translationModels">
+        <div class="modelSection">
+          <div><h3>语音识别</h3><small id="asrStatus"></small></div>
+          <button id="asrWarm" aria-describedby="asrStatus">预热</button>
+        </div>
+        <div id="recognizers" class="modelCards"></div>
+        <div class="modelSection">
+          <div><h3>文字翻译</h3><small id="mtStatus"></small></div>
+          <button id="mtWarm" aria-describedby="mtStatus">预热</button>
+        </div>
+        <div id="translators" class="modelCards"></div>
+      </div>
+      <p class="modelIntro">请在手机上测速或移除语音和翻译模型。</p>
     </section>
-    <section id="poseModelsPanel" hidden>
-      <div id="models" class="group"></div>
-      <p class="footnote">选用一个模型即可，手机会自动补齐缺少的运行库。切换模型后需要重新校准。</p>
+    <section id="poseModelsPanel" class="sheetBody" role="tabpanel" tabindex="0" aria-labelledby="poseMode" inert>
+      <p class="modelIntro" id="poseIntro"></p>
+      <div id="models" class="modelCards"></div>
     </section>
-    <section id="shared" hidden>
-      <h3 id="runtimeTitle"></h3><div id="runtimes" class="group"></div>
+    <section id="shared" class="sheetBody" role="tabpanel" tabindex="0" aria-labelledby="runtimeMode" inert>
+      <p class="modelIntro">移除模型后仍保留运行库。没有模型依赖的运行库可以单独清理。</p>
+      <h3 id="runtimeTitle"></h3>
+      <div id="runtimes" class="modelCards"></div>
     </section>
-    <small class="footnote" id="componentDisk"></small>
   </div>
 </dialog>
 <dialog id="languageDialog" class="sheet" aria-labelledby="languageTitle">
@@ -425,9 +447,28 @@
     <circle cx="50" cy="50" r="43" pathLength="360" stroke-dasharray="0 360"/>
   </g></svg><div><strong>—</strong><span></span></div>
 </div></template>
-<template id="modelItem"><div class="model">
-  <div class="between"><div><b></b><small></small></div><button></button></div>
-  <small class="dependencies"></small><progress max="100"></progress>
-  <div class="between"><small class="transfer"></small><button class="quiet warn"></button></div><p class="warn"></p>
-</div></template>
+<template id="modelItem"><article class="model">
+  <div class="modelRow">
+    <svg aria-hidden="true"><use/></svg>
+    <div><h4></h4><small></small></div>
+    <button class="modelAction"></button>
+  </div>
+  <p class="modelNotice"></p>
+  <p class="dependencies"></p>
+  <p class="dependents"></p>
+  <progress max="100" hidden></progress>
+  <p class="transfer"></p>
+  <p class="modelProblem warn"></p>
+  <details>
+    <summary>
+      <span class="more"></span><span class="less"></span><span class="inUse"></span>
+      <svg aria-hidden="true"><use href="#i-more"/></svg>
+    </summary>
+    <div class="modelFiles">
+      <ul></ul>
+      <div class="modelLinks"><a target="_blank" rel="noopener noreferrer" hidden></a><button class="quiet warn remove" hidden></button></div>
+    </div>
+  </details>
+  <button class="quiet warn cancelTransfer" hidden></button>
+</article></template>
 </body></html>

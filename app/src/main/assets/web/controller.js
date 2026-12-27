@@ -285,7 +285,7 @@ async function request(action, extra = {}, background = false) {
       if ($('phraseDialog').open) { set('phraseIssue', result.error); $('phraseIssue').classList.add('warn') }
       else if ($('modelsDialog').open) {
         set('modelError', result.error);
-        $('modelError').scrollIntoView({block:'nearest'});
+        $('modelNotices').scrollTop = $('modelNotices').scrollHeight;
       }
       else warn(result.error);
       return;
@@ -1335,48 +1335,142 @@ function initialize(s) {
     node.dataset.code = code;
     return node;
   }));
-  function card(title, note) {
+  populateLibrary(s);
+}
+const modelDialog = $('modelsDialog'), modelModes = $('modelModes'), modelStack = $('modelStack');
+const modelButtons = [...modelModes.querySelectorAll('[role=tab]')];
+const modelPanels = modelButtons.map(tab => $(tab.getAttribute('aria-controls')));
+const modelCards = new Map();
+let modelVisit = 0;
+function populateLibrary(s) {
+  // Catalog data arrives once per language. Keep DOM, scroll, focus and open details through all status polls.
+  const expanded = new Set([...modelCards].filter(([,node]) => node.querySelector('details').open).map(([id]) => id));
+  modelCards.clear();
+  function card(state, icon, description, notice = '') {
     const node = $('modelItem').content.firstElementChild.cloneNode(true);
-    node.querySelector('b').textContent = title;
-    node.querySelector('small').textContent = note;
+    const title = node.querySelector('h4');
+    title.id = 'componentName'+modelCards.size;
+    title.textContent = state.title;
+    node.dataset.component = state.id;
+    node.setAttribute('aria-labelledby', title.id);
+    for (const action of node.querySelectorAll('button, a, summary')) action.setAttribute('aria-describedby',title.id);
+    node.querySelector('progress').setAttribute('aria-labelledby',title.id);
+    node.querySelector('use').setAttribute('href','#i-'+icon);
+    node.querySelector('small').textContent = description;
+    node.querySelector('.modelNotice').textContent = notice;
+    node.querySelector('.less').textContent = t('收起明细');
+    node.querySelector('details').open = expanded.has(state.id);
+    node.querySelector('ul').replaceChildren(...s.componentFiles[state.id].map(([name,bytes]) => {
+      const file = document.createElement('li');
+      file.textContent = name+' · '+size(bytes);
+      return file;
+    }));
+    const source = s.componentSources[state.id];
+    if (source?.startsWith('https://')) {
+      const link = node.querySelector('a');
+      link.href = source;
+      link.textContent = t('来源与许可');
+      link.hidden = false;
+    }
+    modelCards.set(state.id,node);
     return node;
   }
-  $('models').replaceChildren(...s.models.map((title,i) => card(title,s.modelNotes[i])));
-  $('runtimes').replaceChildren(...s.runtimes.map(r => card(r.title,'v'+r.version.replace('-', ' · EP '))));
-  $('translationModels').replaceChildren(...s.offline.models.map(r =>
-    card(r.title, (r.backend === 'MT' ? t('文字翻译') : t('语音识别')) + ' · ' + r.engine.split(' · ')[0])));
+  $('models').replaceChildren(...s.downloads.map((state,i) => card(state,'pose',s.poseDescriptions[i],s.poseNotices[i])));
+  $('runtimes').replaceChildren(...s.runtimes.map(state => card(state,'library','v'+state.version.replace('-', ' · EP '))));
+  const voice = s.offline.models.filter(state => state.backend !== 'MT');
+  const recommended = state => Number(state.backend === s.offline.recommended);
+  voice.sort((a,b) => recommended(b)-recommended(a));
+  $('recognizers').replaceChildren(...voice.map(state => card(state,state.backend === 'QNN' ? 'bolt' : 'wave','')));
+  $('translators').replaceChildren(...s.offline.models.filter(state => state.backend === 'MT')
+    .map(state => card(state,'language',t('聊天与头顶字幕共用 · CPU'))));
 }
-const modelDialog = $('modelsDialog'), modelModes = $('modelModes');
-const modelList = modelDialog.querySelector('.sheetBody');
-const modelButtons = [...modelModes.querySelectorAll('button')];
-const modelScroll = new Map();
-let modelVisit = 0;
 directionalSelection(modelModes, modelButtons);
 function openModels(kind) {
-  const previous = modelModes.dataset.mode;
-  if (!modelDialog.open) modelScroll.clear();
-  else if (previous === kind) return;
-  else modelScroll.set(previous, Math.max(0,modelList.scrollTop));
-
+  const index = modelButtons.findIndex(tab => tab.dataset.kind === kind);
+  const opening = !modelDialog.open;
+  if (index < 0 || !opening && kind === modelModes.dataset.mode) return;
   modelVisit++;
   set('modelError','');
-  const selected = modelButtons.find(tab => tab.dataset.kind === kind);
   modelModes.dataset.mode = kind;
-  modelList.setAttribute('aria-labelledby',selected.id);
-  for (const tab of modelButtons) {
-    pressed(tab,tab === selected);
-    $(tab.getAttribute('aria-controls')).hidden = tab !== selected;
-  }
+  // Commit selection immediately. The browser can reverse a transition without a timer or a stale completion.
+  if (modelStack.contains(document.activeElement)) modelButtons[index].focus({preventScroll:true});
+  modelButtons.forEach((tab,i) => {
+    const selected = i === index;
+    tab.setAttribute('aria-selected',String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    const panel = modelPanels[i];
+    panel.dataset.side = i < index ? 'before' : 'after';
+    panel.inert = !selected;
+  });
+  if (!opening) return;
+  for (const details of modelStack.querySelectorAll('details[open]')) details.open = false;
   renderModels(snapshot);
-  if (!modelDialog.open) modelDialog.showModal();
-  else {
-    const before = modelButtons.findIndex(tab => tab.dataset.kind === previous);
-    animateIn([$(selected.getAttribute('aria-controls'))], Math.sign(modelButtons.indexOf(selected)-before));
-  }
-  // A first visit starts at the top. Polls, reselecting and nested dialogs leave the list alone.
-  modelList.scrollTo(0,modelScroll.get(kind) || 0);
+  modelDialog.showModal();
+  for (const panel of modelPanels) panel.scrollTop = 0;
+  modelButtons[index].focus({preventScroll:true});
 }
 for (const tab of modelButtons) tab.onclick = () => openModels(tab.dataset.kind);
+
+// A vertical gesture belongs solely to that category's native scroller. Capture only a deliberate horizontal swipe.
+let modelSwipe;
+modelStack.onpointerdown = event => {
+  modelSwipe = event.isPrimary && event.pointerType === 'touch' && (window.visualViewport?.scale ?? 1) === 1
+    ? {id:event.pointerId,x:event.clientX,y:event.clientY,visit:modelVisit} : null;
+};
+modelStack.onpointermove = event => {
+  if (!modelSwipe || modelSwipe.id !== event.pointerId || modelSwipe.captured) return;
+  const dx = Math.abs(event.clientX-modelSwipe.x), dy = Math.abs(event.clientY-modelSwipe.y);
+  if (dy > 9 && dy >= dx) { modelSwipe = null; return }
+  if (dx > 12 && dx > dy * 1.35) {
+    modelStack.setPointerCapture(event.pointerId);
+    modelSwipe.captured = true;
+  }
+};
+modelStack.onpointercancel = () => { modelSwipe = null };
+modelStack.onpointerup = event => {
+  const swipe = modelSwipe;
+  modelSwipe = null;
+  if (!swipe?.captured || event.pointerId !== swipe.id || swipe.visit !== modelVisit) return;
+  const dx = event.clientX-swipe.x;
+  if (Math.abs(dx) < Math.min(64,modelStack.clientWidth*.2) || Math.abs(dx) <= Math.abs(event.clientY-swipe.y)) return;
+  const current = modelButtons.findIndex(tab => tab.tabIndex === 0);
+  const next = modelButtons[current-Math.sign(dx)];
+  if (next) openModels(next.dataset.kind);
+};
+
+// Only the handle moves the entire sheet. Scrolling a list to its first item never dismisses it.
+const modelGrip = $('modelGrip');
+let gripDrag;
+function resetGrip() {
+  gripDrag = null;
+  modelDialog.classList.remove('pulling');
+  modelDialog.style.removeProperty('--pull');
+}
+modelGrip.onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  modelGrip.setPointerCapture(event.pointerId);
+  gripDrag = {id:event.pointerId, y:event.clientY, time:event.timeStamp};
+  modelDialog.classList.add('pulling');
+};
+modelGrip.onpointermove = event => {
+  if (gripDrag?.id === event.pointerId && !reducedMotion.matches) {
+    modelDialog.style.setProperty('--pull',Math.max(0,event.clientY-gripDrag.y)+'px');
+  }
+};
+modelGrip.onpointerup = event => {
+  if (gripDrag?.id !== event.pointerId) return;
+  const dy = event.clientY-gripDrag.y;
+  const dismiss = dy > 72 || dy > 20 && dy > (event.timeStamp-gripDrag.time)*.86;
+  resetGrip();
+  if (dismiss) modelDialog.close();
+};
+modelGrip.onlostpointercapture = modelGrip.onpointercancel = resetGrip;
+modelDialog.onclose = () => {
+  if (modelDialog.open) return;
+  modelVisit++;
+  modelSwipe = null;
+  resetGrip();
+};
 for (const button of document.querySelectorAll('[data-models]')) button.onclick = () => openModels(button.dataset.models);
 $('modelHub').onclick = () => openModels(page === 'tracking' ? 'pose' : 'voice');
 $('asrWarm').onclick = () => request('warmModel', {speech:true,previous:snapshot.offline.backend});
@@ -1400,65 +1494,89 @@ function renderModels(s) {
     const engine = s.offline[key];
     set(key+'Status', engine.label + ' · ' + (engine.ready ? warmStates[engine.state] : t('模型未就绪')) +
       (engine.automatic ? ' · '+t('自动预热') : ''));
-    $(key+'Warm').disabled = !engine.canWarm || !['COLD','FAILED'].includes(engine.state);
+    $(key+'Warm').disabled = !s.offline.allowed || !engine.canWarm || !['COLD','FAILED'].includes(engine.state);
   }
   set('modelPermission', !s.offline.allowed ? t('在手机的网页控制中授权后，可以下载离线模型、切换识别后端和手动预热。') :
     !s.foreground ? t('手动预热时，请将手机应用切到前台。') : s.offline.blocked ? t('请先结束使用中的任务，再切换识别后端或预热。') : '');
   $('captionPack').hidden = !s.offline.allowed || !s.offline.captionPack.length;
+  $('packReady').hidden = !s.offline.asr.ready || !s.offline.mt.ready;
+  set('poseIntro', s.active ? t('将停止当前追踪，切换后需要重新校准。') :
+    t('选用一个模型即可，手机会自动补齐缺少的运行库。切换模型后需要重新校准。'));
+  set('runtimeTitle',t('共享运行库')+' · '+s.runtimes.filter(r => r.phase === 'READY').length+'/'+s.runtimes.length);
+  const checking = [...s.offline.models,...s.downloads,...s.runtimes].some(state => state.phase === 'CHECKING');
+  set('componentDisk',t('手机占用 {0}',size(s.componentDisk))+(checking ? ' · '+t('校验中') : ''));
+  $('componentDisk').title = t('手机组件共占用 {0}。共享运行库只计一次。',size(s.componentDisk));
+  set('modelBackground',s.backgroundLimited ? t('系统限制了后台下载，请保持应用在前台。') : '');
+  $('modelTransfer').hidden = s.downloading < 0;
+  if (s.downloading >= 0) {
+    $('modelTransfer').querySelector('progress').value = s.downloading;
+    set('transferLabel',t('正在下载 · {0}%',s.downloading));
+  }
   s.offline.models.forEach((state,i) => renderComponent(s,state,i,'voice'));
   s.downloads.forEach((state,i) => renderComponent(s,state,i,'pose'));
-  set('runtimeTitle',t('共享运行库')+' · '+s.runtimes.filter(r => r.phase === 'READY').length+'/'+s.runtimes.length);
   s.runtimes.forEach((state,i) => renderComponent(s,state,i,'runtime'));
-  set('componentDisk',(s.backgroundLimited ? t('系统限制了后台下载，请保持应用在前台。') : '')+
-    t('手机组件共占用 {0}。共享运行库只计一次。',size(s.componentDisk)));
 }
 function renderComponent(s, state, index, kind) {
   const runtime = kind === 'runtime', offline = kind === 'voice', pose = kind === 'pose';
-  const node = $(runtime ? 'runtimes' : offline ? 'translationModels' : 'models').children[index];
-  const [primary,remove] = node.querySelectorAll('button');
-  const bar = node.querySelector('progress');
+  const node = modelCards.get(state.id);
+  const primary = node.querySelector('.modelAction'), remove = node.querySelector('.remove');
+  const bar = node.querySelector('progress'), cancel = node.querySelector('.cancelTransfer');
+  function label(element, text) {
+    const field = typeof element === 'string' ? node.querySelector(element) : element;
+    if (field.textContent !== text) field.textContent = text;
+  }
   const ready = state.phase === 'READY';
   const selectable = pose || offline && state.backend !== 'MT';
   const selected = ready && (pose ? s.model === index : offline && s.offline.backend === state.backend);
   const granted = !offline || s.offline.allowed;
   const editable = state.phase === 'MISSING' || state.phase === 'FAILED';
-  const percent = Math.min(100, Math.floor(100*state.bytes/state.total));
+  const percent = Math.min(100,Math.floor(100*state.bytes/Math.max(1,state.total)));
   const key = runtime ? {runtime:state.id} : offline ? {offline:state.id} : {index};
   const remaining = size(state.total-state.bytes);
-  bar.hidden = ready || (editable && !state.resumable) || ['REMOVING','UNSUPPORTED'].includes(state.phase);
-  if (state.phase === 'CHECKING') bar.removeAttribute('value'); else bar.value = percent;
-  const action = ready ? 'model' : state.canPause ? 'pause' : 'download';
+  const used = pose && selected && s.cameraOpen;
+  if (offline && selectable) {
+    const recommended = state.backend === s.offline.recommended && state.phase !== 'UNSUPPORTED';
+    label('small',(state.backend === 'QNN' ? t('NPU 加速识别') : t('通用 CPU 识别'))+(recommended ? ' · '+t('推荐') : ''));
+  }
   const names = {CHECKING:t('校验中…'), READY:!selectable ? t('已安装') : selected ? t('已选用') : t('使用'), PAUSING:t('暂停中…'),
     REMOVING:t('移除中…'), UNSUPPORTED:t('不可用'), VERIFYING:t('校验中…'), FAILED:t('重试'),
     MISSING:state.resumable ? t('继续') : state.installed ? t('补齐') : t('下载')};
-  primary.textContent = state.canPause ? t('暂停') : names[state.phase] || t('下载中…');
-  primary.className = selected || (!selectable && ready) ? 'selected' : editable ? 'primary' : '';
+  label(primary,state.canPause ? t('暂停') : names[state.phase] || t('下载中…'));
+  node.classList.toggle('current',selected);
+  primary.classList.toggle('selected',ready && (!selectable || selected));
+  primary.classList.toggle('primary',editable || ready && selectable && !selected);
+  primary.classList.toggle('pausable',state.canPause);
   primary.disabled = !granted || !(editable || state.canPause || ready && selectable && !selected && !(offline && s.offline.blocked));
   primary.onclick = () => {
     if (ready && offline) return request('speechBackend', {backend:state.backend, previous:s.offline.backend});
     if (ready && pose && s.active) return confirmAction(t('切换姿态模型？'),state.title,
       t('将停止当前追踪，切换后需要重新校准。'),t('切换'),() => request('model',key));
     if (editable) return reviewDownload(key);
-    request(action,key);
+    request(ready ? 'model' : 'pause',key);
   };
-  const used = pose && selected && s.cameraOpen;
-  const status = [];
+  bar.hidden = ready || (editable && !state.resumable) || ['CHECKING','REMOVING','UNSUPPORTED'].includes(state.phase);
+  bar.value = percent;
+  let transfer = editable ? t('还需下载 {0}',remaining) : '';
   if (!bar.hidden) {
     const speed = state.speed < 1048576 ? Math.round(state.speed/1024)+' KiB/s' : size(state.speed)+'/s';
-    status.push([state.phase === 'VERIFYING' ? t('校验中') : state.phase === 'MISSING' ? t('已暂停') : state.detail,
-      percent+'%', t('剩余 {0}',remaining), state.speed && state.phase === 'DOWNLOADING' ? speed : ''].filter(Boolean).join(' · '));
-  } else if (editable) status.push(t('还需下载 {0}',remaining));
-  if (state.disk) status.push(t('本地 {0}',size(state.disk))+(used ? ' · '+t('相机使用中') : ''));
-  if (state.requiredBy) status.push(t('依赖方  {0}',state.requiredBy));
-  node.querySelector('.dependencies').textContent = !ready && state.dependencies ? t('依赖  {0}',state.dependencies) : '';
-  node.querySelector('.transfer').textContent = status.join('\n');
-  node.querySelector('p').textContent = state.error;
-  remove.hidden = !granted || used || !(!offline && state.removable || state.canPause);
-  remove.textContent = state.canPause ? t('取消下载') : state.installed ? t('移除') : t('清除进度');
-  remove.onclick = () => state.canPause ? confirmAction(t('取消下载 {0}？',state.title), '',
-    t('清除未完成的进度，保留已安装和其他任务正在下载的组件。'), t('取消下载'), () => request('cancel',key), true) :
-    confirmAction(t('移除 {0}？',state.title), '', t('将清除手机上 {0} 的本地文件。需要时可重新下载。',size(state.disk)),
-      t('移除'), () => request('remove',key), true);
+    transfer = [state.phase === 'VERIFYING' ? t('校验中') : state.phase === 'MISSING' ? t('已暂停') : state.detail,
+      percent+'%', t('剩余 {0}',remaining), state.speed && state.phase === 'DOWNLOADING' ? speed : ''].filter(Boolean).join(' · ');
+  }
+  label('.transfer',transfer);
+  label('.dependencies',!ready && state.dependencies ? t('依赖  {0}',state.dependencies) : '');
+  label('.dependents',state.requiredBy ? t('依赖方  {0}',state.requiredBy) : '');
+  label('.modelProblem',state.error);
+  label('.more',state.disk ? t('本地 {0}',size(state.disk)) : t('文件明细'));
+  label('.inUse',used ? t('相机使用中') : '');
+  remove.hidden = offline || used || !state.removable || state.canPause;
+  label(remove,state.installed ? t('移除') : t('清除进度'));
+  remove.onclick = () => confirmAction(t('移除 {0}？',state.title), '',
+    t('将清除手机上 {0} 的本地文件。需要时可重新下载。',size(state.disk)),
+    t('移除'), () => request('remove',key), true);
+  cancel.hidden = !granted || !state.canPause;
+  label(cancel,t('取消下载'));
+  cancel.onclick = () => confirmAction(t('取消下载 {0}？',state.title), '',
+    t('清除未完成的进度，保留已安装和其他任务正在下载的组件。'), t('取消下载'), () => request('cancel',key), true);
 }
 function renderTracking(s) {
   const available = s.downloads[s.model].phase === 'READY';

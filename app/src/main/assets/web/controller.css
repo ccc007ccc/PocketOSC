@@ -79,7 +79,7 @@ input[aria-invalid=true],textarea[aria-invalid=true] { box-shadow:inset 0 0 0 1.
 .card { padding:var(--pad) }
 .group { gap:0; padding:0 16px }
 .line { min-height:51px; padding:5px 0; font-size:1rem; line-height:1.35; color:var(--text); font-weight:460; justify-content:flex-start }
-.line+.line,#savedPhrases .line,.model+.model { border-top:1px solid var(--line) }
+.line+.line,#savedPhrases .line { border-top:1px solid var(--line) }
 button.line { width:100%; background:none; text-align:left; border-radius:0 }
 button.line:enabled:hover { background:none; color:var(--accent) }
 button.line:enabled:active { transform:none; opacity:.55 }
@@ -483,30 +483,196 @@ body:has(#modelsDialog[open]) #languageDialog::backdrop {
 #oscDevices button { text-align:left; white-space:normal; overflow-wrap:anywhere }
 #oscDevices button[aria-pressed=true] { color:var(--accent) }
 #targetTip { min-height:2.6em }
-/* Keep the segmented control fixed above a single, independently scrolling list. */
+/* Model center. The sheet bounds and tabs are independent of the three scrollports. */
 #modelsDialog {
-  width:min(590px,calc(100% - 22px)); height:min(90vh,740px); height:min(90dvh,740px);
-  overflow:hidden; overflow:clip;
+  --pad-model:15px; --edge-model:12px; --row-surface:var(--card); --segment-fill:var(--card);
+  --model-track:color-mix(in srgb,var(--text) 8%,transparent);
+  --model-ink:#fff; --pack-text:#0b5142; --pack-bg:#d9f3eb;
+  --model-safe:calc(env(safe-area-inset-top,0px) + env(safe-area-inset-bottom,0px) + 2 * var(--edge-model));
+  width:min(590px,calc(100% - 2 * var(--edge-model) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));
+  height:min(91vh,890px); height:min(91dvh,890px,calc(100dvh - var(--model-safe))); max-height:none;
+  padding:0; margin:auto; gap:0; border-radius:33px; overflow:hidden; overflow:clip; isolation:isolate;
+  translate:0 var(--pull,0px); transition:translate .15s var(--switch-curve);
 }
-#modelModes { flex:none; touch-action:manipulation }
-#modelModes button { min-height:44px; white-space:normal }
-#modelsDialog .sheetBody { flex:1; align-content:start; overflow-anchor:none; padding-bottom:8px }
-#modelsDialog .sheetBody:focus-visible { border-radius:18px }
-#modelPermission { margin-bottom:15px }
-#captionPack { margin:0 0 14px }
-#modelWarmup .line { gap:12px; padding-block:10px }
-#modelWarmup button { font-size:.85rem }
-#modelWarmup small,.model small { display:block; margin-top:3px; font-size:var(--caption); line-height:1.45 }
-#modelWarmup strong { font-weight:590 }
-#runtimeTitle { margin:2px 12px 10px }
+#modelsDialog[open] { animation:open-library .29s var(--switch-curve) }
+#modelsDialog.pulling { transition:none }
+@keyframes open-library { from { opacity:0; transform:translateY(var(--rise,6%)) scale(var(--initial-size,.94)) } }
+@media (prefers-color-scheme:dark) {
+  #modelsDialog {
+    --segment-fill:#3a4048; --model-track:color-mix(in srgb,var(--text) 13%,transparent);
+    --model-ink:#092d25; --pack-text:#b5ffea; --pack-bg:#164639;
+  }
+}
+@supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)) {
+  #modelsDialog {
+    --row-surface:color-mix(in srgb,var(--card) 83%,transparent);
+    background:radial-gradient(ellipse 88% 34% at 33% -2%,color-mix(in srgb,var(--accent) 13%,transparent),transparent),
+      color-mix(in srgb,var(--bg) 73%,transparent);
+    -webkit-backdrop-filter:saturate(1.4) blur(24px); backdrop-filter:saturate(1.4) blur(24px);
+    box-shadow:inset 0 0 0 1px var(--gleam),0 16px 80px #00181538;
+  }
+}
+#modelGrip { display:none; height:20px; flex:none; align-items:center; justify-content:center; touch-action:none; cursor:grab }
+#modelGrip::before { content:""; width:39px; height:4px; border-radius:10px; background:var(--text); opacity:.24 }
+#modelHeader {
+  flex:none; display:flex; align-items:center; gap:11px; min-width:0;
+  padding:15px calc(var(--pad-model) - 3px) 13px calc(var(--pad-model) + 4px);
+}
+#modelHeader>svg {
+  flex:none; height:36px; width:36px; border-radius:11px; padding:7px;
+  color:var(--model-ink); background:var(--accent);
+}
+#modelHeader>div { min-width:0; flex:1 }
+#modelsTitle { font-size:1.32rem; font-weight:700 }
+#modelHeader button { background:var(--row-surface) }
+#modelHeader button:hover { background:var(--control) }
+#componentDisk { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:3px; font-size:var(--caption) }
+#modelModes {
+  --switch-duration:255ms; flex:none; margin:0 var(--pad-model) 5px; background:var(--model-track);
+  touch-action:manipulation; user-select:none;
+}
+#modelModes::before {
+  background:var(--segment-fill);
+  box-shadow:0 1px 5px #10182026,inset 0 0 0 .7px var(--gleam);
+}
+#modelModes button {
+  flex:1 1 0; min-height:44px; line-height:1.18; white-space:normal; font-size:max(12px,.85rem);
+  color:var(--muted); transition:color .16s ease-out;
+}
+#modelModes [aria-selected=true] { color:var(--text); font-weight:680 }
+#modelModes button:hover { color:var(--text) }
+#modelModes button:active { transform:none }
+#modelNotices {
+  flex:none; max-height:min(115px,23dvh); overflow:auto; overscroll-behavior:contain;
+  padding-inline:calc(var(--pad-model) + 4px);
+}
+#modelNotices p { padding-block:4px }
+#modelTransfer { display:flex; align-items:center; gap:10px; min-height:32px }
+#modelTransfer progress { flex:1; min-width:0 }
+#modelTransfer small { color:var(--text); font-weight:600 }
+#modelStack { flex:1 1 0; position:relative; min-height:0; overflow:hidden; overflow:clip; isolation:isolate }
+#modelStack .sheetBody {
+  display:block; position:absolute; inset:0; margin:0; padding:9px var(--pad-model) 24px;
+  touch-action:pan-y pinch-zoom; scroll-padding:9px 0 20px; overflow-anchor:none;
+  scrollbar-gutter:stable; z-index:1; visibility:visible; opacity:1; transform:translateX(0);
+  transition:transform .255s var(--switch-curve),opacity .20s var(--switch-curve) .04s;
+}
+/* Leave the scroller mounted. Opposite-direction taps reverse the current CSS transition in place. */
+#modelStack .sheetBody[inert] {
+  z-index:0; visibility:hidden; pointer-events:none; opacity:0; transform:translateX(20%);
+  transition:transform .215s var(--switch-curve),opacity .14s ease-out,visibility 0s .215s;
+}
+#modelStack .sheetBody[inert][data-side=before] { transform:translateX(-17%) }
+#modelStack .sheetBody:focus-visible { outline-offset:-3px; border-radius:16px }
+.modelCards,#translationModels { display:grid; gap:11px; grid-template-columns:minmax(0,1fr) }
+.modelIntro { margin:2px 5px 13px; line-height:1.5; font-size:var(--caption); color:var(--muted) }
+#voiceModels .modelIntro { margin:11px 5px 2px }
+#captionCard {
+  display:grid; gap:8px; margin-bottom:7px; padding:15px; border-radius:22px;
+  background:var(--pack-bg); color:var(--pack-text);
+}
+#captionCard h3 { display:flex; align-items:center; gap:8px; font-weight:650; font-size:1.03rem }
+#captionCard h3 svg { width:21px; height:21px }
+#captionCard p { color:inherit; line-height:1.5; font-size:.86rem }
+#packReady { margin-left:auto; flex:none; box-shadow:inset 0 0 0 1px var(--line) }
+#captionPack { display:flex; min-height:44px; margin-top:2px }
+.modelSection { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 4px -3px }
+.modelSection h3,#runtimeTitle { font-size:.96rem; font-weight:630; color:var(--muted) }
+.modelSection small { display:block; margin-top:2px; font-size:var(--caption) }
+#modelStack .modelSection button {
+  flex:none; border-radius:20px; color:var(--accent); font-size:.86rem; padding:6px 14px; background:var(--row-surface);
+}
+#runtimeTitle { margin:0 5px 10px }
 progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
-.model { padding:15px 0; display:grid; gap:5px; grid-template-columns:minmax(0,1fr) }
-.model b { font-weight:620 }
-.model button { font-size:.88rem; padding:8px 14px; min-height:41px }
-.model .quiet { min-height:35px; font-size:.82rem; padding-right:0 }
-.model .selected { background:var(--tint); color:var(--accent); opacity:1 }
-.model .transfer { white-space:pre-line; line-height:1.55 }
-#componentDisk { display:block }
+#modelsDialog progress { height:6px; border:0; border-radius:999px; overflow:hidden; background:var(--control) }
+#modelsDialog progress::-webkit-progress-bar { background:var(--control) }
+#modelsDialog progress::-webkit-progress-value { background:var(--accent); border-radius:999px; transition:width .16s ease-out }
+.model {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:6px; min-width:0;
+  background:var(--row-surface); border:1px solid var(--edge); padding:14px 14px 5px; border-radius:23px;
+}
+.model.current { border-color:color-mix(in srgb,var(--accent) 37%,transparent) }
+.modelRow { display:flex; align-items:center; min-width:0; gap:9px }
+.modelRow>svg {
+  width:34px; height:34px; padding:7px; border-radius:50%; color:var(--muted);
+  background:var(--model-track);
+}
+.model.current .modelRow>svg { background:color-mix(in srgb,var(--accent) 13%,transparent); color:var(--accent) }
+.modelRow>div { flex:1; min-width:0 }
+.modelRow h4 { margin:0; font-size:.96rem; line-height:1.33; font-weight:645; letter-spacing:-.015em }
+.modelRow small,.model p,.modelFiles li { line-height:1.46; font-size:var(--caption) }
+.modelRow small { display:block; margin-top:3px }
+.modelRow + p:not(:empty) { margin-top:3px }
+.model .modelAction {
+  flex:none; max-width:39%; min-width:67px; min-height:44px; padding:8px 14px;
+  font-size:.9rem; font-weight:620; line-height:1.25;
+}
+#modelsDialog button.primary { background:var(--accent); color:var(--model-ink) }
+#modelsDialog button.primary:enabled:hover { filter:brightness(.94) }
+#modelsDialog .modelAction.pausable { color:var(--accent); border:1px solid var(--line); background:transparent }
+#modelsDialog .modelAction.primary:disabled {
+  opacity:1; color:var(--muted); background:var(--model-track); box-shadow:none;
+}
+#modelsDialog .modelAction:disabled:not(.primary,.pausable) {
+  opacity:1; color:var(--muted); font-size:var(--caption); font-weight:610; line-height:1.28;
+  min-height:29px; min-width:0; padding:6px 11px; gap:6px; background:var(--model-track); box-shadow:none;
+}
+#modelsDialog .modelAction.selected:disabled { color:var(--accent); background:var(--tint); background:color-mix(in srgb,var(--accent) 13%,transparent) }
+.modelAction:disabled:not(.primary,.pausable)::before { content:""; flex:none; width:6px; height:6px; border-radius:50%; background:currentColor }
+.model details { min-width:0 }
+.model summary {
+  display:flex; align-items:center; cursor:pointer; gap:6px; list-style:none; color:var(--accent);
+  border-radius:13px; padding-inline:2px; min-height:44px; font-weight:580; font-size:.86rem; line-height:1.4;
+}
+.model summary::-webkit-details-marker { display:none }
+.model summary svg { width:16px; height:16px; margin-left:auto; transform:rotate(90deg); transition:transform .18s ease }
+.model details[open] summary svg { transform:rotate(270deg) }
+.model details[open] .more,.model details:not([open]) .less,.model .inUse:empty { display:none }
+.model summary .inUse { margin-left:auto; color:var(--muted); font-size:var(--caption); font-weight:500 }
+.model summary .inUse:not(:empty)+svg { margin-left:0 }
+.modelFiles { border-top:1px solid var(--line); padding:9px 0 5px }
+.modelFiles ul { display:grid; gap:6px; margin:0; padding:0; list-style:none; color:var(--muted) }
+.modelLinks { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-top:5px }
+.modelLinks:not(:has(> :not([hidden]))) { display:none }
+.modelLinks a { display:flex; align-items:center; min-height:42px; font-weight:600; font-size:.88rem }
+#modelStack .model .quiet { min-height:42px; font-size:.9rem; padding-inline:4px; color:var(--danger) }
+.model .remove { margin-left:auto }
+.model .cancelTransfer { justify-self:start }
+@supports (interpolate-size:allow-keywords) {
+  .model details { interpolate-size:allow-keywords }
+  .model details::details-content {
+    block-size:0; opacity:0; overflow:clip;
+    transition:block-size .18s var(--switch-curve),opacity .15s ease-out,content-visibility .18s allow-discrete;
+  }
+  .model details[open]::details-content { block-size:auto; opacity:1 }
+  @media (prefers-reduced-motion:reduce) { .model details::details-content { transition:none } }
+}
+@media (max-width:649px) {
+  #modelsDialog {
+    --rise:24%; --initial-size:.965;
+    margin:auto auto calc(var(--edge-model) + env(safe-area-inset-bottom,0px));
+  }
+  #modelGrip { display:flex }
+  #modelHeader { padding-block:6px 12px }
+}
+@media (max-width:380px) {
+  #modelsDialog { --pad-model:11px; border-radius:29px }
+  .model { padding:12px 11px 4px; border-radius:21px }
+  .modelRow { gap:7px }
+  .modelRow>svg { width:29px; height:29px; padding:6px }
+  .model .modelAction { padding-inline:10px; min-width:62px; font-size:.88rem }
+  #modelsDialog .modelAction:disabled:not(.primary,.pausable) { padding-inline:8px; gap:4px }
+  #captionCard { padding:13px }
+  #modelHeader { gap:9px }
+}
+@media (max-height:440px) {
+  #modelsDialog { --edge-model:6px; height:calc(100dvh - var(--model-safe)); border-radius:25px }
+  #modelGrip { display:none }
+  #modelHeader { padding-block:7px }
+  #modelModes button { min-height:40px }
+  #modelsTitle { font-size:1.1rem }
+  #modelHeader>svg { width:32px; height:32px }
+}
 @keyframes open-dialog { from { opacity:0; transform:translateY(19px) scale(.96) } }
 @keyframes open-sheet { from { transform:translateY(100%) } }
 
@@ -575,8 +741,6 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   .line { font-size:.94rem; gap:8px }
   #panelDelivery #sendActions button { font-size:.88rem }
   .group { padding-inline:13px }
-  .model .between { gap:7px }
-  .model button { padding-inline:10px }
   #chatTitle { font-size:1rem }
   .readout span { font-size:var(--caption) }
   #firstPhrase { font-size:var(--caption); padding-inline:2px }
@@ -589,10 +753,6 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   #splitSettings .pickerTrigger { padding-inline:5px }
   html:lang(en) #captionLanguages { grid-template-columns:repeat(2,minmax(0,1fr)) }
   .toolbar:has(#quickStop:not([hidden])) #target svg { display:none }
-  #modelWarmup .line { gap:6px; padding-block:7px }
-  #modelWarmup button,.model button { padding-inline:9px }
-  .model { padding-block:12px }
-  #modelPermission { margin:9px 4px 12px }
   #voiceTarget,#settingsChooseTarget {
     display:grid; grid-template-columns:29px minmax(0,1fr) 16px; grid-template-rows:auto auto;
     row-gap:0; align-content:center;
@@ -660,12 +820,12 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
 @media (pointer:coarse) {
   .segments button { min-height:39px }
   .compact-switch { min-height:44px }
-  .compact-action,.model button { min-height:40px }
+  .compact-action { min-height:40px }
   #useOscForAdb { min-height:38px; margin:0 }
 }
 @media (prefers-reduced-transparency:reduce) {
   header,.glass,dialog#confirm { background:var(--card); -webkit-backdrop-filter:none; backdrop-filter:none }
-  dialog.sheet { background:var(--bg); -webkit-backdrop-filter:none; backdrop-filter:none }
+  dialog.sheet,#modelsDialog { --row-surface:var(--card); background:var(--bg); -webkit-backdrop-filter:none; backdrop-filter:none }
   dialog::backdrop { backdrop-filter:none; -webkit-backdrop-filter:none }
 }
 @media (prefers-reduced-motion:reduce) {
@@ -673,7 +833,7 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
 }
 @media (forced-colors:active) {
   button,input,select,textarea,nav,.switch span,.compact-switch span { border:1px solid ButtonText }
-  button[aria-pressed=true],input:checked+span { outline:2px solid Highlight }
+  button[aria-pressed=true],button[aria-selected=true],input:checked+span { outline:2px solid Highlight }
   #picker { border:1px solid ButtonText }
   #choices:focus-visible .active { outline-color:Highlight }
 }

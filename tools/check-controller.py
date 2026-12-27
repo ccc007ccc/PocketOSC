@@ -64,10 +64,11 @@ def check(page, url, receiver, quest, screenshots):
             // Pills, field groups and buttons can clip text even when the page fits.
             // The quick-phrase strip and editable text explicitly allow scrolling.
             const controls = 'nav button, .segments button, #captionLanguages button, .model button, ' +
-                '#modelWarmup button, #destination, .compact-switch span, .compact-action, ' +
+                '.modelSection button, .model summary, #destination, .compact-switch span, .compact-action, ' +
                 '.pickerTrigger, #choices [role=option]';
             const roots = document.querySelectorAll('html, dialog[open], dialog[open] .sheetBody, nav, header, ' +
-                '.segments, .card, .line, .model, .voiceBanner, .readout, .pair, #manualCount, #composer, ' +
+                '.segments, .card, .line, .model, .modelRow, .modelSection, #modelHeader, #captionCard, ' +
+                '.voiceBanner, .readout, .pair, #manualCount, #composer, ' +
                 '#captionLanguages, #syncEditor, #sendActions, .editHeader, .dialogActions, #splitSettings>div, ' + controls);
             return [...roots].filter(el => el.offsetWidth && (el.scrollWidth > el.clientWidth + 1 ||
                 el.matches(controls) && el.scrollHeight > el.clientHeight + 1))
@@ -92,6 +93,59 @@ def check(page, url, receiver, quest, screenshots):
                 ? null : [top, bottom, r.toJSON(), target?.id || target?.tagName];
         }''', scroll)
         assert not issue, f'Unreachable control {selector} {issue}'
+
+    def model_panel(kind):
+        tab = element('#modelModes [data-kind=' + kind + ']')
+        expect(tab).to_have_attribute('aria-selected','true')
+        expect(tab).to_have_attribute('tabindex','0')
+        expect(element('#modelModes [role=tab][aria-selected=true]')).to_have_count(1)
+        expect(element('#modelStack [role=tabpanel][inert]')).to_have_count(2)
+        panel = element('#' + tab.get_attribute('aria-controls'))
+        expect(panel).to_have_accessible_name(tab.text_content())
+        assert not panel.evaluate('el => el.inert')
+        return panel
+
+    def settle_models():
+        page.wait_for_function("""() => !document.getElementById('modelsDialog').getAnimations({subtree:true})
+            .some(motion => motion.playState === 'running')""")
+
+    def model_switch_motion():
+        # Measure the outgoing and incoming lists as well as the shared tab indicator in the same frame.
+        motion = page.evaluate('''() => {
+            const old = $('shared'), next = $('voiceModels');
+            const before = $('modelsDialog').getBoundingClientRect();
+            $('voiceMode').click();
+            const after = $('modelsDialog').getBoundingClientRect();
+            const timing = (el, key) => el.getAnimations().filter(a => a.transitionProperty === key)
+                .map(a => Math.round(a.effect.getTiming().duration));
+            return [getComputedStyle($('modelModes'),'::before').transitionDuration,
+                timing(old,'transform'),timing(old,'opacity'),timing(next,'transform'),timing(next,'opacity'),
+                old.inert && !next.inert && before.y === after.y && before.height === after.height];
+        }''')
+        assert motion == ['0.255s',[215],[140],[255],[200],True], motion
+
+    def rapid_model_switches():
+        choices = page.evaluate('''() => {
+            const selected = [];
+            for (const kind of ['pose','runtime','voice','pose','pose','runtime','pose']) {
+                $(kind+'Mode').click();
+                // Commit styles between taps without letting the previous transition finish.
+                const tab = $('modelModes').querySelector('[aria-selected=true]');
+                const panel = $(tab.getAttribute('aria-controls'));
+                selected.push(!panel.inert && panel.clientWidth > 0 && tab.dataset.kind);
+            }
+            return selected;
+        }''')
+        assert choices == ['pose','runtime','voice','pose','pose','runtime','pose'], choices
+        settle_models()
+        model_panel('pose')
+        expect(element('#voiceModels')).to_be_hidden()
+        expect(element('#shared')).to_be_hidden()
+        assert element('#modelModes').evaluate('''el => {
+            const style = getComputedStyle(el,'::before');
+            const matrix = new DOMMatrixReadOnly(style.transform);
+            return Math.abs(matrix.e-parseFloat(style.width)) < 1;
+        }'''), 'The model selector must rest on Body tracking'
 
     def split_preview(language):
         # Check the longest options at narrow widths without changing any phone preferences.
@@ -251,27 +305,48 @@ def check(page, url, receiver, quest, screenshots):
             click('#modelHub')
             dialog = element('#modelsDialog')
             dialog.evaluate('async el => { await Promise.all(el.getAnimations().map(a => a.finished)) }')
-            rect = element('#modelsDialog .sheetBody').bounding_box()
+            rect = model_panel('voice').bounding_box()
             x, y = rect['x'] + 30, rect['y'] + 40
             touch('Start',x,y+150)
             touch('Move',x,y+80)
             touch('Move',x,y)
-            page.wait_for_function("document.querySelector('#modelsDialog .sheetBody').scrollTop > 10")
+            page.wait_for_function("document.querySelector('#voiceModels').scrollTop > 10")
             touch('Cancel')
             touch('Start',x,y)
             touch('Move',x,y+80)
             touch('Move',x,y+235)
             touch('End')
-            page.wait_for_function("document.querySelector('#modelsDialog .sheetBody').scrollTop === 0")
+            page.wait_for_function("document.querySelector('#voiceModels').scrollTop === 0")
+            slide(y+35,280,210,134)
+            touch('Cancel')
+            model_panel('voice')
+            for kind, positions in [('pose',(280,210,134)), ('runtime',(270,196,95)),
+                                    ('pose',(100,164,250)), ('voice',(103,165,255))]:
+                slide(y+40,*positions)
+                touch('End')
+                model_panel(kind)
+                settle_models()
             for kind in ('pose','runtime','voice','voice','pose'):
                 selector = f'[data-kind={kind}]'
                 can_reach(selector,scroll=False)
                 box = element(selector).bounding_box()
                 touch('Start',box['x'] + box['width']/2,box['y'] + box['height']/2)
                 touch('End')
-                expect(element(selector)).to_have_attribute('aria-pressed','true')
+                model_panel(kind)
+            settle_models()
             can_reach('#modelsDialog [data-cancel]',scroll=False)
-            click('#modelsDialog [data-cancel]')
+            grip = element('#modelGrip').bounding_box()
+            x, y = grip['x'] + grip['width']/2, grip['y'] + grip['height']/2
+            touch('Start',x,y)
+            touch('Move',x,y+66)
+            touch('Cancel')
+            settle_models()
+            expect(dialog).to_be_visible()
+            touch('Start',x,y)
+            touch('Move',x,y+40)
+            touch('Move',x,y+100)
+            touch('End')
+            expect(dialog).to_be_hidden()
             expect(element('nav')).to_have_attribute('data-current','quest')
         finally:
             session.send('Emulation.setTouchEmulationEnabled', {'enabled':False})
@@ -669,11 +744,35 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#models')).to_contain_text('Fit1')
     expect(element('#runtimes .model')).to_have_count(4)
     capture('pose-models')
-    element('[data-kind=pose]').press('ArrowRight')
+    expect(element('#modelModes [role=tab]')).to_have_text(['语音翻译','身体追踪','运行库'])
+    model_panel('pose')
+    expect(element('#poseMode')).to_be_focused()
+    page.keyboard.press('ArrowRight')
+    expect(element('#runtimeMode')).to_be_focused()
+    model_panel('runtime')
     expect(element('#runtimes')).to_be_visible()
     expect(element('#runtimes')).to_contain_text('ONNX Runtime')
-    expect(element('#componentDisk')).to_contain_text('共占用')
-    shared = command({'action':'state'})
+    expect(element('#componentDisk')).to_contain_text('手机占用')
+    expect(element('#componentDisk')).to_have_attribute('title', re.compile('共享运行库只计一次'))
+    shared = command({'action':'state','full':True})
+    assert shared['offline']['recommended'] in ('CPU','QNN')
+    for component in shared['downloads'] + shared['offline']['models'] + shared['runtimes']:
+        component_id = component['id']
+        row = element(f'.model[data-component="{component_id}"]')
+        files = shared['componentFiles'][component_id]
+        assert files and len(files) == row.locator('li').count()
+        for (name, size), text in zip(files,row.locator('li').all_text_contents()):
+            assert size > 0 and text.startswith(name + ' · '), (name,text)
+        link = row.locator('.modelLinks a')
+        source = shared['componentSources'].get(component_id)
+        if source:
+            assert source.startswith('https://') and link.get_attribute('href') == source
+            expect(link).to_have_attribute('rel','noopener noreferrer')
+            expect(link).to_have_attribute('target','_blank')
+        else:
+            assert link.get_attribute('href') is None
+    for i, text in enumerate(shared['poseNotices']):
+        expect(element('#models .modelNotice').nth(i)).to_have_text(text)
     assert 'error' in command({'action':'download', 'runtime':'unregistered'})
     assert 'error' in command({'action':'estimate', 'runtime':'unregistered'})
     assert 'error' in command({'action':'estimate', 'captionPack':['other']})
@@ -687,7 +786,8 @@ def check(page, url, receiver, quest, screenshots):
         row = element('#runtimes .model').nth(i)
         expect(row).to_contain_text(runtime['title'])
         if runtime['requiredBy']:
-            expect(row.locator('button').last).to_be_hidden()
+            expect(row.locator('.remove')).to_have_attribute('hidden','')
+            expect(row.locator('.dependents')).to_contain_text(runtime['requiredBy'])
             assert 'error' in command({'action':'remove', 'runtime':runtime['id']})
         if runtime['phase'] == 'READY':
             expect(row.locator('button').first).to_be_disabled()
@@ -697,23 +797,42 @@ def check(page, url, receiver, quest, screenshots):
             assert estimate['sufficient'] == (estimate['free'] >= estimate['required'])
             assert estimate['download'] >= 0
     capture('shared-runtimes')
-    click('[data-kind=voice]')
+    model_switch_motion()
+    model_panel('voice')
     expect(element('#translationModels .model')).to_have_count(3)
     expect(element('#modelPermission')).to_contain_text('授权')
     expect(element('#captionPack')).to_be_hidden()
     expect(element('#asrWarm')).to_be_disabled()
     expect(element('#mtWarm')).to_be_disabled()
     assert not shared['offline']['allowed']
-    for i, model in enumerate(shared['offline']['models']):
-        row = element('#translationModels .model').nth(i)
+    for model in shared['offline']['models']:
+        row = element('#translationModels .model[data-component="' + model['id'] + '"]')
         expect(row).to_contain_text(model['title'])
         expect(row.locator('button').first).to_be_disabled()
-        expect(row.locator('button').last).to_be_hidden()
+        expect(row.locator('.remove')).to_have_attribute('hidden','')
+        expect(row.locator('.cancelTransfer')).to_be_hidden()
         for action in ('estimate','download','pause','cancel','remove'):
             assert 'error' in command({'action':action, 'offline':model['id']})
     for action in ('speechBackend','warmModel'):
         assert 'error' in command({'action':action, 'previous':shared['offline']['backend']})
     capture('offline-models')
+    files = element('#recognizers .model').first
+    files.locator('summary').click()
+    expect(files.locator('details')).to_have_attribute('open','')
+    expect(files.locator('li').first).to_be_visible()
+    settle_models()
+    can_reach('#recognizers .model:first-child a')
+    capture('offline-model-files')
+    rapid_model_switches()
+    element('#poseMode').press('Home')
+    expect(element('#voiceMode')).to_be_focused()
+    model_panel('voice')
+    expect(files.locator('details')).to_have_attribute('open','')
+    page.keyboard.press('End')
+    expect(element('#runtimeMode')).to_be_focused()
+    page.keyboard.press('ArrowLeft')
+    expect(element('#poseMode')).to_be_focused()
+    model_panel('pose')
     click('#modelsDialog [data-cancel]')
     print('PASS model storage, dependencies, runtime controls and phone-only download grant', flush=True)
     element('#height').fill('175')
@@ -747,7 +866,10 @@ def check(page, url, receiver, quest, screenshots):
         if select.is_enabled():
             select.click()
         expect(select).to_have_text('已选用')
-        element('#models .model').nth(i).locator('button').last.click()
+        row = element('#models .model').nth(i)
+        row.locator('summary').click()
+        expect(row.locator('.modelFiles a')).to_be_visible()
+        row.locator('.remove').click()
         click('#confirm [data-cancel]')
     click('#modelsDialog [data-cancel]')
     capture('tracking')
@@ -805,6 +927,15 @@ def check(page, url, receiver, quest, screenshots):
     open_picker('points')
     assert element('#picker').evaluate('el => el.getAnimations({subtree:true}).length === 0')
     page.keyboard.press('Escape')
+    click('#modelHub')
+    model_panel('pose')
+    click('#runtimeMode')
+    click('#voiceMode')
+    model_panel('voice')
+    assert element('#modelsDialog').evaluate('el => el.getAnimations({subtree:true}).length === 0')
+    rapid_model_switches()
+    page.keyboard.press('Escape')
+    expect(element('#modelsDialog')).to_be_hidden()
     page.emulate_media(reduced_motion='no-preference')
     tab('quest')
     element('#host').fill('172.32.0.1')
@@ -845,6 +976,14 @@ def check(page, url, receiver, quest, screenshots):
             tab(name)
             capture(f'{name}-{width}-{scheme}')
             can_reach(reach[name])
+            if name == 'settings' and width == 390:
+                click('#modelHub')
+                capture('models-light-voice')
+                click('#poseMode')
+                capture('models-light-pose')
+                click('#runtimeMode')
+                capture('models-light-runtime')
+                click('#modelsDialog [data-cancel]')
             if name == 'quest':
                 click('#telemetry')
                 capture(f'template-{width}-{scheme}')
@@ -855,6 +994,13 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#history .message').last).to_be_visible()
     can_reach('#sendManual')
     capture('short-landscape')
+    click('#modelHub')
+    capture('models-landscape')
+    can_reach('#modelHeader [data-cancel]',scroll=False)
+    can_reach('#poseMode',scroll=False)
+    can_reach('#translators .modelAction')
+    rapid_model_switches()
+    click('#modelsDialog [data-cancel]')
     # A resize with the live input focused simulates a resizes-content software keyboard.
     page.set_viewport_size({'width':390,'height':844})
     page.evaluate('window.scrollTo(0,0)')
@@ -910,25 +1056,37 @@ def check(page, url, receiver, quest, screenshots):
         capture(f'settings-bottom-{language}')
         click('#modelHub')
         capture(f'models-{language}')
-        can_reach('#translationModels .model:last-child .between:first-child button')
+        category_labels = {'ja':['音声翻訳','トラッキング','ランタイム'], 'ko':['음성 번역','트래킹','런타임'],
+                  'en':['Speech','Body tracking','Runtimes']}
+        expect(element('#modelModes [role=tab]')).to_have_text(category_labels[language])
+        sheet = model_panel('voice')
+        can_reach('#translators .modelAction')
         capture(f'models-bottom-{language}')
-        sheet = element('#modelsDialog .sheetBody')
         scrolled = sheet.evaluate('el => el.scrollTop')
         assert scrolled > 0
+        positions = {'voice':scrolled,'pose':0,'runtime':0}
         top = element('#modelModes').bounding_box()['y']
-        for kind in ('voice','pose','runtime','voice'):
+        bounds = element('#modelsDialog').bounding_box()
+        for kind in ('voice','pose','runtime','voice','runtime','pose','voice'):
             selector = f'[data-kind={kind}]'
             can_reach(selector,scroll=False)
             click(selector)
-            expect(element(selector)).to_have_attribute('aria-pressed','true')
-            expect(sheet).to_have_accessible_name(element(selector).inner_text())
+            panel = model_panel(kind)
             assert abs(element('#modelModes').bounding_box()['y'] - top) < 1
-            assert sheet.evaluate('el => el.scrollTop') == (scrolled if kind == 'voice' else 0)
-            if kind == 'pose':
-                capture(f'models-pose-{language}')
+            assert element('#modelsDialog').bounding_box() == bounds
+            assert panel.evaluate('el => el.scrollTop') == positions[kind]
+            if kind != 'voice' and not positions[kind]:
+                capture(f'models-{kind}-{language}')
+                positions[kind] = panel.evaluate('el => {el.scrollTop = 117; return el.scrollTop}')
+        if language == 'en':
+            page.wait_for_timeout(950)  # A state poll must preserve all three list offsets.
+            assert sheet.evaluate('el => el.scrollTop') == scrolled
+            rapid_model_switches()
+            assert model_panel('pose').evaluate('el => el.scrollTop') == positions['pose']
         click('#modelsDialog [data-cancel]')
         click('#modelHub')
-        assert sheet.evaluate('el => el.scrollTop') == 0
+        assert model_panel('voice').evaluate('el => el.scrollTop') == 0
+        expect(element('#modelStack details[open]')).to_have_count(0)
         click('#modelsDialog [data-cancel]')
         tab('captions')
         caption_preview(language)
@@ -973,7 +1131,7 @@ def check(page, url, receiver, quest, screenshots):
     assert state['voice']['preferences'] == prefs
     assert state['history']
     compact = command({'action':'state', 'knownHistory':state['history'][-1]['id']})
-    assert 'history' not in compact and 'models' not in compact
+    assert not {'history','models','componentFiles','componentSources','poseDescriptions','poseNotices'} & compact.keys()
     assert 'history' in command({'action':'state', 'knownHistory':'older'})
     history = len(state['history'])
     for key in ('live', 'translate', 'split'):
