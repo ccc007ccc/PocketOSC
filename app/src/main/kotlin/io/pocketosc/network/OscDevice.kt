@@ -8,7 +8,7 @@ internal enum class OscService(val type: String) {
 
 internal data class OscDevice(
     val name: String, val target: OscTarget, val service: OscService,
-    val network: Network? = null, val queryPort: Int? = null,
+    val network: Network? = null,
 )
 
 internal fun isVrChatService(name: String): Boolean = name.equals("VRChat", ignoreCase = true) ||
@@ -17,12 +17,7 @@ internal fun isVrChatService(name: String): Boolean = name.equals("VRChat", igno
 /** The UDP advertisement has the actual receiving port. Group it with any OSCQuery record. */
 internal fun oscDevices(records: Collection<OscDevice>): List<OscDevice> = records
     .sortedWith(compareBy<OscDevice>({ it.service }, { it.name }, { it.target.port }))
-    .groupBy { Triple(it.name.lowercase(), it.target.host, it.network) }
-    .values.map { group ->
-        // Keep the query endpoint with its original instance and LAN, not just the host IP.
-        val queryPort = group.mapNotNull { it.queryPort }.distinct().singleOrNull()
-        group.first().copy(queryPort = queryPort)
-    }
+    .distinctBy { Triple(it.name.lowercase(), it.target.host, it.network) }
     .sortedWith(compareBy({ it.name.lowercase() }, { it.target.host }, { it.target.port }))
 
 internal fun preferredOscDevice(devices: List<OscDevice>, name: String?, previous: OscTarget?): OscDevice? {

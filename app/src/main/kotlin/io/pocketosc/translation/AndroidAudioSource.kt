@@ -9,7 +9,7 @@ import android.os.Build
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.LockSupport
 
-/** Used by the authorized game session and the foreground press-to-talk test. */
+/** Used by the caption service and foreground dictation. */
 internal class AndroidAudioSource(private val timestamped: Boolean = true) : AudioSource {
     private val recorder = AtomicReference<AudioRecord?>()
     private val timestamp = AudioTimestamp()
@@ -79,7 +79,7 @@ internal class AndroidAudioSource(private val timestamped: Boolean = true) : Aud
             if (observedDevice != null && device != observedDevice) return false
             observedDevice = device
         }
-        // A fresh recorder strictly scoped to a single press needs no OSC time correlation.
+        // Dictation has a fresh recorder per press. Captions also discard audio older than a reset.
         if (!timestamped) return true
         val measured = current.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS
         val now = System.nanoTime()

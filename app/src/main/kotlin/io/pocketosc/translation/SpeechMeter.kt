@@ -5,7 +5,7 @@ import kotlin.math.log10
 
 /**
  * One PCM16 pass for speech detection and the local microphone meter. Only call
- * after the game gate or a held dictation gesture has admitted the entire frame.
+ * for an active caption session or a held dictation gesture.
  * Keep a number, never a reference to the recording. The UI samples at 12–14 Hz.
  */
 internal class SpeechMeter {

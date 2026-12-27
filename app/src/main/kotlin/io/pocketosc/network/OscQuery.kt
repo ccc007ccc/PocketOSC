@@ -23,7 +23,7 @@ internal fun vrchatOscPort(info: JSONObject): Int? {
 internal fun oscQueryPort(network: Network?, address: Inet4Address, queryPort: Int): Int? {
     if (!address.isSiteLocalAddress || queryPort !in 1..65535) return null
     return try {
-        val info = readOscNode(network, address, queryPort, "/?HOST_INFO") ?: return VRC_OSC_PORT
+        val info = readHostInfo(network, address, queryPort) ?: return VRC_OSC_PORT
         vrchatOscPort(info)
     } catch (_: IOException) { VRC_OSC_PORT }
     catch (_: JSONException) { VRC_OSC_PORT }
@@ -31,13 +31,12 @@ internal fun oscQueryPort(network: Network?, address: Inet4Address, queryPort: I
 }
 
 /** A bounded JSON GET to an already resolved OSCQuery endpoint. No redirects. */
-internal fun readOscNode(network: Network?, address: Inet4Address, port: Int, path: String): JSONObject? {
-    if ((!address.isSiteLocalAddress && !address.isLoopbackAddress) || port !in 1..65535) return null
+private fun readHostInfo(network: Network?, address: Inet4Address, port: Int): JSONObject? {
     return (network?.socketFactory?.createSocket() ?: Socket()).use { socket ->
         socket.soTimeout = 650
         socket.connect(InetSocketAddress(address, port), 650)
         val host = address.hostAddress.orEmpty() + ":" + port
-        socket.getOutputStream().write(("GET $path HTTP/1.1\r\nHost: " + host +
+        socket.getOutputStream().write(("GET /?HOST_INFO HTTP/1.1\r\nHost: " + host +
             "\r\nConnection: close\r\nAccept: application/json\r\n\r\n").toByteArray(Charsets.US_ASCII))
         readOscNode(socket.getInputStream().buffered())
     }

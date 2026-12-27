@@ -11,7 +11,6 @@ import io.pocketosc.pose.description
 import io.pocketosc.pose.hardwareNotice
 import io.pocketosc.translation.BenchmarkRequest
 import io.pocketosc.translation.BenchmarkStep
-import io.pocketosc.translation.MicStatusSource
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -71,7 +70,7 @@ class StatusTextTest {
         assertEquals("Offline · Retry 2/3", statusText("网络中断 · 重试 2/3", "en"))
     }
 
-    @Test fun cameraAndDiscoveryDetailsAreFormattedWithoutReplacingTheirIdentifiers() {
+    @Test fun cameraAndCaptionMessagesAreLocalized() {
         assertEquals("Previous lens unavailable. Using Rear 0.6× · System zoom",
             statusText("上次镜头不可用，改用后置 0.6× · 系统变焦", "en"))
         val id = "usb_1#2"
@@ -80,17 +79,14 @@ class StatusTextTest {
             assertTrue(camera.contains("-8"))
             assertTrue(camera.contains(id))
             assertFalse(camera.contains("改用"))
-            val discovery = statusText("无法发布 _oscjson._tcp.（错误 -1），请检查局域网权限。", language)
-            assertTrue(discovery.contains("_oscjson._tcp."))
-            assertTrue(discovery.contains("-1"))
-            assertFalse(discovery.contains("无法发布"))
+            val skipped = "已跳过积压的语音，继续聆听。"
+            assertNotEquals(skipped, statusText(skipped, language))
         }
     }
 
     @Test fun modelAndSpeechLabelsUseActualCatalogEntries() {
         val labels = PoseModels.values().map { it.description } + PoseModels.FIT1.hardwareNotice +
-            BenchmarkRequest.entries.map { it.label } + BenchmarkStep.entries.map { it.label } +
-            listOf(MicStatusSource.WAITING.title, MicStatusSource.EVENT.title)
+            BenchmarkRequest.entries.map { it.label } + BenchmarkStep.entries.map { it.label }
         for (source in labels) for (language in languages) {
             val localized = statusText(source, language)
             assertNotEquals(language, source, localized)

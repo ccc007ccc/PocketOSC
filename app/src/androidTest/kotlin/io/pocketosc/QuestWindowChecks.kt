@@ -121,7 +121,7 @@ internal object QuestWindowChecks {
                 root.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
             }
             await("Focused settings tab could not be activated") { activity.ui.page == Page.SETTINGS && find("屏幕常亮防烧屏") != null }
-            check(!activity.monitor.running && !activity.tools.micProbe.running && activity.tools.voice == null)
+            check(!activity.monitor.running && activity.tools.voice == null)
         } finally {
             test.runOnMainSync { activity.finish() }
             test.waitForIdleSync()

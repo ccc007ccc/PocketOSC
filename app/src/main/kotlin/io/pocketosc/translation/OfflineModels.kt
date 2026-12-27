@@ -137,7 +137,7 @@ internal class OfflineModels(
 
     private fun reconcileWarmup() {
         // An explicitly started caption session may run in the background. Prepare
-        // its two engines while waiting for the game, even if auto-warm is off.
+        // both engines during capture, even if auto-warm is off.
         val session = captioning() && !suppressWarmup
         val foreground = (warmForeground || session) && !suppressWarmup
         val blocked = if (session) benchmarkRunning || removing != null else modelWorkActive

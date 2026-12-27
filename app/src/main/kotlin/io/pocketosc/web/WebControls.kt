@@ -303,12 +303,11 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
 }
 
 // Deliberately omit capture data, ASR results and draft translations. Only the phone
-// can start recording. A game mute state is different from the phone's audio source.
+// can start recording. The browser can stop the session and see its published text.
 private fun PocketSession.captionState(): JSONObject {
     val active = voice
     return JSONObject().put("active", active != null)
-        .put("mic", active?.state?.name ?: "STOPPED").put("ticket", voiceTicket.toString())
-        .put("finishing", active?.finishing == true)
+        .put("capturing", active?.captureReady == true).put("ticket", voiceTicket.toString())
         .put("caption", if (active != null) lastVoiceCaption else "")
         .put("preferences", JSONObject().put("targets", JSONArray(captionOptions.targets))
             .put("original", captionOptions.showOriginal).put("labels", captionOptions.labels))

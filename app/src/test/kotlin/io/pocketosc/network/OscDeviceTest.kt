@@ -1,5 +1,7 @@
 package io.pocketosc.network
 
+import java.net.Inet4Address
+import java.net.InetAddress
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -31,12 +33,19 @@ class OscDeviceTest {
         assertEquals(quest, preferredOscDevice(devices, quest.name, quest.target.copy(host = "192.168.1.9")))
     }
 
-    @Test fun queryMetadataStaysWithMatchingInstance() {
-        val query = pc.copy(queryPort = 9400)
-        val udp = pc.copy(target = pc.target.copy(port = 9200), service = OscService.UDP)
-        assertEquals(udp.copy(queryPort = 9400), oscDevices(listOf(query, udp)).single())
-        val other = query.copy(name = "VRChat-Client-Other")
-        assertTrue(udp in oscDevices(listOf(other, udp)))
-        assertNull(oscDevices(listOf(udp, query, query.copy(queryPort = 9500))).single().queryPort)
+    @Test fun oneHostMayExposeMultipleGameInstances() {
+        val other = pc.copy(name = "VRChat-Client-Other")
+        assertEquals(2, oscDevices(listOf(pc, other)).size)
+        assertEquals(pc, oscDevices(listOf(pc, pc)).single())
+    }
+
+    @Test fun subnetComparisonHandlesPartialOctetsAndRejectsAmbiguousPrefix() {
+        fun ip(s: String) = InetAddress.getByName(s) as Inet4Address
+        val local = ip("192.168.0.130")
+        assertTrue(sameSubnet(local, ip("192.168.0.191"), 26))
+        assertFalse(sameSubnet(local, ip("192.168.0.192"), 26))
+        assertFalse(sameSubnet(local, ip("192.168.1.130"), 24))
+        assertFalse(sameSubnet(local, local, 0))
+        assertFalse(sameSubnet(local, local, 33))
     }
 }

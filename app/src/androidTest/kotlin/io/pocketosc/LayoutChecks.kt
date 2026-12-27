@@ -43,14 +43,11 @@ import io.pocketosc.network.LOCAL_OSC_HOST
 import io.pocketosc.network.OscTarget
 import io.pocketosc.network.readOscNode
 import io.pocketosc.network.vrchatOscPort
-import io.pocketosc.translation.MUTE_ADDRESS
-import io.pocketosc.translation.MicSignal
 import io.pocketosc.ui.ToolboxContent
 import io.pocketosc.web.webRequest
 import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -450,7 +447,7 @@ internal object LayoutChecks {
             click("每 $seconds 秒", true)
             await("Menu choice not restored") { activity.chat.input.seconds == seconds && root.hasWindowFocus() }
         }
-        fun checkTranslation(socket: DatagramSocket, original: OscTarget) {
+        fun checkTranslation(socket: DatagramSocket) {
             val history = activity.chat.history
             checkSwitchRow("实时显示", "翻译", "智能拆分")
             check(button("智能拆分", exact = true)?.isOn() == false)
@@ -515,30 +512,14 @@ internal object LayoutChecks {
             await("Subtitle order") { activity.tools.captionOptions.targets == listOf("ja", "en") }
             if (!root.hasWindowFocus()) closeSheet()
             check(activity.tools.voice == null && !activity.tools.targetLocked)
-            // Exercise the read-only receiver directly. The user-facing flow has no diagnostic page.
-            val probe = activity.tools.micProbe
             test.runOnMainSync {
                 check(activity.setOscTarget(loopback))
-                probe.start(socket.localAddress as Inet4Address)
+                val state = activity.tools.webRequest(org.json.JSONObject().put("action", "state"))
+                val voice = state.getJSONObject("voice")
+                check(voice.keys().asSequence().toSet() == setOf("active", "capturing", "ticket", "caption", "preferences"))
+                check(!voice.getBoolean("active") && !voice.getBoolean("capturing") && voice.getString("caption").isEmpty())
+                check(!state.getBoolean("targetLocked"))
             }
-            try {
-                await("Mic probe failed to start") { probe.running }
-                val ports = checkNotNull(probe.ports)
-                check(ports.address == LOCAL_OSC_HOST)
-                test.runOnMainSync {
-                    check(!activity.setOscTarget(original) && !activity.tools.useAutomaticTarget())
-                    check(activity.tools.webRequest(org.json.JSONObject().put("action", "state")).getBoolean("targetLocked"))
-                }
-                for ((index, tag) in listOf("T", "F", "T").withIndex()) {
-                    val bytes = (MUTE_ADDRESS + "\u0000".repeat(4 - MUTE_ADDRESS.length % 4) + ",$tag\u0000\u0000").toByteArray()
-                    socket.send(DatagramPacket(bytes, bytes.size, socket.localAddress, ports.udp))
-                    await("Missed mic status $index") { probe.readings.size == index + 1 }
-                }
-                check(probe.readings.map { it.event } == listOf(MicSignal.MUTED, MicSignal.OPEN, MicSignal.MUTED))
-            } finally {
-                test.runOnMainSync { probe.stop() }
-            }
-            await("Probe remained active after exit") { !activity.tools.targetLocked && probe.lastSignal == null }
             scrollContent(up = false)
             if (activity.tools.speechReady) {
                 click("开启头顶字幕", true)
@@ -738,7 +719,7 @@ internal object LayoutChecks {
                 check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)
                 SystemClock.sleep(420)
                 capture("manual-history").recycle()
-                checkTranslation(socket, original)
+                checkTranslation(socket)
                 page(Page.QUEST)
                 click("广播模板", true)
                 await("Template missing") { find("默认模板") != null }
@@ -817,13 +798,12 @@ internal object LayoutChecks {
                 return
             }
             if (translationOnly) {
-                val original = activity.osc.target
                 DatagramSocket(0, InetAddress.getByName(LOCAL_OSC_HOST)).use { socket ->
                     test.runOnMainSync {
                         check(activity.setOscTarget(OscTarget(LOCAL_OSC_HOST, socket.localPort)))
                         activity.chat.edit(activity.chat.input.edit("第二条草稿"))
                     }
-                    checkTranslation(socket, original)
+                    checkTranslation(socket)
                 }
                 return
             }

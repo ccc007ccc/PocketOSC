@@ -107,7 +107,7 @@ public final class DeviceChecks extends Instrumentation {
             // Some phones suspend long-running instrumentation without a visible activity.
             // The setup screen alone needs neither camera access nor a tracking session.
             if (voiceCapture) {
-                VoiceDeviceCheck.run(this, TEST_SETTINGS);
+                VoiceDeviceCheck.run(this, TEST_SETTINGS, results);
                 results.putString("result", "PASS");
                 return;
             }

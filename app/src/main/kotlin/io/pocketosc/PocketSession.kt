@@ -15,6 +15,7 @@ import io.pocketosc.chat.PhraseStore
 import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.components.ModelLibrary
 import io.pocketosc.i18n.LocalePreferences
+import io.pocketosc.network.CaptionRoute
 import io.pocketosc.network.OscDevice
 import io.pocketosc.network.OscDiscovery
 import io.pocketosc.network.OscSettings
@@ -80,7 +81,7 @@ internal class PocketSession private constructor(private val app: Application, v
     val osc = OscSettings(prefs)
     val discovery = OscDiscovery(app, scope, ::applyDiscoveredTarget)
     val phrases = PhraseStore(prefs)
-    val micProbe = MicProbe(app)
+    private val captionRoute = CaptionRoute(app) { stopVoice(it) }
     val monitor = QuestMonitor(app, prefs, scope, ::connectionChanged)
     val offline = OfflineModels(app, prefs, components, scope,
         occupied = ::modelsOccupied, captioning = { voice != null }, translating = { chat.translate })
@@ -107,7 +108,10 @@ internal class PocketSession private constructor(private val app: Application, v
     val chat: ChatSession = ChatSession(prefs, scope, monitor, osc, translator = offline.translator,
         installed = { offline.translationModelReady }, allowed = { lanGranted },
         inferenceReserved = { benchmarkRunning }, voiceActive = { voice != null }, dictationActive = { dictation?.busy == true },
-        manualPriority = { captionDelivery?.yieldToManual(it) }, changed = ::updateService)
+        manualPriority = { holdMs ->
+            voice?.manualPriority()
+            captionDelivery?.yieldToManual(holdMs)
+        }, changed = ::updateService)
     var webInfo by mutableStateOf("")
         private set
     var peer by mutableStateOf("")
@@ -183,7 +187,6 @@ internal class PocketSession private constructor(private val app: Application, v
             offline.foreground(false)
             cancelDictation()
             if (!chat.liveWeb) chat.setLive(false)
-            if (voice == null) micProbe.stop()
             activity.clear()
         }
         refreshDiscovery()
@@ -191,11 +194,10 @@ internal class PocketSession private constructor(private val app: Application, v
         saveTracking()
     }
 
-    val targetLocked get() = ui.active || chat.locked || chat.live || micProbe.running || voice != null || dictation?.busy == true
+    val targetLocked get() = ui.active || chat.locked || chat.live || voice != null || dictation?.busy == true
     val targetLockHint get() = when {
         voice != null -> "请先停止语音翻译，再修改目标。"
         dictation?.busy == true -> "请结束语音输入，再修改目标。"
-        micProbe.running -> "请先在手机上停止检查开麦，再修改目标。"
         chat.live -> "请先关闭实时显示，再修改目标。"
         chat.sending -> "请先结束当前发送，再修改目标。"
         else -> "请先停止追踪和广播，再修改目标。"
@@ -206,7 +208,6 @@ internal class PocketSession private constructor(private val app: Application, v
     fun refreshDiscovery() {
         if (!lanGranted) {
             stopVoice("已失去局域网权限，录音已停止。")
-            micProbe.stop()
             chat.setLive(false)
         }
         if (lanGranted && (screen != null || remote.enabled() || voice != null)) discovery.start() else discovery.stop()
@@ -232,7 +233,7 @@ internal class PocketSession private constructor(private val app: Application, v
         dictation = null
     }
 
-    fun startVoice(expectedTarget: OscTarget, choices: TranslationOptions) {
+    fun startVoice(expectedTarget: OscTarget, choices: TranslationOptions, source: AudioSource = AndroidAudioSource()) {
         val activity = screen ?: return
         if (voice != null || ui.page != Page.CAPTIONS || choices != captionOptions ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
@@ -246,11 +247,19 @@ internal class PocketSession private constructor(private val app: Application, v
             voiceNotice = "无法开始录音，请检查录音和局域网权限，并安装两个离线模型。"
             return
         }
-        val detected = discovery.devices.singleOrNull { it.target == expectedTarget }
+        val detected = if (osc.automatic) discovery.devices.singleOrNull { it.target == expectedTarget } else null
+        val bind = captionRoute.open(peer, detected)
+        if (bind == null) {
+            voiceNotice = "目标与手机不在同一可用的 Wi-Fi 或以太网子网。"
+            return
+        }
         val ticket = voiceTickets.incrementAndGet()
-        val run = VoiceTranslation(scope, AndroidAudioSource(), offline.recognizer, offline.translator, choices,
+        val run = VoiceTranslation(scope, source, offline.recognizer, offline.translator, choices,
             onCaption = { generation, block, pages ->
-                if (voiceTicket == ticket && !chat.locked) captionDelivery?.offer(generation, block, pages)
+                if (voiceTicket == ticket) {
+                    if (chat.locked) voice?.discardUnsent(generation)
+                    else captionDelivery?.offer(generation, block, pages)
+                }
             }, onCaptionInvalidated = { generation ->
                 if (voiceTicket == ticket) {
                     lastVoiceCaption = ""
@@ -261,25 +270,20 @@ internal class PocketSession private constructor(private val app: Application, v
         }
         captionDelivery = VoiceCaptionDelivery(scope, emit = { generation, page, isLatest ->
             if (voiceTicket != ticket) false else {
-                val network = micProbe.network
-                check(network != null || peer.isLoopbackAddress)
-                chat.sendVoice(address, page, { socket -> network?.bindSocket(socket) }) { send ->
-                    isLatest() && micProbe.checkBeforeSend() && run.sendIfCurrent(generation, isLatest, send)
+                chat.sendVoice(address, page, bind) { send ->
+                    run.sendIfCurrent(generation, isLatest, send)
                 }
             }
         }, onSent = { lastVoiceCaption = it }, onFailure = {
             if (voiceTicket == ticket) stopVoice("发往 VRChat 的 OSC 消息失败，已停止翻译。请检查连接后重试。")
-        }, awaitWire = chat::awaitChatReadingWindow)
+        }, awaitWire = chat::awaitChatReadingWindow, capturedAt = { run.captionCapturedAt },
+            onDropped = run::discardUnsent)
         voiceNotice = "正在启动麦克风服务…"
         voiceTicket = ticket
         voice = run
         startVoiceCapture = {
+            voiceNotice = ""
             run.start()
-            micProbe.start(peer, detected, run::signal, queryScope = scope, targetPort = expectedTarget.port,
-                onVerified = run::verifiedSignal) { if (voiceTicket == ticket) stopVoice(it) }
-            if (voiceTicket == ticket) {
-                if (micProbe.running) voiceNotice = "" else stopVoice("无法启动游戏开麦监听。")
-            }
         }
         try {
             app.startForegroundService(Intent(app, VoiceTranslationService::class.java).putExtra(VoiceTranslationService.TICKET, ticket))
@@ -306,18 +310,18 @@ internal class PocketSession private constructor(private val app: Application, v
         captionDelivery = null
         lastVoiceCaption = ""
         active.stop()
+        captionRoute.close()
         voice = null
         voiceNotice = reason
         startVoiceCapture = null
         voiceStartup?.cancel()
         voiceStartup = null
-        micProbe.stop()
         if (stopService) app.stopService(Intent(app, VoiceTranslationService::class.java))
         if (screen == null && !remote.enabled()) discovery.stop()
     }
 
     private fun applyDiscoveredTarget() {
-        micProbe.checkSource(discovery.devices)
+        if (!discovery.searching) captionRoute.checkSource(discovery.devices)
         if (targetLocked || !osc.automatic || discovery.searching) return
         osc.applyDiscovery(osc.preferred(discovery.devices))
     }
@@ -398,7 +402,6 @@ internal class PocketSession private constructor(private val app: Application, v
         offline.stop()
         cancelDictation()
         stopVoice()
-        micProbe.stop()
         components.pauseAll()
         chat.stop()
         monitor.stop()

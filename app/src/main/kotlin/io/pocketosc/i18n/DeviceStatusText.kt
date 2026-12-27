@@ -9,8 +9,6 @@ internal fun StatusMessages.deviceMessages() {
         "送信先を変更するには音声翻訳を停止してください。", "대상을 변경하려면 음성 번역을 중지해 주세요.")
     text("请结束语音输入，再修改目标。", "Finish dictation before changing the target.",
         "送信先を変更するには音声入力を終了してください。", "대상을 변경하려면 음성 입력을 마쳐 주세요.")
-    text("请先在手机上停止检查开麦，再修改目标。", "Stop the mic check on the phone before changing the target.",
-        "送信先を変更するにはスマートフォンでマイク確認を停止してください。", "대상을 변경하려면 휴대폰에서 마이크 확인을 중지해 주세요.")
     text("请先关闭实时显示，再修改目标。", "Turn off live display before changing the target.",
         "送信先を変更するにはライブ表示をオフにしてください。", "대상을 변경하려면 실시간 표시를 꺼 주세요.")
     text("请先结束当前发送，再修改目标。", "Finish sending before changing the target.",
