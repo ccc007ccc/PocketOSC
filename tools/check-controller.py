@@ -64,10 +64,12 @@ def check(page, url, receiver, quest, screenshots):
             // Pills, field groups and buttons can clip text even when the page fits.
             // The quick-phrase strip and editable text explicitly allow scrolling.
             const controls = 'nav button, .segments button, #captionLanguages button, .model button, ' +
-                '.modelSection button, .model summary, #destination, .compact-switch span, .compact-action, ' +
+                '#modelTasks button, #pauseAllModels, #captionPack, .modelSection button, .model summary, ' +
+                '#destination, .compact-switch span, .compact-action, ' +
                 '.pickerTrigger, #choices [role=option]';
             const roots = document.querySelectorAll('html, dialog[open], dialog[open] .sheetBody, nav, header, ' +
                 '.segments, .card, .line, .model, .modelRow, .modelSection, #modelHeader, #captionCard, ' +
+                '#modelTasks, #modelTransfer, .modelDevices, .packHeading, ' +
                 '.voiceBanner, .readout, .pair, #manualCount, #composer, ' +
                 '#captionLanguages, #syncEditor, #sendActions, .editHeader, .dialogActions, #splitSettings>div, ' + controls);
             return [...roots].filter(el => el.offsetWidth && (el.scrollWidth > el.clientWidth + 1 ||
@@ -162,6 +164,119 @@ def check(page, url, receiver, quest, screenshots):
         expected = {'zh':['每页停留','播放次数','15 秒','5 轮'], 'en':['Per page','Cycles','15 s','5×'],
                     'ja':['ページ間隔','合計回数','15 秒','5 回'], 'ko':['페이지당','총 재생 횟수','15초','5회']}
         assert fits and labels == expected[language], (language, labels, fits)
+
+    def cloud_preview():
+        # Exercise transitions into and out of online translation without credentials or service calls.
+        status = page.evaluate('''() => {
+            const real = snapshot;
+            try {
+                snapshot = {...real, translate:true, translationReady:true, plain:'preview',
+                    offline:{...real.offline,mtCloud:true,asrCloud:false}};
+                renderChat(snapshot);
+                renderCaptions(snapshot);
+                updateLanguage();
+                const locked = $('sendManual').disabled && $('live').disabled && !$('translate').disabled &&
+                    $('captionPreferences').disabled && $('languageFields').disabled && $('saveLanguage').disabled;
+                const blocked = [['post',{}], ['configureTranslation',{}], ['edit',{realtime:true}],
+                    ['captionPreferences',{}], ['manualOptions',{translate:true,live:true}]];
+                const safe = [['phrase',{}], ['edit',{}], ['post',{telemetry:true}],
+                    ['manualOptions',{translate:false}], ['stopCaptions',{}]];
+                const dispatch = blocked.every(([name,data]) => requiresPhone(snapshot,name,data)) &&
+                    safe.every(([name,data]) => !requiresPhone(snapshot,name,data));
+                snapshot = {...snapshot,translate:false};
+                renderChat(snapshot);
+                const plain = !$('sendManual').disabled && !$('live').disabled && $('translate').disabled;
+                snapshot = {...snapshot, offline:{...real.offline,asrCloud:true,mtCloud:false}};
+                renderChat(snapshot);
+                renderCaptions(snapshot);
+                const speech = !$('translate').disabled && $('captionPreferences').disabled &&
+                    requiresPhone(snapshot,'captionPreferences',{});
+                renderCaptions({...snapshot,offline:{...snapshot.offline,mt:{...snapshot.offline.mt,ready:false}}});
+                const mixed = $('voiceReady').textContent === t('待安装') &&
+                    $('voiceHint').textContent === t('请在模型中心补齐离线模型。');
+                return {locked,dispatch,plain,speech,mixed};
+            } finally {
+                snapshot = real;
+                renderChat(snapshot);
+                renderCaptions(snapshot);
+                updateLanguage();
+                syncPickers();
+            }
+        }''')
+        assert all(status.values()), status
+
+    def model_preview():
+        # Render synthetic READY/blocked/download states. Intercept every action in this synchronous
+        # frame so testing device selection never changes the actual phone or starts a transfer.
+        status = page.evaluate('''() => {
+            const real = snapshot, original = request, calls = [];
+            const oldTask = $('mtChoices').hidden ? 'asr' : 'mt';
+            const scroll = $('voiceModels').scrollTop;
+            const models = real.offline.models.map(m => ({...m,phase:'READY',supported:true,
+                canPause:false,error:'',device:m.backend.startsWith('QNN')?'NPU':'CPU',selected:m.backend==='CPU'}));
+            const cpu = models.find(m => m.backend === 'CPU');
+            const npu = models.find(m => m.backend === 'QNN_LITE');
+            const sense = models.find(m => m.backend === 'SENSE_VOICE');
+            const [mt,other] = models.filter(m => m.backend === 'MT');
+            mt.selected = true;
+            const row = m => modelCards.get(m.id);
+            const device = (m,d) => row(m).querySelector('[data-device='+d+']');
+            const primary = m => row(m).querySelector('.modelAction');
+            const setup = {allowed:true, blocked:false, asrCloud:false, mtCloud:false, gpuSupported:true,
+                models, backend:'CPU', speechDevice:'CPU', textDevice:'CPU', textModel:mt.id,
+                asr:{...real.offline.asr,canWarm:true,ready:true,state:'COLD'},
+                mt:{...real.offline.mt,canWarm:true,ready:true,state:'COLD'}};
+            const update = (changes={}) => {
+                snapshot = {...real,foreground:true,offline:{...real.offline,...setup,...changes}};
+                renderModels(snapshot);
+            };
+            const validSize = () => [...$('voiceModels').querySelectorAll('.modelDevices button, #modelTasks button')]
+                .filter(node => node.offsetWidth).every(node => node.offsetHeight >= 40 &&
+                    node.scrollWidth <= node.clientWidth+1 && node.scrollHeight <= node.clientHeight+1);
+            try {
+                request = (action,data) => calls.push([action,data?.offline,data?.device]);
+                update();
+                showModelTask('asr');
+                const choices = device(cpu,'CPU').disabled && !device(cpu,'VULKAN').disabled &&
+                    device(cpu,'CPU').getAttribute('aria-pressed') === 'true' && !primary(npu).disabled &&
+                    !primary(sense).disabled && !row(cpu).querySelector('.modelDevices').hidden &&
+                    primary(cpu).hidden && !$('asrWarm').disabled && validSize();
+                device(cpu,'VULKAN').click();
+                primary(npu).click();
+                primary(sense).click();
+                showModelTask('mt');
+                const text = device(mt,'CPU').disabled && !device(other,'CPU').disabled &&
+                    !device(mt,'VULKAN').disabled && !$('mtWarm').disabled && validSize();
+                device(other,'CPU').click();
+                device(mt,'VULKAN').click();
+                const label = 'Provider <cloud> / model-name';
+                update({mtCloud:true,mt:{...setup.mt,label}});
+                const mtLocked = device(other,'CPU').disabled && device(mt,'VULKAN').disabled &&
+                    $('mtWarm').disabled && !device(cpu,'VULKAN').disabled && $('mtState').textContent === label &&
+                    !$('mtState').firstElementChild;
+                update({asrCloud:true});
+                const asrLocked = primary(npu).disabled && primary(sense).disabled &&
+                    device(cpu,'VULKAN').disabled && $('asrWarm').disabled && !device(other,'CPU').disabled;
+                update({gpuSupported:false});
+                const cpuOnly = device(other,'VULKAN').disabled && !device(other,'CPU').disabled;
+                update({blocked:true});
+                const blocked = primary(npu).disabled && device(other,'CPU').disabled && $('mtWarm').disabled;
+                update({models:models.map(m => m===npu ? {...m,phase:'DOWNLOADING',canPause:true} : m)});
+                const queue = !$('modelTransfer').hidden && !$('pauseAllModels').disabled;
+                $('pauseAllModels').click();
+                const expected = [['selectModel',cpu.id,'VULKAN'], ['selectModel',npu.id,'NPU'],
+                    ['selectModel',sense.id,'CPU'], ['selectModel',other.id,'CPU'],
+                    ['selectModel',mt.id,'VULKAN'], ['pauseAllModels',null,null]];
+                const actions = JSON.stringify(calls) === JSON.stringify(expected);
+                return {choices,text,mtLocked,asrLocked,cpuOnly,blocked,queue,actions};
+            } finally {
+                request = original;
+                snapshot = real;
+                showModelTask(oldTask);
+                $('voiceModels').scrollTop = scroll;
+            }
+        }''')
+        assert all(status.values()), status
 
     def caption_preview(language):
         # Render only. No microphone permission or start request is involved.
@@ -544,7 +659,11 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#languageDialog')).to_be_visible()
     expect(element('#manualLanguageButton')).to_be_focused()
     dialog_glass('#languageDialog')
+    cloud_preview()
     click('#languageDialog [data-models]')
+    expect(element('#mtTask')).to_have_attribute('aria-pressed','true')
+    expect(element('#mtChoices')).to_be_visible()
+    expect(element('#asrChoices')).to_be_hidden()
     dialog_glass('#modelsDialog')
     page.keyboard.press('Escape')
     expect(element('#modelsDialog')).to_be_hidden()
@@ -742,7 +861,7 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#modelsDialog')).to_be_visible()
     expect(element('#models .model')).to_have_count(3)
     expect(element('#models')).to_contain_text('Fit1')
-    expect(element('#runtimes .model')).to_have_count(4)
+    expect(element('#runtimes .model')).to_have_count(len(before['runtimes']))
     capture('pose-models')
     expect(element('#modelModes [role=tab]')).to_have_text(['语音翻译','身体追踪','运行库'])
     model_panel('pose')
@@ -755,7 +874,22 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#componentDisk')).to_contain_text('手机占用')
     expect(element('#componentDisk')).to_have_attribute('title', re.compile('共享运行库只计一次'))
     shared = command({'action':'state','full':True})
-    assert shared['offline']['recommended'] in ('CPU','QNN')
+    library = shared['offline']
+    voices = [m for m in library['models'] if m['backend'] != 'MT']
+    translators = [m for m in library['models'] if m['backend'] == 'MT']
+    assert {m['backend'] for m in voices} == {'CPU','CPU_LITE','QNN','QNN_LITE','SENSE_VOICE'}
+    assert len(voices) == 5 and len(translators) == 2
+    assert library['recommended'] in {m['backend'] for m in voices}
+    assert library['textModel'] in {m['id'] for m in translators}
+    assert len({m['id'] for m in library['models']}) == len(library['models'])
+    assert all(isinstance(library[k],bool) for k in ['gpuSupported','lowMemory','asrCloud','mtCloud'])
+    assert library['speechDevice'] in ('CPU','VULKAN','NPU') and library['textDevice'] in ('CPU','VULKAN')
+    for model in library['models']:
+        assert model['engine'] and model['device'] in ('CPU','NPU','VULKAN')
+        assert all(isinstance(model[k],bool) for k in ['gguf','recommended','experimental','supported','selected'])
+        assert model['gguf'] == (model['backend'] in ('CPU','CPU_LITE','MT'))
+        if model['backend'].startswith('QNN'):
+            assert model['device'] == 'NPU'
     for component in shared['downloads'] + shared['offline']['models'] + shared['runtimes']:
         component_id = component['id']
         row = element(f'.model[data-component="{component_id}"]')
@@ -799,7 +933,13 @@ def check(page, url, receiver, quest, screenshots):
     capture('shared-runtimes')
     model_switch_motion()
     model_panel('voice')
-    expect(element('#translationModels .model')).to_have_count(3)
+    expect(element('#translationModels .model')).to_have_count(len(library['models']))
+    expect(element('#recognizers .model')).to_have_count(len(voices))
+    expect(element('#translators .model')).to_have_count(len(translators))
+    expect(element('#asrTask')).to_have_attribute('aria-pressed','true')
+    expect(element('#mtTask')).to_have_attribute('aria-pressed','false')
+    expect(element('#pauseAllModels')).to_be_hidden()
+    assert 'error' in command({'action':'pauseAllModels'})
     expect(element('#modelPermission')).to_contain_text('授权')
     expect(element('#captionPack')).to_be_hidden()
     expect(element('#asrWarm')).to_be_disabled()
@@ -808,7 +948,10 @@ def check(page, url, receiver, quest, screenshots):
     for model in shared['offline']['models']:
         row = element('#translationModels .model[data-component="' + model['id'] + '"]')
         expect(row).to_contain_text(model['title'])
-        expect(row.locator('button').first).to_be_disabled()
+        expect(row).to_contain_text(model['engine'])
+        expect(row.locator('.modelAction')).to_be_disabled()
+        expect(row.locator('.modelDevices button:enabled')).to_have_count(0)
+        assert 'error' in command({'action':'selectModel','offline':model['id'],'device':model['device']})
         expect(row.locator('.remove')).to_have_attribute('hidden','')
         expect(row.locator('.cancelTransfer')).to_be_hidden()
         for action in ('estimate','download','pause','cancel','remove'):
@@ -816,6 +959,14 @@ def check(page, url, receiver, quest, screenshots):
     for action in ('speechBackend','warmModel'):
         assert 'error' in command({'action':action, 'previous':shared['offline']['backend']})
     capture('offline-models')
+    model_preview()
+    element('#asrTask').press('ArrowRight')
+    expect(element('#mtTask')).to_be_focused()
+    expect(element('#asrChoices')).to_be_hidden()
+    expect(element('#mtChoices')).to_be_visible()
+    capture('translation-models')
+    element('#mtTask').press('ArrowLeft')
+    expect(element('#asrTask')).to_be_focused()
     files = element('#recognizers .model').first
     files.locator('summary').click()
     expect(files.locator('details')).to_have_attribute('open','')
@@ -998,7 +1149,8 @@ def check(page, url, receiver, quest, screenshots):
     capture('models-landscape')
     can_reach('#modelHeader [data-cancel]',scroll=False)
     can_reach('#poseMode',scroll=False)
-    can_reach('#translators .modelAction')
+    click('#mtTask')
+    can_reach('#translators .model:last-child summary')
     rapid_model_switches()
     click('#modelsDialog [data-cancel]')
     # A resize with the live input focused simulates a resizes-content software keyboard.
@@ -1060,7 +1212,12 @@ def check(page, url, receiver, quest, screenshots):
                   'en':['Speech','Body tracking','Runtimes']}
         expect(element('#modelModes [role=tab]')).to_have_text(category_labels[language])
         sheet = model_panel('voice')
-        can_reach('#translators .modelAction')
+        model_preview()
+        click('#mtTask')
+        can_reach('#translators .model:last-child summary')
+        capture(f'translation-models-{language}')
+        click('#asrTask')
+        can_reach('#recognizers .model:last-child summary')
         capture(f'models-bottom-{language}')
         scrolled = sheet.evaluate('el => el.scrollTop')
         assert scrolled > 0

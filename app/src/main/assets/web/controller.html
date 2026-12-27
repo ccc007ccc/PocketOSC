@@ -30,6 +30,7 @@
     <path d="m12 2 10 5-10 5L2 7Zm-10 10 10 5 10-5M2 17l10 5 10-5"/>
   </symbol>
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2 4 14h7l-1 8L20 10h-7Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.6"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24">
     <path d="M12 2.5V16m-5.5-5.5L12 16l5.5-5.5M3 15v3.5A2.5 2.5 0 0 0 5.5 21h13a2.5 2.5 0 0 0 2.5-2.5V15"/>
   </symbol>
@@ -184,7 +185,7 @@
             </div>
             <div class="group">
               <button class="line" id="voiceTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>目标设备<b id="voiceDevice"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
-              <button class="line" data-models="voice"><svg class="glyph blue" aria-hidden="true"><use href="#i-down"/></svg>离线模型<b id="voiceReady"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+              <button class="line" data-models="voice"><svg class="glyph blue" aria-hidden="true"><use href="#i-library"/></svg>模型中心<b id="voiceReady"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
             </div>
           </div>
           <div class="stack">
@@ -198,7 +199,7 @@
                 <label class="switch line">语种标签<input id="captionLabels" type="checkbox" role="switch"><span></span></label>
               </fieldset>
             </section>
-            <p class="footnote">开启后，手机会持续收音并离线翻译。网页只接收已发字幕，不接收声音。语音输入请在手机的聊天页按住说话。</p>
+            <p class="footnote" id="captionPrivacy"></p>
           </div>
         </section>
         <section class="card" id="chat" hidden>
@@ -346,30 +347,48 @@
     <button role="tab" data-kind="runtime" id="runtimeMode" aria-controls="shared">运行库</button>
   </div>
   <div id="modelNotices">
-    <div id="modelTransfer" hidden><progress max="100" aria-labelledby="transferLabel"></progress><small id="transferLabel"></small></div>
+    <div id="modelTransfer" hidden>
+      <progress max="100" aria-labelledby="transferLabel"></progress><small id="transferLabel"></small>
+      <button id="pauseAllModels" class="quiet" hidden><svg aria-hidden="true"><use href="#i-pause"/></svg>全部暂停</button>
+    </div>
     <p id="modelBackground" class="warn"></p>
     <p id="modelError" role="alert" class="warn"></p>
   </div>
   <div id="modelStack">
     <section id="voiceModels" class="sheetBody" role="tabpanel" tabindex="0" aria-labelledby="voiceMode">
       <div id="captionCard">
-        <h3><svg aria-hidden="true"><use href="#i-wave"/></svg>头顶字幕<span id="packReady" class="pill" hidden>已就绪</span></h3>
-        <p>语音输入只需一种识别模型。头顶字幕还需要文字翻译，与聊天共用。</p>
-        <button id="captionPack" class="primary block" hidden><svg aria-hidden="true"><use href="#i-down"/></svg>补齐字幕模型</button>
+        <div class="packHeading">
+          <h3>头顶字幕</h3>
+          <span id="packReady" class="pill" hidden>已就绪</span>
+          <button id="captionPack" class="primary" hidden><svg aria-hidden="true"><use href="#i-down"/></svg>补齐字幕模型</button>
+        </div>
+        <div id="modelTasks" role="group" aria-label="模型用途">
+          <button id="asrTask" aria-pressed="true" aria-controls="asrChoices">
+            <span><svg aria-hidden="true"><use href="#i-wave"/></svg>语音识别</span><small id="asrStatus"></small>
+          </button>
+          <button id="mtTask" aria-pressed="false" aria-controls="mtChoices">
+            <span><svg aria-hidden="true"><use href="#i-language"/></svg>文字翻译</span><small id="mtStatus"></small>
+          </button>
+        </div>
       </div>
       <p class="modelIntro" id="modelPermission"></p>
       <div id="translationModels">
-        <div class="modelSection">
-          <div><h3>语音识别</h3><small id="asrStatus"></small></div>
-          <button id="asrWarm" aria-describedby="asrStatus">预热</button>
-        </div>
-        <div id="recognizers" class="modelCards"></div>
-        <div class="modelSection">
-          <div><h3>文字翻译</h3><small id="mtStatus"></small></div>
-          <button id="mtWarm" aria-describedby="mtStatus">预热</button>
-        </div>
-        <div id="translators" class="modelCards"></div>
+        <section id="asrChoices" aria-labelledby="asrTask">
+          <div class="modelSection">
+            <div><h3 id="asrState"></h3><small id="asrHint"></small></div>
+            <button id="asrWarm" aria-describedby="asrStatus asrState">预热</button>
+          </div>
+          <div id="recognizers" class="modelCards"></div>
+        </section>
+        <section id="mtChoices" aria-labelledby="mtTask" hidden>
+          <div class="modelSection">
+            <div><h3 id="mtState"></h3><small id="mtHint"></small></div>
+            <button id="mtWarm" aria-describedby="mtStatus mtState">预热</button>
+          </div>
+          <div id="translators" class="modelCards"></div>
+        </section>
       </div>
+      <p class="modelIntro" id="deviceGuide"></p>
       <p class="modelIntro">请在手机上测速或移除语音和翻译模型。</p>
     </section>
     <section id="poseModelsPanel" class="sheetBody" role="tabpanel" tabindex="0" aria-labelledby="poseMode" inert>
@@ -392,7 +411,7 @@
         <label class="switch line">随译文显示原文<input type="checkbox" role="switch" id="manualOriginal"><span></span></label>
       </fieldset>
       <p class="footnote" id="languageNote"></p>
-      <button type="button" class="quiet" data-models="voice">管理离线模型</button>
+      <button type="button" class="quiet" data-models="voice" data-task="mt">管理离线模型</button>
     </div>
     <button class="primary block" id="saveLanguage">保存设置</button>
   </form>
@@ -452,6 +471,10 @@
     <svg aria-hidden="true"><use/></svg>
     <div><h4></h4><small></small></div>
     <button class="modelAction"></button>
+    <div class="modelDevices" role="group" hidden>
+      <button type="button" data-device="CPU">CPU</button>
+      <button type="button" data-device="VULKAN">GPU</button>
+    </div>
   </div>
   <p class="modelNotice"></p>
   <p class="dependencies"></p>

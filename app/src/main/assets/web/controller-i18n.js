@@ -56,7 +56,7 @@ const pocketLocale = (() => {
     '最近发往 VRChat':['Last sent to VRChat','VRChat への最終送信','최근 VRChat에 보낸 자막'],
     '停止翻译':['Stop translation','翻訳を停止','번역 중지'],
     '目标设备':['Target','送信先','대상 기기'],
-    '离线模型':['Offline models','オフラインモデル','오프라인 모델'],
+    '请在模型中心补齐离线模型。':['Install the missing offline model in Models.','モデル管理で不足しているオフラインモデルを取得してください。','모델 관리에서 누락된 오프라인 모델을 다운로드하세요.'],
     '字幕语言':['Caption languages','字幕の言語','자막 언어'],
     '显示原文':['Show original','原文を表示','원문 표시'],
     '语种标签':['Language labels','言語ラベル','언어 표시'],
@@ -121,17 +121,78 @@ const pocketLocale = (() => {
     '收起明细':['Hide details','詳細を閉じる','세부 정보 닫기'],
     '来源与许可':['Source and license','出典とライセンス','출처 및 라이선스'],
     '推荐':['Recommended','おすすめ','추천'],
-    'NPU 加速识别':['NPU acceleration','NPU で高速化','NPU 가속 인식'],
-    '通用 CPU 识别':['General CPU recognition','汎用 CPU 認識','일반 CPU 인식'],
-    '聊天与头顶字幕共用 · CPU':['Chat and captions · CPU','チャットと字幕で共用 · CPU','채팅과 자막 공용 · CPU'],
+    '全部暂停':['Pause all','すべて一時停止','모두 일시 정지'],
+    '模型用途':['Model task','モデルの用途','모델 용도'],
+    '在线服务':['Cloud','クラウド','클라우드'],
+    '实验性':['Experimental','試験運用','실험적'],
+    '在线服务只能在手机上使用。':[
+      'Use cloud services on the phone only.',
+      'クラウドサービスはスマホでのみ利用できます。',
+      '클라우드 서비스는 휴대폰에서만 사용할 수 있어요.'],
+    '模型或运行设备不可用，请检查下载与使用状态。':[
+      'Model or processor unavailable. Check downloads and active tasks.',
+      'モデルまたは処理デバイスを利用できません。ダウンロード状況と実行中の処理を確認してください。',
+      '모델 또는 처리 장치를 사용할 수 없습니다. 다운로드 상태와 실행 중인 작업을 확인하세요.'],
+    '请在手机上使用在线翻译，或关闭翻译后发送原文。':[
+      'Use cloud translation on the phone, or turn off Translate to send the original.',
+      'クラウド翻訳はスマホで使うか、翻訳をオフにして原文を送ってください。',
+      '휴대폰에서 온라인 번역을 사용하거나 번역을 끄고 원문을 보내세요.'],
+    '在线翻译需在手机上授权和使用。网页可发送原文。':[
+      'Authorize and use cloud translation on the phone. You can send original text here.',
+      'クラウド翻訳の許可と利用はスマホで行ってください。ウェブでは原文を送れます。',
+      '온라인 번역은 휴대폰에서 허용하고 사용하세요. 웹에서는 원문을 보낼 수 있어요.'],
+    '在线识别或翻译可能上传声音或文字并产生费用。请在手机上授权和开启，网页只显示已发字幕。':[
+      'Cloud services may upload voice or text and incur charges. Authorize and start them on the phone. This page only shows sent captions.',
+      'クラウドでの認識や翻訳では音声や文章が送信され、料金が発生する場合があります。許可と開始はスマホで行ってください。ここには送信済みの字幕だけが表示されます。',
+      '온라인 인식이나 번역은 음성 또는 텍스트를 업로드하며 비용이 들 수 있어요. 휴대폰에서 허용하고 시작하세요. 웹에는 전송한 자막만 표시돼요.'],
+    '已选在线服务。请在手机上调整字幕设置。':[
+      'Cloud service selected. Change caption settings on the phone.',
+      'クラウドサービスを選択中です。字幕の設定はスマホで変更してください。',
+      '클라우드 서비스를 선택했어요. 휴대폰에서 자막 설정을 변경하세요.'],
+    '请在手机上授权并使用在线服务。切回离线后可在此选用和预热模型。':[
+      'Authorize and use cloud services on the phone. Switch back to offline there to select and warm up models here.',
+      'クラウドの許可と利用はスマホで行ってください。スマホでオフラインに戻すと、ここでモデルを選択し予熱できます。',
+      '클라우드 서비스는 휴대폰에서 허용하고 사용하세요. 휴대폰에서 오프라인으로 전환하면 여기서 모델을 선택하고 예열할 수 있어요.'],
+    '手机内存有限，建议使用推荐的轻量模型。':[
+      'Memory is limited. Try the recommended lightweight model.',
+      'メモリが限られています。推奨の軽量モデルをお試しください。',
+      '메모리가 부족해요. 추천 경량 모델을 사용해 보세요.'],
+    '语音输入只需识别模型，头顶字幕还需要文字翻译。':[
+      'Dictation needs one recognizer. Captions also need a translator.',
+      '音声入力は認識モデルだけで使えます。頭上字幕には翻訳モデルも必要です。',
+      '받아쓰기에는 인식 모델 하나가 필요해요. 머리 위 자막에는 번역 모델도 필요해요.'],
+    '聊天与头顶字幕共用一个翻译模型。':[
+      'Chat and captions use the same translation model.',
+      'チャットと頭上字幕で同じ翻訳モデルを使います。',
+      '채팅과 머리 위 자막이 같은 번역 모델을 사용해요.'],
+    '请在手机的网页控制中授权，才能下载、切换和预热离线模型。':[
+      'Allow model management in Web control on your phone to download, select and warm up offline models.',
+      'オフラインモデルの取得、選択、予熱にはスマホのウェブ操作で許可が必要です。',
+      '오프라인 모델을 다운로드하고 선택하거나 예열하려면 휴대폰 웹 제어에서 권한을 허용하세요.'],
+    '请先结束使用中的任务，再切换或预热模型。':[
+      'End active tasks before switching or warming up models.',
+      'モデルの切り替えや予熱の前に実行中の処理を終了してください。',
+      '모델을 전환하거나 예열하기 전에 실행 중인 작업을 종료하세요.'],
+    'CPU 和 GPU 共用一份 GGUF 模型。Vulkan 加速需在手机上验证。':[
+      'CPU and GPU share one GGUF download. Test Vulkan acceleration on your phone.',
+      'CPU と GPU は同じ GGUF ファイルを使います。Vulkan による高速化はスマホで確認してください。',
+      'CPU와 GPU는 같은 GGUF 파일을 사용해요. 휴대폰에서 Vulkan 가속을 확인하세요.'],
+    'Vulkan 加速需在手机上验证。':[
+      'Test Vulkan acceleration on your phone.',
+      'Vulkan による高速化はスマホで確認してください。',
+      '휴대폰에서 Vulkan 가속을 확인하세요.'],
+    '这台手机暂不支持 Vulkan 加速。':[
+      'Vulkan acceleration is unavailable on this phone.',
+      'このスマホでは Vulkan による高速化を利用できません。',
+      '이 휴대폰에서는 Vulkan 가속을 사용할 수 없어요.'],
+    'NPU 模型仅适用于已适配的芯片。':[
+      'NPU models require a matching chipset.',
+      'NPU モデルは対応するチップでのみ動作します。',
+      'NPU 모델은 호환되는 칩셋에서만 실행할 수 있어요.'],
     '运行库':['Runtimes','ランタイム','런타임'],
     '语音识别':['Speech recognition','音声認識','음성 인식'],
     '预热':['Warm up','予熱','예열'],
     '文字翻译':['Text translation','テキスト翻訳','텍스트 번역'],
-    '语音输入只需一种识别模型。头顶字幕还需要文字翻译，与聊天共用。':[
-      'Dictation needs one recognizer. Captions also use the same translator as Chat.',
-      '音声入力に必要な認識モデルは 1 つです。字幕にはチャットと共通の翻訳モデルも必要です。',
-      '받아쓰기에는 인식 모델 하나가 필요합니다. 자막은 채팅과 같은 번역 모델도 사용합니다.'],
     '请在手机上测速或移除语音和翻译模型。':[
       'Benchmark or remove speech and translation models on your phone.',
       '音声認識や翻訳モデルの性能測定と削除はスマホで行ってください。',
@@ -364,12 +425,7 @@ const pocketLocale = (() => {
     '预热失败':['Warm-up failed','予熱失敗','예열 실패'],
     '模型未就绪':['Model unavailable','モデル未準備','모델 준비 안 됨'],
     '自动预热':['Auto','自動予熱','자동 예열'],
-    '在手机的网页控制中授权后，可以下载离线模型、切换识别后端和手动预热。':[
-      'Allow model management in Web control on your phone to download offline models, switch speech engines or warm up manually.',
-      'スマホのウェブ操作でモデル管理を許可すると、モデルの取得、認識エンジンの切り替え、手動予熱ができます。',
-      '휴대폰 웹 제어에서 모델 관리를 허용하면 오프라인 모델 다운로드, 인식 엔진 전환, 수동 예열이 가능해요.'],
     '手动预热时，请将手机应用切到前台。':['Keep the phone app in front for manual warm-up.','手動予熱にはスマホのアプリを前面に表示してください。','수동 예열 시 휴대폰 앱을 앞에 띄워 두세요.'],
-    '请先结束使用中的任务，再切换识别后端或预热。':['End active tasks before switching engines or warming up.','認識エンジンの切り替えや予熱の前に実行中の処理を終了してください。','인식 엔진 전환 또는 예열 전에 실행 중인 작업을 종료하세요.'],
     '共享运行库':['Shared runtimes','共有ランタイム','공유 런타임'],
     '系统限制了后台下载，请保持应用在前台。':['Background downloads restricted. Keep the app open. ','バックグラウンドでのダウンロードが制限されています。アプリを前面に表示してください。','백그라운드 다운로드가 제한돼요. 앱을 열어 두세요. '],
     '手机组件共占用 {0}。共享运行库只计一次。':['Components use {0} on the phone. Shared runtimes count once.','スマホでの合計使用量は {0} です。共有ランタイムは 1 回だけ計上します。','휴대폰 저장 공간 {0} 사용 중. 공유 런타임은 한 번만 계산합니다.'],

@@ -550,6 +550,8 @@ body:has(#modelsDialog[open]) #languageDialog::backdrop {
 #modelTransfer { display:flex; align-items:center; gap:10px; min-height:32px }
 #modelTransfer progress { flex:1; min-width:0 }
 #modelTransfer small { color:var(--text); font-weight:600 }
+#pauseAllModels { flex:none; padding-inline:7px; gap:4px; font-size:.84rem }
+#pauseAllModels svg { width:16px; height:16px }
 #modelStack { flex:1 1 0; position:relative; min-height:0; overflow:hidden; overflow:clip; isolation:isolate }
 #modelStack .sheetBody {
   display:block; position:absolute; inset:0; margin:0; padding:9px var(--pad-model) 24px;
@@ -564,24 +566,61 @@ body:has(#modelsDialog[open]) #languageDialog::backdrop {
 }
 #modelStack .sheetBody[inert][data-side=before] { transform:translateX(-17%) }
 #modelStack .sheetBody:focus-visible { outline-offset:-3px; border-radius:16px }
-.modelCards,#translationModels { display:grid; gap:11px; grid-template-columns:minmax(0,1fr) }
+.modelCards { display:grid; gap:11px; grid-template-columns:minmax(0,1fr) }
 .modelIntro { margin:2px 5px 13px; line-height:1.5; font-size:var(--caption); color:var(--muted) }
-#voiceModels .modelIntro { margin:11px 5px 2px }
+#voiceModels .modelIntro { margin:10px 5px 2px }
+#voiceModels #deviceGuide+.modelIntro { margin-top:3px }
 #captionCard {
-  display:grid; gap:8px; margin-bottom:7px; padding:15px; border-radius:22px;
-  background:var(--pack-bg); color:var(--pack-text);
+  display:grid; grid-template-columns:minmax(0,1fr); gap:9px; padding:11px; border-radius:23px;
+  color:var(--pack-text); background:var(--pack-bg);
 }
-#captionCard h3 { display:flex; align-items:center; gap:8px; font-weight:650; font-size:1.03rem }
-#captionCard h3 svg { width:21px; height:21px }
-#captionCard p { color:inherit; line-height:1.5; font-size:.86rem }
-#packReady { margin-left:auto; flex:none; box-shadow:inset 0 0 0 1px var(--line) }
-#captionPack { display:flex; min-height:44px; margin-top:2px }
-.modelSection { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 4px -3px }
-.modelSection h3,#runtimeTitle { font-size:.96rem; font-weight:630; color:var(--muted) }
-.modelSection small { display:block; margin-top:2px; font-size:var(--caption) }
+.packHeading { display:flex; flex-wrap:wrap; align-items:center; gap:7px; padding-inline:5px }
+.packHeading h3 { flex:1; min-width:min-content; font-size:1rem }
+#packReady { box-shadow:inset 0 0 0 1px var(--line) }
+#captionPack { min-height:42px; font-size:.85rem; padding:6px 13px; margin-left:auto }
+#captionPack svg { height:17px; width:17px }
+#modelTasks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px }
+#modelTasks button {
+  display:flex; flex-direction:column; align-items:stretch; justify-content:space-between; gap:5px;
+  min-height:68px; padding:11px 12px; text-align:left; border-radius:16px;
+  background:color-mix(in srgb,var(--card) 30%,transparent);
+  box-shadow:inset 0 0 0 1px var(--line); color:inherit;
+}
+#modelTasks button:hover { background:color-mix(in srgb,var(--card) 65%,transparent) }
+#modelTasks button[aria-pressed=true] {
+  color:var(--accent); background:var(--card);
+  box-shadow:inset 0 0 0 1.5px var(--accent),0 2px 6px #0a3c2a12;
+}
+#modelTasks span { display:flex; gap:7px; align-items:center; font-size:.93rem; font-weight:670 }
+#modelTasks small { color:inherit; font-size:var(--caption); font-weight:510; line-height:1.32 }
+#modelTasks svg { height:18px; width:18px }
+.modelSection { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:13px 5px 10px }
+.modelSection>div { min-width:0 }
+.modelSection h3,#runtimeTitle { font-size:.94rem; font-weight:640; color:var(--text) }
+.modelSection small { display:block; margin-top:3px; font-size:var(--caption) }
 #modelStack .modelSection button {
   flex:none; border-radius:20px; color:var(--accent); font-size:.86rem; padding:6px 14px; background:var(--row-surface);
 }
+#translationModels .modelCards {
+  gap:0; border-radius:22px; background:var(--row-surface); box-shadow:inset 0 0 0 1px var(--edge);
+}
+#translationModels .model { gap:3px; padding:11px 13px 2px; background:none; border:0; border-radius:0 }
+#translationModels .model:first-child { border-radius:22px 22px 0 0 }
+#translationModels .model:last-child { border-radius:0 0 22px 22px }
+#translationModels .model+.model { border-top:1px solid var(--line) }
+#translationModels .model.current { background:color-mix(in srgb,var(--accent) 7%,transparent) }
+#translationModels .recommended .modelRow small { color:var(--accent); font-weight:610 }
+#translationModels .modelFiles p:not(:empty) { margin-bottom:8px }
+#translationModels summary { min-height:40px; font-size:var(--caption); color:var(--muted) }
+#translationModels summary:hover,#translationModels details[open] summary { color:var(--accent) }
+#translationModels .modelDevices {
+  display:flex; flex:none; gap:2px; border-radius:28px; padding:3px;
+  background:var(--model-track);
+}
+.modelDevices button { padding:5px 9px; min-width:44px; min-height:42px; background:transparent; color:var(--accent); font-size:.85rem }
+.modelDevices button:enabled:hover { background:var(--card) }
+.modelDevices button:disabled { opacity:1; color:var(--muted) }
+#modelsDialog .modelDevices [aria-pressed=true] { background:var(--accent); color:var(--model-ink) }
 #runtimeTitle { margin:0 5px 10px }
 progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
 #modelsDialog progress { height:6px; border:0; border-radius:999px; overflow:hidden; background:var(--control) }
@@ -662,8 +701,20 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   .modelRow>svg { width:29px; height:29px; padding:6px }
   .model .modelAction { padding-inline:10px; min-width:62px; font-size:.88rem }
   #modelsDialog .modelAction:disabled:not(.primary,.pausable) { padding-inline:8px; gap:4px }
-  #captionCard { padding:13px }
+  #captionCard { padding:9px }
+  .packHeading { padding-inline:2px }
+  #modelTasks button { padding:10px 8px }
+  #modelTasks span { gap:4px; font-size:.86rem }
+  #modelTasks svg { height:15px; width:15px }
+  #translationModels .model { padding-inline:11px }
+  #translationModels .modelRow>svg { display:none }
+  .modelDevices button { padding-inline:6px; font-size:.81rem }
   #modelHeader { gap:9px }
+}
+@media (max-width:350px) {
+  #modelTasks svg { display:none }
+  #translationModels .modelRow h4 { font-size:.9rem }
+  #modelTransfer { gap:5px }
 }
 @media (max-height:440px) {
   #modelsDialog { --edge-model:6px; height:calc(100dvh - var(--model-safe)); border-radius:25px }
