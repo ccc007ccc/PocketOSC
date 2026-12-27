@@ -78,7 +78,7 @@ public final class DeviceChecks extends Instrumentation {
         Activity preview = null;
         try {
             if (manualSpeech) {
-                ManualChecks.voice(this, TEST_SETTINGS, results);
+                ManualChecks.voice(this, MANUAL_SPEECH_SETTINGS, results, foreground);
                 results.putString("result", "PASS");
                 return;
             }
@@ -223,9 +223,10 @@ public final class DeviceChecks extends Instrumentation {
     }
 
     private static final String TEST_SETTINGS = "pocketosc.instrumentation";
+    private static final String MANUAL_SPEECH_SETTINGS = TEST_SETTINGS + ".manual-speech";
 
     @Override public void callActivityOnCreate(Activity activity, Bundle savedInstanceState) {
-        if (activity instanceof MainActivity main) main.settingsName = TEST_SETTINGS;
+        if (activity instanceof MainActivity main) main.settingsName = manualSpeech ? MANUAL_SPEECH_SETTINGS : TEST_SETTINGS;
         super.callActivityOnCreate(activity, savedInstanceState);
     }
 
@@ -246,6 +247,8 @@ public final class DeviceChecks extends Instrumentation {
             long end = SystemClock.elapsedRealtime() + 120_000;
             while (readUi(screen.tools::getPeer).isEmpty() && SystemClock.elapsedRealtime() < end) SystemClock.sleep(100);
             require("127.0.0.1".equals(readUi(screen.tools::getPeer)), "Missing loopback browser");
+            // Screenshot runs exercise all four languages and local inference after the browser connects.
+            end = SystemClock.elapsedRealtime() + 240_000;
             while (readUi(screen.remote::enabled) && SystemClock.elapsedRealtime() < end) SystemClock.sleep(150);
             require(!readUi(screen.remote::enabled) && readUi(screen.tools::getPeer).isEmpty(), "Browser did not close the panel");
             require(!readUi(screen.ui::getCameraOpen), "Camera opened during controller test");

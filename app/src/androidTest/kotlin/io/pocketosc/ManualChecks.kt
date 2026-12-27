@@ -2,6 +2,7 @@ package io.pocketosc
 
 import android.app.Instrumentation
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import io.pocketosc.chat.Delivery
@@ -28,17 +29,18 @@ import kotlinx.coroutines.runBlocking
 
 /** Real CPU inference. No downloading, no microphone and no destination other than loopback. */
 internal object ManualChecks {
-    /** Exercises the production send path with synthetic transcripts and no activity or microphone. */
-    @JvmStatic fun voice(test: Instrumentation, settings: String, results: Bundle) {
+    /** Synthetic transcripts only. Keep the optional window on the same loopback session. */
+    @JvmStatic fun voice(test: Instrumentation, settings: String, results: Bundle, foreground: Boolean) {
         val app = test.targetContext
         check(app.packageName == "io.pocketosc.check")
         fun <T> ui(block: () -> T): T = FutureTask(block).also { test.runOnMainSync(it) }.get()
         DatagramSocket(0, InetAddress.getByName(LOCAL_OSC_HOST)).use { udp ->
-            val sessionName = "$settings.manual-speech"
-            val prefs = app.getSharedPreferences(sessionName, Context.MODE_PRIVATE)
+            val prefs = app.getSharedPreferences(settings, Context.MODE_PRIVATE)
             prefs.edit().clear().putString("address", LOCAL_OSC_HOST).putString("port", udp.localPort.toString()).commit()
-            val tools = ui { PocketSession.get(app, sessionName) }
-            check(ui { tools.screen == null && tools.osc.target == OscTarget(LOCAL_OSC_HOST, udp.localPort) })
+            val owner = if (foreground) test.startActivitySync(
+                Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ) as MainActivity else null
+            val tools = ui { PocketSession.get(app, settings) }
             val chat = tools.chat
             fun receive(ms: Int = 4_000): List<String>? {
                 udp.soTimeout = ms
@@ -48,8 +50,10 @@ internal object ManualChecks {
                     String(packet.data, 0, packet.length, Charsets.UTF_8).split('\u0000').filter { it.isNotEmpty() }
                 } catch (_: SocketTimeoutException) { null }
             }
-            fun expect(text: String, sound: Boolean = false) =
-                check(receive() == listOf("/chatbox/input", if (sound) ",sTT" else ",sTF", text)) { "Unexpected packet for $text" }
+            fun expect(text: String, sound: Boolean = false) {
+                val packet = checkNotNull(receive()) { "No packet for $text" }
+                check(packet == listOf("/chatbox/input", if (sound) ",sTT" else ",sTF", text)) { "Unexpected packet for $text" }
+            }
             fun idle() {
                 val deadline = SystemClock.elapsedRealtime() + 4_000
                 while (ui { chat.locked }) {
@@ -58,6 +62,7 @@ internal object ManualChecks {
                 }
             }
             try {
+                check(ui { tools.screen === owner && tools.osc.target == OscTarget(LOCAL_OSC_HOST, udp.localPort) })
                 ui { chat.editManual("保留现有草稿", false) }
                 val initial = ui { chat.speechDraft("")!! }
                 val held = AtomicBoolean(true)
@@ -109,7 +114,8 @@ internal object ManualChecks {
                 check(ui { chat.history.size == 3 && chat.input.plain == "网页的新草稿" })
                 results.putString("manualSpeech", "PASS")
             } finally {
-                ui { tools.stopAll() }
+                ui { tools.stopAll(); owner?.finish() }
+                if (owner != null) test.waitForIdleSync()
                 prefs.edit().clear().commit()
             }
         }
