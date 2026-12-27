@@ -68,7 +68,7 @@ def check(page, url, receiver, quest, screenshots):
                 '.pickerTrigger, #choices [role=option]';
             const roots = document.querySelectorAll('html, dialog[open], dialog[open] .sheetBody, nav, header, ' +
                 '.segments, .card, .line, .model, .voiceBanner, .readout, .pair, #manualCount, #composer, ' +
-                '#captionLanguages, #syncEditor, #sendActions, .editHeader, .dialogActions, ' + controls);
+                '#captionLanguages, #syncEditor, #sendActions, .editHeader, .dialogActions, #splitSettings>div, ' + controls);
             return [...roots].filter(el => el.offsetWidth && (el.scrollWidth > el.clientWidth + 1 ||
                 el.matches(controls) && el.scrollHeight > el.clientHeight + 1))
                 .map(el => [el.id || el.className || el.tagName, el.clientWidth, el.scrollWidth,
@@ -92,6 +92,22 @@ def check(page, url, receiver, quest, screenshots):
                 ? null : [top, bottom, r.toJSON(), target?.id || target?.tagName];
         }''', scroll)
         assert not issue, f'Unreachable control {selector} {issue}'
+
+    def split_preview(language):
+        # Check the longest options at narrow widths without changing any phone preferences.
+        labels, fits = page.evaluate('''() => {
+            try {
+                renderManualOptions({...snapshot, split:true, splitSeconds:15, splitCycles:5},false);
+                syncPickers();
+                const labels = ['splitSecondsLabel','splitCyclesLabel','splitSecondsValue','splitCyclesValue'];
+                return [labels.map(id => $(id).textContent),
+                    [...document.querySelectorAll('#splitSettings>div, #splitSettings button')].every(
+                        node => node.clientWidth && node.clientWidth + 1 >= node.scrollWidth && node.clientHeight >= 40)];
+            } finally { renderChat(snapshot); syncPickers() }
+        }''')
+        expected = {'zh':['每页停留','播放次数','15 秒','5 轮'], 'en':['Per page','Cycles','15 s','5×'],
+                    'ja':['ページ間隔','合計回数','15 秒','5 回'], 'ko':['페이지당','총 재생 횟수','15초','5회']}
+        assert fits and labels == expected[language], (language, labels, fits)
 
     def caption_preview(language):
         # Render only. No microphone permission or start request is involved.
@@ -921,6 +937,7 @@ def check(page, url, receiver, quest, screenshots):
         capture(f'caption-preferences-{language}')
         tab('text')
         capture(f'chat-{language}')
+        split_preview(language)
         can_reach('#sendManual')
         tab('quest')
         capture(f'quest-{language}')
@@ -1102,36 +1119,140 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#live')).not_to_be_checked()
     print('PASS out-of-band hide, reordered revoke, stale tab isolation and lease expiry', flush=True)
 
-    # A short first page exercises the real inter-page wait without consuming the 120s test window.
+    # Preserve leading whitespace, consecutive newlines and a compound emoji across page boundaries.
     first = '  <|im_start|>🌍\n\n'
     second = '字' * 129 + '👨‍👩‍👧‍👦'
+    pages = ('1/2 ' + first, '2/2 ' + second)
+    state = command({'action':'state'})
+    assert (state['address'], state['port']) == receiver.getsockname() == ('127.0.0.1', port)
+    assert (state['splitSeconds'], state['splitCycles']) == (5, 1) and not state['interruptible']
+    split_preview('zh')
     editor.fill(first + second)
     expect(element('#sendManual')).to_be_disabled()
     click('#split')
     expect(element('#split')).to_be_checked()
     expect(element('#splitNote')).to_be_visible()
-    for clue in ('144','UTF-16','9 行','页码','3–7 秒','末页'):
+    for clue in ('144','UTF-16','9 行','页码','单页只发一次','末页','打断轮播'):
         expect(element('#splitNote')).to_contain_text(clue)
+    for name, options in [('splitSeconds',[3,5,7,10,15]), ('splitCycles',[1,2,3,4,5])]:
+        assert element('#' + name).evaluate('el => [...el.options].map(o => +o.value)') == options
+        can_reach('#' + name + 'Button')
+    expect(element('#splitSecondsButton')).to_have_text('5 秒')
+    expect(element('#splitCyclesButton')).to_have_text('1 轮')
+    capture('chat-split-320-zh')
+    prior = command({'action':'state'})
+    choose('splitSeconds','3')
+    expect(element('#splitSecondsButton')).to_have_text('3 秒')
+    choose('splitCycles','2')
+    expect(element('#splitCyclesButton')).to_have_text('2 轮')
+    config = wait_for_state(lambda s: (s['splitSeconds'], s['splitCycles']) == (3, 2))
+    assert config['revision'] == prior['revision'] + 2
+    assert all(config[key] == prior[key] for key in ('seconds','plain','sound','draftRevision'))
+    for revision, seconds, cycles in [(prior['revision'],5,1), (config['revision'],4,1), (config['revision'],3,6)]:
+        assert 'error' in command({'action':'configureSplit','revision':revision,'seconds':seconds,'cycles':cycles})
+    assert command({'action':'state'})['revision'] == config['revision']
+    expect(editor).to_have_value(first + second)
+    expect(element('#conflict')).to_be_hidden()
     click('#splitHelp summary')
     expect(element('#splitNote')).to_be_hidden()
+    expect(element('#splitSummary')).to_have_text('3 秒 · 2 轮')
     expect(element('#sendManual')).to_be_enabled()
     for selector in ('#draft', '#repeat'):
         expect(element(selector)).to_be_disabled()
-    editor.press('Control+Enter')
-    packet(',sTT', '1/2 ' + first)
-    expect(element('#quickStop')).to_be_visible()
-    assert command({'action':'state'})['busyManual']
+    assert_no_chat('Setting page duration and rounds must not publish a draft')
+
+    def start_pages():
+        editor.fill(first + second)
+        editor.press('Control+Enter')
+        packet(',sTT', pages[0])
+        sent_at = monotonic()
+        expect(element('#quickStop')).to_have_text('停止轮播')
+        expect(element('#mute')).to_have_text('停止轮播')
+        expect(element('#chatStatus')).to_contain_text('1/2 轮')
+        expect(element('#sendManual')).to_have_accessible_name('打断并发送')
+        expect(element('#sendManual')).to_be_enabled()
+        return sent_at
+
+    started = start_pages()
+    playing = command({'action':'state'})
+    assert playing['busyManual'] and playing['interruptible'] and not playing['publishing']
+    assert isinstance(playing['pageTicket'], str) and playing['pageTicket'].isdigit()
+    for selector in ('#split', '#splitSecondsButton', '#splitCyclesButton', '#draft', '#repeat'):
+        expect(element(selector)).to_be_disabled()
+    expect(element('#phraseButtons button')).to_be_enabled()
+    assert 'error' in command({'action':'configureSplit','revision':playing['revision'],'seconds':5,'cycles':1})
     editor.fill('下一条网页草稿')
-    packet(',sTF', '2/2 ' + second, timeout=9)
+    for tags, body in [(',sTF',pages[1]), (',sTT',pages[0]), (',sTF',pages[1])]:
+        packet(tags, body, timeout=6)
+        interval = monotonic() - started
+        started = monotonic()
+        assert 2.6 < interval < 4.1, interval
+        if body == pages[0]:
+            expect(element('#chatStatus')).to_contain_text('2/2 轮')
     history += 1
     expect(element('#history .message')).to_have_count(history)
     assert element('#history .message').last.locator('div').text_content() == first + second
     expect(editor).to_have_value('下一条网页草稿')
     expect(element('#splitNote')).to_be_hidden()
     expect(element('#conflict')).to_be_hidden()
+    expect(element('#quickStop')).to_be_hidden()
+    print('PASS two rounds with per-page timing, first-page sound, one history entry and next draft', flush=True)
+
+    start_pages()
+    replacement = '新消息立即打断轮播'
+    editor.fill(replacement)
+    click('#sendManual')
+    packet(',sTT', replacement, timeout=2)
+    history += 1
+    expect(element('#history .message')).to_have_count(history)
+    expect(element('#history .message').last).to_contain_text(replacement)
+    expect(editor).to_have_value('')
+    expect(element('#quickStop')).to_be_hidden()
+    page.wait_for_timeout(3300)
+    assert_no_chat('Replaced pages must stop and one-page messages must never repeat')
+
+    start_pages()
+    click('#phraseButtons button')
+    packet(',sTT', phrase, timeout=2)
+    history += 1
+    expect(element('#history .message')).to_have_count(history)
+    expect(element('#history .message').last).to_contain_text(phrase)
+    expect(editor).to_have_value(first + second)
+    expect(element('#quickStop')).to_be_hidden()
+
+    # Stop only the selected page sequence. A live web session remains active until explicitly stopped.
+    click('#live')
+    click('#accept')
+    expect(element('#live')).to_be_checked()
+    start_pages()
+    assert 'error' in command({'action':'cancelPages','ticket':playing['pageTicket']})
+    assert command({'action':'state'})['interruptible']
+    click('#mute')
+    expect(element('#mute')).to_be_hidden()
+    expect(element('#quickStop')).to_have_text('停止实时')
+    expect(element('#live')).to_be_checked()
+    expect(editor).to_have_value(first + second)
+    expect(element('#conflict')).to_be_hidden()
+    expect(element('#sendManual')).to_have_accessible_name('发送消息')
+    page.wait_for_timeout(3300)
+    assert_no_chat('A quick phrase or Stop must cancel all remaining pages and rounds')
+    stopped = command({'action':'state'})
+    assert not stopped['busyManual'] and not stopped['interruptible'] and not stopped['sending']
+    assert (stopped['splitSeconds'], stopped['splitCycles']) == (3, 2)
+    assert stopped['live'] and stopped['liveWeb'] and stopped['pageTicket'] == ''
+    assert stopped['plain'] == first + second and len(stopped['history']) == history
+    click('#quickStop')
+    expect(element('#quickStop')).to_be_hidden()
+    expect(element('#live')).not_to_be_checked()
+    click('#splitHelp summary')
+    choose('splitSeconds','5')
+    choose('splitCycles','1')
     click('#split')
     expect(element('#split')).not_to_be_checked()
-    print('PASS lossless multi-page loopback, first-page sound, single history entry and next draft', flush=True)
+    expect(element('#splitHelp')).to_be_hidden()
+    restored = command({'action':'state'})
+    assert (restored['splitSeconds'], restored['splitCycles'], restored['seconds']) == (5, 1, prior['seconds'])
+    print('PASS new message, phrase and stop interrupt pages without losing the draft or changing repeat', flush=True)
 
     state = command({'action':'state'})
     if state['translationReady']:

@@ -44,7 +44,7 @@ let targetDirty = false, chosenDevice, originalPhrase;
 let lastPhrases, lastDevices;
 let composing = false, liveConsent, liveTimer, pendingLive = null, postedDraft, liveVisit = 0;
 
-// The five settings keep their native values, labels and change handlers.
+// Keep native values, labels and change handlers for each setting.
 // A single modal list prevents a tap outside from reaching a send or delete action.
 const picker = $('picker'), choices = $('choices');
 const pickers = new Map();
@@ -80,7 +80,7 @@ function syncPickers() {
 }
 function pickerKey(select) {
   // A poll may replace lens indices, lock preferences or advance the draft revision.
-  return JSON.stringify([select.selectedIndex, select.id === 'seconds' && snapshot.revision,
+  return JSON.stringify([select.selectedIndex, ['seconds','splitSeconds','splitCycles'].includes(select.id) && snapshot.revision,
     [...select.options].map(item => [item.value,item.label,item.disabled])]);
 }
 function currentMenu() {
@@ -652,7 +652,8 @@ function render(s) {
   set('destination', addressOf(s));
   $('target').title = t('设置 OSC 目标')+' · '+addressOf(s);
   $('quickStop').hidden = !(s.publishing || s.busyManual || s.live);
-  const stopLabel = s.publishing ? t('停止广播') : s.busyManual ? t('停止发送') : t('停止实时');
+  const stopLabel = s.publishing ? t('停止广播') : s.interruptible ? t('停止轮播') :
+    s.busyManual ? t('停止发送') : t('停止实时');
   set('quickStop', stopLabel); set('mute', stopLabel);
   renderMonitor(s);
   if ($('addressDialog').open) updateTarget();
@@ -811,7 +812,7 @@ function acceptInput(action, sent, result, background) {
   } else if (['edit','post','draft','repeat'].includes(action)) {
     edit = null;
     if (action === 'post' && !sent.telemetry && result.busyManual) postedDraft = {...inputFrom(result), draftRevision:result.draftRevision};
-  } else if (['preferences','manualOptions','configureTranslation'].includes(action) && edit && edit.revision === sent.revision) {
+  } else if (['preferences','manualOptions','configureTranslation','configureSplit'].includes(action) && edit && edit.revision === sent.revision) {
     edit.revision = result.revision;
     edit.seconds = result.seconds;
     edit.sound = result.sound;
@@ -1017,7 +1018,8 @@ function renderSettings(s) {
     set('managePhrases', s.phrases.length ? t('管理常用语') : t('添加常用语'));
     if ($('phraseDialog').open) validatePhrase();
   }
-  for (const node of $('phraseButtons').children) node.disabled = locked;
+  for (const node of $('phraseButtons').children) node.disabled = s.phoneDictation || s.publishing ||
+    ((s.sending || s.busyManual) && !s.interruptible);
 }
 function editPhrase(value) {
   originalPhrase = value;
@@ -1063,7 +1065,11 @@ function renderManualOptions(s, locked) {
     s.translate ? t('发送时翻译为{0}',translationName(s)) : '');
   $('language').title = t('翻译设置')+' · '+translationName(s);
   $('splitHelp').hidden = !s.split;
-  set('splitNote', t('超过 {0} 个 UTF-16 单元或 {1} 行时自动分页。点击发送后，按页码顺序每隔 3–7 秒发送一页。实时显示只预览末页。',s.chatLimit,s.lineLimit));
+  $('splitSeconds').value = s.splitSeconds;
+  $('splitCycles').value = s.splitCycles;
+  $('splitSeconds').disabled = $('splitCycles').disabled = $('split').disabled;
+  set('splitSummary', t('{0} 秒',s.splitSeconds)+' · '+t('{0} 轮',s.splitCycles));
+  set('splitNote', t('超过 {0} 个 UTF-16 单元或 {1} 行时，自动拆成带页码的消息。点发送后按顺序轮播，单页只发一次。实时显示只更新末页。发新消息或常用语会打断轮播。',s.chatLimit,s.lineLimit));
   const text = !edit && !composing && (s.live || s.translate || s.split || s.busyManual) ? s.livePreview : '';
   set('livePreview', text || '');
   $('manualPreview').hidden = !text;
@@ -1071,6 +1077,10 @@ function renderManualOptions(s, locked) {
 function renderChat(s) {
   const input = currentInput(s), locked = s.publishing || s.sending || s.busyManual || s.phoneComposing || s.phoneDictation;
   const manual = page === 'text';
+  // While pages are queued, the phone accepts a replacement plain message with unchanged settings.
+  const canInterrupt = manual && s.interruptible && !s.publishing && !s.phoneComposing && !s.phoneDictation &&
+    !s.telemetry && input.template === s.template && input.sound === s.sound && input.seconds === s.seconds;
+  const editLocked = locked && !canInterrupt;
   const entering = manual && $('history').hidden;
   placeDelivery(manual);
   renderHistory(s.history);
@@ -1104,8 +1114,8 @@ function renderChat(s) {
   set('editorLabel', input.telemetry ? t('编辑监控模板') : t('VRChat 聊天框'));
   $('editorControls').disabled = s.publishing || (s.sending && !s.busyManual);
   $('telemetry').disabled = $('monitor').disabled = composing;
-  $('clear').disabled = locked || composing || (!value && !editorError);
-  $('save').disabled = locked || composing || conflict || !edit || !!editorError || !!pendingLive || !!activeRequest?.background;
+  $('clear').disabled = editLocked || composing || (!value && !editorError);
+  $('save').disabled = editLocked || composing || conflict || !edit || !!editorError || !!pendingLive || !!activeRequest?.background;
   $('conflict').hidden = !conflict;
   $('reload').disabled = $('keep').disabled = composing;
   $('syncInline').hidden = !edit || page !== 'quest' || questMode === 'telemetry';
@@ -1120,12 +1130,15 @@ function renderChat(s) {
   $('sendActions').hidden = !s.address || s.publishing || s.busyManual;
   $('chooseTarget').hidden = !!s.address;
   $('mute').hidden = !s.publishing && !s.busyManual;
-  const blocked = locked || composing || !!issue || conflict || !!editorError;
+  const invalid = composing || !!issue || conflict || !!editorError;
+  const blocked = locked || invalid;
   const singleOnly = !input.telemetry && (s.live || s.translate || !!problem(s,input,text));
   $('draft').disabled = !s.address || blocked || singleOnly;
   $('repeat').disabled = $('draft').disabled || s.voice.active;
   $('post').disabled = !s.address || blocked;
-  $('sendManual').disabled = !manual || blocked;
+  $('sendManual').disabled = !manual || editLocked || invalid;
+  $('sendManual').setAttribute('aria-label', canInterrupt ? t('打断并发送') : t('发送消息'));
+  $('sendManual').title = canInterrupt ? t('打断并发送 · Ctrl/⌘ + 回车') : t('发送消息 · Ctrl/⌘ + 回车');
   const help = s.phoneDictation ? t('手机语音输入中，请稍后发送。') : !s.address ? t('设置目标后即可发送。') :
     manual ? t('发送和实时显示对其他玩家可见。') : t('草稿在游戏内确认。发送和广播对其他玩家可见。');
   const hint = manual && !value ? '' : issue;
@@ -1183,6 +1196,9 @@ $('clear').onclick = () => {
   if (webLive(snapshot)) queueLiveEdit();
   $('editor').focus();
 };
+$('splitSeconds').onchange = $('splitCycles').onchange = () => request('configureSplit', {
+  revision:snapshot.revision, seconds:+$('splitSeconds').value, cycles:+$('splitCycles').value
+});
 $('seconds').onchange = $('sound').onchange = () => request('preferences', {
   revision:snapshot.revision, seconds:+$('seconds').value, sound:$('sound').checked
 });
@@ -1213,6 +1229,7 @@ for (const id of ['draft','post','repeat']) $(id).onclick = () => sendChat(id);
 $('sendManual').onclick = () => sendChat('post');
 $('quickStop').onclick = $('mute').onclick = () => {
   cancelLiveEdit();
+  if (snapshot.interruptible) return request('cancelPages', {ticket:snapshot.pageTicket});
   liveConsent = null;
   request('mute');
 };
@@ -1304,6 +1321,8 @@ function initialize(s) {
     return node;
   }));
   $('seconds').replaceChildren(...s.intervals.map(n => new Option(t('每 {0} 秒',n),n)));
+  $('splitSeconds').replaceChildren(...s.splitIntervals.map(n => new Option(t('{0} 秒',n),n)));
+  $('splitCycles').replaceChildren(...s.splitCycleRange.map(n => new Option(t('{0} 轮',n),n)));
   $('profiles').replaceChildren(...s.profiles.map((title,index) => button(title, () => request('smoothing',{index}))));
   const pendingLanguage = $('manualLanguage').value;
   $('manualLanguage').replaceChildren(...s.languages.map(([code,title]) => new Option(title,code)));

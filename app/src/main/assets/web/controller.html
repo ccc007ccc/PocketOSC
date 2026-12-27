@@ -132,7 +132,11 @@
               <p id="liveNote" role="status"></p>
               <p id="translationInfo"></p>
               <details id="splitHelp" open hidden>
-                <summary>智能拆分如何发送？</summary>
+                <summary>分页与轮播<span id="splitSummary"></span></summary>
+                <div id="splitSettings">
+                  <div><label for="splitSeconds">每页停留</label><select id="splitSeconds"></select></div>
+                  <div><label for="splitCycles">播放次数</label><select id="splitCycles"></select></div>
+                </div>
                 <p id="splitNote"></p>
               </details>
               <div id="manualPreview" hidden><small>手机排版</small><div id="livePreview" dir="auto"></div></div>
@@ -146,7 +150,7 @@
               </div>
               <div id="composer">
                 <textarea id="editor" rows="2" dir="auto" aria-describedby="manualCount editorError" spellcheck="false" autocomplete="off"></textarea>
-                <button id="sendManual" class="primary round" aria-label="发送一次" title="发送一次 · Ctrl/⌘ + 回车"><svg aria-hidden="true"><use href="#i-send"/></svg></button>
+                <button id="sendManual" class="primary round" aria-label="发送消息" title="发送消息 · Ctrl/⌘ + 回车"><svg aria-hidden="true"><use href="#i-send"/></svg></button>
               </div>
               <p class="warn" id="editorError" role="alert"></p>
               <div id="macros"><p>点击字段，在光标处插入实时数据</p><div id="tokens" class="compact-options"></div>
