@@ -90,7 +90,7 @@ private fun ToolboxPanel(activity: MainActivity, pager: androidx.compose.foundat
         val logo = usableWidth >= 400.dp && (!inlineTabs || usableWidth >= 750.dp)
         val density = LocalDensity.current
         // The recording layer stays out of the camera preview path.
-        val useBlur = Build.VERSION.SDK_INT >= 31 Build.VERSION.SDK_INT >= 31 && !ui.cameraOpen && !questBuild.VERSION.SDK_INT >= 31 && !ui.cameraOpen && !quest !ui.cameraOpen
+        val useBlur = Build.VERSION.SDK_INT >= 31 && !ui.cameraOpen
         val source = if (useBlur) rememberGraphicsLayer() else null
         val strip = if (useBlur) rememberGraphicsLayer() else null
         val radius = with(density) { 14.dp.toPx() }
