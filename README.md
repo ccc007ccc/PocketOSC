@@ -8,6 +8,8 @@ Use your Android phone to post in VRChat, translate your speech into captions ab
 
 This guide covers the v0.5.0 source tree. Check the release page for the version and features available to download. Android treats `io.pocketosc` and the previous package as separate apps. You can keep both installed. Stop sending from the old app before trying the new one. Grant permissions again, set your target, download the models you need and approve the new ADB connection on your Quest. Preferences, phrases, drafts and downloads stay with the old installation. Check the new app before removing the old one.
 
+![PocketOSC on Android in light and dark themes, showing chat, captions, Quest, tracking and settings](docs/images/android-en.webp)
+
 ## Send your first message
 
 1. Connect your phone and the device running VRChat to the same trusted local network. Enable OSC in the VRChat Quick Menu. On Android 17 and later, allow local network access when prompted.
@@ -102,14 +104,14 @@ bash tools/fetch-translation.sh
 
 The scripts verify [pinned AARs and licenses](tools/qnn-probe/inputs.sha256) and the llama.cpp source archive. Building requires no model weights. To include the QNN speech adapter, set `QAIRT_SDK_ROOT` to the QAIRT 2.53.0 SDK before building and pass `--qnn-asr` to the APK verifier. Debug builds use `io.pocketosc.debug` by default or `io.pocketosc.check` with `-PcomponentCheck`.
 
-For a signed release, configure `POCKETOSC_RELEASE_KEYSTORE` and `POCKETOSC_RELEASE_PASSWORD` locally. `POCKETOSC_RELEASE_ALIAS` defaults to `pocketosc`. Upgrades of the same package require a matching signature. Without signing credentials, use `app-release-unsigned.apk` as the file name in the verification command.
+For a signed release, configure `POCKETOSC_RELEASE_KEYSTORE` and `POCKETOSC_RELEASE_PASSWORD` locally. `POCKETOSC_RELEASE_ALIAS` defaults to `pocketosc`. Upgrades of the same package require a matching signature. Use `--release` for the final signature, manifest, language, JNI and 16 KiB alignment checks. These require the SDK Build-Tools and `llvm-readelf` or `readelf` on PATH. To inspect an unsigned build, omit `--release` and use `app-release-unsigned.apk`.
 
 ```sh
 ./gradlew :app:assembleRelease
-python3 tools/verify-apk.py app/build/outputs/apk/release/app-release.apk
+python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.apk
 ```
 
-On the project's Termux development phone, dependency installation, compilation and verification run inside a real Ubuntu chroot. Reuse an existing session. Android binaries run on Android. See the [validation steps (Chinese)](docs/validation.zh-CN.md#复验) and [native probe](tools/qnn-probe/README.md).
+On the project's Termux development phone, dependency installation, compilation and verification run inside a real Ubuntu chroot. Reuse an existing session. Android binaries run on Android. See the [project conventions (Chinese)](docs/development.zh-CN.md), [validation steps (Chinese)](docs/validation.zh-CN.md#复验) and [native probe](tools/qnn-probe/README.md).
 
 ## Code map
 

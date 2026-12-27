@@ -8,6 +8,8 @@
 
 本文介绍 v0.5.0 源码。下载页的实际版本和功能请以发布说明为准。新包名 `io.pocketosc` 与旧版可共存，无法直接覆盖升级。请重新授权、设置目标、下载所需模型并在 Quest 上确认新的 ADB 连接。偏好、常用语、草稿和已下载的文件不会自动迁移。建议先停用旧版发送，确认新版工作正常后再决定是否卸载旧版。
 
+![PocketOSC 手机明暗主题实机截图，依次为聊天、字幕、Quest、追踪和设置](docs/images/android-zh.webp)
+
 ## 先发一条消息
 
 1. 让手机与运行 VRChat 的设备接入同一可信局域网。在 VRChat 快捷菜单里开启 OSC。Android 17 及以上按提示允许局域网访问。
@@ -102,14 +104,14 @@ bash tools/fetch-translation.sh
 
 准备脚本校验[固定版本的 AAR 与许可](tools/qnn-probe/inputs.sha256)和 llama.cpp 源码。构建无需模型权重。要编入 QNN 语音识别适配器，请在构建前设置 `QAIRT_SDK_ROOT` 指向 QAIRT 2.53.0 SDK，并在 APK 校验命令中加 `--qnn-asr`。调试包默认使用 `io.pocketosc.debug`，加 `-PcomponentCheck` 时使用 `io.pocketosc.check`。
 
-要构建签名正式版，在本地配置 `POCKETOSC_RELEASE_KEYSTORE` 和 `POCKETOSC_RELEASE_PASSWORD`。`POCKETOSC_RELEASE_ALIAS` 默认为 `pocketosc`。同一包名的升级需要匹配原签名。未配置签名时产物为 `app-release-unsigned.apk`，校验时请替换文件名。
+要构建签名正式版，在本地配置 `POCKETOSC_RELEASE_KEYSTORE` 和 `POCKETOSC_RELEASE_PASSWORD`。`POCKETOSC_RELEASE_ALIAS` 默认为 `pocketosc`。同一包名的升级需要匹配原签名。`--release` 会用 SDK Build-Tools 和 PATH 中的 `llvm-readelf` 或 `readelf` 检查签名、清单、语言、JNI 和 16 KiB 对齐。未配置签名时，请省略 `--release` 并把文件名替换为 `app-release-unsigned.apk`。
 
 ```sh
 ./gradlew :app:assembleRelease
-python3 tools/verify-apk.py app/build/outputs/apk/release/app-release.apk
+python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.apk
 ```
 
-本项目的手机 Termux 环境使用真实 Ubuntu chroot 安装依赖、编译和校验，已有会话时复用该会话。Android 目标程序在 Android 上运行。见[复验步骤](docs/validation.zh-CN.md#复验)和[原生探针](tools/qnn-probe/README.md)。
+本项目的手机 Termux 环境使用真实 Ubuntu chroot 安装依赖、编译和校验，已有会话时复用该会话。Android 目标程序在 Android 上运行。见[开发约定](docs/development.zh-CN.md)、[复验步骤](docs/validation.zh-CN.md#复验)和[原生探针](tools/qnn-probe/README.md)。
 
 ## 代码入口
 
