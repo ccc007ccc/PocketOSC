@@ -189,16 +189,33 @@ def check(page, url, receiver, quest, screenshots):
             session.send('Emulation.setTouchEmulationEnabled', {'enabled':False})
             session.detach()
 
+    def read_osc():
+        data = receiver.recv(2048)
+        assert len(data) % 4 == 0
+        fields = [part.decode() for part in data.split(b'\0') if part]
+        if fields[0] == '/chatbox/typing':
+            assert fields[1:] in ([',T'], [',F']), fields
+            return None
+        return fields
+
+    def assert_no_chat(stage):
+        # Never drain an unexpected draft. Fail at the first unexpected packet.
+        receiver.setblocking(False)
+        try:
+            while True:
+                fields = read_osc()
+                assert fields is None, (stage, fields)
+        except BlockingIOError:
+            pass
+
     def packet(tags, text=None, timeout=5):
         deadline = monotonic() + timeout
         while True:
             receiver.settimeout(max(0.01, deadline - monotonic()))
-            data = receiver.recv(2048)
-            assert len(data) % 4 == 0
-            fields = [part.decode() for part in data.split(b'\0') if part]
-            if fields[0] != '/chatbox/typing':
+            fields = read_osc()
+            if fields is not None:
                 break
-            assert fields[1:] in ([',T'], [',F']) and monotonic() < deadline, fields
+            assert monotonic() < deadline, 'Only typing indicators received'
         assert fields[:2] == ['/chatbox/input', tags], fields
         if text is not None:
             assert fields[2] == text, fields
@@ -842,6 +859,16 @@ def check(page, url, receiver, quest, screenshots):
         expect(element('#' + key)).to_be_visible()
         expect(element('#' + key)).not_to_be_checked()
 
+    realtime = []
+
+    def record_live_edit(request):
+        if request.method == 'POST' and request.url.endswith('/api'):
+            body = request.post_data_json
+            if body.get('realtime'):
+                realtime.append((body['action'],body['revision'],body['plain']))
+
+    page.on('request', record_live_edit)
+    assert_no_chat('Before live consent')
     click('#live')
     expect(element('#confirmPreview')).to_contain_text(f'127.0.0.1:{port}')
     expect(element('#confirmInfo')).to_contain_text('其他玩家可见')
@@ -855,6 +882,16 @@ def check(page, url, receiver, quest, screenshots):
     live = command({'action':'state'})
     assert live['live'] and live['liveWeb'] and live['plain'] == '来自手机的编辑'
     expect(element('#repeat')).to_be_disabled()
+    assert not realtime and not live['livePreview'], (realtime, live['livePreview'])
+    assert_no_chat('Enabling live must not publish the old draft')
+    # Undo a keystroke within the debounce window. The old phone text must stay private.
+    editor.evaluate('''node => {
+        const previous = node.value;
+        node.value += '!';
+        node.dispatchEvent(new InputEvent('input'));
+        node.value = previous;
+        node.dispatchEvent(new InputEvent('input'));
+    }''')
     # Hold an IME candidate through a poll. Neither enabling live nor composing publishes a draft.
     editor.evaluate('''node => {
         node.focus(); node.dispatchEvent(new CompositionEvent('compositionstart'));
@@ -863,12 +900,19 @@ def check(page, url, receiver, quest, screenshots):
     editor.dispatch_event('keydown', {'key':'Enter', 'ctrlKey':True, 'isComposing':True})
     page.wait_for_timeout(950)
     expect(editor).to_have_value('nihao')
-    assert command({'action':'state'})['revision'] == live['revision']
+    candidate = command({'action':'state'})
+    assert candidate['revision'] == live['revision'] and candidate['plain'] == live['plain']
+    assert not realtime and not candidate['livePreview'], (realtime, candidate['livePreview'])
+    assert_no_chat('IME composition must stay private')
     committed = '你好，回环测试 🌍'
     editor.evaluate('''(node, value) => {
         node.value = value; node.dispatchEvent(new CompositionEvent('compositionend', {data:value}));
         node.dispatchEvent(new InputEvent('input')); node.setSelectionRange(1, 2);
     }''', committed)
+    settled = wait_for_state(lambda s: s['revision'] != live['revision'])
+    page.remove_listener('request', record_live_edit)
+    assert realtime == [('edit',live['revision'],committed)], realtime
+    assert settled['plain'] == committed, settled['plain']
     packet(',sTF', committed)
     expect(element('#livePreview')).to_have_text(committed)
     expect(editor).to_be_focused()

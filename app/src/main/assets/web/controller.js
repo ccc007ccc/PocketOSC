@@ -42,7 +42,7 @@ let adbDirty = false, validateAdb = false, heightDirty = false, edit, originalTa
 let editorError = '', refocusAfterPost = false;
 let targetDirty = false, chosenDevice, originalPhrase;
 let lastPhrases, lastDevices;
-let composing = false, liveConsent, liveTimer, pendingLive = false, postedDraft, liveVisit = 0;
+let composing = false, liveConsent, liveTimer, pendingLive = null, postedDraft, liveVisit = 0;
 
 // The five settings keep their native values, labels and change handlers.
 // A single modal list prevents a tap outside from reaching a send or delete action.
@@ -842,12 +842,12 @@ function webLive(s) {
 function cancelLiveEdit() {
   clearTimeout(liveTimer);
   liveTimer = null;
-  pendingLive = false;
+  pendingLive = null;
 }
 function queueLiveEdit() {
   cancelLiveEdit();
-  if (!edit || !webLive(snapshot) || edit.revision !== snapshot.revision) return;
-  pendingLive = true;
+  if (!edit || edit.telemetry || !webLive(snapshot) || edit.revision !== snapshot.revision) return;
+  pendingLive = {plain:edit.plain};
   if (edit.plain) liveTimer = setTimeout(() => { liveTimer = null; flushLiveEdit() }, 160);
   else flushLiveEdit();
 }
@@ -855,8 +855,12 @@ function flushLiveEdit() {
   if (!pendingLive || liveTimer || composing || !online || (activeRequest && activeRequest.action !== 'state')) return;
   const s = snapshot;
   if (s.busyManual || s.sending) return; // Final pages have priority over subsequent typing.
+  // Compare against the acknowledged draft after earlier edits settle. This preserves
+  // a real undo while excluding editor-mode changes and untouched phone drafts.
+  const {plain} = pendingLive;
   cancelLiveEdit();
-  if (!edit || edit.revision !== s.revision || !webLive(s) || s.publishing || s.phoneComposing || editorError) return;
+  if (!edit || edit.telemetry || plain !== edit.plain || plain === s.plain || edit.revision !== s.revision ||
+      !webLive(s) || s.publishing || s.phoneComposing || editorError) return;
   const body = {...inputFrom(edit), ...destination(s), realtime:true, liveTicket:liveConsent.ticket};
   request('edit', body, true);
 }
@@ -1094,7 +1098,7 @@ function renderChat(s) {
   $('editorControls').disabled = s.publishing || (s.sending && !s.busyManual);
   $('telemetry').disabled = $('monitor').disabled = composing;
   $('clear').disabled = locked || composing || (!value && !editorError);
-  $('save').disabled = locked || composing || conflict || !edit || !!editorError || pendingLive || !!activeRequest?.background;
+  $('save').disabled = locked || composing || conflict || !edit || !!editorError || !!pendingLive || !!activeRequest?.background;
   $('conflict').hidden = !conflict;
   $('reload').disabled = $('keep').disabled = composing;
   $('syncInline').hidden = !edit || page !== 'quest' || questMode === 'telemetry';
