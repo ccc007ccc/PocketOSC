@@ -22,6 +22,7 @@ internal class ChatSession(
     private val translator: HyTranslator? = null,
     private val installed: () -> Boolean = { false },
     private val allowed: () -> Boolean = { true },
+    private val inferenceReserved: () -> Boolean = { false },
     private val changed: () -> Unit
 ) {
     var input by mutableStateOf(ChatText(
@@ -163,7 +164,7 @@ internal class ChatSession(
 
     private fun setLive(enabled: Boolean, ticket: String?) {
         if (enabled == live) return
-        if (enabled && (locked || input.telemetry || osc.target.endpoint == null || !allowed() ||
+        if (enabled && (locked || inferenceReserved() || input.telemetry || osc.target.endpoint == null || !allowed() ||
                 translate && !translationReady || composing)) return
         liveEnabled = enabled
         liveWeb = enabled && ticket != null
@@ -250,7 +251,7 @@ internal class ChatSession(
     }
 
     private fun postManual(): Boolean {
-        if (locked || problem.isNotEmpty() || osc.target.endpoint == null) return false
+        if (locked || inferenceReserved() || problem.isNotEmpty() || osc.target.endpoint == null) return false
         val frozen = draft()
         val frozenDraftRevision = draftRevision
         busyManual = true
