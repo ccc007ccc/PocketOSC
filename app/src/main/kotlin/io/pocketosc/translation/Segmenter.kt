@@ -16,7 +16,7 @@ internal class AudioSegment(
     enum class End { SILENCE, PAUSE, HARD_LIMIT, MUTED }
 }
 
-/** One open turn. Keep only the onset window and pre-roll, or at most one audio segment. */
+/** Keep only the onset window and pre-roll, or at most one audio segment. */
 internal class Segmenter(
     private val generation: Long,
     private val turnId: Long,
@@ -66,7 +66,7 @@ internal class Segmenter(
         return result
     }
 
-    /** Normal mute only. Cancellation drops the entire Segmenter without flushing. */
+    /** Flush only a finite dictation or fixture. Stopping live captions always calls clear(). */
     fun finish(): AudioSegment? {
         if (speechStart >= 0) return split(AudioSegment.End.MUTED)
         clear()
