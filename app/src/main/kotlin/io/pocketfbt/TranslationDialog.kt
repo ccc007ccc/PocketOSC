@@ -20,9 +20,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.pocketfbt.components.Phase
 import io.pocketfbt.translation.ASR_COMPONENT
+import io.pocketfbt.translation.ASR_QNN_COMPONENT
+import io.pocketfbt.translation.ASR_QNN_SOURCE
 import io.pocketfbt.translation.ASR_SOURCE
 import io.pocketfbt.translation.MT_COMPONENT
 import io.pocketfbt.translation.MT_SOURCE
+import io.pocketfbt.translation.SpeechBackend
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -51,7 +54,9 @@ internal fun SpeechModelsDialog(tools: PocketSession, close: () -> Unit) {
 @Composable
 private fun ModelsDialog(tools: PocketSession, speech: Boolean, close: () -> Unit) {
     val library = tools.components
-    val ids = if (speech) listOf(ASR_COMPONENT, MT_COMPONENT) else listOf(MT_COMPONENT)
+    val qnnSupported = tools.backendSupported(SpeechBackend.QNN)
+    val ids = if (speech) listOf(ASR_COMPONENT, MT_COMPONENT) +
+        listOfNotNull(ASR_QNN_COMPONENT.takeIf { qnnSupported || library[it].installed }) else listOf(MT_COMPONENT)
     var request by remember(speech) { mutableStateOf<ModelRequest?>(null) }
     var performance by remember { mutableStateOf(false) }
     // Keep the notification permission launcher alive after dismissing the download confirmation.
@@ -70,24 +75,39 @@ private fun ModelsDialog(tools: PocketSession, speech: Boolean, close: () -> Uni
                     TextButton(onClick = close) { Text("返回") }
                 }
                 if (speech) {
-                    val total = ids.sumOf { library.catalog[it].installedBytes }
-                    Note("离线语音翻译需要以下两个模型，分别下载，全部安装占用 ${exactSize(total)}。" +
-                        "文字翻译模型与手动输入共用，无需重复下载。下载不会启动录音或翻译。")
+                    Note("语音输入只需安装一种识别后端的模型。语音翻译还需要文字翻译模型，与手动输入共用。下载不会启动录音。")
                 } else TranslationSettings(tools, close)
                 Panel {
                     Text("运行后端", style = MaterialTheme.typography.titleMedium)
-                    Note(if (speech) "Qwen3-ASR 语音识别、音频编码和 Hy-MT3 文字翻译都在 CPU 上运行。"
-                        else "Hy-MT3 文字翻译在 CPU 上运行。")
-                    Note("当前版本未接入 GPU 或 NPU 翻译后端。")
+                    if (speech) {
+                        Text("语音识别 · " + tools.speechBackend.title)
+                        if (qnnSupported) {
+                            FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (backend in SpeechBackend.entries) CompactChoice(backend.title,
+                                    tools.speechBackend == backend,
+                                    enabled = tools.backendReady(backend) && !tools.offlineBenchmarkBlocked) {
+                                    tools.selectSpeechBackend(backend)
+                                }
+                            }
+                            Note("安装并校验对应模型后可以切换。QNN 在 Hexagon 上执行音频编码和解码图，音频预处理和文字处理仍用 CPU。")
+                        } else Note("当前设备或应用构建仅提供 CPU 语音识别。")
+                    }
+                    Note("文字翻译 · Hy-MT3 · CPU")
                     OutlinedButton(onClick = { performance = true }) { Text("测试离线性能") }
                 }
                 for (id in ids) {
-                    val asr = id == ASR_COMPONENT
-                    val description = if (asr) "语音识别 · GGUF · Q8_0" else "文字翻译 · GGUF · Q4_K_M"
+                    val description = when (id) {
+                        ASR_COMPONENT -> "语音识别 · CPU · GGUF Q8_0"
+                        ASR_QNN_COMPONENT -> "语音识别 · NPU · 骁龙 8 Elite"
+                        else -> "文字翻译 · CPU · GGUF Q4_K_M"
+                    }
                     ComponentCard(library, id, "$description · ${modelSize(library.catalog[id].installedBytes)}",
                         download = { request = ModelRequest(it, ModelAction.DOWNLOAD) },
-                        notice = if (asr) "ggml-org 提供的主模型和音频投影文件，两个文件均通过 SHA-256 校验后一起安装。"
-                            else "腾讯官方翻译模型。下载后校验 SHA-256，不会自动启用翻译。",
+                        notice = when (id) {
+                            ASR_COMPONENT -> "主模型和音频投影校验通过后一起安装。"
+                            ASR_QNN_COMPONENT -> "复用身体追踪的 QNN 运行库。模型针对 SM8750／Hexagon V79 编译。"
+                            else -> "腾讯官方翻译模型。下载后校验 SHA-256，不会自动启用翻译。"
+                        },
                         confirm = { request = ModelRequest(id, if (it) ModelAction.CANCEL else ModelAction.REMOVE) })
                     ModelSource(id)
                 }
@@ -156,8 +176,11 @@ private fun TranslationSettings(tools: PocketSession, close: () -> Unit) {
 private fun ModelSource(id: String) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
-    val source = if (id == ASR_COMPONENT) ASR_SOURCE else MT_SOURCE
-    val publisher = if (id == ASR_COMPONENT) "ggml-org" else "腾讯"
+    val (source, publisher) = when (id) {
+        ASR_COMPONENT -> ASR_SOURCE to "ggml-org"
+        ASR_QNN_COMPONENT -> ASR_QNN_SOURCE to "Happenmasss"
+        else -> MT_SOURCE to "腾讯"
+    }
     TextButton(onClick = {
         try { uri.openUri(source) }
         catch (_: IllegalArgumentException) { Toast.makeText(context, "没有可打开链接的浏览器。", Toast.LENGTH_SHORT).show() }
@@ -208,14 +231,14 @@ private fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, noti
                     free?.let { Note("当前可用 ${exactSize(it)}。" + if (insufficient) "空间不足，请清理后重试。" else "",
                         error = insufficient) } ?: Note("正在检查可用空间…")
                     Note("建议使用 Wi-Fi。使用或切换到移动网络可能产生流量费用。")
-                    val repo = if (id == ASR_COMPONENT) "ggml-org/Qwen3-ASR-1.7B-GGUF" else "tencent/Hy-MT3-1.8B-GGUF"
-                    Note("来源：$repo。下载和使用前请阅读并遵守原模型及 GGUF 转换版本的许可条款。")
+                    if (id == ASR_QNN_COMPONENT) Note("首次安装还会下载所需的 QNN 运行库，已安装的运行库会复用。")
+                    Note("下载和使用前请阅读模型及运行库的许可。")
                     ModelSource(id)
                 }
                 ModelAction.CANCEL -> Text("将丢弃未完成的下载。要保留进度，请返回选择「暂停」。")
                 ModelAction.REMOVE -> {
                     Text("将删除 ${exactSize(state.disk)} 的本地文件。以后使用需重新下载。")
-                    if (id == ASR_COMPONENT) Note("主模型和音频投影文件将一起清除，不影响文字翻译模型。")
+                    if (id != MT_COMPONENT) Note("只移除此识别模型。其他识别模型、文字翻译和共用的 QNN 运行库会保留。")
                     else if (state.installed) Note("移除后，所有使用此模型的离线翻译功能都将不可用。")
                     if (inUse()) Note("请等待发送结束并停用翻译后再移除。", error = true)
                 }

@@ -26,8 +26,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import io.pocketfbt.components.Phase
-import io.pocketfbt.translation.ASR_COMPONENT
-import io.pocketfbt.translation.CpuNative
 import io.pocketfbt.translation.MT_COMPONENT
 import io.pocketfbt.translation.MicGate
 import io.pocketfbt.translation.PreviewSample
@@ -134,11 +132,11 @@ private fun LocalVoiceTest(tools: PocketSession, options: TranslationOptions, vi
     val test = tools.voiceTest
     val busy = test?.busy == true
     val ready = tools.speechReady
-    val checking = listOf(ASR_COMPONENT, MT_COMPONENT).any {
+    val checking = listOf(tools.speechBackend.component, MT_COMPONENT).any {
         val component = tools.components[it]
         component.busy || component.phase == Phase.CHECKING
     }
-    val runtimeAvailable = CpuNative.available
+    val runtimeAvailable = tools.backendSupported(tools.speechBackend)
     fun begin(): Boolean {
         if (!visible || !ready || busy || requesting) return false
         hint = ""

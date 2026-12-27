@@ -55,8 +55,15 @@ internal class PocketSession private constructor(private val app: Application, v
     val monitor = QuestMonitor(app, prefs, scope, ::connectionChanged)
     private val repository = AppComponents.get(app)
     private val translator = HyTranslator(repository, scope)
-    private val recognizer = QwenRecognizer(repository, scope)
-    private val asrWarmup = Warmup(scope, recognizer::retainWarm, recognizer::warm)
+    private val cpuRecognizer = QwenRecognizer(repository, scope)
+    private val qnnRecognizer = QnnRecognizer(app, repository, scope)
+    private val cpuWarmup = Warmup(scope, cpuRecognizer::retainWarm, cpuRecognizer::warm)
+    private val qnnWarmup = Warmup(scope, qnnRecognizer::retainWarm, qnnRecognizer::warm)
+    var speechBackend by mutableStateOf(SpeechBackend.entries.firstOrNull {
+        prefs.getString("speechBackend", null) == it.name && backendSupported(it)
+    } ?: SpeechBackend.CPU)
+        private set
+    private val recognizer get() = recognizer(speechBackend)
     private val mtWarmup = Warmup(scope, translator::retainWarm, translator::warm)
     private var warmForeground by mutableStateOf(false)
     private var asrAutoWarm by mutableStateOf(prefs.getBoolean("asrAutoWarm", false))
@@ -64,6 +71,7 @@ internal class PocketSession private constructor(private val app: Application, v
     private var suppressWarmup by mutableStateOf(false)
     var benchmarkRunning by mutableStateOf(false)
         private set
+    private var switchingSpeechBackend by mutableStateOf(false)
     private var benchmarkJob: Job? = null
     val chat = ChatSession(prefs, scope, monitor, osc, translator = translator,
         installed = { components[MT_COMPONENT].ready }, allowed = { lanGranted },
@@ -104,7 +112,7 @@ internal class PocketSession private constructor(private val app: Application, v
             snapshotFlow { targetLocked }.collect { if (!it) applyDiscoveredTarget() }
         }
         scope.launch {
-            snapshotFlow { listOf(warmForeground, asrAutoWarm, mtAutoWarm, dictationReady, translationModelReady,
+            snapshotFlow { listOf(warmForeground, asrAutoWarm, mtAutoWarm, speechBackend, dictationReady, translationModelReady,
                 modelWorkActive, suppressWarmup) }.collect { reconcileWarmup() }
         }
     }
@@ -154,23 +162,37 @@ internal class PocketSession private constructor(private val app: Application, v
         if (lanGranted && (screen != null || remote.enabled() || voice != null)) discovery.start() else discovery.stop()
     }
 
-    val dictationReady get() = CpuNative.available && components[ASR_COMPONENT].ready
-    val speechReady get() = dictationReady && components[MT_COMPONENT].ready
+    private fun recognizer(backend: SpeechBackend): OfflineRecognizer = when (backend) {
+        SpeechBackend.CPU -> cpuRecognizer
+        SpeechBackend.QNN -> qnnRecognizer
+    }
+
+    fun backendSupported(backend: SpeechBackend) = when (backend) {
+        SpeechBackend.CPU -> CpuNative.available
+        SpeechBackend.QNN -> components.catalog[ASR_QNN_COMPONENT].incompatibility.isEmpty()
+    }
+    fun backendReady(backend: SpeechBackend) = backendSupported(backend) && components[backend.component].ready
+    val dictationReady get() = !switchingSpeechBackend && backendReady(speechBackend)
+    val speechReady get() = dictationReady && translationModelReady
     val translationModelReady get() = CpuNative.available && components[MT_COMPONENT].ready
-    val offlineBenchmarkBlocked get() = benchmarkRunning || voice != null || voiceTest?.busy == true || dictation?.busy == true ||
+    val offlineBenchmarkBlocked get() = benchmarkRunning || switchingSpeechBackend || voice != null || voiceTest?.busy == true || dictation?.busy == true ||
         chat.live || chat.locked || chat.composing || ui.active
     private val modelWorkActive get() = offlineBenchmarkBlocked
 
-    suspend fun benchmarkOfflineModels(request: BenchmarkRequest, update: (BenchmarkProgress) -> Unit): BenchmarkResult {
-        check(!offlineBenchmarkBlocked && CpuNative.available)
-        check(!request.speech || dictationReady)
+    suspend fun benchmarkOfflineModels(request: BenchmarkRequest, backend: SpeechBackend,
+                                       update: (BenchmarkProgress) -> Unit): BenchmarkResult {
+        check(!offlineBenchmarkBlocked)
+        check(!request.speech || backendReady(backend))
         check(!request.translation || translationModelReady)
         benchmarkJob = currentCoroutineContext().job
         benchmarkRunning = true
         try {
             reconcileWarmup()
             val pcm = if (request.speech) loadOfflineBenchmarkAudio(app) else null
-            return runOfflineBenchmark(recognizer, translator, request, pcm, update)
+            val speech = recognizer(backend)
+            if (request.speech) speech.unloadAndWait()
+            if (request.translation) translator.unloadAndWait()
+            return runOfflineBenchmark(speech, translator, request, pcm, update)
         } finally {
             benchmarkJob = null
             benchmarkRunning = false
@@ -180,8 +202,29 @@ internal class PocketSession private constructor(private val app: Application, v
 
     private fun reconcileWarmup() {
         val foreground = warmForeground && !suppressWarmup
-        asrWarmup.reconcile(foreground, dictationReady, asrAutoWarm, modelWorkActive)
+        cpuWarmup.reconcile(foreground, speechBackend == SpeechBackend.CPU && dictationReady, asrAutoWarm, modelWorkActive)
+        qnnWarmup.reconcile(foreground, speechBackend == SpeechBackend.QNN && dictationReady, asrAutoWarm, modelWorkActive)
         mtWarmup.reconcile(foreground, translationModelReady, mtAutoWarm, modelWorkActive)
+    }
+
+    fun selectSpeechBackend(backend: SpeechBackend): Boolean {
+        if (backend == speechBackend) return true
+        if (modelWorkActive || !backendReady(backend)) return false
+        val previous = speechBackend
+        val previousModel = recognizer
+        switchingSpeechBackend = true
+        speechBackend = backend
+        prefs.edit { putString("speechBackend", backend.name) }
+        (if (previous == SpeechBackend.CPU) cpuWarmup else qnnWarmup).clear()
+        scope.launch {
+            try { previousModel.unloadAndWait() }
+            finally {
+                switchingSpeechBackend = false
+                reconcileWarmup()
+            }
+        }
+        reconcileWarmup()
+        return true
     }
 
     fun autoWarm(speech: Boolean) = if (speech) asrAutoWarm else mtAutoWarm
@@ -199,7 +242,7 @@ internal class PocketSession private constructor(private val app: Application, v
     fun warmManually(speech: Boolean) {
         if (autoWarm(speech) || !canWarm(speech)) return
         suppressWarmup = false
-        (if (speech) asrWarmup else mtWarmup).requestManual()
+        (if (!speech) mtWarmup else if (speechBackend == SpeechBackend.CPU) cpuWarmup else qnnWarmup).requestManual()
         reconcileWarmup()
     }
 
@@ -207,8 +250,12 @@ internal class PocketSession private constructor(private val app: Application, v
         if (modelWorkActive || id == MT_COMPONENT && chat.translate) return false
         when (id) {
             ASR_COMPONENT -> {
-                asrWarmup.clear()
-                recognizer.unloadAndWait()
+                cpuWarmup.clear()
+                cpuRecognizer.unloadAndWait()
+            }
+            ASR_QNN_COMPONENT -> {
+                qnnWarmup.clear()
+                qnnRecognizer.unloadAndWait()
             }
             MT_COMPONENT -> {
                 mtWarmup.clear()
@@ -392,7 +439,8 @@ internal class PocketSession private constructor(private val app: Application, v
         stopping = true
         benchmarkJob?.cancel()
         suppressWarmup = true
-        asrWarmup.clear()
+        cpuWarmup.clear()
+        qnnWarmup.clear()
         mtWarmup.clear()
         cancelVoiceTest()
         cancelDictation()
@@ -400,7 +448,8 @@ internal class PocketSession private constructor(private val app: Application, v
         micProbe.stop()
         components.pauseAll()
         chat.stop()
-        recognizer.unload()
+        cpuRecognizer.unload()
+        qnnRecognizer.unload()
         translator.unload()
         monitor.stop()
         remote.close()

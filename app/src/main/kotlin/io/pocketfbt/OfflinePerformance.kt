@@ -35,33 +35,33 @@ internal suspend fun loadOfflineBenchmarkAudio(context: Context): ShortArray = w
 
 @Composable
 internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = true, close: () -> Unit) {
-    val library = tools.components
     val scope = rememberCoroutineScope()
     val modes = if (speech) listOf(BenchmarkRequest.SPEECH_TRANSLATION, BenchmarkRequest.ASR, BenchmarkRequest.MT)
         else listOf(BenchmarkRequest.MT)
     var mode by remember(speech) { mutableStateOf(modes.first()) }
+    var backend by remember(speech) { mutableStateOf(tools.speechBackend) }
     var job by remember { mutableStateOf<Job?>(null) }
     var running by remember { mutableStateOf(false) }
     var canceling by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<BenchmarkProgress?>(null) }
     var result by remember { mutableStateOf<BenchmarkResult?>(null) }
     var error by remember { mutableStateOf("") }
-    val ready = (!mode.speech || library[ASR_COMPONENT].ready) &&
-        (!mode.translation || library[MT_COMPONENT].ready)
+    val ready = (!mode.speech || tools.backendReady(backend)) &&
+        (!mode.translation || tools.translationModelReady)
     val busy = tools.offlineBenchmarkBlocked
     fun cancel() {
         if (running) { canceling = true; job?.cancel() }
     }
     fun dismiss() { cancel(); close() }
     fun start() {
-        if (running || !ready || !CpuNative.available || busy) return
+        if (running || !ready || busy) return
         running = true
         result = null
         error = ""
         progress = null
         job = scope.launch {
             try {
-                result = tools.benchmarkOfflineModels(mode) { progress = it }
+                result = tools.benchmarkOfflineModels(mode, backend) { progress = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -85,9 +85,19 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
                     TextButton(onClick = ::dismiss) { Text("返回") }
                 }
                 Panel {
-                    Text("当前后端 · CPU", style = MaterialTheme.typography.titleMedium)
-                    Note(if (speech) "语音识别、音频编码和文字翻译均使用 CPU。GPU 与 NPU 后端尚未接入。"
-                        else "文字翻译使用 CPU。GPU 与 NPU 后端尚未接入。")
+                    Text("测试后端", style = MaterialTheme.typography.titleMedium)
+                    if (mode.translation) Note("文字翻译 · CPU")
+                    if (mode.speech) {
+                        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (choice in SpeechBackend.entries.filter(tools::backendSupported)) {
+                                CompactChoice(choice.title, backend == choice, enabled = !running) {
+                                    backend = choice
+                                    result = null
+                                    error = ""
+                                }
+                            }
+                        }
+                    }
                     Note(if (mode.speech) "使用应用内置的合成英文样音。测试不开麦、不联网，也不向 VRChat 发消息。"
                         else "将固定英文样句翻译成中文。测试不开麦、不联网，也不向 VRChat 发消息。")
                     if (modes.size > 1) FlowRow(Modifier.selectableGroup(),
@@ -99,7 +109,6 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
                         }
                     }
                     when {
-                        !CpuNative.available -> Note("当前设备或应用版本无法加载离线引擎。", error = true)
                         !ready -> Note("请先在离线模型中安装并校验所选测试需要的模型。")
                         busy && !running -> Note("请先结束其他测速、语音、追踪或发送任务，并关闭实时显示。")
                     }
@@ -114,10 +123,10 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
                             })
                         }
                         OutlinedButton(onClick = ::cancel, enabled = !canceling) { Text("取消测试") }
-                    } else Button(onClick = ::start, enabled = ready && CpuNative.available && !busy) { Text("开始测试") }
+                    } else Button(onClick = ::start, enabled = ready && !busy) { Text("开始测试") }
                     if (error.isNotEmpty()) Note(error, error = true)
                 }
-                result?.let { OfflinePerformanceResult(it) }
+                result?.let { OfflinePerformanceResult(it, backend) }
             }
         }
     }
@@ -126,21 +135,21 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
 private fun seconds(ms: Long): String = String.format(Locale.ROOT, "%.2f 秒", ms / 1_000.0)
 
 @Composable
-private fun OfflinePerformanceResult(result: BenchmarkResult) {
+private fun OfflinePerformanceResult(result: BenchmarkResult, backend: SpeechBackend) {
     Panel {
-        Text("测试结果 · CPU", style = MaterialTheme.typography.titleMedium)
+        Text("测试结果", style = MaterialTheme.typography.titleMedium)
         result.audioMs?.let { Note("样音时长 ${seconds(it)}") }
         val asr = result.recognition
         if (asr != null) {
-            OfflineTiming("语音识别", asr)
+            OfflineTiming("语音识别 · " + backend.title, asr)
             result.audioMs?.takeIf { it > 0 }?.let {
                 val ratio = String.format(Locale.ROOT, "%.2f", asr.repeatMedianMs.toDouble() / it)
                 Note("识别耗时 / 样音时长 = $ratio。1.00 代表处理时间等于音频时长。")
             }
         }
-        result.translation?.let { OfflineTiming("文字翻译", it) }
+        result.translation?.let { OfflineTiming("文字翻译 · CPU", it) }
         if (result.request.speech && result.request.translation) OfflineTiming("识别到译文", result.total)
-        Note("每轮重新推理。首轮可能包括模型装载，第 2–4 轮用于计算中位数和最慢值。计时不含收音、分句等待、网络和游戏显示。")
+        Note("首轮含模型装载，第 2–4 轮复用推理上下文。系统文件缓存可能还在。计时不含收音、分句等待和游戏显示。")
         Note("固定样句：$OFFLINE_BENCHMARK_REFERENCE")
         result.transcript?.let { Note("识别：${it.text}") }
         result.translated?.let { Note("翻译：$it") }

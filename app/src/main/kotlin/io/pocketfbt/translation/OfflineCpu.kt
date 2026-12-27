@@ -152,13 +152,13 @@ internal class HyTranslator(repository: ComponentRepository, owner: CoroutineSco
         "将以下文本翻译为${mtLanguages.getValue(target)}，注意只需要输出翻译后的结果，不要额外解释：\n\n$source".toByteArray()
 }
 
-internal class QwenRecognizer(repository: ComponentRepository, owner: CoroutineScope) : Recognizer {
+internal class QwenRecognizer(repository: ComponentRepository, owner: CoroutineScope) : OfflineRecognizer {
     private val model = CpuModel(repository, owner, ASR_COMPONENT, ASR_FILE, ASR_PROJECTOR)
     fun unload() = model.unload()
-    suspend fun unloadAndWait() = model.unloadAndWait()
-    fun retainWarm(value: Boolean) = model.retain(value)
-    val warmState = model.warmState
-    suspend fun warm() = model.warm { CpuNative.audio(it, ShortArray(16_000)) }
+    override suspend fun unloadAndWait() = model.unloadAndWait()
+    override fun retainWarm(value: Boolean) = model.retain(value)
+    override val warmState = model.warmState
+    override suspend fun warm() = model.warm { CpuNative.audio(it, ShortArray(16_000)) }
     override suspend fun recognize(segment: AudioSegment): TranslationLine {
         require(segment.pcm.size in 1..16 * 16000)
         val result = model.run { CpuNative.audio(it, segment.pcm) }

@@ -93,6 +93,7 @@ private fun WarmupControls(tools: PocketSession, speech: Boolean) {
     val busy = state == WarmState.LOADING || state == WarmState.WARMING
     val label = if (speech) "语音识别" else "文字翻译"
     CompactSwitch("自动预热$label", automatic) { tools.setAutoWarm(speech, !automatic) }
+    Note(if (speech) "后端 · " + tools.speechBackend.title else "后端 · CPU")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         Note(when {
             !installed -> "请先安装并校验模型"
