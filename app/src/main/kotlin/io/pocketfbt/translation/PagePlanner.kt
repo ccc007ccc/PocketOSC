@@ -13,6 +13,7 @@ internal data class TranslationLine(val language: String, val text: String)
 internal data class TranslatedSentence(val source: TranslationLine, val translations: List<TranslationLine>)
 
 /** Zero-based input sentence and half-open UTF-16 ranges in the normalized line and the final page.
+ * Manual input is one original line (sentence 0, empty language), indexed in the unmodified draft.
  * Page numbers, labels and separators inserted by the planner never belong to a span. */
 internal data class TranslationSpan(
     val sentenceIndex: Int,
@@ -28,9 +29,21 @@ internal data class TranslationPage(val text: String, val spans: List<Translatio
 
 /** Plans one batch of ready sentences from the same session and display configuration. */
 internal object PagePlanner {
+    /** Literal editor text: neither model cleanup nor a language tag, even on continuation pages. */
+    fun manual(text: String): List<TranslationPage> {
+        require(text.isNotBlank()) { textProblem(text) }
+        requireValidCharacters(text)
+        val row = Row(sentence = 0, language = "", original = true, text = text, tag = "", labeled = false)
+        return layout(listOf(Group("", listOf(row))))
+    }
+
     fun plan(sentences: List<TranslatedSentence>, showOriginal: Boolean, labels: Boolean): List<TranslationPage> {
         val groups = sentences.mapIndexed { i, sentence -> group(i, sentence, showOriginal, labels) }
         if (groups.all { it.rows.isEmpty() }) return emptyList()
+        return layout(groups)
+    }
+
+    private fun layout(groups: List<Group>): List<TranslationPage> {
         val single = singlePage(groups)
         val pages = if (single != null) listOf(single) else paginate(groups)
         for (page in pages) {
@@ -77,13 +90,17 @@ internal object PagePlanner {
 
     private val protocol = Regex("""<\|im_start\|>(?:assistant|user|system)\b|<\|[a-zA-Z0-9_.:-]+\|>|</?s>""")
 
-    private fun normalize(raw: String): String {
+    private fun requireValidCharacters(raw: String) {
         var i = 0
         while (i < raw.length) {
             val cp = raw.codePointAt(i)
             require(cp != 0 && cp !in 0xd800..0xdfff) { "文字中含无效字符。" }
             i += Character.charCount(cp)
         }
+    }
+
+    private fun normalize(raw: String): String {
+        requireValidCharacters(raw)
         val text = protocol.replace(raw, "").lineSequence().map { it.trim() }
             .filter { it.isNotEmpty() }.joinToString("\n")
         require(text.isNotEmpty()) { "没有有效的翻译内容。" }
@@ -181,6 +198,7 @@ internal object PagePlanner {
     private const val SPLIT_ROW = 1_000
     private const val SPLIT_PRIMARY = 300
     private const val SEPARATE_PAIR = 200
+    private const val BLANK_MANUAL_PAGE = 500
 
     private fun pieces(rows: List<Row>, budget: Int): List<Piece> = buildList {
         val primary = rows.firstOrNull { !it.original }
@@ -212,7 +230,8 @@ internal object PagePlanner {
 
     private class NaturalBreaks(row: Row) {
         private val text = row.text
-        private val words = BreakIterator.getLineInstance(Locale.forLanguageTag(row.language)).apply { setText(row.text) }
+        private val locale = if (row.language.isEmpty()) Locale.ROOT else Locale.forLanguageTag(row.language)
+        private val words = BreakIterator.getLineInstance(locale).apply { setText(row.text) }
         private var nextBreak = words.first()
         private var previous = ' '
         private val firstGap = text.indexOfFirst { it.isWhitespace() }
@@ -227,7 +246,7 @@ internal object PagePlanner {
             val insideToken = ch in ".,:" && next.isLetterOrDigit() || ch == ':' && next == '/'
             val pause = previous in PUNCTUATION && !insideToken
             val cost = when {
-                ch == '\n' -> 0
+                ch in "\r\n" -> 0
                 pause -> 1
                 ch.isWhitespace() || next.isWhitespace() || nextBreak == end -> 10
                 else -> 100
@@ -251,6 +270,7 @@ internal object PagePlanner {
             val number = prefix.pages + 1
             var length = number.toString().length + digits + 2
             var lines = 1
+            var blankManual = pieces[start].row.language.isEmpty()
             for (i in start until pieces.size) {
                 val piece = pieces[i]
                 if (i == start || piece.start == 0) {
@@ -261,11 +281,15 @@ internal object PagePlanner {
                     length += piece.row.heading(piece.start).length
                 }
                 length += piece.end - piece.start
-                if (piece.row.text[piece.start] == '\n') lines++
+                // CRLF is a single extended grapheme, just as it is a single break in chatLines.
+                val ch = piece.row.text[piece.start]
+                if (ch in "\r\n") lines++
                 if (length > CHAT_LIMIT || lines > LINE_LIMIT) break
 
+                // Keep literal whitespace, but avoid a page showing just its number when possible.
+                if (blankManual && !ch.isWhitespace()) blankManual = false
                 val next = best[i + 1]
-                val penalty = prefix.penalty + piece.cutPenalty
+                val penalty = prefix.penalty + piece.cutPenalty + if (blankManual) BLANK_MANUAL_PAGE else 0
                 // On a tie take the later cut, filling the preceding page first.
                 if (number < next.pages || number == next.pages && penalty <= next.penalty) {
                     next.pages = number

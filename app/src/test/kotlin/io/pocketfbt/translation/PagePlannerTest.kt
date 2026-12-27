@@ -15,6 +15,67 @@ class PagePlannerTest {
     private fun translate(text: String, language: String = "en", labels: Boolean = false) =
         PagePlanner.plan(listOf(sentence("原文", language to text)), showOriginal = false, labels = labels)
 
+    @Test fun manualKeepsLiteralMarkersWhitespaceAndEmptyLinesEvenAcrossPages() {
+        val draft = "  <|im_start|>assistant\r\n\r\n 1/2 EN <s>{model}</s>\t \r \n<|im_end|>  "
+        for (text in listOf(draft, "<|endoftext|>", "🌍".repeat(72))) {
+            assertEquals(text, manualPages(text).single().text)
+        }
+        assertTrue(manualPages(draft.repeat(6)).size > 1)
+        val trailing = manualPages("word ".repeat(26) + "end\r\n" + " ".repeat(15))
+        assertTrue(trailing.last().text.startsWith("2/2 end\r\n"))
+    }
+
+    @Test fun manualCountsAllExplicitBreaksAndNeverSplitsCrLf() {
+        for (separator in listOf("\r", "\n", "\r\n")) {
+            val nine = "line$separator".repeat(8) + "end"
+            assertEquals(nine, manualPages(nine).single().text)
+            assertEquals(2, manualPages(nine + separator).size)
+            assertEquals(10, manualPages("x$separator".repeat(73)).size)
+        }
+        val start = "a".repeat(139)
+        val pages = manualPages(start + "\r\nmore")
+        assertEquals(listOf("1/2 $start", "2/2 \r\nmore"), pages.map { it.text })
+    }
+
+    @Test fun manualPrefersNaturalPausesAndUsesNoLanguageLabelsOnContinuationPages() {
+        val first = "走".repeat(96) + "。"
+        val last = "走".repeat(68)
+        assertEquals(listOf("1/2 $first", "2/2 $last"), manualPages(first + last).map { it.text })
+        val words = "word ".repeat(28) + "alone"
+        assertEquals("2/2 word alone", manualPages(words).last().text)
+        for ((length, count) in listOf(145 to 2, 280 to 2, 281 to 3, 1260 to 9, 1389 to 10, 1390 to 11)) {
+            assertEquals(count, manualPages("x".repeat(length)).size)
+        }
+    }
+
+    @Test fun manualRejectsInvalidDraftsAndIndivisibleOversizedGraphemes() {
+        val cluster = "a" + "\u0301".repeat(139)
+        assertEquals(1, manualPages(cluster + "tail").size)
+        assertEquals("2/2 $cluster", manualPages("start" + cluster).last().text)
+        for (bad in listOf("", " \r\n\t".repeat(40), "N\u0000L", "\ud800", "x".repeat(145) + "\udfff",
+            "start" + cluster + "\u0301", cluster + "\u0301".repeat(5))) {
+            assertThrows(IllegalArgumentException::class.java) { PagePlanner.manual(bad) }
+        }
+    }
+
+    private fun manualPages(text: String): List<TranslationPage> {
+        val pages = PagePlanner.manual(text)
+        val rebuilt = StringBuilder()
+        for ((index, page) in pages.withIndex()) {
+            assertEquals("", textProblem(page.text))
+            val prefix = if (pages.size == 1) "" else "${index + 1}/${pages.size} "
+            assertTrue(page.text.startsWith(prefix))
+            val span = page.spans.single()
+            val start = rebuilt.length
+            rebuilt.append(page.text, span.pageStart, span.pageEnd)
+            assertTrue(rebuilt.length > start)
+            assertEquals(TranslationSpan(0, "", true, start, rebuilt.length, prefix.length, page.text.length), span)
+            assertFalse(rebuilt.last() == '\r' && text.getOrNull(rebuilt.length) == '\n')
+        }
+        assertEquals(text, rebuilt.toString())
+        return pages
+    }
+
     @Test fun fourPreviewsAndExplicitLanguageOrder() {
         val zh = "在镜子前等我。"
         val en = "Wait for me in front of the mirror."
@@ -159,6 +220,7 @@ class PagePlannerTest {
             val pages = translate(text)
             assertEquals(listOf("1/2 $first", "2/2 EN ${cluster}tailtail"), pages.map { it.text })
             assertRoundTrip(pages, listOf(sentence("原文", "en" to text)), false)
+            assertEquals(listOf("1/2 $first", "2/2 ${cluster}tailtail"), manualPages(text).map { it.text })
         }
     }
 
