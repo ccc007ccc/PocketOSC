@@ -11,13 +11,13 @@ from zipfile import ZipFile
 LICENSES = {'SAM-LICENSE.txt', 'QNN-LICENSE.pdf', 'QNN-NOTICE.txt',
             'ONNXRuntime-LICENSE.txt', 'ONNXRuntime-ThirdPartyNotices.txt',
             'ONNXRuntime-QNN-LICENSE.txt', 'ONNXRuntime-QNN-ThirdPartyNotices.txt'}
-BASE_LIBRARIES = {'libpocket_mt.so', 'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so',
+BASE_LIBRARIES = {'libpocketosc_mt.so', 'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so',
                   'libsurface_util_jni.so', 'libglasmio_liquid_menu_sdf.so'}
 SOURCE_ASSETS = {'assets/runtimes.txt', 'assets/runtimes.sig', 'assets/runtimes.pub',
                  'assets/controller.html', 'assets/controller.js', 'assets/controller-i18n.js', 'assets/controller.css',
                  'assets/THIRD_PARTY_NOTICES.txt', 'assets/FIT1-NOTICES.md',
                  'assets/QNN-ASR-LICENSE.txt', 'assets/QNN-ASR-NOTICE.txt'}
-QNN_ASR_LIBRARY = 'lib/arm64-v8a/libpocket_qnn_asr.so'
+QNN_ASR_LIBRARY = 'lib/arm64-v8a/libpocketosc_qnn_asr.so'
 PROFILES = {'assets/dexopt/baseline.prof', 'assets/dexopt/baseline.profm'}
 BENCHMARK_PCM_SHA256 = 'c2bc16d40d5ea85099cf630bebf936a39784425746b4ad6f2c9a5cad449c20fa'
 BENCHMARK_PCM_BYTES = 94_560

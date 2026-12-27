@@ -53,7 +53,7 @@ void report(const char* stage, const qwen::QnnError& failure) {
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_io_pocketfbt_translation_QnnAsrNative_open(JNIEnv* env, jobject, jbyteArray library, jbyteArray model) {
+Java_io_pocketosc_translation_QnnAsrNative_open(JNIEnv* env, jobject, jbyteArray library, jbyteArray model) {
     try {
         return reinterpret_cast<jlong>(new Engine(bytes(env, library), bytes(env, model)));
     } catch (const qwen::QnnError& failure) {
@@ -65,7 +65,7 @@ Java_io_pocketfbt_translation_QnnAsrNative_open(JNIEnv* env, jobject, jbyteArray
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_io_pocketfbt_translation_QnnAsrNative_infer(JNIEnv* env, jobject, jlong handle, jshortArray pcm,
+Java_io_pocketosc_translation_QnnAsrNative_infer(JNIEnv* env, jobject, jlong handle, jshortArray pcm,
                                                  jboolean warmup, jboolean performance, jobject cancelled) {
     const char* stage = "HTP_PCM";
     try {
@@ -105,6 +105,6 @@ Java_io_pocketfbt_translation_QnnAsrNative_infer(JNIEnv* env, jobject, jlong han
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_pocketfbt_translation_QnnAsrNative_close(JNIEnv*, jobject, jlong handle) {
+Java_io_pocketosc_translation_QnnAsrNative_close(JNIEnv*, jobject, jlong handle) {
     delete reinterpret_cast<Engine*>(handle);
 }

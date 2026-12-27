@@ -13,7 +13,7 @@ def officialSigning = releaseKeystore && releasePassword
 
 android {
     buildFeatures { compose = true; buildConfig = true }
-    namespace = 'io.pocketfbt'
+    namespace = 'io.pocketosc'
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     buildToolsVersion = '37.0.0'
     // Compress DEX for direct APK downloads. Android extracts it during installation.
@@ -27,12 +27,12 @@ android {
     bundle { language { enableSplit = false } }
 
     defaultConfig {
-        applicationId = 'io.pocketfbt'
+        applicationId = 'io.pocketosc'
         minSdk = 28
         targetSdk = 37
-        testInstrumentationRunner = 'io.pocketfbt.DeviceChecks'
-        versionCode = 10
-        versionName = '0.4.4'
+        testInstrumentationRunner = 'io.pocketosc.DeviceChecks'
+        versionCode = 11
+        versionName = '0.5.0'
         ndk { abiFilters 'arm64-v8a' }
     }
     signingConfigs {
@@ -40,15 +40,15 @@ android {
             if (officialSigning) {
                 storeFile = file(releaseKeystore)
                 storePassword = releasePassword
-                keyAlias = 'pocketfbt'
+                keyAlias = System.getenv('POCKETOSC_RELEASE_ALIAS') ?: 'pocketosc'
                 keyPassword = releasePassword
             }
         }
     }
     buildTypes {
         debug {
-            if (componentCheck) applicationIdSuffix = '.check'
-            else if (officialSigning) signingConfig = signingConfigs.official
+            // Both debug variants must be independently installable beside a signed release.
+            applicationIdSuffix = componentCheck ? '.check' : '.debug'
         }
         release {
             if (officialSigning) signingConfig = signingConfigs.official
@@ -101,7 +101,7 @@ abstract class BindingLoader implements AsmClassVisitorFactory<InstrumentationPa
                     @Override void visitMethodInsn(int op, String owner, String member, String type, boolean itf) {
                         if (op == Opcodes.INVOKESTATIC && owner == 'java/lang/System' &&
                             member == 'loadLibrary' && type == '(Ljava/lang/String;)V') {
-                            owner = 'io/pocketfbt/components/NativeLibraries'
+                            owner = 'io/pocketosc/components/NativeLibraries'
                         }
                         super.visitMethodInsn(op, owner, member, type, itf)
                     }

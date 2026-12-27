@@ -4,19 +4,19 @@
 
 - Ubuntu chroot 的 core 30 项、app 164 项单测通过。Debug、Release 与仪器测试 APK 构建通过。两种 Lint 均为 0 错误、4 条既有警告。
 - 一加 PJZ110 的隔离包通过手动语音 UDP 回环。使用合成文本经应用发送路径，验证阶段字幕、最终文字、同文复用、提示音、已取消和已失效内容不外发，以及保留原有草稿。前台布局检查覆盖两个小开关默认关闭、分别确认、独立开关和 320 dp 窄窗。测试未打开麦克风或向真实 VRChat 发送消息。
-- 手机使用原发布证书覆盖安装 0.4.3（版本码 9）。APK 内容、16 KiB 对齐、签名及装机摘要已核对，5 份偏好与 32 个组件文件摘要保持一致。已移除隔离检查包及其仪器测试包，仅保留正式版 `io.pocketfbt`。
+- 手机使用原发布证书覆盖安装 0.4.3（版本码 9）。APK 内容、16 KiB 对齐、签名及装机摘要已核对，5 份偏好与 32 个组件文件摘要保持一致。已移除隔离检查包及其仪器测试包，仅保留正式版。
 - 语音按住时的实际出字延迟，以及 PC、Quest 和旁观者的游戏内显示，仍需实测。
 
 ## 2026-12-27 · 0.4.2 正式版与 VRChat 头顶字幕
 
 - 本轮语音页移除本机试译和固定样例，保留手动输入中的长按语音转草稿。语音翻译改为用户确认后向选定的 VRChat 设备发送头顶字幕。离线模型入口和字幕语种仍在语音页。
 - Ubuntu chroot 内 core 30 项和 app 161 项单测通过，Debug、Release、仪器测试 APK 构建通过。Debug 和 Release Lint 均为 0 错误、4 条警告。本轮没有运行设备上的仪器测试。UDP 回环验证了 `/chatbox/input` 的译文内容、公开标志和关闭提示音标志，以及正常关麦只处理已接纳的尾句。发送队列测试覆盖最新字幕替换、手动发送优先、超时、限速、重复发言及停止。回环只能证明应用发出了合成测试数据。
-- 手机沿用原证书原地升级至 0.4.2（版本码 8）。APK 内容、签名、16 KiB 对齐及装机摘要已核对。设备只保留 `io.pocketfbt`，升级前后 5 份偏好和 32 个组件文件摘要一致。安装未打开应用前台或麦克风，也未向 VRChat 发送消息。
+- 手机沿用原证书原地升级至 0.4.2（版本码 8）。APK 内容、签名、16 KiB 对齐及装机摘要已核对。设备只保留正式版，升级前后 5 份偏好和 32 个组件文件摘要一致。安装未打开应用前台或麦克风，也未向 VRChat 发送消息。
 - 真实 VRChat 待验收。需在获准的私有场景分别验证 PC 和 Quest 的开关麦回传、连续开麦保护、换装及重连，并从另一客户端确认角色头顶的显示、覆盖和限速。测试结果应区分手机发包、游戏收到和旁观者看到字幕。
 
 ## 2026-12-27 · 0.4.1 正式版
 
-- 手机原地升级至 PocketOSC 0.4.1（版本码 7）。正式包沿用原证书，APK 内容与 16 KiB 对齐校验通过。设备上只保留 `io.pocketfbt`。升级前后五份偏好和 20 个组件文件摘要一致，安装的 APK 与构建输出摘要一致。
+- 手机原地升级至 PocketOSC 0.4.1（版本码 7）。正式包沿用原证书，APK 内容与 16 KiB 对齐校验通过。设备上只保留正式版。升级前后五份偏好和 20 个组件文件摘要一致，安装的 APK 与构建输出摘要一致。
 - Ubuntu chroot 的 core 30 项和 app 154 项单元测试通过。Debug 和 Release Lint 无错误，各有四条警告，涉及动态库装载、两处空间估算及原生视图的资源加载写法。正式升级未打开应用前台。
 - 语音后端可选 CPU 或骁龙 8 Elite 上的 QNN HTP。固定样音的对照及预热数据见[QNN 语音识别验收](qnn-asr.zh-CN.md)。文字翻译仍由 CPU 执行，持续开麦、Quest 和与身体追踪并行仍待实测。
 
@@ -34,7 +34,7 @@ Ubuntu chroot 的 core 与 app 单元测试、Debug Lint、Debug、Release 和�
 - 独立检查包通过本机试译流程的界面检查，覆盖无目标时的入口、离线模型、固定样例翻页和返回后保留手动草稿。早前经授权在隔离包短暂验证过麦克风启停，离线识别和翻译另用固定音频样例验证。正式包的长按真人试译仍待验收。
 - Android 真机模拟 Quest 的窄窗、指针点击和方向键确认。四个主分页可访问，顶栏保留模糊，应用未指定屏幕方向。监控字段和语言等开关使用无描边关态、深绿白字开态及颜色过渡。普通操作按钮、OSC 文本子分页动画和滚动顶栏均通过布局检查。Quest 头显的原生窗口与手柄仍需实机验证。
 - Android 离线手动翻译与 OSC 回环通过。一次冷启动中译英到收到最终包约 4.49 秒，另一次开启实时显示到收到最终译文包约 2.27 秒。两次计时只记录各自的一次运行。该轮之前的 Chromium 回环已验证离线中译英、授权、实时撤销、断线超时和多页发送。
-- 正式包 `io.pocketfbt` 沿用原证书，从 0.3.0 升级至 0.4.0（版本码 6）。APK 校验通过，满足 16 KiB 对齐。安装的 APK 与构建文件的 SHA-256 均为 `1cd76b278db7e9f7c00983d7b79d2ad1c2db830f8c953af8cfe995e1f0be0430`。原有五份偏好文件的摘要一致，20 个固定组件共 4,170,379,823 字节，已逐个校验并核对权限。
+- 正式包沿用原证书，从 0.3.0 升级至 0.4.0（版本码 6）。APK 校验通过，满足 16 KiB 对齐。安装的 APK 与构建文件的 SHA-256 均为 `1cd76b278db7e9f7c00983d7b79d2ad1c2db830f8c953af8cfe995e1f0be0430`。原有五份偏好文件的摘要一致，20 个固定组件共 4,170,379,823 字节，已逐个校验并核对权限。
 - 正式包前台检查显示「本机试译」「离线就绪」「长按说话」和「试译结果」。此检查未打开麦克风，也未发送消息。移除两个重复应用及三个仪器测试包后，复查手机只保留原包名的正式版和已安装组件。
 
 该版本语音结果保留在本机。头顶字幕的后续进度见本页第一节。
@@ -53,7 +53,7 @@ Ubuntu chroot 的 core 与 app 单元测试、Debug Lint、Debug、Release 和�
 
 一加 PJZ110，Android 16，使用独立检查包。保留原来的 Material 主题，Android 12 以上用系统接口处理顶栏背景和弹窗后方的模糊。顶栏只模糊固定色块，系统关闭跨窗口模糊时弹窗保留遮罩。网页只对导航与弹窗遮罩使用 `backdrop-filter`。
 
-- 单元测试 core 30 项、app 57 项通过。Debug 与 Release Lint 各有 0 错误、3 条已有警告。运行库清单和 APK 内容校验通过。正式版沿用 `io.pocketfbt`、版本码 5 和原发布证书。覆盖安装后核对安装文件与输出文件的 SHA-256 一致。
+- 单元测试 core 30 项、app 57 项通过。Debug 与 Release Lint 各有 0 错误、3 条已有警告。运行库清单和 APK 内容校验通过。正式版沿用当时的包名、版本码 5 和原发布证书。覆盖安装后核对安装文件与输出文件的 SHA-256 一致。
 - Chromium 回环检查覆盖 320、390、872、1190 像素宽度、首次自动连接、拖动分页、单次直发、常用语、冲突处理和重连。广播实测间隔 3.01 秒，历史条数不变。
 - 手机布局检查通过。启动时显示 OSC 文本，支持顶栏拖动、页面滑动、快速切页、横竖屏、320 dp 窄屏、明暗主题和软键盘。明暗主题下均在手指尚未松开时采样选中框经过的位置，验证反向滑回和整页切换。展开网页控制里的锁屏帮助时，连续 12 次采样的操作按钮右边界偏移未超过 2 像素。
 - 在本机 UDP 接收端验证填入草稿、快捷键和按钮直发。重复发送相同内容会产生独立记录，常用语保留原草稿。仅本机可填入 127.0.0.1 并保留端口。
@@ -69,7 +69,7 @@ Ubuntu chroot 的 core 与 app 单元测试、Debug Lint、Debug、Release 和�
 
 ## PocketOSC v0.3.0
 
-2026-12-26，一加 PJZ110，Android 16，SM8750。应用统一为一个 ARM64 APK，最低 API 28，版本码 5，包名继续使用 `io.pocketfbt`。监控、文字、网页均可单独使用。测试没有向 VRChat 公开发送消息，也没有录制相机画面。
+2026-12-26，一加 PJZ110，Android 16，SM8750。应用统一为一个 ARM64 APK，最低 API 28，版本码 5，沿用当时的包名。监控、文字、网页均可单独使用。测试没有向 VRChat 公开发送消息，也没有录制相机画面。
 
 ### 构建和升级
 
@@ -99,7 +99,7 @@ Chromium 通过回环地址打开手机提供的网页，验证首次授权、UT
 
 从第一帧裁掉头部，Fit1 的腰脚输出为 15/15，Full 和 Lite 为 0/15。裁脚后各模型均为 20/20 帧仅输出腰部而无双脚。恢复全图后，腰脚恢复分别为 Full 7/10、Lite 9/10、Fit1 10/10。Fit1 主图 CPU 与 NPU 对比覆盖 51 个关节，髋相对 3D 最大差为 9.6 mm，像素最大差为 0.9 px。游戏内实际显示、现场追踪与监控并行、长时间温升和真人步距仍需实测。
 
-## PocketFBT 历史记录
+## 早期追踪版本的记录
 
 2026-12-26，一加 PJZ110，Android 16，SM8750。测试只向 127.0.0.1 发包，未保存现场相机画面。个人动作样片与逐帧坐标仅在本机处理，未提交到 Git。头显跨设备控制、VRChat 内对齐、真人步距精度、持续有效帧率和半小时热稳定性仍需验收。
 
@@ -176,52 +176,52 @@ LiteRT 日志确认检测图 516/516 个节点交给 OpenCL。主网络仍用 QN
 
 ## 复验
 
-按照[构建说明](../README.zh-CN.md#从源码构建)准备 AAR、许可和离线引擎源码。在构建环境中执行 `./gradlew -PcomponentCheck :app:assembleDebug :app:assembleDebugAndroidTest`，使用独立的 `io.pocketfbt.check` 和 `io.pocketfbt.check.test` 做仪器测试。只分发正式签名的 Release APK。以下 Android 命令从项目根目录的 Termux 发起。每次检查应返回 `result=PASS` 和 `INSTRUMENTATION_CODE: -1`。回放通过后还需要核对输出数量、校准方式和耗时。
+按照[构建说明](../README.zh-CN.md#从源码构建)准备 AAR、许可和离线引擎源码。在构建环境中执行 `./gradlew -PcomponentCheck :app:assembleDebug :app:assembleDebugAndroidTest`，使用独立的 `io.pocketosc.check` 和 `io.pocketosc.check.test` 做仪器测试。只分发正式签名的 Release APK。以下 Android 命令从项目根目录的 Termux 发起。每次检查应返回 `result=PASS` 和 `INSTRUMENTATION_CODE: -1`。回放通过后还需要核对输出数量、校准方式和耗时。
 
 先在手机上下载 Full 和 Lite，或用下面第一条命令获取。第二条检查四向旋转和两种模型的空图输出。回放和裁剪检查还需要在支持 HTP V79 的设备上下载 Fit1，可将第一条命令中的列表改为 `FULL,LITE,FIT1`。
 
-    su -c 'am instrument -w -e download FULL,LITE io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
-    su -c 'am instrument -w io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e download FULL,LITE io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+    su -c 'am instrument -w io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 
 **完整下载和卸载复验会清空测试包里的组件。** 此检查需要三种模型均可用、可访问下载源和足够存储。允许检查包显示通知后执行以下命令。
 
-    su -c 'am instrument -w -e components yes -e notifications yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e components yes -e notifications yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 
 手动输入和布局检查需要 Android 10 及以上，解锁手机并允许软键盘弹出。测试会切换前台并旋转应用，使用独立偏好及本机 UDP 接收器。仅绘制应用自己的视图，图片位于调试应用私有目录的 `cache/layout/` 下。
 
-    su -c 'am instrument -w -e layout yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e layout yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 
 Quest 窗口模拟同样使用隔离包。它在手机上缩窄应用内容，注入指针与方向键事件，无需连接头显。语音页专项检查覆盖无目标时的界面、离线模型入口、语种和格式控件以及模拟开麦状态，不开麦。手动翻译回环需在隔离包内先安装 Hy-MT3，且只向回环地址发包。
 
-    su -c 'am instrument -w -e questWindow yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
-    su -c 'am instrument -w -e translation yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
-    su -c 'am instrument -w -e manualMt yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
-    su -c 'am instrument -w -e manualSpeech yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e questWindow yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+    su -c 'am instrument -w -e translation yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+    su -c 'am instrument -w -e manualMt yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+    su -c 'am instrument -w -e manualSpeech yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 
 网页检查在手机上运行下面的命令，获得临时的本机地址。保持该测试运行，在同一台手机的 Ubuntu chroot 内使用已安装 Playwright 和 Chromium 的 Python 环境执行 `python3 tools/check-controller.py http://127.0.0.1:<端口>`。用输出的实际端口替换占位符。测试使用独立偏好和本机 UDP 接收器。
 
-    su -c 'am instrument -w -e controller yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e controller yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 
 若要只测头显采样和聊天框回环，替换示例地址并开启头显网络 ADB 的 TCP 5555 端口。测试会在前台运行，首次需在头显内允许调试。Android 17 及以上请先授权应用访问局域网。
 
-    su -c 'am instrument -w -e quest 192.168.1.2 io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e quest 192.168.1.2 io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 
 公开样片在真实 Ubuntu chroot 中下载和校验，之后放进调试应用的私有文件夹。仅用于有权限的本机设备。需要防止系统回收长时间后台测试时可加 `-e foreground yes`，临时显示设置页。此选项本身不会开启相机。
 
     ubuntu bash tools/prepare-replay.sh
-    su -c 'run-as io.pocketfbt.check sh -c "mkdir -p files && cat >files/pose_squats.mp4"' < .local/pose_squats.mp4
-    su -c 'am instrument -w -e foreground yes -e replay yes -e partial yes -e headless yes -e stability yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
-    su -c 'run-as io.pocketfbt.check rm -f files/pose_squats.mp4'
+    su -c 'run-as io.pocketosc.check sh -c "mkdir -p files && cat >files/pose_squats.mp4"' < .local/pose_squats.mp4
+    su -c 'am instrument -w -e foreground yes -e replay yes -e partial yes -e headless yes -e stability yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+    su -c 'run-as io.pocketosc.check rm -f files/pose_squats.mp4'
 
 如需用自己的素材，先在调试包私有目录准备 `files/review.bin`。逐帧写入大端有符号 64 位相对时间戳（纳秒，首帧为零）、大端 32 位 JPEG 字节数、正向无镜像 JPEG，末尾写 64 位 -1。输出 `files/review.tsv` 包含逐帧关节坐标，应作为私人数据处理。以下命令取自本次测试。换素材时调整站姿编号或去掉 `-e stance 242` 只测自然时间线。站姿编号须被步长整除。
 
-    su -c 'am instrument -w -e foreground yes -e review FIT1 -e stance 242 -e stride 2 io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
-    su -c 'am instrument -w -e foreground yes -e review FIT1 -e stance 242 io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e foreground yes -e review FIT1 -e stance 242 -e stride 2 io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+    su -c 'am instrument -w -e foreground yes -e review FIT1 -e stance 242 io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 
 前台相机检查会短暂打开相机。先在应用中允许相机，保持手机解锁，确认可以占用前台后单独运行。测试只使用本机回环和隔离的配置。
 
-    su -c 'am instrument -w -e camera yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e camera yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 
 ## 下一轮验收
 
-先在 VRChat 的 OSC Debug 中核对一次性头部对齐和所选点数对应的位置与旋转地址。完成游戏内校准后正面踏步 20 次，分别抬左右脚，前进 50 cm 再退回，观察扭膝、脚滑和转身后的左右恢复。超广角与 1× 在同一机位各试一次，再调整距离保持人体像高相近，分别戴和不戴头显。至少 30 分钟测开始与最后 5 分钟的有效帧率、温升、耗电和延迟分布。原始目标与多机决策条件见[研究报告第 8 节](../PocketFBT-research.zh-CN.md)。
+先在 VRChat 的 OSC Debug 中核对一次性头部对齐和所选点数对应的位置与旋转地址。完成游戏内校准后正面踏步 20 次，分别抬左右脚，前进 50 cm 再退回，观察扭膝、脚滑和转身后的左右恢复。超广角与 1× 在同一机位各试一次，再调整距离保持人体像高相近，分别戴和不戴头显。至少 30 分钟测开始与最后 5 分钟的有效帧率、温升、耗电和延迟分布。原始目标与多机决策条件见[研究报告第 8 节](tracking-research.zh-CN.md)。

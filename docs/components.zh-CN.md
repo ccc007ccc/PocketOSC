@@ -6,17 +6,17 @@
 
 | 层次 | 职责 |
 | --- | --- |
-| [AppComponents](../app/src/main/kotlin/io/pocketfbt/AppComponents.kt) | 读取随 APK 提供的运行库清单，验证签名，合并各工具的模型，标记设备不支持的组件。清单验证失败时停用依赖它的模型。 |
-| [Catalog](../app/src/main/kotlin/io/pocketfbt/components/Catalog.kt) | 检查重复 ID、缺失依赖和环，生成依赖在前且不重复的安装顺序。 |
-| [ComponentLibrary](../app/src/main/kotlin/io/pocketfbt/ComponentLibrary.kt) 和 [ComponentQueue](../app/src/main/kotlin/io/pocketfbt/components/ComponentQueue.kt) | 手机、网页和通知共享一份状态。最多并发下载两个组件，每个组件只有一个写入者。 |
-| [Transfer](../app/src/main/kotlin/io/pocketfbt/components/Transfer.kt) | 只处理 HTTPS 传输、范围校验、取消和进度。模型可直接下载，原生库只取 AAR 中的指定区间。 |
-| [ComponentStore](../app/src/main/kotlin/io/pocketfbt/components/ComponentStore.kt) | 按版本和文件摘要隔离目录，恢复部分下载、解压、校验、设为只读，最后原子移动完整目录。 |
-| [ComponentRepository](../app/src/main/kotlin/io/pocketfbt/components/ComponentRepository.kt) | 在打开前重新核对文件集合及摘要。使用期间持有模型和全部依赖，最后一个使用者关闭后释放。 |
-| [PoseEngine](../app/src/main/kotlin/io/pocketfbt/pose/PoseEngine.kt) | 打开姿态模型，按顺序载入已验证的本机库，映射权重并创建估计器。相机和解算器看不到下载过程。 |
+| [AppComponents](../app/src/main/kotlin/io/pocketosc/AppComponents.kt) | 读取随 APK 提供的运行库清单，验证签名，合并各工具的模型，标记设备不支持的组件。清单验证失败时停用依赖它的模型。 |
+| [Catalog](../app/src/main/kotlin/io/pocketosc/components/Catalog.kt) | 检查重复 ID、缺失依赖和环，生成依赖在前且不重复的安装顺序。 |
+| [ComponentLibrary](../app/src/main/kotlin/io/pocketosc/ComponentLibrary.kt) 和 [ComponentQueue](../app/src/main/kotlin/io/pocketosc/components/ComponentQueue.kt) | 手机、网页和通知共享一份状态。最多并发下载两个组件，每个组件只有一个写入者。 |
+| [Transfer](../app/src/main/kotlin/io/pocketosc/components/Transfer.kt) | 只处理 HTTPS 传输、范围校验、取消和进度。模型可直接下载，原生库只取 AAR 中的指定区间。 |
+| [ComponentStore](../app/src/main/kotlin/io/pocketosc/components/ComponentStore.kt) | 按版本和文件摘要隔离目录，恢复部分下载、解压、校验、设为只读，最后原子移动完整目录。 |
+| [ComponentRepository](../app/src/main/kotlin/io/pocketosc/components/ComponentRepository.kt) | 在打开前重新核对文件集合及摘要。使用期间持有模型和全部依赖，最后一个使用者关闭后释放。 |
+| [PoseEngine](../app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt) | 打开姿态模型，按顺序载入已验证的本机库，映射权重并创建估计器。相机和解算器看不到下载过程。 |
 
 ## 依赖与空间
 
-- [Full 与 Lite](../app/src/main/kotlin/io/pocketfbt/pose/PoseCatalog.kt) 依赖 MediaPipe，后者依赖 LiteRT。Fit1 还依赖 QNN HTP V79 和 ONNX Runtime，另带检测器、主图和身体图。
+- [Full 与 Lite](../app/src/main/kotlin/io/pocketosc/pose/PoseCatalog.kt) 依赖 MediaPipe，后者依赖 LiteRT。Fit1 还依赖 QNN HTP V79 和 ONNX Runtime，另带检测器、主图和身体图。
 - 全部姿态组件需从网络获取约 179.6 MiB，解压后组件文件合计约 287.25 MiB。临时文件、应用、缓存以及旧版本副本另占空间。进度按传输字节计，磁盘占用按实际文件计，不能把各个模型的首次下载量相加。
 - 离线翻译模型独立于姿态组件。Hy-MT3 权重约 1.26 GiB，手动输入与语音预览共用。Qwen3-ASR 主文件和音频投影合计约 2.35 GiB，经校验后一同安装。两者均由手机的组件队列管理。
 - 一个请求暂停后，其他请求仍需要的共享下载会继续。取消会清理独占的未完成数据。已装好的依赖会保留，可以在没有使用者时单独移除。系统结束进程后，打开应用并点 **继续** 即可从保留的文件恢复。临时网络故障最多自动重试三次。

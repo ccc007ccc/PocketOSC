@@ -1,0 +1,71 @@
+package io.pocketosc.translation
+
+import android.content.Context
+import android.os.Build
+import android.os.PowerManager
+import android.system.Os
+import androidx.annotation.Keep
+import io.pocketosc.components.ComponentRepository
+import io.pocketosc.components.NativeLibraries
+import java.util.function.BooleanSupplier
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+
+@Keep
+internal object QnnAsrNative {
+    val available = try {
+        System.loadLibrary("pocketosc_qnn_asr")
+        true
+    } catch (_: LinkageError) {
+        false
+    }
+
+    external fun open(runtime: ByteArray, model: ByteArray): Long
+    external fun infer(handle: Long, pcm: ShortArray, warm: Boolean, performance: Boolean, cancelled: BooleanSupplier): ByteArray?
+    external fun close(handle: Long)
+}
+
+// The current context binary targets only SM8750. open() also verifies the HTP architecture.
+internal fun qnnAsrDeviceSupported() = Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL.equals("SM8750", ignoreCase = true)
+
+internal class QnnRecognizer(
+    context: Context,
+    repository: ComponentRepository,
+    owner: CoroutineScope,
+) : OfflineRecognizer {
+    private val power = context.getSystemService(PowerManager::class.java)
+    private val native = NativeModel(owner, acquire = {
+        check(QnnAsrNative.available && qnnAsrDeviceSupported()) { "QNN ASR unavailable" }
+        repository.acquire(ASR_QNN_COMPONENT)
+    }, open = { files ->
+        val runtime = files.directory("qnn").absolutePath
+        val model = files.directory(ASR_QNN_COMPONENT).absolutePath
+        Os.setenv("ADSP_LIBRARY_PATH", "$runtime;/vendor/lib/rfsa/adsp;/vendor/dsp", true)
+        NativeLibraries.prepare(files)
+        QnnAsrNative.open(runtime.toByteArray(), model.toByteArray())
+    }, close = { QnnAsrNative.close(it) })
+
+    override val warmState = native.warmState
+    fun unload() = native.unload()
+    override suspend fun unloadAndWait() = native.unloadAndWait()
+    override fun retainWarm(value: Boolean) = native.retain(value)
+
+    private suspend fun infer(handle: Long, pcm: ShortArray, warmup: Boolean): ByteArray {
+        val job = currentCoroutineContext().job
+        val turbo = power != null && !power.isPowerSaveMode &&
+            Build.VERSION.SDK_INT >= 29 && power.currentThermalStatus <= PowerManager.THERMAL_STATUS_LIGHT
+        val output = QnnAsrNative.infer(handle, pcm, warmup, turbo, BooleanSupplier { !job.isActive })
+        job.ensureActive()
+        return checkNotNull(output) { "QNN ASR inference failed" }
+    }
+
+    override suspend fun warm() = native.warm { infer(it, ShortArray(16_000), warmup = true) }
+
+    override suspend fun recognize(segment: AudioSegment): TranslationLine {
+        require(segment.pcm.size in 1..16 * 16_000)
+        val raw = native.run { infer(it, segment.pcm, warmup = false) }
+        return parseQwenTranscript(raw.decodeToString(throwOnInvalidSequence = true))
+    }
+}

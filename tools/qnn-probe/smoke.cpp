@@ -225,7 +225,7 @@ int main(int argc, char** argv) {
     try {
         std::printf("ort=%s requested=%s threads=%d synthetic=yes\n", Ort::GetVersionString().c_str(),
                     cpu ? "cpu" : partial ? "nnapi+ort-cpu" : nnapi ? "nnapi" : gpu ? "gpu" : "htp", threads);
-        Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "pocketfbt", logOrt, nullptr);
+        Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "pocketosc", logOrt, nullptr);
         if (!cpu && !nnapi) {
             stage = "register";
             const char* lib = std::getenv("QNN_EP_PATH");

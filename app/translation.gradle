@@ -1,6 +1,6 @@
 // Compile our offline CPU adapter from pinned source. No GGUF files are build inputs.
 def mtSource = file('src/main/cpp')
-def mtBuild = layout.buildDirectory.dir('pocket-mt').get().asFile
+def mtBuild = layout.buildDirectory.dir('pocketosc-native').get().asFile
 def mtLib = layout.buildDirectory.dir('generated/translation-libs').get().asFile
 def mtNdk = providers.environmentVariable('ANDROID_NDK_HOME').orElse(
         providers.environmentVariable('ANDROID_HOME').map { "$it/ndk/30.0.16248370" })
@@ -18,7 +18,7 @@ def configureMt = tasks.register('configureTranslationCpu', Exec) {
                 "-DCMAKE_TOOLCHAIN_FILE=${mtNdk.get()}/build/cmake/android.toolchain.cmake",
                 '-DANDROID_ABI=arm64-v8a', '-DANDROID_PLATFORM=android-28',
                 '-DANDROID_STL=c++_static', '-DCMAKE_BUILD_TYPE=Release',
-                "-DPOCKET_QNN_INCLUDE=${qnnIncludes.map { it.absolutePath }.orElse('').get()}"
+                "-DPOCKETOSC_QNN_INCLUDE=${qnnIncludes.map { it.absolutePath }.orElse('').get()}"
     }
 }
 def compileMt = tasks.register('compileTranslationCpu', Exec) {
@@ -26,22 +26,22 @@ def compileMt = tasks.register('compileTranslationCpu', Exec) {
     inputs.dir(mtSource)
     inputs.file(new File(mtBuild, 'build.ninja'))
     inputs.file(rootProject.file('.local/translation/llama.tar.gz'))
-    outputs.file(new File(mtBuild, 'libpocket_mt.so'))
-    commandLine 'cmake', '--build', mtBuild, '--target', 'pocket_mt', '--parallel',
+    outputs.file(new File(mtBuild, 'libpocketosc_mt.so'))
+    commandLine 'cmake', '--build', mtBuild, '--target', 'pocketosc_mt', '--parallel',
             Math.min(8, Runtime.runtime.availableProcessors()).toString()
 }
-def qnnLib = new File(mtBuild, 'libpocket_qnn_asr.so')
+def qnnLib = new File(mtBuild, 'libpocketosc_qnn_asr.so')
 def compileQnn = qairt.isPresent() ? tasks.register('compileQnnAsr', Exec) {
     dependsOn compileMt
     inputs.dir(new File(mtSource, 'qnn_asr'))
     inputs.dir(qnnIncludes)
     inputs.file(new File(mtBuild, 'build.ninja'))
     outputs.file(qnnLib)
-    commandLine 'cmake', '--build', mtBuild, '--target', 'pocket_qnn_asr'
+    commandLine 'cmake', '--build', mtBuild, '--target', 'pocketosc_qnn_asr'
 } : null
 def packageMt = tasks.register('packageTranslationCpu', Sync) {
     dependsOn compileMt
-    from(new File(mtBuild, 'libpocket_mt.so')) { into 'arm64-v8a' }
+    from(new File(mtBuild, 'libpocketosc_mt.so')) { into 'arm64-v8a' }
     if (compileQnn != null) {
         dependsOn compileQnn
         from(qnnLib) { into 'arm64-v8a' }

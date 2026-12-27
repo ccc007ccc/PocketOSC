@@ -1,0 +1,202 @@
+package io.pocketosc
+
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.core.net.toUri
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+internal fun MonitorPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, network: NetworkAccess) {
+    val monitor = tools.monitor
+    val focus = LocalFocusManager.current
+    var template by rememberSaveable { mutableStateOf(false) }
+    val locked = tools.chat.publishing && tools.chat.input.telemetry
+    val connection: @Composable () -> Unit = {
+        DevicePanel(monitor)
+        ConnectPanel(monitor, tools.osc.target.host, network)
+    }
+    val broadcast: @Composable () -> Unit = {
+        BroadcastEditor(tools, openTarget, network, if (wide) null else ({ template = false }))
+    }
+    if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        ToolColumn(Modifier.weight(1f)) { connection() }
+        ToolColumn(Modifier.weight(1f)) {
+            broadcast()
+        }
+    } else {
+        Column(Modifier.fillMaxSize().padding(top = LocalToolHeaderInset.current + 5.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Segments(listOf(stringResource(R.string.quest_device),
+                stringResource(if (locked) R.string.status_broadcast else R.string.quest_template)),
+                if (template) 1 else 0) { focus.clearFocus(); template = it == 1 }
+            key(template) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+                    .padding(bottom = LocalToolBottomInset.current + 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (template) broadcast() else connection()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DevicePanel(m: QuestMonitor) {
+    val sample = m.reading
+    val device = sample?.hardware
+    val colors = MaterialTheme.colorScheme
+    Group {
+        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
+            colors.primaryContainer.copy(alpha = .60f), colors.surface))).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Symbol(Glyph.Quest, size = 28.dp, tint = colors.primary)
+                Text(device?.model ?: "Meta Quest", Modifier.weight(1f), fontSize = 18.sp,
+                    lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+                StatusPill(stringResource(when {
+                    m.retry > 0 -> R.string.quest_retry
+                    device != null -> R.string.quest_live
+                    m.running -> R.string.quest_pending
+                    else -> R.string.quest_idle
+                }), active = device != null)
+            }
+            val details = listOfNotNull(device?.chips, device?.cores?.let { stringResource(R.string.quest_cores, it) },
+                device?.android?.takeIf { it.isNotBlank() }?.let { "Android $it" }).filter(String::isNotBlank)
+            Note(if (details.isEmpty()) stringResource(R.string.quest_hw) else details.joinToString(" · "))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Gauge("CPU", sample?.cpu, colors.primary)
+                Gauge("GPU", sample?.gpu, colors.tertiary)
+                Gauge("RAM", sample?.ram, if (LocalNight.current) Color(0xffffc797) else Color(0xffb75c00))
+            }
+            if (sample != null) {
+                val info = listOfNotNull(sample.memory.ifBlank { null },
+                    if (sample.gpu == null) stringResource(R.string.quest_gpu) else null)
+                if (info.isNotEmpty()) Note(info.joinToString("  ·  "))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.Gauge(label: String, value: Int?, tint: Color) {
+    val progress by animateFloatAsState((value ?: 0) / 100f, tween(420), label = label)
+    Box(Modifier.weight(1f).semantics(mergeDescendants = true) { }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.widthIn(max = 112.dp).aspectRatio(1f).padding(5.dp)) {
+            val stroke = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(tint.copy(alpha = .13f), 140f, 260f, false, style = stroke)
+            if (progress > 0) drawArc(tint, 140f, 260f * progress, false, style = stroke)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 8.dp)) {
+            Text(usage(value), fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 20.sp)
+            Text(label, color = tint, fontSize = 11.5.sp, lineHeight = 15.sp)
+        }
+    }
+}
+
+@Composable
+private fun ConnectPanel(m: QuestMonitor, oscHost: String, network: NetworkAccess) {
+    val focus = LocalFocusManager.current
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlyphTile(Glyph.Radio, Color(0xff316fc7))
+            Text(stringResource(R.string.quest_adb), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            if (m.running) Note("${m.host}:${m.port}")
+        }
+        if (!m.running) {
+            Note(stringResource(R.string.quest_hint))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field("Quest IPv4", m.host, true, ip = true) { m.host = it; m.error = "" }
+                Field(stringResource(R.string.port), m.port, true) { m.port = it; m.error = "" }
+            }
+            if (oscHost.isNotEmpty() && m.host != oscHost) CompactAction(stringResource(R.string.quest_fill)) {
+                if (!m.running) { m.host = oscHost; m.error = ""; m.save() }
+                focus.clearFocus()
+            }
+        }
+        when {
+            m.error.isNotEmpty() -> StatusNote(m.error, error = true)
+            !m.running -> Unit
+            m.retry > 0 -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Note(stringResource(R.string.quest_interrupted, m.retry))
+            }
+            m.reading == null -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Note(stringResource(R.string.quest_allow))
+            }
+            !m.ready -> Note(stringResource(R.string.quest_sampling))
+            else -> Note(stringResource(R.string.quest_background))
+        }
+        val host = m.host
+        val port = m.port
+        PrimaryAction(stringResource(when {
+            m.reading != null -> R.string.quest_stop
+            m.running -> R.string.action_cancel
+            else -> R.string.quest_start
+        }), stop = m.running, icon = if (m.running) Glyph.Stop else Glyph.Link) {
+            focus.clearFocus()
+            if (m.running) m.stop() else network { if (m.host == host && m.port == port) m.start() }
+        }
+    }
+    BackgroundHelp(adb = !m.running)
+}
+
+@Composable
+internal fun BackgroundHelp(adb: Boolean = false) {
+    val context = LocalContext.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    fun open(intent: Intent) {
+        if (runCatching { context.startActivity(intent) }.isFailure) {
+            Toast.makeText(context, R.string.bg_missing, Toast.LENGTH_SHORT).show()
+        }
+    }
+    Group {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+            .heightIn(min = if (LocalQuestWindow.current) 62.dp else 52.dp).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Symbol(Glyph.Info, size = 19.dp, tint = colors.primary)
+            Text(stringResource(when {
+                expanded -> R.string.bg_close
+                adb -> R.string.quest_help
+                else -> R.string.bg_help
+            }), Modifier.weight(1f), fontSize = 13.sp, color = colors.primary)
+            Symbol(Glyph.Down, Modifier.graphicsLayer { rotationZ = if (expanded) 180f else 0f },
+                size = 14.dp, tint = colors.onSurfaceVariant)
+        }
+        Disclosure(expanded) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (adb) Note(stringResource(R.string.quest_network))
+                val colorOs = Build.MANUFACTURER.lowercase() in setOf("oneplus", "oppo", "realme")
+                Note(stringResource(if (colorOs) R.string.bg_coloros else R.string.bg_allow))
+                Note(stringResource(R.string.bg_battery))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + context.packageName).toUri())
+                    val notifications = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    TextButton(onClick = { open(details) }) { Text(stringResource(R.string.open_settings)) }
+                    TextButton(onClick = { open(notifications) }) { Text(stringResource(R.string.bg_notifications)) }
+                }
+            }
+        }
+    }
+}

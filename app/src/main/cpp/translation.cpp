@@ -65,7 +65,7 @@ std::string bytes(JNIEnv *env, jbyteArray value) {
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_io_pocketfbt_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray path, jbyteArray projector, jint threads) {
+Java_io_pocketosc_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray path, jbyteArray projector, jint threads) {
     try {
         static std::once_flag init;
         std::call_once(init, [] {
@@ -102,7 +102,7 @@ Java_io_pocketfbt_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray pa
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_io_pocketfbt_translation_CpuNative_begin(JNIEnv *env, jobject, jlong handle, jbyteArray prompt) {
+Java_io_pocketosc_translation_CpuNative_begin(JNIEnv *env, jobject, jlong handle, jbyteArray prompt) {
     try {
         if (!handle || !prompt) return false;
         auto &s = *reinterpret_cast<Session *>(handle);
@@ -115,7 +115,7 @@ Java_io_pocketfbt_translation_CpuNative_begin(JNIEnv *env, jobject, jlong handle
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_io_pocketfbt_translation_CpuNative_audio(JNIEnv *env, jobject, jlong handle, jshortArray pcm) {
+Java_io_pocketosc_translation_CpuNative_audio(JNIEnv *env, jobject, jlong handle, jshortArray pcm) {
     try {
         if (!handle || !pcm) return false;
         auto &s = *reinterpret_cast<Session *>(handle);
@@ -144,7 +144,7 @@ Java_io_pocketfbt_translation_CpuNative_audio(JNIEnv *env, jobject, jlong handle
 // One bounded prefill block or one generated token per call, so cancellation never
 // waits for the whole answer. Null = failure; empty = EOG. UTF-8 can span tokens.
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_io_pocketfbt_translation_CpuNative_next(JNIEnv *env, jobject, jlong handle) {
+Java_io_pocketosc_translation_CpuNative_next(JNIEnv *env, jobject, jlong handle) {
     try {
         if (!handle) return nullptr;
         auto &s = *reinterpret_cast<Session *>(handle);
@@ -168,13 +168,13 @@ Java_io_pocketfbt_translation_CpuNative_next(JNIEnv *env, jobject, jlong handle)
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_io_pocketfbt_translation_CpuNative_ready(JNIEnv *, jobject, jlong handle) {
+Java_io_pocketosc_translation_CpuNative_ready(JNIEnv *, jobject, jlong handle) {
     if (!handle) return false;
     auto &s = *reinterpret_cast<Session *>(handle);
     return s.pos >= static_cast<int>(s.input.size());
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_pocketfbt_translation_CpuNative_close(JNIEnv *, jobject, jlong handle) {
+Java_io_pocketosc_translation_CpuNative_close(JNIEnv *, jobject, jlong handle) {
     delete reinterpret_cast<Session *>(handle);
 }
