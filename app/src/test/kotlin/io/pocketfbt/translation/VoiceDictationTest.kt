@@ -32,8 +32,12 @@ class VoiceDictationTest {
         fun give(marker: Int) = ShortArray(Segmenter.FRAME_SAMPLES) { marker.toShort() }.also(frames::add)
 
         suspend fun recordTen(marker: Int) {
-            repeat(10) { give(marker) }
-            waitUntil { readStarted.get() == 11 }
+            record(10, marker)
+        }
+
+        suspend fun record(count: Int, marker: Int, alreadyRecorded: Int = 0) {
+            repeat(count) { give(marker) }
+            waitUntil { readStarted.get() >= alreadyRecorded + count + 1 }
         }
     }
 
@@ -143,6 +147,104 @@ class VoiceDictationTest {
             delay(10)
             assertTrue(run.original.isEmpty())
             assertEquals(0, calls.get())
+        } finally { run.cancel(); owner.cancel() }
+    }
+
+    @Test fun livePressPublishesPartialBeforeReleaseAndFinalPassIncludesNewFrames() = runBlocking {
+        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val source = Source()
+        val preview = CompletableDeferred<ShortArray>()
+        val final = CompletableDeferred<ShortArray>()
+        val run = VoiceDictation(source, Recognizer { audio ->
+            when (audio.reason) {
+                AudioSegment.End.PAUSE -> {
+                    check(source.closed.get() == 0)
+                    check(audio.pcm.size == 60 * Segmenter.FRAME_SAMPLES && audio.pcm.all { it == 1200.toShort() })
+                    preview.complete(audio.pcm)
+                    TranslationLine("zh", "正在说。")
+                }
+                AudioSegment.End.MUTED -> {
+                    check(source.closed.get() == 1)
+                    val prefix = 60 * Segmenter.FRAME_SAMPLES
+                    check(audio.pcm.size == 80 * Segmenter.FRAME_SAMPLES)
+                    check(audio.pcm.indices.all { audio.pcm[it] == if (it < prefix) 1200.toShort() else 1500.toShort() })
+                    final.complete(audio.pcm)
+                    TranslationLine("zh", "我说完了。")
+                }
+                else -> error("Unexpected ASR request")
+            }
+        }, live = true)
+        try {
+            run.start(owner)
+            source.record(60, 1200)
+            waitUntil { run.partial == "正在说。" }
+            assertEquals(VoiceDictation.Stage.RECORDING, run.stage)
+            assertTrue(run.original.isEmpty())
+            assertTrue(preview.await().all { it == 0.toShort() })
+            source.record(20, 1500, alreadyRecorded = 60)
+            run.finish()
+            assertTrue(run.partial.isEmpty())
+            source.give(2000)
+            waitUntil { run.stage == VoiceDictation.Stage.COMPLETE }
+            assertEquals("我说完了。", run.original)
+            assertTrue(final.await().all { it == 0.toShort() })
+        } finally { run.cancel(); owner.cancel() }
+    }
+
+    @Test fun cancellingLivePressStopsInferenceAndDiscardsPendingSnapshots() = runBlocking {
+        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val source = Source()
+        val captured = CompletableDeferred<ShortArray>()
+        val cancelled = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        val run = VoiceDictation(source, Recognizer { audio ->
+            check(audio.reason == AudioSegment.End.PAUSE)
+            calls.incrementAndGet()
+            captured.complete(audio.pcm)
+            try { awaitCancellation() } finally { cancelled.complete(Unit) }
+        }, live = true)
+        try {
+            run.start(owner)
+            source.record(60, 1200)
+            val clip = withTimeout(1_000) { captured.await() }
+            source.record(120, 1500, alreadyRecorded = 60)
+            run.cancel()
+            source.give(2000)
+            withTimeout(1_000) { cancelled.await() }
+            waitUntil { source.closed.get() == 1 && clip.all { it == 0.toShort() } }
+            assertEquals(1, calls.get())
+            assertTrue(run.partial.isEmpty())
+            assertTrue(run.original.isEmpty())
+        } finally { run.cancel(); owner.cancel() }
+    }
+
+    @Test fun releaseCancelsSlowPartialBeforeRecognizingTheWholeClip() = runBlocking {
+        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val source = Source()
+        val started = CompletableDeferred<ShortArray>()
+        val run = VoiceDictation(source, Recognizer { audio ->
+            if (audio.reason == AudioSegment.End.PAUSE) {
+                started.complete(audio.pcm)
+                // Deliberately return late to exercise final capture's cancellation guard.
+                try { awaitCancellation() } catch (_: kotlinx.coroutines.CancellationException) {
+                    TranslationLine("zh", "过时结果。")
+                }
+            } else {
+                check(audio.pcm.size == 70 * Segmenter.FRAME_SAMPLES)
+                check(started.await().all { it == 0.toShort() })
+                TranslationLine("zh", "完整结果。")
+            }
+        }, live = true)
+        try {
+            run.start(owner)
+            source.record(60, 1200)
+            withTimeout(1_000) { started.await() }
+            source.record(10, 1500, alreadyRecorded = 60)
+            run.finish()
+            source.give(2000)
+            waitUntil { run.stage == VoiceDictation.Stage.COMPLETE }
+            assertEquals("完整结果。", run.original)
+            assertTrue(run.partial.isEmpty())
         } finally { run.cancel(); owner.cancel() }
     }
 
