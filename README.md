@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-PocketOSC is an Android toolbox for VRChat. Monitor a Quest headset, edit OSC chatbox messages and track your body with one phone camera. The app and web controller open on **OSC 文本** (OSC text), followed by **Quest 监控** (monitoring), **身体追踪** (tracking) and **设置** (settings). Tap a tab or drag the selector and release it. You can also swipe between pages on the phone. The phone and headset controls use Simplified Chinese, follow the system color scheme and support a two-column layout on wide screens.
+PocketOSC is an Android toolbox for VRChat. Monitor a Quest headset, edit OSC chatbox messages and track your body with one phone camera. The app and web controller open on **OSC 文本** (OSC text), followed by **Quest 监控** (monitoring), **身体追踪** (tracking) and **设置** (settings). Select a tab to switch tools. You can also swipe between pages on the phone. Orientation and colors follow the system settings, and wider windows support a two-column layout. The interface uses Simplified Chinese.
 
 **[Download PocketOSC v0.3.0](https://github.com/ccc007ccc/PocketOSC/releases/download/v0.3.0/PocketOSC.apk)** · [Release notes and checksums](https://github.com/ccc007ccc/PocketOSC/releases/tag/v0.3.0) · Android 9 or later, ARM64.
 
@@ -46,7 +46,11 @@ The editor has independent switches for **实时显示** (live display), **翻�
 
 Manual translation runs Hy-MT3 1.8B on your phone's CPU. Download the 1.26 GiB model from **发送选项 → 翻译设置** to enable translation into Chinese, English, Japanese or Korean. Manual translation needs no microphone permission or online translation service. If inference fails, the draft remains available to retry.
 
-On the phone, **OSC 文本 → 语音翻译** offers fixed samples and an offline microphone preview. The samples require no recording. **检查开麦** listens for the selected VRChat device's microphone status on a trusted LAN. **开始本机预览** requires the two offline models, microphone permission and an OSC destination. During the session, the phone's microphone stays on. First mute in VRChat to synchronize, then unmute to speak. Incoming audio is discarded while the game state is unknown. Live speech results stay on the phone. See the [implementation plan](docs/translation-plan.zh-CN.md) for details.
+1. Open **OSC 文本 → 语音翻译 → 离线模型** and install the speech recognition and translation models. Once installed, the local test works offline without a Quest connection or an OSC target.
+2. Hold **长按说话**, wait for the recording prompt, say a sentence, then release to translate. After granting microphone permission for the first time, press and hold again. Each recording lasts up to eight seconds. **试译结果** shows the translation, original transcript and pages. **查看固定样例** lets you try the layout without recording or downloading models.
+3. Open **VRChat 开麦联动** farther down the page to use the game's mute state. Select a VRChat device on your trusted LAN and confirm microphone access. Mute in VRChat first to synchronize, then unmute to speak. The microphone stays on during this session. The app discards new audio when the game is muted or its state is unknown. Stop the session from the page or notification.
+
+Voice results stay on the device and never appear in the game or on the web controller. See the [implementation plan](docs/translation-plan.zh-CN.md) for details.
 
 ## Background and lock screen
 
@@ -57,6 +61,8 @@ If ADB drops, the app clears the readings and stops telemetry broadcasts. It tri
 If monitoring stalls with the screen off, expand the help in **Quest 监控** and open **应用设置**. Allow background use under battery management. On the tested OnePlus phone the relevant ColorOS option was **耗电管理 → 完全允许后台行为**. Settings vary by device. Keeping sessions alive can use more battery.
 
 ## Control from a headset or computer
+
+The Quest Android window supports tab selection by pointer and reflows as the window narrows. For body tracking, run PocketOSC on a phone positioned to see your full body and open its web controller in the headset browser. The native app window still needs verification on a physical Quest.
 
 Tap **网页 → 开启网页** on the phone. Open the full HTTP address on the same trusted Wi-Fi. The first device connects automatically and keeps control until the panel closes. On the phone itself, use the address marked **本机**. If port 8765 is busy, the app chooses a free port. The loopback and Wi-Fi ports can differ. The controller can change the global address, monitor Quest, edit and send chat, manage tracking models, view the skeleton and control tracking. You can start the panel with the camera closed. Grant camera access on the phone first and keep PocketOSC in the foreground to use the camera.
 
