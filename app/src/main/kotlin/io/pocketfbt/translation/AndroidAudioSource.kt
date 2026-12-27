@@ -48,13 +48,24 @@ internal class AndroidAudioSource(private val timestamped: Boolean = true) : Aud
 
     override fun read(): ShortArray? {
         val current = recorder.get() ?: return null
-        val start = framesRead
         val pcm = ShortArray(Segmenter.FRAME_SAMPLES)
+        var transferred = false
+        try {
+            transferred = readFrame(current, pcm)
+            return if (transferred) pcm else null
+        } finally {
+            // Failed and partial reads never reach the caller's wipe-on-consume path.
+            if (!transferred) pcm.fill(0)
+        }
+    }
+
+    private fun readFrame(current: AudioRecord, pcm: ShortArray): Boolean {
+        val start = framesRead
         var offset = 0
         val expires = System.nanoTime() + 250_000_000L
         while (offset < pcm.size) {
             val n = current.read(pcm, offset, pcm.size - offset, AudioRecord.READ_NON_BLOCKING)
-            if (n < 0 || recorder.get() !== current || System.nanoTime() >= expires) return null
+            if (n < 0 || recorder.get() !== current || System.nanoTime() >= expires) return false
             // Never hold up service teardown waiting for a device to provide a blocking read.
             if (n == 0) LockSupport.parkNanos(3_000_000L)
             offset += n
@@ -62,20 +73,20 @@ internal class AndroidAudioSource(private val timestamped: Boolean = true) : Aud
         framesRead += pcm.size
         if (start >= lastStatusFrame) {
             lastStatusFrame = start + RATE / 10
-            if (current.recordingState != AudioRecord.RECORDSTATE_RECORDING) return null
-            if (Build.VERSION.SDK_INT >= 29 && current.activeRecordingConfiguration?.isClientSilenced == true) return null
+            if (current.recordingState != AudioRecord.RECORDSTATE_RECORDING) return false
+            if (Build.VERSION.SDK_INT >= 29 && current.activeRecordingConfiguration?.isClientSilenced == true) return false
             val device = current.routedDevice?.id
-            if (observedDevice != null && device != observedDevice) return null
+            if (observedDevice != null && device != observedDevice) return false
             observedDevice = device
         }
         // A fresh recorder strictly scoped to a single press needs no OSC time correlation.
-        if (!timestamped) return pcm
+        if (!timestamped) return true
         val measured = current.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS
         val now = System.nanoTime()
         lastCapture = if (measured) audioFrameTime(start, timestamp.framePosition, timestamp.nanoTime, now) else null
         if (lastCapture != null) lastValidTimestamp = now
-        else if (now - lastValidTimestamp > 1_000_000_000L) return null
-        return pcm
+        else if (now - lastValidTimestamp > 1_000_000_000L) return false
+        return true
     }
 
     override fun captureTime(readStartedMs: Long) = lastCapture

@@ -23,9 +23,22 @@ internal class VoiceBlocks {
             lines.size >= MAX_LINES)
 
     fun append(line: TranslationLine, startMs: Long): Block {
+        require(line.text.length <= MAX_TEXT)
         if (lines.isEmpty()) startedMs = startMs
-        lines += line.copy(text = prefix(line.text, MAX_TEXT))
+        lines += line
         return Block(nextId, lines.toList(), false)
+    }
+
+    /** Split exceptional long ASR output without silently throwing away its suffix. */
+    fun appendAll(line: TranslationLine, startMs: Long, endMs: Long): List<Block> {
+        val chunks = chunks(line.text, MAX_TEXT)
+        return buildList {
+            for (chunk in chunks) {
+                val part = line.copy(text = chunk)
+                if (willExceed(part, endMs)) close()?.let(::add)
+                add(append(part, startMs))
+            }
+        }
     }
 
     fun close(): Block? {
@@ -57,7 +70,12 @@ internal class RollingVoiceCaption(private val options: TranslationOptions) {
     val text: String get() = lines.joinToString("\n") { it.sentence }
 
     fun update(block: Long, sentences: List<TranslatedSentence>) {
-        val rows = sentences.flatMap { sentence ->
+        replace(block, format(sentences))
+    }
+
+    /** Pure formatting can run alongside capture. Only replace() touches the rolling window. */
+    fun format(sentences: List<TranslatedSentence>): List<String> =
+        sentences.flatMap { sentence ->
             val localized = buildList {
                 if (options.showOriginal) add(sentence.source)
                 addAll(sentence.translations)
@@ -72,6 +90,8 @@ internal class RollingVoiceCaption(private val options: TranslationOptions) {
             else if (split.all { it.size == 1 }) listOf(split.joinToString("\n") { it.single() })
             else split.flatten()
         }.filter(String::isNotBlank)
+
+    fun replace(block: Long, rows: List<String>) {
         if (rows.isEmpty()) return
         val before = lines.filter { it.block < block }
         val after = lines.filter { it.block > block }
@@ -97,10 +117,18 @@ internal class RollingVoiceCaption(private val options: TranslationOptions) {
 
 private val grapheme = Pattern.compile("\\X")
 
-private fun prefix(text: String, units: Int): String {
-    if (text.length <= units) return text
+private fun chunks(text: String, units: Int): List<String> {
+    if (text.length <= units) return listOf(text)
     val matcher = grapheme.matcher(text)
-    var end = 0
-    while (matcher.find() && matcher.end() <= units) end = matcher.end()
-    return if (end > 0) text.substring(0, end) else "…"
+    val result = mutableListOf<String>()
+    var start = 0
+    while (matcher.find()) {
+        if (matcher.end() - matcher.start() > units) return emptyList()
+        if (matcher.end() - start > units) {
+            result += text.substring(start, matcher.start())
+            start = matcher.start()
+        }
+    }
+    if (start < text.length) result += text.substring(start)
+    return result
 }

@@ -55,8 +55,10 @@ class VoiceDictationTest {
             run.start(owner)
             source.recordTen(1200)
             assertEquals(VoiceDictation.Stage.RECORDING, run.stage)
+            assertTrue(run.level in 0.1f..1f)
             assertFalse(captured.isCompleted)
             run.finish()
+            assertEquals(0f, run.level)
             val late = source.give(2000)
             waitUntil { run.stage == VoiceDictation.Stage.COMPLETE }
             assertTrue(late.all { it == 0.toShort() })
@@ -245,6 +247,54 @@ class VoiceDictationTest {
             waitUntil { run.stage == VoiceDictation.Stage.COMPLETE }
             assertEquals("完整结果。", run.original)
             assertTrue(run.partial.isEmpty())
+        } finally { run.cancel(); owner.cancel() }
+    }
+
+    @Test fun isolatedTapCannotBecomeAnAutomaticMessage() = runBlocking {
+        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val source = Source()
+        val run = VoiceDictation(source, Recognizer { error("A tap should not go to ASR") }, live = true)
+        try {
+            run.start(owner)
+            source.record(1, Short.MAX_VALUE.toInt())
+            source.record(65, 0, alreadyRecorded = 1)
+            run.finish()
+            source.give(0)
+            waitUntil { run.stage == VoiceDictation.Stage.FAILED }
+            assertTrue(run.notice.contains("没有听清"))
+            assertTrue(run.partial.isEmpty() && run.original.isEmpty())
+        } finally { run.cancel(); owner.cancel() }
+    }
+
+    @Test fun noiseLabelsAreNotTranscribedIntoAnEditableOrPublishedMessage() = runBlocking {
+        for (text in listOf("[noise]", "【笑声】。", "<|im_start|>assistant …<|im_end|>")) {
+            val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+            val source = Source()
+            val run = VoiceDictation(source, Recognizer { TranslationLine("en", text) })
+            try {
+                run.start(owner)
+                source.recordTen(1200)
+                run.finish()
+                source.give(0)
+                waitUntil { run.stage == VoiceDictation.Stage.FAILED }
+                assertTrue(run.original.isEmpty())
+            } finally { run.cancel(); owner.cancel() }
+        }
+    }
+
+    @Test fun aCancelledModelRequestDoesNotLeaveDictationProcessingForever() = runBlocking {
+        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val source = Source()
+        val run = VoiceDictation(source, Recognizer { throw kotlinx.coroutines.CancellationException("Model reset") })
+        try {
+            run.start(owner)
+            source.recordTen(1200)
+            run.finish()
+            source.give(0)
+            waitUntil { run.stage == VoiceDictation.Stage.FAILED }
+            assertFalse(run.busy)
+            assertTrue(run.notice.isNotBlank())
+            assertTrue(run.original.isEmpty())
         } finally { run.cancel(); owner.cancel() }
     }
 

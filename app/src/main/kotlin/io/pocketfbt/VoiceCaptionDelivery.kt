@@ -3,6 +3,7 @@ package io.pocketfbt
 import io.pocketfbt.translation.pageDurationMs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -19,7 +20,10 @@ internal class VoiceCaptionDelivery(
     private val interval: (String) -> Long = ::pageDurationMs,
 ) {
     private data class CaptionKey(val generation: Long, val block: Long)
-    private data class Caption(val key: CaptionKey, val pages: List<String>, var expiresAt: Long, var next: Int = 0)
+    private class Caption(val key: CaptionKey, val pages: List<String>, var expiresAt: Long) {
+        var next = 0
+        var refused = false
+    }
     private var pending: Caption? = null
     @Volatile private var latest: Caption? = null
     private var drain: Job? = null
@@ -36,8 +40,8 @@ internal class VoiceCaptionDelivery(
         pending = caption
         latest = caption
         if (drain?.isActive == true) return
-        drain = scope.launch {
-            while (true) {
+        drain = scope.launch(start = CoroutineStart.LAZY) {
+            while (pending != null) {
                 val wait = nextSend - now()
                 if (wait > 0) delay(wait)
                 awaitWire()
@@ -48,31 +52,50 @@ internal class VoiceCaptionDelivery(
                     latest = null
                     break
                 }
-                val page = caption.pages[caption.next++]
-                if (caption.next == caption.pages.size) pending = null
-                if (lastSent == (caption.key to page)) continue
-                val sent = try { emit(caption.key.generation, page) { latest === caption } }
+                val page = caption.pages[caption.next]
+                val deadline = caption.expiresAt
+                val duplicate = lastSent == (caption.key to page)
+                val sent = try {
+                    !duplicate && emit(caption.key.generation, page) { latest === caption && now() < deadline }
+                }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
+                    if (latest !== caption) continue
                     pending = null
                     latest = null
-                    onFailure()
+                    if (now() < deadline) onFailure()
                     break
                 }
-                if (sent) {
+                ensureActive()
+                // An update can arrive after the socket write but before the IO dispatcher
+                // returns. Account for that actual send without advancing the newer group.
+                if (sent && latest?.key?.generation == caption.key.generation) {
                     lastSent = caption.key to page
                     val sentAt = now()
                     val readFor = interval(page)
                     nextSend = maxOf(nextSend, sentAt + readFor)
-                    // Once started, a group can spend longer on its own reading windows.
-                    // A newer caption can still replace it at any time.
                     caption.expiresAt = maxOf(caption.expiresAt, sentAt + readFor + MAX_AGE_MS)
                     onSent(page)
-                } else if (latest === caption && pending == null) {
-                    latest = null
                 }
+                if (latest !== caption) continue
+                if (!sent && !duplicate) {
+                    // A lost OSCQuery response or a concurrent game event may block a
+                    // packet before it reaches the wire. Only retry a known non-send.
+                    // Never skip to page 2 when page 1 was refused.
+                    if (!caption.refused && now() + RETRY_MS < deadline) {
+                        caption.refused = true
+                        delay(RETRY_MS)
+                        continue
+                    }
+                    pending = null
+                    latest = null
+                    break
+                }
+                caption.refused = false
+                if (++caption.next == caption.pages.size) pending = null
             }
         }
+        drain?.start()
     }
 
     fun invalidate(generation: Long) {
@@ -97,6 +120,7 @@ internal class VoiceCaptionDelivery(
 
     companion object {
         private const val MAX_AGE_MS = 12_000L
+        private const val RETRY_MS = 180L
         const val MAX_PAGES = 4
     }
 }

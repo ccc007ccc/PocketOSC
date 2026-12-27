@@ -26,4 +26,34 @@ class MicStatusOrderTest {
         order.receive(listOf(MicSignal.OPEN), 3)
         assertFalse(order.hasStatus())
     }
+
+    @Test fun queryPortWithNoMuteValueAllowsEventOnlyModeUntilFirstVerification() {
+        val sources = mutableListOf<MicStatusSource>()
+        val verified = mutableListOf<Long>()
+        val order = MicStatusOrder({ _, _ -> }, { _, at -> verified += at }) { sources += it }
+        assertFalse(order.eventsOnly())
+        order.receive(listOf(MicSignal.AVATAR_CHANGED), 1)
+        assertFalse(order.eventsOnly())
+        order.receive(listOf(MicSignal.OPEN), 2)
+        assertFalse(order.completeQuery(order.beginQuery(), null, 4, 3))
+        assertTrue(order.eventsOnly())
+        assertFalse(order.completeQuery(order.beginQuery(), MicSignal.OPEN, 1_100, 5))
+        assertTrue(order.completeQuery(order.beginQuery(), MicSignal.OPEN, 1_410, 1_200))
+        assertEquals(listOf(1_200L), verified)
+        order.receive(listOf(MicSignal.MUTED), 1_500)
+        assertFalse(order.completeQuery(order.beginQuery(), null, 1_800, 1_700))
+        assertFalse(order.eventsOnly())
+        assertEquals(listOf(MicStatusSource.EVENT, MicStatusSource.QUERY), sources)
+        order.close()
+        assertFalse(order.eventsOnly())
+    }
+
+    @Test fun eventsAfterAClosedProbeDoNotRestoreFallback() {
+        val order = MicStatusOrder { _, _ -> }
+        order.receive(listOf(MicSignal.OPEN), 1)
+        assertTrue(order.eventsOnly())
+        order.close()
+        order.receive(listOf(MicSignal.OPEN), 2)
+        assertFalse(order.eventsOnly())
+    }
 }

@@ -258,6 +258,65 @@ class MicGateTest {
         assertEquals(MicGate.State.WAITING_FOR_STATUS, gate.state)
     }
 
+    @Test fun queryTimeLimitsFreshnessButNoPreReplyAudioIsAdmitted() = Rig().run {
+        gate.start()
+        ms = 800
+        gate.verifiedSignals(listOf(MicSignal.OPEN), 100)
+        val first = gate.generation
+        source.hardwareTime = { CaptureTime(790, 810) }
+        read(1, 99)
+        source.hardwareTime = { CaptureTime(it, it + 20) }
+        read(3, 1)
+        assertEquals(listOf(1, 1, 1), seen)
+        ms = 2599
+        assertTrue(gate.mayFinish(first))
+        ms++
+        assertFalse(gate.mayFinish(first))
+        assertEquals(MicGate.State.WAITING_FOR_STATUS, gate.state)
+    }
+
+    @Test fun udpDuplicatesCannotKeepAStaleQueryAliveOrDowngradeItToEvents() = Rig().run {
+        gate.start()
+        gate.verifiedSignals(listOf(MicSignal.OPEN), 0)
+        ms = 2450
+        gate.signals(listOf(MicSignal.OPEN), ms)
+        ms = 2500
+        gate.tick()
+        assertEquals(MicGate.State.WAITING_FOR_STATUS, gate.state)
+        ms++
+        gate.signals(listOf(MicSignal.OPEN), ms)
+        assertEquals(MicGate.State.WAITING_FOR_STATUS, gate.state)
+        ms++
+        gate.verifiedSignals(listOf(MicSignal.OPEN), ms)
+        assertEquals(MicGate.State.OPEN, gate.state)
+    }
+
+    @Test fun verifiedMuteExpiresEvenWhenNoSpeechPrecededIt() = Rig().run {
+        gate.start()
+        gate.verifiedSignals(listOf(MicSignal.MUTED), ms)
+        assertEquals(MicGate.State.MUTED, gate.state)
+        ms = 2500
+        gate.tick()
+        assertEquals(MicGate.State.WAITING_FOR_STATUS, gate.state)
+        assertTrue(segments.isEmpty())
+    }
+
+    @Test fun sameMillisecondQueryCanConfirmOpenButCannotOverrideMute() = Rig().run {
+        gate.start()
+        gate.signals(listOf(MicSignal.OPEN), ms)
+        gate.verifiedSignals(listOf(MicSignal.OPEN), ms)
+        ms = 2500
+        gate.tick()
+        assertEquals(MicGate.State.WAITING_FOR_STATUS, gate.state)
+        ms++
+        gate.verifiedSignals(listOf(MicSignal.OPEN), ms)
+        assertEquals(MicGate.State.OPEN, gate.state)
+        ms++
+        gate.signals(listOf(MicSignal.MUTED), ms)
+        gate.verifiedSignals(listOf(MicSignal.OPEN), ms)
+        assertEquals(MicGate.State.MUTED, gate.state)
+    }
+
     @Test fun stoppedSessionCannotDeliverIntoRestartedCapture() = Rig().run {
         gate.start()
         gate.signal(MicSignal.OPEN)

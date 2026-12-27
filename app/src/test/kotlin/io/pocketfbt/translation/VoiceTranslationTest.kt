@@ -37,6 +37,10 @@ class VoiceTranslationTest {
             check(allowOpen.await(3, TimeUnit.SECONDS))
         }
         override fun close() { closed.incrementAndGet() }
+        fun unblock() {
+            allowOpen.countDown()
+            frames.offer(ShortArray(Segmenter.FRAME_SAMPLES))
+        }
         override fun read(): ShortArray? {
             requested.incrementAndGet()
             return frames.poll(1, TimeUnit.SECONDS)
@@ -205,6 +209,58 @@ class VoiceTranslationTest {
             }
         } finally { source.allowOpen.countDown(); run.stop(); delivery.stop(); socket.close(); owner.cancel() }
         eventually { source.closed.get() == 1 }
+    }
+
+    @Test fun meterAndTranscriptAreLocalOnlyAndTailStatusTracksRealWork() = runBlocking {
+        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val source = Source()
+        val finish = CompletableDeferred<Unit>()
+        val submitted = mutableListOf<List<String>>()
+        val run = VoiceTranslation(owner, source, Recognizer { TranslationLine("zh", "[noise]等一下。") },
+            Translator { _, _ -> finish.await(); "Just a moment." }, TranslationOptions(),
+            onCaption = { _, _, pages -> submitted += pages }) { error(it) }
+        try {
+            run.start()
+            run.signal(listOf(MicSignal.OPEN), time())
+            delay(6)
+            source.allowOpen.countDown()
+            eventually { source.requested.get() > 0 }
+            repeat(6) { source.frame(1600) }
+            eventually { run.captureReady && run.state == MicGate.State.OPEN && run.level > 0f }
+            run.signal(listOf(MicSignal.MUTED), time())
+            eventually { run.state == MicGate.State.MUTED && run.finishing && run.transcript == "等一下。" }
+            source.sentence(2200)
+            assertEquals(0f, run.level)
+            assertTrue(submitted.isEmpty())
+            finish.complete(Unit)
+            eventually { !run.finishing && run.stream.phase == VoiceStreamPhase.FINAL }
+            assertEquals(listOf(listOf("Just a moment.")), submitted)
+            run.signal(listOf(MicSignal.AVATAR_CHANGED), time())
+            eventually { run.transcript.isEmpty() && run.stream.text.isEmpty() && run.pages.isEmpty() }
+        } finally { run.stop(); source.unblock(); owner.cancel() }
+        assertFalse(run.captureReady)
+        assertEquals(0f, run.level)
+    }
+
+    @Test fun aCancelledRecognitionDoesNotTerminateTheCaptureWorker() = runBlocking {
+        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val source = Source()
+        var attempts = 0
+        val run = VoiceTranslation(owner, source, Recognizer {
+            if (++attempts == 1) throw kotlinx.coroutines.CancellationException("Superseded request")
+            TranslationLine("zh", "继续。")
+        }, Translator { _, _ -> "Continue." }, TranslationOptions()) { error(it) }
+        try {
+            run.start()
+            run.signal(listOf(MicSignal.OPEN), time())
+            delay(6)
+            source.allowOpen.countDown()
+            eventually { source.requested.get() > 0 }
+            source.sentence(1200)
+            source.sentence(1300)
+            eventually { run.pages.singleOrNull()?.text == "Continue." }
+            assertEquals(2, attempts)
+        } finally { run.stop(); source.unblock(); owner.cancel() }
     }
 
     companion object {

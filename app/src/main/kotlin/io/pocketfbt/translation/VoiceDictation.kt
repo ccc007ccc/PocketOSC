@@ -1,6 +1,7 @@
 package io.pocketfbt.translation
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
@@ -10,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -40,6 +42,8 @@ internal class VoiceDictation(
         private set
     var limitReached by mutableStateOf(false)
         private set
+    private var captureLevel by mutableFloatStateOf(0f)
+    val level get() = if (stage == Stage.RECORDING && isHeld && !limitReached) captureLevel else 0f
 
     private val held = AtomicBoolean(true)
     val isHeld get() = held.get()
@@ -65,7 +69,7 @@ internal class VoiceDictation(
                         if (held.get() && !candidate.isNullOrBlank()) partial = candidate
                     } finally { clip.fill(0) }
                 }
-                val size = try { record(pcm) }
+                val (size, heardSpeech) = try { record(pcm) }
                 catch (cancellation: CancellationException) { throw cancellation }
                 catch (_: Exception) {
                     fail("麦克风不可用。请检查权限、系统麦克风开关或其他正在录音的应用。")
@@ -75,7 +79,7 @@ internal class VoiceDictation(
                     fail("说话时间太短。请长按按钮说完一句，再松开。")
                     return@launch
                 }
-                if ((0 until size).none { voiced(pcm[it]) }) {
+                if (!heardSpeech) {
                     fail("没有听清声音。请靠近麦克风再试一次。")
                     return@launch
                 }
@@ -130,11 +134,22 @@ internal class VoiceDictation(
         snapshots?.cancel()
         preview?.cancel()
         partial = ""
+        captureLevel = 0f
     }
 
     private suspend fun recognize(clip: ShortArray, timeoutMs: Long, end: AudioSegment.End): String? {
         val audio = AudioSegment(0, 0, 0, clip.size * 1000L / AndroidAudioSource.RATE, clip, 0, end)
-        return withTimeoutOrNull(timeoutMs) { recognizer.recognize(audio).text }
+        return try {
+            withTimeoutOrNull(timeoutMs) {
+                val text = cleanTranscript(recognizer.recognize(audio).text)
+                if (text.isBlank()) null else PagePlanner.normalize(text).takeIf { it.hasSpeech() }
+            }
+        } catch (_: CancellationException) {
+            // A cancelled engine request must not keep an otherwise active press busy.
+            // A gesture or session cancellation still cancels the whole operation.
+            currentCoroutineContext().ensureActive()
+            null
+        }
     }
 
     private fun fail(message: String) {
@@ -142,15 +157,20 @@ internal class VoiceDictation(
         stage = Stage.FAILED
     }
 
-    private suspend fun record(pcm: ShortArray): Int = withContext(Dispatchers.IO) {
+    private data class Recording(val size: Int, val heardSpeech: Boolean)
+
+    private suspend fun record(pcm: ShortArray): Recording = withContext(Dispatchers.IO) {
         voiceCaptureLock.withLock {
-            if (!held.get()) return@withLock 0
+            if (!held.get()) return@withLock Recording(0, false)
             try {
                 source.open()
                 val deadline = System.nanoTime() + MAX_SECONDS * 1_000_000_000L
                 var position = 0
                 var nextPreview = PREVIEW_STEP
-                var newVoice = 0
+                val meter = SpeechMeter()
+                var votes = 0
+                var heardSpeech = false
+                var newVoice = false
                 if (held.get()) stage = Stage.RECORDING
                 while (held.get() && position < pcm.size && System.nanoTime() < deadline) {
                     ensureActive()
@@ -160,20 +180,29 @@ internal class VoiceDictation(
                         check(frame != null && frame.size == Segmenter.FRAME_SAMPLES)
                         frame.copyInto(pcm, position)
                         position += frame.size
+                        val voice = meter.accept(frame)
+                        if (position % (4 * Segmenter.FRAME_SAMPLES) == 0) captureLevel = meter.level
+                        // One spike from touching the button must not trigger automatic posting.
+                        votes = ((votes shl 1) and 31) or if (voice != Vad.SILENCE) 1 else 0
+                        if (votes.countOneBits() >= 3) {
+                            heardSpeech = true
+                            newVoice = true
+                        }
                         val snapshots = snapshots
-                        if (snapshots != null) {
-                            newVoice += frame.count(::voiced)
-                            if (position >= nextPreview && newVoice >= MIN_VOICED_SAMPLES) {
-                                val clip = pcm.copyOf(position)
-                                if (snapshots.trySend(clip).isFailure) clip.fill(0)
-                                nextPreview = position + PREVIEW_STEP
-                                newVoice = 0
-                            }
+                        if (snapshots != null && position >= nextPreview && newVoice) {
+                            val clip = pcm.copyOf(position)
+                            if (snapshots.trySend(clip).isFailure) clip.fill(0)
+                            nextPreview = position + PREVIEW_STEP
+                            votes = 0
+                            newVoice = false
                         }
                     } finally { frame?.fill(0) }
                 }
-                position
-            } finally { source.close() }
+                Recording(position, heardSpeech)
+            } finally {
+                captureLevel = 0f
+                source.close()
+            }
         }
     }
 
@@ -182,7 +211,5 @@ internal class VoiceDictation(
         private const val MAX_SAMPLES = AndroidAudioSource.RATE * MAX_SECONDS
         private const val MIN_SAMPLES = AndroidAudioSource.RATE / 5
         private const val PREVIEW_STEP = AndroidAudioSource.RATE * 12 / 10
-        private const val MIN_VOICED_SAMPLES = AndroidAudioSource.RATE / 40
-        private fun voiced(sample: Short) = sample.toInt() !in -150..150
     }
 }

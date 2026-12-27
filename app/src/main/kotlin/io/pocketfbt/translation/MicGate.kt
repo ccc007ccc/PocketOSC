@@ -20,7 +20,7 @@ internal class MicGate(
     private val vad: (ShortArray) -> Vad,
     private val onSegment: (AudioSegment) -> Unit,
     private val onCancel: (Long) -> Unit = {},
-    mode: Mode = Mode.CHANGES_ONLY,
+    private val mode: Mode = Mode.CHANGES_ONLY,
     private val ownsSource: Boolean = true,
     private val onTurnClosed: (Long, Long) -> Unit = { _, _ -> },
     private val onSpeechSilence: ((Long, Long) -> Unit)? = null,
@@ -32,7 +32,8 @@ internal class MicGate(
         private set
     @Volatile var generation = 0L
         private set
-    private var mode = mode
+    private var verified = false
+    private var verifiedUntilMs = 0L
     private var session = 0L
     private var turnId = 0L
     private var segmenter: Segmenter? = null
@@ -54,6 +55,8 @@ internal class MicGate(
         generation++
         startedMs = nowMs()
         lastSignalMs = Long.MIN_VALUE
+        verified = false
+        verifiedUntilMs = 0L
         state = State.WAITING_FOR_STATUS
     }
 
@@ -62,7 +65,8 @@ internal class MicGate(
      * before dispatch. An old reply must never reopen a turn after a newer mute.
      * VERIFIED assumes fresh, trusted updates; a changes-only duplicate is not a heartbeat.
      */
-    @Synchronized fun signal(event: MicSignal, expectedGeneration: Long? = null, observedMs: Long? = null, receivedMs: Long? = null) {
+    @Synchronized fun signal(event: MicSignal, expectedGeneration: Long? = null, observedMs: Long? = null,
+                             receivedMs: Long? = null, fromQuery: Boolean = mode == Mode.VERIFIED) {
         val now = nowMs()
         expire(now)
         if (state == State.STOPPED || expectedGeneration != null && expectedGeneration != generation) return
@@ -70,10 +74,18 @@ internal class MicGate(
         if (receivedMs != null && receivedMs !in earliest..now) return
         if (observedMs != null) {
             if (observedMs !in earliest..now) return
-            // A millisecond tie is ambiguous: a delayed OPEN must never beat a mute.
-            if (observedMs == lastSignalMs && event == MicSignal.OPEN) return
+            // A tie may confirm an open mic, but must never undo a mute or invalidation.
+            if (observedMs == lastSignalMs && event == MicSignal.OPEN && state != State.OPEN) return
         }
+        // Once OSCQuery has proved available, only a fresh read may extend the deadline.
+        // Never fall back to an old OPEN event during an outage or after an avatar switch.
+        if (verified && !fromQuery && event == MicSignal.OPEN &&
+            (state == State.WAITING_FOR_STATUS || now >= verifiedUntilMs)) return
         lastSignalMs = observedMs ?: receivedMs ?: now
+        if (fromQuery && event != MicSignal.AVATAR_CHANGED) {
+            verified = true
+            verifiedUntilMs = lastSignalMs + VERIFIED_MS
+        }
         when (event) {
             MicSignal.AVATAR_CHANGED -> cancel(State.WAITING_FOR_STATUS)
             MicSignal.MUTED -> {
@@ -91,11 +103,11 @@ internal class MicGate(
                     segmenter = Segmenter(generation, turnId, streaming = onSpeechSilence != null,
                         onSilence = { onSpeechSilence?.invoke(generation, turnId) }, vad = vad)
                     // Network timestamps are truncated to milliseconds. Reject the ambiguous first millisecond.
-                    openedMs = lastSignalMs + if (receivedMs == null) 0 else 1
-                    deadlineMs = lastSignalMs + 12_000
+                    openedMs = receivedMs?.plus(1) ?: lastSignalMs
+                    deadlineMs = lastSignalMs + CHANGES_ONLY_MS
                     state = State.OPEN
                 }
-                if (state == State.OPEN && mode == Mode.VERIFIED) deadlineMs = lastSignalMs + 2_500
+                if (verified) deadlineMs = verifiedUntilMs
                 expire(now)
             }
         }
@@ -103,7 +115,7 @@ internal class MicGate(
 
     /** A single OSC packet can contain several transitions. Never admit audio in between them. */
     @Synchronized fun signals(events: List<MicSignal>, receivedMs: Long) {
-        events.forEach { signal(it, receivedMs = receivedMs) }
+        events.forEach { signal(it, receivedMs = receivedMs, fromQuery = false) }
     }
 
     /** Only the source read runs outside the state lock, so even close + reopen is visible. */
@@ -120,16 +132,10 @@ internal class MicGate(
             readGeneration = generation
             readTurn = turnId
         }
-        val (pcm, capture) = try {
-            source.read() to source.captureTime(started)
-        } catch (e: Exception) {
-            synchronized(this) {
-                if (session != readSession || state == State.STOPPED) return
-                stop()
-            }
-            throw e
-        }
+        var pcm: ShortArray? = null
         try {
+            pcm = source.read()
+            val capture = source.captureTime(started)
             synchronized(this) {
                 if (session != readSession || state == State.STOPPED) return
                 if (pcm == null || pcm.size != Segmenter.FRAME_SAMPLES) {
@@ -141,16 +147,22 @@ internal class MicGate(
                 if (capture == null || capture.startMs < openedMs || capture.endMs > deadlineMs) return
                 segmenter?.push(pcm, capture.startMs)?.let(onSegment)
             }
+        } catch (e: Exception) {
+            synchronized(this) {
+                if (session != readSession || state == State.STOPPED) return
+                stop()
+            }
+            throw e
         } finally { pcm?.fill(0) }
     }
 
     /** Drive timeouts even if no signal arrives and the source is blocked. */
     @Synchronized fun tick() = expire(nowMs())
 
-    /** A successful live query enables refreshable state for the rest of the session. */
-    @Synchronized fun verifiedSignals(events: List<MicSignal>, receivedMs: Long) {
-        mode = Mode.VERIFIED
-        signals(events, receivedMs)
+    /** Freshness starts at request time. Audio is admitted only after the reply is received. */
+    @Synchronized fun verifiedSignals(events: List<MicSignal>, observedMs: Long) {
+        val receivedMs = nowMs()
+        events.forEach { signal(it, observedMs = observedMs, receivedMs = receivedMs, fromQuery = true) }
     }
 
     @Synchronized fun mayFinish(expectedGeneration: Long): Boolean {
@@ -164,11 +176,12 @@ internal class MicGate(
     }
 
     private fun expire(now: Long) {
-        if (state == State.OPEN && now >= deadlineMs) invalidate()
-        if (state == State.MUTED && tailUntilMs != 0L) {
-            if (mode == Mode.VERIFIED && now >= lastSignalMs + 2_500) invalidate()
-            else if (now >= tailUntilMs) cancel(State.MUTED)
+        if (verified && (state == State.OPEN || state == State.MUTED) && now >= verifiedUntilMs) {
+            invalidate()
+            return
         }
+        if (state == State.OPEN && now >= deadlineMs) invalidate()
+        if (state == State.MUTED && tailUntilMs != 0L && now >= tailUntilMs) cancel(State.MUTED)
     }
 
     @Synchronized fun invalidate() {
@@ -197,5 +210,9 @@ internal class MicGate(
         onCancel(cancelled)
     }
 
-    private companion object { const val TAIL_MS = 20_000L }
+    private companion object {
+        const val CHANGES_ONLY_MS = 12_000L
+        const val VERIFIED_MS = 2_500L
+        const val TAIL_MS = 20_000L
+    }
 }

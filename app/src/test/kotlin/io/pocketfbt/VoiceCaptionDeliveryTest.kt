@@ -144,4 +144,82 @@ class VoiceCaptionDeliveryTest {
             assertEquals(pages, sent)
         } finally { delivery.stop(); scope.cancel() }
     }
+
+    @Test fun aPreWireStatusRaceRetriesTheSamePageAndNeverSkipsIt() = runBlocking {
+        for (recover in listOf(true, false)) {
+            val scope = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+            val attempts = mutableListOf<String>()
+            val posted = mutableListOf<String>()
+            val delivery = VoiceCaptionDelivery(scope, { _, text, _ ->
+                attempts += text
+                recover && attempts.size > 1
+            }, { posted += it }, { error("Refusal is not a send failure") }, interval = { 0 })
+            val pages = listOf("1/2 First", "2/2 Second")
+            try {
+                delivery.offer(1, 0, pages)
+                withTimeout(1_500) { while (attempts.size < 2) delay(2) }
+                assertEquals(listOf(pages.first()) + if (recover) pages else pages.take(1), attempts)
+                assertEquals(if (recover) pages else emptyList<String>(), posted)
+            } finally { delivery.stop(); scope.cancel() }
+        }
+    }
+
+    @Test fun aStatusCheckThatRunsPastExpiryCannotEmitAPacket() = runBlocking {
+        val scope = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        var time = 0L
+        val checked = CompletableDeferred<Boolean>()
+        val delivery = VoiceCaptionDelivery(scope, { _, _, current ->
+            time = 12_000L
+            current().also { checked.complete(it) }
+        }, { error("Expired caption") }, { error("Unexpected failure") }, now = { time })
+        try {
+            delivery.offer(1, 0, listOf("Already stale"))
+            assertFalse(withTimeout(1_000) { checked.await() })
+        } finally { delivery.stop(); scope.cancel() }
+    }
+
+    @Test fun staleFailureCannotStopDeliveryOfANewerCaption() = runBlocking {
+        val scope = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val started = CompletableDeferred<Unit>()
+        val replaced = CompletableDeferred<Unit>()
+        val posted = CompletableDeferred<String>()
+        val delivery = VoiceCaptionDelivery(scope, { _, text, _ ->
+            if (text == "old") {
+                started.complete(Unit)
+                replaced.await()
+                throw java.io.IOException()
+            }
+            true
+        }, { posted.complete(it) }, { error("Superseded caption stopped the stream") })
+        try {
+            delivery.offer(1, 0, listOf("old"))
+            withTimeout(1_000) { started.await() }
+            delivery.offer(1, 1, listOf("current"))
+            replaced.complete(Unit)
+            assertEquals("current", withTimeout(1_000) { posted.await() })
+        } finally { delivery.stop(); scope.cancel() }
+    }
+
+    @Test fun aRefinementDuringIoDoesNotResendAnAlreadyPostedFirstPage() = runBlocking {
+        val scope = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val written = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val packets = mutableListOf<String>()
+        val displayed = mutableListOf<String>()
+        val delivery = VoiceCaptionDelivery(scope, { _, text, _ ->
+            packets += text
+            written.complete(Unit)
+            resume.await()
+            true
+        }, { displayed += it }, { error("Unexpected send failure") }, interval = { 0 })
+        try {
+            delivery.offer(1, 0, listOf("First", "Old"))
+            withTimeout(1_000) { written.await() }
+            delivery.offer(1, 0, listOf("First", "Revised"))
+            resume.complete(Unit)
+            withTimeout(1_000) { while (displayed.lastOrNull() != "Revised") delay(1) }
+            assertEquals(listOf("First", "Revised"), packets)
+            assertEquals(packets, displayed)
+        } finally { delivery.stop(); scope.cancel() }
+    }
 }

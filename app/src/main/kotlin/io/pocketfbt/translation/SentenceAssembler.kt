@@ -78,7 +78,7 @@ private val asrAnnotation = Regex(
 )
 private val asrHeader = Regex("""^(?:language +[a-z -]{1,40})?<asr_text>""", RegexOption.IGNORE_CASE)
 
-private fun cleanTranscript(text: String): String {
+internal fun cleanTranscript(text: String): String {
     val transcript = buildString {
         var start = 0
         for (tag in asrAnnotation.findAll(text)) {
@@ -106,7 +106,7 @@ private val address = Regex(
 private val abbreviations = setOf("mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "fig", "ph.d")
 private val initials = Regex("""(?:[a-z]\.)+[a-z]""")
 
-private fun String.hasSpeech() = indices.any { Character.isLetterOrDigit(codePointAt(it)) }
+internal fun String.hasSpeech() = indices.any { Character.isLetterOrDigit(codePointAt(it)) }
 
 internal fun splitSentences(text: String): List<String> {
     // A query can itself contain sentence punctuation. Trailing punctuation belongs to the sentence.

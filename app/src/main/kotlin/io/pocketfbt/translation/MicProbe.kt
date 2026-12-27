@@ -48,9 +48,12 @@ internal class MicProbe(context: Context) {
     private data class LiveQuery(val peer: Inet4Address, val port: Int, val network: Network?, val order: MicStatusOrder) {
         @Synchronized fun read(): Boolean {
             val revision = order.beginQuery()
+            val observedMs = System.nanoTime() / 1_000_000L
             val status = queryMicStatus(network, peer, port)
-            val applied = order.completeQuery(revision, status, System.nanoTime() / 1_000_000L)
-            return applied
+            val applied = order.completeQuery(revision, status, System.nanoTime() / 1_000_000L, observedMs)
+            // A fresh UDP event is never overridden by an older query. A query-capable
+            // session still has to read a fresh value before actually sending.
+            return applied || (status == null && order.eventsOnly())
         }
     }
     private var generation = 0
@@ -68,6 +71,8 @@ internal class MicProbe(context: Context) {
         private set
     var info by mutableStateOf("")
         private set
+    var statusSource by mutableStateOf(MicStatusSource.WAITING.title)
+        private set
     val running get() = ports != null
     var network: Network? = null
         private set
@@ -84,7 +89,16 @@ internal class MicProbe(context: Context) {
         this.onFailure = onFailure
         val started = System.nanoTime()
         val ticket = generation
-        val order = onSignal?.let { MicStatusOrder(it, onVerified ?: it) }
+        val order = onSignal?.let { notify ->
+            MicStatusOrder(notify, onVerified ?: notify) { source ->
+                main.post {
+                    if (generation == ticket) {
+                        statusSource = source.title
+                        info = ""
+                    }
+                }
+            }
+        }
         statusOrder = order
         var window = started
         var signalCount = 0
@@ -123,7 +137,9 @@ internal class MicProbe(context: Context) {
             if (order != null) {
                 val waiting = Runnable {
                     if (ticket == generation && !order.hasStatus()) {
-                        info = "未收到 VRChat 麦克风状态。请确认游戏已开启 OSC、目标设备正确，且两台设备在同一局域网。"
+                        info = if (statusQuery == null)
+                            "未发现麦克风状态。请在游戏中开启 OSC，确认手机和游戏在同一局域网，优先选择自动发现的 VRChat 设备。"
+                        else "已找到游戏，但读不到麦克风状态。请确认 VRChat 已开启 OSC，且允许局域网通信。"
                     }
                 }
                 queryTimeout = waiting
@@ -208,6 +224,7 @@ internal class MicProbe(context: Context) {
         lastSignal = null
         readings = emptyList()
         info = ""
+        statusSource = MicStatusSource.WAITING.title
     }
 
     private fun fail(reason: String) {
