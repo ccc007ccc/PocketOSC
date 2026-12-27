@@ -22,25 +22,36 @@ Both the app and the browser offer **Chat**, **Captions**, **Quest**, **Body**, 
 
 ## Chat
 
-- Enter adds a line. Ctrl+Enter or ⌘+Enter sends. Drafts hold up to 512 UTF-16 units. Each page fits 144 units and 9 lines including page numbers. Some emoji use several units. Turn on **Split** to post multiple pages about 3–7 seconds apart. Only the first page plays the optional sound.
-- Turn on **Translate** and choose Chinese, English, Japanese or Korean in **Settings → Translation settings**. You can include the original text. If translation fails, the app keeps the draft and skips the post. A successful send clears the draft only if you haven't edited it again.
+- Enter adds a line. Ctrl+Enter or ⌘+Enter sends. Drafts hold up to 512 UTF-16 units. Each page fits 144 units and 9 lines including page numbers. Some emoji use several units.
+- Turn on **Translate** and choose Chinese, English, Japanese or Korean in **Settings → Translation settings**. You can include the original text. If translation fails, the app keeps the draft and skips the post.
 - **Live makes your typing or its translation public.** It waits for your input method to commit the text. Long drafts show only the last page while you type. Send the message to post all pages in order. Stopping cannot recall text already shown.
 - Save up to 30 phrases in **Settings → Phrases**. Tapping a phrase in Chat sends it as written and keeps your draft. The app and browser share the last 100 sent chat messages in this session, including phrases and auto-sent dictation. Live updates, in-game drafts, templates, broadcasts and automatic captions stay out of this history.
-- When the original fits on one page and live typing and translation are off, the extra actions include **Fill in-game draft** and **Repeat**. A broadcast posts immediately after confirmation, then every 3, 5, 10, 15, 30 or 60 seconds. The default is 5 seconds. Stop it from the page or notification.
+
+### Send a long message in pages
+
+1. In **Chat → Send options → Page playback**, turn on **Split**. Choose **3, 5, 7, 10 or 15 seconds** per page and **1 to 5 cycles**. The default is 5 seconds per page for one cycle. The phone and browser share these saved settings.
+2. Use the regular send button. If the message or translation needs multiple pages, the app posts numbered pages in sequence. The optional sound plays on the first page of each cycle. **A single page posts just once.** You can keep typing the next message during playback.
+3. Once the first page goes out, sending a new message, tapping a phrase or starting dictation cancels the remaining pages and cycles. You can also tap **Stop** on the playback bar. A completed sequence adds one history entry and leaves any newer draft intact.
+
+For an ongoing broadcast of a short message, choose **Repeat** in **Send options**. Both **Repeat** and **Fill in-game draft** require a one-page original with live typing and translation off. After confirmation, a broadcast posts immediately, then every 3, 5, 10, 15, 30 or 60 seconds. The default is 5 seconds. Stop it from the page or notification.
 
 ### Hold to talk
 
-Install a speech recognition model. In **Chat** on the phone, tap the mic icon. Hold to speak for up to 8 seconds and release to transcribe into an editable draft. After granting mic access for the first time, hold again to talk. Slide up and release to cancel. Dictating a draft works without VRChat.
+Install a speech recognition model. In **Chat** on the phone, tap the mic icon. After granting mic access for the first time, hold again. Wait for recording to start, then keep holding as you speak. Release to put the text in an editable draft, or slide up and release to cancel. Haptic cues for recording, release and cancellation follow your Android touch feedback settings. Dictating a draft works without VRChat.
 
-**Live** posts partial results while you speak. **Auto-send** posts the final result for this recording when you release and preserves the existing draft. With only Live enabled, the final text goes into your draft. Both switches start off. You can combine them with each other, **Translate** and **Split**. Switching back to the keyboard, leaving Chat or changing the target or translation settings resets both switches.
+The preview scrolls to your latest words. Dictation keeps up to the most recent 512 UTF-16 units. Text already in your draft reduces the space available for insertion. For longer passages where every word matters, dictate in shorter sections and check each one.
 
-## Captions that follow the game mic
+**Live** posts the most recent page while you speak. **Auto-send** posts the retained text or its translation when you release. It preserves your existing draft and uses your page playback settings for longer messages. With only Live enabled, the final text goes into your draft. Both switches start off and can work together. Switching back to the keyboard, leaving Chat or changing the target, translation or page settings resets them.
 
-1. Open **Models → Speech** and tap **Get missing models**. In **Captions**, pick one or more languages. You can reorder them and add language labels or the original text. Enable **Show original** for captions in the language you're speaking.
-2. Tap **Start captions** on the phone, confirm the device and languages, and grant mic access. **The phone mic stays on throughout the session, even in the background.** Unmute in VRChat and speak near your phone. Translations post automatically to your avatar's chatbox where nearby players can see them.
-3. Tap **Stop captions** on the phone, use the notification or stop from the connected browser. After you mute, only speech captured before muting can finish posting. Unmuting again, changing avatars or losing a valid mic signal discards pending text from the previous turn.
+## Continuous captions from the phone mic
 
-Prefer a discovered device with OSCQuery. If captions keep waiting for a signal, mute and unmute once in the game. When only mic change events are available, processing pauses after the mic has been open for 12 seconds. Finish dictation, live typing or broadcasting before starting captions. See the [caption guide (Chinese)](docs/translation.zh-CN.md) for timing, privacy and the limits of device testing.
+**With captions on, your phone keeps listening, translating and posting to the VRChat chatbox. Nearby players may see captions even when you are muted in VRChat or PocketOSC is in the background.** Stop captions before a private conversation.
+
+1. Open **Models → Speech** and tap **Get missing models**. In **Captions**, pick one or more languages. You can reorder them and add language labels or the original text. Enable **Show original** for captions in the language you speak.
+2. Choose the device running VRChat. Tap **Start captions** on the phone, confirm the device and languages, and grant mic access. Speak near your phone once it starts listening. Discovered and manually entered targets both work without a mic status signal from VRChat.
+3. Tap **Stop captions** on the phone, use the notification or stop from the connected browser. This stops recording and discards all unsent captions. Closing the browser or muting yourself in VRChat leaves captions running.
+
+Finish dictation, live typing or broadcasting before starting captions. You can still post a manual message while captions are running. It takes priority and clears older speech in the queue while the mic keeps listening. See the [caption guide (Chinese)](docs/translation.zh-CN.md) for timing, privacy and troubleshooting.
 
 ## Web control
 
@@ -48,7 +59,7 @@ Tap **Web control → Start web control** on the phone. In a headset or computer
 
 | Access | Available actions |
 | --- | --- |
-| First connected controller | Set the OSC target, edit and post messages, manage phrases, use live typing, translation and splitting, connect to Quest, edit broadcast templates, change caption languages and formatting, see the mic state and latest sent caption, stop captions, manage tracking models and unused runtimes |
+| First connected controller | Set the OSC target, edit and post messages, manage phrases, use live typing and translation, configure or stop page playback, connect to Quest, edit broadcast templates, change caption languages and formatting, check if the phone is listening for captions and read the latest sent caption, stop captions, manage tracking models and unused runtimes |
 | Camera permission granted on the phone with PocketOSC in the foreground | Open the camera, choose lenses, view the skeleton, calibrate and control tracking |
 | **Allow offline model controls** enabled on the phone | For this session, manage speech and translation downloads, switch installed recognizers and warm up models |
 | Phone only | Start recording, start captions, remove speech or translation models, configure automatic warm-up and run performance tests |
@@ -79,13 +90,15 @@ Plain chat, Quest monitoring and web control work immediately. Download models f
 | Tracking | MediaPipe Lite | 15.0 MiB | Lower load. Compare frame rate and foot tracking on your phone |
 | Tracking | Fit1 · NPU | 165.1 MiB | Requires Qualcomm HTP V79. **Noncommercial use only**. See [license and notices](app/src/main/assets/FIT1-NOTICES.md) |
 
+On the phone, the **Speech**, **Tracking** and **Runtimes** tabs stay at the top of **Models**. Tap a tab or swipe across the list. Each tab remembers its scroll position. Tap **File details** or the storage amount on a card to see file names, sizes and available source and license links. Removal controls for unused items appear here too.
+
 Before downloading, review missing dependencies, transfer size, added storage and space needed for temporary files. The app uses HTTPS and verifies the runtime catalog signature, file sizes and SHA-256 digests. Some runtimes need servers with byte-range support. Pausing keeps progress. Cancelling discards unfinished files used only by that download. Interrupted downloads can resume, though a server without resume support requires restarting the affected file. Removing a model keeps its shared dependencies. Clean up unused ones in **Runtimes**.
 
 Use **Settings → Warm-up** to load speech or translation models early. **Performance test** uses a built-in synthetic English recording or fixed phrase. It runs without the mic, network or OSC. See [benchmark details](docs/offline-benchmark.zh-CN.md) and [component management](docs/components.zh-CN.md) in Chinese.
 
 ## Body tracking
 
-1. In **Body**, select a pose model. Tap **Open camera** and grant access. Adjust the phone to fit your whole body in the frame. MediaPipe can miss you if your head is out of view on the first scan. Keep your hips, knees and feet visible as you move. In tight spaces, try a wide-angle lens or raise the phone and tilt it down slightly. The app prefers the rear ultrawide lens. Try 1× if your feet look too small, or add light if they are hard to see.
+1. In **Body**, select a pose model. Tap **Open camera** and grant access. Adjust your position and the camera to fit the space. Frame your whole body from head to feet, with room to lift a foot and squat. MediaPipe can miss you if your head is out of view on the first scan. Keep your hips, knees and feet visible as you move. In tight spaces, try a wide-angle lens or raise the phone and tilt it down slightly. The app prefers the rear ultrawide lens. Try 1× if your feet look too small, or add light if they are hard to see.
 2. Choose **Disable OSC** to preview locally. Enter your height in centimeters and choose the tracker count. Tap **Calibrate** and face the camera. Stand still for about a second with feet slightly apart and flat. Lift each foot and squat to check the skeleton and active trackers.
 3. Stop tracking, select your VRChat target and tap **Calibrate and send OSC**. Complete [full-body calibration in VRChat](https://docs.vrchat.com/docs/full-body-tracking). Repeat in-game calibration after changing the tracker count. Recalibrate after changing the lens, model or phone orientation, moving the mount or resetting your headset space.
 4. Keep PocketOSC in the foreground on the phone. Locking the screen or switching apps closes the camera and stops tracking. For a dark display, use **Settings → Keep screen black and awake**. Hold for one second to exit. You can view the skeleton in the headset browser.
@@ -118,7 +131,7 @@ On the project's Termux development phone, dependency installation, compilation 
 ## Code map
 
 - [Toolbox](app/src/main/kotlin/io/pocketosc/ui/Toolbox.kt) hosts the screens and dialogs. [PocketSession](app/src/main/kotlin/io/pocketosc/PocketSession.kt) shares state between the phone, notifications and [web controls](app/src/main/kotlin/io/pocketosc/web/WebControls.kt). The phone serves the [browser interface](app/src/main/assets/web/controller.html).
-- [ChatSession](app/src/main/kotlin/io/pocketosc/chat/ChatSession.kt) schedules messages. [OfflineModels](app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) manages model selection, warm-up and release. [VoiceTranslation](app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) follows the game mic and processes captions.
+- [ChatSession](app/src/main/kotlin/io/pocketosc/chat/ChatSession.kt) schedules messages. [OfflineModels](app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) manages model selection, warm-up and release. [VoiceTranslation](app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) handles continuous phone capture, translation and caption delivery.
 - [QuestMonitor](app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) handles sampling and reconnection. [MainActivity](app/src/main/java/io/pocketosc/MainActivity.java) owns the camera and permissions. [PoseEngine](app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt), [PoseSolver](core/src/main/java/io/pocketosc/solve/PoseSolver.java) and [TrackerOutput](core/src/main/java/io/pocketosc/osc/TrackerOutput.java) handle inference, pose solving and output.
 
 [Tracking research (Chinese)](docs/tracking-research.zh-CN.md) · [Third-party notices](app/src/main/assets/THIRD_PARTY_NOTICES.txt)
