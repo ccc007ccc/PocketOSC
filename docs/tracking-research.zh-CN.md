@@ -130,7 +130,7 @@ Fit1 对一个人的**单个裁剪区域**推理，用网络估计的 2D 关键�
 
 ### 安卓推理后端
 
-- 目标机先试 **ONNX Runtime + QNN HTP（骁龙 NPU）+ FP16**。[高通维护的 QNN 插件文档](https://github.com/onnxruntime/onnxruntime-qnn/blob/v2.9.0/docs/execution_providers/QNN-ExecutionProvider.md)说明了 Android ARM64 的 Maven 依赖，列出一组经过验证的组合，包括 ORT Android 1.30.0、QNN 插件 2.9.0、QNN Runtime 2.53.0。文档支持 SM8750 标识。原型已验证 Fit1 主网络可全部分配到 HTP，身体解码采用 CPU，见[原生探针结果](tools/qnn-probe/README.md)。
+- 目标机先试 **ONNX Runtime + QNN HTP（骁龙 NPU）+ FP16**。[高通维护的 QNN 插件文档](https://github.com/onnxruntime/onnxruntime-qnn/blob/v2.9.0/docs/execution_providers/QNN-ExecutionProvider.md)说明了 Android ARM64 的 Maven 依赖，列出一组经过验证的组合，包括 ORT Android 1.30.0、QNN 插件 2.9.0、QNN Runtime 2.53.0。文档支持 SM8750 标识。原型已验证 Fit1 主网络可全部分配到 HTP，身体解码采用 CPU，见[原生探针结果](../tools/qnn-probe/README.md)。
 - QNN 要求静态形状。[上游导出脚本](https://github.com/Naturalpad-studio/InstantHMR/blob/6b187eada5cf1deac6a2eaa1a85edcad7bfba660/tools/export_onnx.py)中 Fit1 按单人单裁剪固定导出，普通网络和身体图使用动态批次。先检查实际文件，仅把需要送上 QNN 的动态批次固定成 1。该脚本重新导出 FP16 Fit 图时要求 CUDA，首轮优先使用现成图。
 - 分开核验检测器、Fit1、身体解码。诊断时关掉静默 CPU 回退，检查算子分配、张量复制、首帧编译与热启动时间。若只有身体图不适合 NPU，可单独试精简的 CPU 解码，保留 NPU 主网络。若拟合部分阻塞，比较无拟合 Medium 与 MediaPipe Full。论文 S23 CPU 上 Medium Fit1 单模型约 96.4 ms，全图回退有掉帧风险。
 - 省电先关无用的分割、网格和常亮高帧预览，避免每帧拷贝整张 RGB。比较持续工作模式与短时高性能模式，监测[安卓热状态](https://developer.android.com/games/optimize/adpf/thermal)。只有测量表明推理是主要耗电项时，才把降低模型档位放在首位。

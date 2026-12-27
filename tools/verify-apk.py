@@ -3,6 +3,9 @@
 import argparse
 import base64
 import hashlib
+import os
+import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -26,8 +29,77 @@ PRIVATE = ('.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.3gp', '.jpg', '.jp
            '.ass', '.srt', '.tsv', '.bin', '.log', '.jks', '.keystore', '.p12', '.pfx', '.pem', '.key', '.pass')
 
 
+ROOT = Path(__file__).resolve().parents[1]
+BRIDGES = {'libpocketosc_mt.so': ('CpuNative', 'OfflineCpu.kt'),
+           'libpocketosc_qnn_asr.so': ('QnnAsrNative', 'QnnAsr.kt')}
+
+
+def check_native(archive, lib, directory, readelf):
+    path = Path(directory) / Path(lib).name
+    contents = archive.read(lib)
+    # ELFCLASS64, little-endian, ET_DYN and EM_AARCH64.
+    if contents[:6] != b'\x7fELF\x02\x01' or contents[16:20] != b'\x03\x00\xb7\x00':
+        raise ValueError(f'{lib}: expected an AArch64 shared object')
+    path.write_bytes(contents)
+    headers = subprocess.check_output([readelf, '-lW', path], text=True)
+    loads = [line.split() for line in headers.splitlines() if line.strip().startswith('LOAD ')]
+    if not loads or any(int(row[-1], 0) < 16384 for row in loads):
+        raise ValueError(f'{lib}: requires 16 KiB LOAD segment alignment')
+    if path.name not in BRIDGES:
+        return
+    cls, file = BRIDGES[path.name]
+    source = (ROOT / 'app/src/main/kotlin/io/pocketosc/translation' / file).read_text(encoding='utf-8')
+    methods = re.findall(r'\bexternal\s+fun\s+(\w+)\(', source)
+    expected = {f'Java_io_pocketosc_translation_{cls}_{name}' for name in methods}
+    exports = subprocess.check_output([readelf, '--dyn-syms', '-W', path], text=True)
+    actual = {line.split()[-1] for line in exports.splitlines()
+              if ' Java_' in line and ' UND ' not in line}
+    if not expected or actual != expected:
+        raise ValueError(f'{lib}: JNI exports differ from {file}: {sorted(actual ^ expected)}')
+
+
+def check_release(apk):
+    """Check the final, signed distribution with the same SDK used to build it."""
+    gradle = (ROOT / 'app/build.gradle').read_text(encoding='utf-8')
+
+    def setting(name):
+        match = re.search(rf"(?m)^\s*{name}\s*=\s*['\"]?([\w.-]+)", gradle)
+        if not match:
+            raise ValueError(f'Missing build setting: {name}')
+        return match[1]
+
+    sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
+    if not sdk:
+        raise ValueError('--release requires ANDROID_HOME')
+    tools = Path(sdk) / 'build-tools' / setting('buildToolsVersion')
+    subprocess.run([tools / 'apksigner', 'verify', apk], check=True)
+    subprocess.run([tools / 'zipalign', '-c', '-P', '16', '4', apk], check=True)
+    info = subprocess.check_output([tools / 'aapt2', 'dump', 'badging', apk], text=True)
+    expected = [
+        f"package: name='io.pocketosc' versionCode='{setting('versionCode')}' versionName='{setting('versionName')}'",
+        f"minSdkVersion:'{setting('minSdk')}'", f"targetSdkVersion:'{setting('targetSdk')}'",
+        "native-code: 'arm64-v8a'", "launchable-activity: name='io.pocketosc.MainActivity'",
+    ]
+    for prefix in expected:
+        if not any(line.startswith(prefix) for line in info.splitlines()):
+            raise ValueError(f'Unexpected release manifest, expected {prefix}')
+    if 'application-debuggable' in info or 'application-testOnly' in info:
+        raise ValueError('Debug or test APK')
+    locales = next((line for line in info.splitlines() if line.startswith('locales:')), '')
+    if set(re.findall(r"'([^']+)'", locales)) - {'--_--'} != {'zh', 'en', 'ja', 'ko'}:
+        raise ValueError(f'Unexpected packaged languages: {locales}')
+    readelf = shutil.which('llvm-readelf') or shutil.which('readelf')
+    if not readelf:
+        raise ValueError('--release requires llvm-readelf or readelf')
+    with ZipFile(apk) as archive, tempfile.TemporaryDirectory() as directory:
+        for lib in archive.namelist():
+            if lib.endswith('.so'):
+                check_native(archive, lib, directory, readelf)
+    print('PASS release signature, manifest, packaged locales, JNI exports and 16 KiB alignment')
+
+
 def check(apk, qnn_asr=False):
-    manifest = Path(__file__).parent / 'qnn-probe/inputs.sha256'
+    manifest = ROOT / 'tools/qnn-probe/inputs.sha256'
     expected = {}
     for line in manifest.read_text(encoding='utf-8').splitlines():
         digest, name = line.split('  ')
@@ -36,7 +108,7 @@ def check(apk, qnn_asr=False):
     if expected.keys() != {'assets/licenses/' + name for name in LICENSES}:
         raise ValueError('License list differs from the pinned inputs')
     for name in SOURCE_ASSETS:
-        expected[name] = hashlib.sha256((manifest.parents[2] / 'app/src/main' / name).read_bytes()).hexdigest()
+        expected[name] = hashlib.sha256((ROOT / 'app/src/main' / name).read_bytes()).hexdigest()
     assets = set(expected)
     required = {'lib/arm64-v8a/' + name for name in BASE_LIBRARIES}
     if qnn_asr:
@@ -85,9 +157,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk', type=Path)
     parser.add_argument('--qnn-asr', action='store_true', help='require the optional QNN ASR adapter')
+    parser.add_argument('--release', action='store_true', help='also check the signed release using SDK tools and readelf')
     args = parser.parse_args()
     try:
         check(args.apk, qnn_asr=args.qnn_asr)
-    except ValueError as error:
+        if args.release:
+            check_release(args.apk)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(f'PASS {args.apk}')

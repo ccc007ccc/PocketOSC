@@ -8,6 +8,11 @@ local.properties
 *.apk
 *.aab
 *.apks
+*.aar
+*.idsig
+*.so
+
+# Signing and per-machine configuration
 *.jks
 *.keystore
 *.p12
@@ -15,17 +20,28 @@ local.properties
 *.pem
 *.key
 *.pass
-*.idsig
 keystore.properties
+.env
+.env.*
 
-# Local experiments, media, binary model weights
+# Local tools, experiments and reports
 .local/
 .pf-review-*/
-*.aar
+*.log
+__pycache__/
+*.py[cod]
+.venv/
+
+# External model weights
 *.task
 *.onnx
 *.onnx.data
 *.tflite
+*.gguf
+*.safetensors
+*.bin
+
+# Private recordings, frames and transcripts
 *.[mM][pP]4
 *.[wW][eE][bB][mM]
 *.[mM][oO][vV]
@@ -36,17 +52,19 @@ keystore.properties
 *.[jJ][pP][gG]
 *.[jJ][pP][eE][gG]
 *.[hH][eE][iI][cC]
+*.wav
+*.aac
+*.m4a
+*.mp3
+*.ogg
+*.flac
+*.pcm
+!app/src/main/res/raw/offline_benchmark_speech.pcm
 *.ass
 *.srt
-*.bin
 *.tsv
-*.log
-.env
 
 # Editors
 .idea/
 *.iml
 .DS_Store
-
-*.gguf
-*.wav
