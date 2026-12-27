@@ -47,10 +47,9 @@ internal class QuestMonitor(
     private val context: Context,
     private val prefs: SharedPreferences,
     private val scope: CoroutineScope,
-    fallback: String,
     private val onConnectionChanged: () -> Unit
 ) {
-    var host by mutableStateOf(prefs.getString("quest", null) ?: fallback)
+    var host by mutableStateOf(prefs.getString("quest", "").orEmpty())
     var port by mutableStateOf(prefs.getString("adbPort", "5555").orEmpty())
     var running by mutableStateOf(false)
         private set

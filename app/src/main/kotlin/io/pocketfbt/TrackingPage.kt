@@ -134,7 +134,7 @@ private fun RowScope.Choice(title: String, value: String, options: List<String>,
         Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
     }
     if (show && enabled) AlertDialog(onDismissRequest = { show = false }, title = { Text(title) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+        text = { BlurDialogBackground(); Column(Modifier.verticalScroll(rememberScrollState())) {
             options.forEachIndexed { i, option -> TextButton(onClick = { show = false; choose(i) }) {
                 Text(option, Modifier.fillMaxWidth())
             } }

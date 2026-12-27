@@ -48,6 +48,14 @@ internal object LayoutChecks {
             putString("quest", "192.168.100.125")
             putString("height", "175")
         }
+        fun oscPort(json: String): Int? {
+            val response = "HTTP/1.1 200 OK\r\nContent-Length: " + json.toByteArray().size + "\r\n\r\n" + json
+            return readOscQuery(response.byteInputStream().buffered())
+        }
+        check(oscPort("""{"OSC_TRANSPORT":"UDP","OSC_PORT":9081}""") == 9081)
+        check(oscPort("""{"OSC_TRANSPORT":"TCP","OSC_PORT":9090}""") == null)
+        check(oscPort("""{"OSC_PORT":65536}""") == null)
+        check(oscPort("{}") == 9000)
         val output = File(context.cacheDir, "layout").apply { mkdirs() }
         output.listFiles()?.filter { it.extension == "png" }?.forEach { it.delete() }
         val activity = test.startActivitySync(Intent(context, MainActivity::class.java)
@@ -64,7 +72,9 @@ internal object LayoutChecks {
         fun await(step: String, ready: () -> Boolean) {
             val deadline = SystemClock.uptimeMillis() + 4000
             while (!ready()) {
-                check(SystemClock.uptimeMillis() < deadline) { step }
+                check(SystemClock.uptimeMillis() < deadline) {
+                    "$step (page=${activity.ui.page}, focused=${root.hasWindowFocus()}, locked=${activity.chat.locked})"
+                }
                 SystemClock.sleep(40)
             }
         }
@@ -113,18 +123,99 @@ internal object LayoutChecks {
             File(output, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             return bitmap
         }
-        fun swipeBack() {
-            val start = SystemClock.uptimeMillis()
-            for (i in 0..12) {
-                val action = when (i) { 0 -> MotionEvent.ACTION_DOWN; 12 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+        fun bounds(label: String): android.graphics.Rect {
+            val rect = android.graphics.Rect()
+            var control: AccessibilityNodeInfo? = null
+            await("No visible node for $label") {
+                control = find(label, exact = true)
+                control != null
+            }
+            checkNotNull(control).getBoundsInScreen(rect)
+            return rect
+        }
+        fun dragTab(from: Page, to: Page) {
+            val start = bounds(from.title)
+            val end = bounds(to.title)
+            val origin = IntArray(2)
+            test.runOnMainSync { root.getLocationOnScreen(origin) }
+            val down = SystemClock.uptimeMillis()
+            for (i in 0..16) {
+                val action = when (i) { 0 -> MotionEvent.ACTION_DOWN; 16 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+                val x = start.centerX() + (end.centerX() - start.centerX()) * (i / 16f)
                 test.runOnMainSync {
-                    val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
-                        root.width * (.12f + i * .062f), root.height * .41f, 0)
+                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                        x - origin[0], (start.centerY() - origin[1]).toFloat(), 0)
                     root.dispatchTouchEvent(event)
                     event.recycle()
                 }
-                SystemClock.sleep(14)
+                SystemClock.sleep(17)
             }
+            await("Tab drag failed $from -> $to") { activity.ui.page == to }
+            SystemClock.sleep(380)
+        }
+        fun checkHelp() {
+            click("网页", exact = true)
+            await("Web dialog") { button("锁屏掉线") != null }
+            SystemClock.sleep(520)
+            val before = bounds("开启网页")
+            click("锁屏掉线")
+            repeat(12) {
+                val current = bounds("开启网页")
+                check(kotlin.math.abs(current.right - before.right) <= 2) { "Help width changed $before -> $current" }
+                SystemClock.sleep(24)
+            }
+            await("Missing expanded settings") { button("通知设置") != null }
+            click("收起说明")
+            SystemClock.sleep(280)
+            await("Collapsed web action missing") { button("开启网页", exact = true) != null }
+            check(bounds("开启网页").right == before.right)
+            click("取消", exact = true)
+            await("Dialog did not release focus") { root.hasWindowFocus() && find("手动输入") != null }
+        }
+        fun swipeBack() {
+            val first = bounds(Page.TEXT.title)
+            val second = bounds(Page.QUEST.title)
+            val origin = IntArray(2)
+            test.runOnMainSync { root.getLocationOnScreen(origin) }
+            val y = first.centerY() - origin[1] - (14 * root.resources.displayMetrics.density).toInt()
+            // Sample a point the indicator must cross, away from its text and the live dot.
+            fun sample(position: Float): Int {
+                val left = first.centerX() - origin[0]
+                val coord = left + ((second.centerX() - first.centerX()) * position).toInt()
+                var color = 0
+                test.runOnMainSync {
+                    val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                    root.draw(Canvas(bitmap).apply { translate(-coord.toFloat(), -y.toFloat()) })
+                    color = bitmap.getPixel(0, 0)
+                    bitmap.recycle()
+                }
+                return color
+            }
+            val resting = sample(.31f)
+            fun swipe(reverse: Boolean) {
+                val start = SystemClock.uptimeMillis()
+                for (i in 0..16) {
+                    val action = when (i) { 0 -> MotionEvent.ACTION_DOWN; 16 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+                    val fraction = if (reverse && i > 8) 16 - i else i
+                    test.runOnMainSync {
+                        val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+                            root.width * (.08f + fraction * .052f), root.height * .41f, 0)
+                        root.dispatchTouchEvent(event)
+                        event.recycle()
+                    }
+                    SystemClock.sleep(17)
+                    if (i == 8) {
+                        SystemClock.sleep(110)
+                        check(activity.ui.page == Page.QUEST && sample(.31f) != resting) {
+                            "Selection must move before pointer up"
+                        }
+                    }
+                }
+            }
+            swipe(reverse = true)
+            await("Selection failed to return") { activity.ui.page == Page.QUEST && sample(.31f) == resting }
+            SystemClock.sleep(370)
+            swipe(reverse = false)
             await("Swipe did not settle on text") { activity.ui.page == Page.TEXT && find("默认模板") != null }
         }
         fun checkManual() {
@@ -133,12 +224,17 @@ internal object LayoutChecks {
             test.runOnMainSync { check(activity.setOscTarget(OscTarget())) }
             type("未设置目标也能先编辑")
             await("No destination action") { button("设置 OSC 目标")?.isEnabled == true }
-            check(find("发送一次") == null)
+            check(button("发送一次")?.isEnabled == true)
             test.runOnMainSync { check(!activity.chat.send(Delivery.POST)) }
             capture("manual-no-target").recycle()
             DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { socket ->
-                test.runOnMainSync { check(activity.setOscTarget(OscTarget("127.0.0.1", socket.localPort))) }
-                check(activity.chat.input.plain == "未设置目标也能先编辑")
+                test.runOnMainSync { check(activity.setOscTarget(OscTarget("", socket.localPort))) }
+                click("设置 OSC 目标")
+                click("仅本机", exact = true)
+                await("Loopback address was not filled") { find("127.0.0.1", exact = true) != null }
+                click("保存", exact = true)
+                await("Loopback target did not save") { activity.osc.target == OscTarget("127.0.0.1", socket.localPort) }
+                check(!activity.osc.automatic && activity.chat.input.plain == "未设置目标也能先编辑")
                 test.runOnMainSync {
                     val scope = CoroutineScope(Dispatchers.Main.immediate)
                     try {
@@ -162,11 +258,11 @@ internal object LayoutChecks {
                 }
                 socket.soTimeout = 2500
                 val message = "你好，世界 🌍\n{cpu} 原样发送"
-                fun receive(tag: String) {
+                fun receive(tag: String, expected: String = message) {
                     val packet = DatagramPacket(ByteArray(1024), 1024)
                     socket.receive(packet)
                     val data = String(packet.data, 0, packet.length, Charsets.UTF_8)
-                    check(data.split('\u0000').filter { it.isNotEmpty() } == listOf("/chatbox/input", tag, message))
+                    check(data.split('\u0000').filter { it.isNotEmpty() } == listOf("/chatbox/input", tag, expected))
                     await("Chat still locked") { !activity.chat.locked }
                 }
                 check(editor()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
@@ -186,31 +282,57 @@ internal object LayoutChecks {
                 await("Send hidden by IME") { button("发送一次")?.isEnabled == true }
                 SystemClock.sleep(280)
                 capture("input-keyboard").recycle()
+                click("发送选项")
                 click("填入草稿")
                 receive(",sFF")
-                check(activity.chat.input.plain == message)
+                check(activity.chat.input.plain == message && activity.chat.history.isEmpty())
+                // UDP can arrive before the popup exit and the next Compose frame.
+                await("Draft popup did not close") { root.hasWindowFocus() && find("填入草稿") == null }
+                await("Editor lost focus after game draft") { editor()?.isFocused == true }
+                await("Send button disabled after draft") { button("发送一次")?.isEnabled == true }
+                val beforePost = activity.chat.revision
                 test.runOnMainSync {
                     val now = SystemClock.uptimeMillis()
                     for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
                         root.dispatchKeyEvent(KeyEvent(now, now, action, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_CTRL_ON))
                     }
                 }
-                await("Keyboard confirmation missing") { find("公开发送一次？") != null }
-                click("取消")
-                await("Dismiss failed") { find("发送一次") != null }
-                check(activity.chat.input.plain == message)
-                val beforePost = activity.chat.revision
-                click("发送一次")
-                await("Post confirmation missing") { find("公开发送一次？") != null }
-                SystemClock.sleep(280)
-                capture("input-confirm", true).recycle()
-                click("发送", exact = true)
                 receive(",sTF")
-                await("Post did not consume draft") { activity.chat.input.plain.isEmpty() && find("已发送一次") != null }
+                await("Keyboard send did not consume draft") { activity.chat.input.plain.isEmpty() }
                 check(activity.chat.revision == beforePost + 1)
+                check(find("公开发送一次？") == null)
+                type(message)
+                click("发送一次")
+                receive(",sTF")
+                await("Button send did not consume draft") { activity.chat.input.plain.isEmpty() && find("已发送一次") != null }
+                check(find("公开发送一次？") == null)
                 test.runOnMainSync { check(!activity.chat.send(Delivery.POST)) }
                 type("第二条草稿")
                 check(!prefs.all.containsValue("第二条草稿"))
+                check(activity.chat.history.map { it.text } == listOf(message, message))
+                check(activity.chat.history.map { it.id }.distinct().size == 2)
+                await("No copy button") { button("复制") != null }
+                click("复制")
+                click(Page.SETTINGS.title, exact = true)
+                SystemClock.sleep(520)
+                capture("settings").recycle()
+                click("添加常用语")
+                val phrase = "马上回来 🌍"
+                await("Phrase editor") { editor() != null }
+                val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, phrase) }
+                check(editor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) == true)
+                click("保存常用语")
+                await("Phrase not saved") { activity.tools.phrases.items == listOf(phrase) }
+                check(PhraseStore(prefs).items == listOf(phrase))
+                click(Page.TEXT.title)
+                SystemClock.sleep(540)
+                val revision = activity.chat.revision
+                click(phrase)
+                receive(",sTF", phrase)
+                check(activity.chat.history.map { it.text } == listOf(message, message, phrase))
+                check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)
+                SystemClock.sleep(420)
+                capture("manual-history").recycle()
                 click("监控模板")
                 SystemClock.sleep(590)
                 capture("input-to-template").recycle()
@@ -221,7 +343,8 @@ internal object LayoutChecks {
                 check(activity.chat.input.plain == "第二条草稿" && editor()?.text?.contains("第二条草稿") == true) {
                     "Lost unsent text: " + activity.chat.input.plain.length + " units, field=" + editor()?.text?.length
                 }
-                click("清空")
+                click("发送选项")
+                click("清空草稿")
                 await("Clear failed") { activity.chat.input.plain.isEmpty() && find("0 / 144") != null }
                 test.runOnMainSync { check(activity.setOscTarget(original)) }
             }
@@ -238,6 +361,12 @@ internal object LayoutChecks {
                     }
                 }
             }
+            await("Default text page missing") {
+                activity.ui.page == Page.TEXT && find("手动输入") != null && button(Page.QUEST.title) != null
+            }
+            check(Page.entries.map { it.title } == listOf("OSC 文本", "Quest 监控", "身体追踪", "设置"))
+            checkHelp()
+            dragTab(Page.TEXT, Page.QUEST)
             for (theme in listOf("light", "dark")) {
                 test.runOnMainSync { dark.value = theme == "dark"; activity.ui.page = Page.QUEST }
                 SystemClock.sleep(850)
@@ -286,16 +415,20 @@ internal object LayoutChecks {
                     click("完成")
                     SystemClock.sleep(320)
                 }
+                click(Page.QUEST.title)
+                await("Quest tab missing") { find("无线 ADB") != null }
+                SystemClock.sleep(380)
                 swipeBack()
                 click("手动输入")
                 await("Manual mode missing") { !activity.chat.input.telemetry }
             }
-            repeat(15) { i ->
+            val switches = 15
+            repeat(switches) { i ->
                 test.runOnMainSync { activity.ui.page = Page.entries[i % Page.entries.size] }
                 SystemClock.sleep(58)
             }
             SystemClock.sleep(560)
-            check(activity.ui.page == Page.TRACKING && !activity.ui.cameraOpen)
+            check(activity.ui.page == Page.entries[(switches - 1) % Page.entries.size] && !activity.ui.cameraOpen)
             check(find("默认模板") == null && find("无线 ADB") == null)
             test.runOnMainSync { activity.ui.page = Page.QUEST; narrow.value = true }
             SystemClock.sleep(650)
@@ -303,6 +436,9 @@ internal object LayoutChecks {
             click(Page.TEXT.title)
             SystemClock.sleep(550)
             capture("narrow-manual").recycle()
+            dragTab(Page.TEXT, Page.QUEST)
+            check(find("无线 ADB") != null)
+            capture("solid-quest").recycle()
             test.runOnMainSync {
                 narrow.value = false
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE

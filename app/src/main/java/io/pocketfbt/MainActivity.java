@@ -414,6 +414,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
 
     @Override protected void onResume() {
         super.onResume();
+        tools.refreshDiscovery();
         if (granted(Manifest.permission.CAMERA)) {
             ui.setSettingsNeeded(false);
             ui.setIntro(getString(R.string.intro));

@@ -28,6 +28,16 @@ internal object PoseCatalog {
 
 internal val PoseModels.componentId get() = "pose-" + name.lowercase()
 
+internal val PoseModels.description get() = when (this) {
+    PoseModels.FULL -> "均衡 · 推荐首次使用"
+    PoseModels.LITE -> "轻量 · 省空间"
+    PoseModels.FIT1 -> "姿态质量最佳 · 兼容性较差"
+}
+
+internal val PoseModels.hardwareNotice get() = if (this == PoseModels.FIT1)
+    "需要高通 HTP V79，已在骁龙 8 Elite（SM8750）上验证。骁龙 8 Gen 3 等较早平台和非高通芯片建议使用 Full 或 Lite。仅限非商业使用。"
+else ""
+
 internal val PoseModels.files: List<Artifact> get() = when (this) {
     PoseModels.FULL -> listOf(PoseCatalog.FULL)
     PoseModels.LITE -> listOf(PoseCatalog.LITE)

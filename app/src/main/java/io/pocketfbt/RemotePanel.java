@@ -110,7 +110,8 @@ final class RemotePanel implements AutoCloseable {
                 main.post(() -> {
                     if (generation != ticket) { created.close(); return; }
                     server = created;
-                    info.accept(context.getString(R.string.remote_info, server.host));
+                    info.accept(context.getString(R.string.remote_info, server.host) + (server.localHost == null ? ""
+                            : "\n" + context.getString(R.string.remote_local, server.localHost)));
                 });
             } catch (IOException | RuntimeException error) {
                 main.post(() -> { if (ticket == generation) fail(R.string.remote_failed); });

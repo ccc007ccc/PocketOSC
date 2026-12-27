@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.solve.PoseSolver.Smoothing
 
-internal enum class Page(val title: String) { QUEST("Quest 监控"), TEXT("OSC 文本"), TRACKING("身体追踪") }
+internal enum class Page(val title: String) { TEXT("OSC 文本"), QUEST("Quest 监控"), TRACKING("身体追踪"), SETTINGS("设置") }
 
 internal class TrackingState {
     var cameraOpen by mutableStateOf(false)
@@ -25,5 +25,5 @@ internal class TrackingState {
     var profile by mutableStateOf(Smoothing.STABLE)
     var lensIndex by mutableIntStateOf(0)
     var lenses by mutableStateOf(emptyList<String>())
-    var page by mutableStateOf(Page.QUEST)
+    var page by mutableStateOf(Page.TEXT)
 }

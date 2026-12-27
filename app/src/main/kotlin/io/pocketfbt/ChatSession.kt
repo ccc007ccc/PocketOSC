@@ -6,8 +6,9 @@ import androidx.core.content.edit
 import kotlinx.coroutines.*
 
 internal enum class Delivery { DRAFT, POST, REPEAT }
+internal data class SentMessage(val id: Long, val text: String)
 
-/** Captures a destination and an input snapshot for the entire send. Never persists free text. */
+/** Captures a destination and an input snapshot for the entire send. Drafts and history stay in memory. */
 internal class ChatSession(
     private val prefs: SharedPreferences,
     private val scope: CoroutineScope,
@@ -31,6 +32,8 @@ internal class ChatSession(
         private set
     var output by mutableStateOf("")
         private set
+    var history by mutableStateOf<List<SentMessage>>(emptyList())
+        private set
     val locked get() = publishing || sending
     val preview get() = input.render(monitor.reading)
     val problem get() = problemFor(input)
@@ -40,9 +43,10 @@ internal class ChatSession(
         else -> textProblem(value.render(monitor.reading))
     }
     private var job: Job? = null
+    private var sendingTelemetry = false
 
     fun edit(value: ChatText) {
-        // An approved browser can start a broadcast between rendering a phone control and its click.
+        // A browser can start a broadcast between rendering a phone control and its click.
         if (locked || input == value) return
         val previous = input
         input = value
@@ -57,10 +61,18 @@ internal class ChatSession(
     }
 
     fun send(mode: Delivery): Boolean {
-        if (locked || problem.isNotEmpty()) return false
+        return send(input, mode, consumeDraft = true)
+    }
+
+    fun sendPhrase(phrase: String): Boolean {
+        return send(input.copy(telemetry = false, plain = phrase), Delivery.POST, consumeDraft = false)
+    }
+
+    private fun send(source: ChatText, mode: Delivery, consumeDraft: Boolean): Boolean {
+        if (locked || problemFor(source).isNotEmpty()) return false
         val address = osc.target.endpoint ?: return false
-        val source = input
         output = ""
+        sendingTelemetry = source.telemetry
         publishing = mode == Delivery.REPEAT
         sending = true
         changed()
@@ -85,9 +97,12 @@ internal class ChatSession(
                             ensureActive()
                             Chatbox.send(address, text, mode != Delivery.DRAFT, source.sound)
                         }
+                        if (mode == Delivery.POST && !source.telemetry) {
+                            history = (history + SentMessage(System.nanoTime(), text)).takeLast(100)
+                        }
                         // Only a completed one-off manual post consumes the draft. Invalidate
                         // stale browser edits just as for a clear performed on the phone.
-                        if (mode == Delivery.POST && !source.telemetry && input == source) {
+                        if (consumeDraft && mode == Delivery.POST && !source.telemetry && input == source) {
                             input = source.copy(plain = "")
                             revision++
                         }
@@ -108,6 +123,7 @@ internal class ChatSession(
                 if (job === coroutineContext.job) {
                     sending = false
                     publishing = false
+                    sendingTelemetry = false
                     job = null
                     changed()
                 }
@@ -118,7 +134,7 @@ internal class ChatSession(
     }
 
     fun telemetryDisconnected() {
-        if (!input.telemetry || !locked) return
+        if (!sendingTelemetry || !locked) return
         val repeating = publishing
         stop()
         output = if (repeating) "头显连接中断，监控广播已停止。恢复连接后请手动开启。"
@@ -130,6 +146,7 @@ internal class ChatSession(
         job = null
         sending = false
         publishing = false
+        sendingTelemetry = false
         output = ""
         changed()
     }

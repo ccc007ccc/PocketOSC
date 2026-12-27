@@ -6,11 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 
+internal const val LOCAL_OSC_HOST = "127.0.0.1"
+
 /** Both outputs take their destination from the same immutable, validated pair. */
-internal data class OscTarget(val host: String = "", val port: Int = 9000) {
+internal data class OscTarget(val host: String = "", val port: Int = VRC_OSC_PORT) {
     init { require(port in 1..65535) }
     val endpoint = if (host.isEmpty()) null else localEndpoint(host, port.toString())
-    val label get() = if (endpoint == null) "仅本机" else "$host:$port"
+    val label get() = if (endpoint == null) "未设置" else "$host:$port"
 
     fun tracking(height: Int, points: Int) = TrackingSession.Settings(height, host, port, points)
 
@@ -22,7 +24,7 @@ internal data class OscTarget(val host: String = "", val port: Int = 9000) {
             val host = if (chat) chatHost?.ifBlank { null } ?: quest else address
             val udp = if (chat) chatPort else port
             return try {
-                OscTarget(host.orEmpty().trim(), (udp ?: "9000").toInt())
+                OscTarget(host.orEmpty().trim(), udp?.toInt() ?: VRC_OSC_PORT)
             } catch (_: IllegalArgumentException) {
                 OscTarget()
             }
@@ -31,19 +33,60 @@ internal data class OscTarget(val host: String = "", val port: Int = 9000) {
 }
 
 internal class OscSettings(private val prefs: SharedPreferences) {
-    var target by mutableStateOf(OscTarget.restore(
+    private val saved = OscTarget.restore(
         prefs.getString("address", null), prefs.getString("port", null),
         prefs.getString("chatHost", null), prefs.getString("chatPort", null), prefs.getString("quest", null)
-    ))
+    )
+    var automatic by mutableStateOf(prefs.getBoolean("oscAutomatic", saved.host.isEmpty() && !prefs.contains("address")))
         private set
+    var target by mutableStateOf(if (automatic) OscTarget() else saved)
+        private set
+    private var previousName = prefs.getString("oscDeviceName", null)
+    private var previousTarget = OscTarget.restore(prefs.getString("oscDeviceHost", null),
+        prefs.getString("oscDevicePort", null), null, null, null).takeIf { it.endpoint != null } ?:
+        saved.takeIf { it.endpoint != null }
+
+    fun preferred(devices: List<OscDevice>) = preferredOscDevice(devices, previousName, previousTarget)
+
+    fun applyDiscovery(device: OscDevice?) {
+        if (!automatic) return
+        target = device?.target ?: OscTarget()
+        if (device != null) remember(device.target, device.name)
+    }
+
+    fun enableDiscovery() {
+        if (automatic) return
+        automatic = true
+        target = OscTarget()
+        prefs.edit { putBoolean("oscAutomatic", true) }
+    }
+
+    fun select(device: OscDevice) {
+        enableDiscovery()
+        applyDiscovery(device)
+    }
+
+    private fun remember(value: OscTarget, name: String?) {
+        if (previousTarget == value && previousName == name) return
+        previousName = name
+        previousTarget = value
+        prefs.edit {
+            if (name == null) remove("oscDeviceName") else putString("oscDeviceName", name)
+            putString("oscDeviceHost", value.host)
+            putString("oscDevicePort", value.port.toString())
+        }
+    }
 
     init {
-        if (prefs.contains("chatHost") || prefs.contains("chatPort")) save(target)
+        if (prefs.contains("chatHost") || prefs.contains("chatPort")) save(saved)
     }
 
     fun save(value: OscTarget) {
+        automatic = false
+        if (value.endpoint != null && value != previousTarget) remember(value, null)
         target = value
         prefs.edit {
+            putBoolean("oscAutomatic", false)
             putString("address", value.host)
             putString("port", value.port.toString())
             remove("chatHost")

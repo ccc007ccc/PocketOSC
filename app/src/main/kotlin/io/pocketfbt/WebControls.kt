@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.pm.PackageManager
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.pose.componentId
+import io.pocketfbt.pose.description
+import io.pocketfbt.pose.hardwareNotice
 import io.pocketfbt.solve.PoseSolver.Smoothing
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,6 +20,8 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
     val model = PoseModels.values().getOrNull(index)
     fun sameTarget() = q.has("address") && q.has("port") &&
         q.getString("address") == target.host && q.getInt("port") == target.port
+    fun targetUnchanged() = !q.has("previousAddress") || q.getString("previousAddress") == target.host &&
+        q.getInt("previousPort") == target.port && q.optBoolean("previousAutomatic", osc.automatic) == osc.automatic
     when (action) {
         "state" -> Unit
         "closeWeb" -> {
@@ -25,10 +29,21 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             return JSONObject().put("closed", true)
         }
         "target" -> {
-            if (q.has("previousAddress") && (q.getString("previousAddress") != target.host ||
-                    q.getInt("previousPort") != target.port)) return error("手机上的 OSC 目标已变化，请重新设置。")
+            if (!targetUnchanged()) return error("手机上的 OSC 目标已变化，请重新设置。")
             if (!setTarget(OscTarget(q.getString("address").trim(), q.getInt("port"))))
                 return error("请先停止追踪和广播，再修改目标。")
+        }
+        "automaticTarget" -> {
+            if (!targetUnchanged()) return error("手机上的 OSC 目标已变化，请重新设置。")
+            if (!lanGranted) return error("请先在手机上允许局域网访问。")
+            if (!useAutomaticTarget()) return error("请先停止追踪和广播，再修改目标。")
+        }
+        "discoveredTarget" -> {
+            if (!targetUnchanged()) return error("手机上的 OSC 目标已变化，请重新设置。")
+            val device = discovery.devices.find { it.name == q.getString("name") &&
+                it.target.host == q.getString("address") && it.target.port == q.getInt("port") }
+                ?: return error("此设备已离线或地址已变化，请重新选择。")
+            if (!selectTarget(device)) return error("请先停止追踪和广播，再修改目标。")
         }
         "connect" -> {
             require(!monitor.running)
@@ -56,6 +71,30 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
                 return error(chat.problem.ifEmpty { "请先设置 OSC 目标。" })
         }
         "mute" -> chat.stop()
+        "preferences" -> {
+            if (chat.locked) return error("正在发送，请先停止广播。")
+            if (q.getLong("revision") != chat.revision) return error("手机上的发送设置已变化，请重试。")
+            val seconds = q.getInt("seconds")
+            if (seconds !in intervals) return error("不支持的广播间隔。")
+            chat.edit(chat.input.copy(seconds = seconds, sound = q.getBoolean("sound")))
+        }
+        "phrase" -> {
+            val phrase = q.getString("phrase")
+            if (phrase !in phrases.items) return error("这条常用语已修改或删除。")
+            if (!sameTarget()) return error("OSC 目标已变化，请重新确认。")
+            if (!chat.sendPhrase(phrase)) return error("请设置 OSC 目标并停止当前发送。")
+        }
+        "savePhrase" -> {
+            val original = if (q.isNull("original")) null else q.getString("original")
+            val value = q.getString("phrase")
+            if (!phrases.save(original, value)) return error(phrases.problem(original, value)
+                .ifEmpty { "这条常用语已修改或删除。" })
+        }
+        "removePhrase" -> {
+            val phrase = q.getString("phrase")
+            if (phrase !in phrases.items) return error("这条常用语已修改或删除。")
+            phrases.remove(phrase)
+        }
         "download", "pause", "cancel", "remove" -> {
             val id = if (q.has("runtime")) {
                 components.runtimes.find { it.id == q.getString("runtime") }?.id ?: return error("未知的运行库。")
@@ -133,6 +172,11 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
     val sample = monitor.reading
     val hardware = sample?.hardware
     result.put("address", osc.target.host).put("port", osc.target.port)
+        .put("oscAutomatic", osc.automatic).put("oscSearching", discovery.searching)
+        .put("oscSearchFailed", discovery.failed).put("lanGranted", lanGranted)
+        .put("oscDevices", JSONArray(discovery.devices.map {
+            JSONObject().put("name", it.name).put("address", it.target.host).put("port", it.target.port)
+        }))
         .put("host", monitor.host).put("adbPort", monitor.port).put("running", monitor.running)
         .put("connected", monitor.fresh).put("retry", monitor.retry).put("connectionError", monitor.error)
         .put("device", hardware?.model ?: "Meta Quest").put("chips", hardware?.chips.orEmpty())
@@ -145,6 +189,8 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
         .put("template", input.template).put("sound", input.sound).put("seconds", input.seconds)
         .put("preview", chat.preview).put("problem", chat.problem).put("publishing", chat.publishing)
         .put("sending", chat.sending).put("output", chat.output)
+    result.put("history", JSONArray(chat.history.map { JSONObject().put("id", it.id).put("text", it.text) }))
+        .put("phrases", JSONArray(phrases.items))
     result.put("cameraOpen", ui.cameraOpen).put("foreground", screen != null)
         .put("cameraAllowed", screen?.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         .put("approximate", ui.approximate)
@@ -162,10 +208,14 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
             .put(edge[0].name.startsWith("RIGHT_")))
         result.put("bones", bones).put("profiles", JSONArray(profiles)).put("names", JSONArray(trackers))
             .put("models", JSONArray(PoseModels.values().map { it.label }))
+            .put("modelNotes", JSONArray(PoseModels.values().map {
+                listOf(it.description, it.hardwareNotice).filter(String::isNotEmpty).joinToString("。")
+            }))
             .put("sizes", JSONArray(PoseModels.values().map { models[it].total }))
             .put("tokens", JSONArray(fields.map { JSONArray().put(it.key).put(it.value) }))
             .put("chatLimit", CHAT_LIMIT).put("editorLimit", EDITOR_LIMIT).put("lineLimit", LINE_LIMIT)
             .put("templateLimit", EDITOR_LIMIT)
+            .put("phraseLimit", PhraseStore.LIMIT).put("version", BuildConfig.VERSION_NAME)
             .put("intervals", JSONArray(intervals)).put("standard", DEFAULT_TEMPLATE).put("shortText", SHORT_TEMPLATE)
     }
     return result

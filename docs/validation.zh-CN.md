@@ -1,6 +1,16 @@
 # PocketOSC 验收记录
 
-## 开发版手动输入
+## 2026-12-27 手动输入与设备选择
+
+一加 PJZ110，Android 16，使用独立检查包。保留原来的 Material 主题，Android 12 以上用系统接口处理顶栏背景和弹窗后方的模糊。顶栏只模糊固定色块，系统关闭跨窗口模糊时弹窗保留遮罩。网页只对导航与弹窗遮罩使用 `backdrop-filter`。
+
+- 单元测试 core 30 项、app 57 项通过。Debug 与 Release Lint 各有 0 错误、3 条已有警告。运行库清单和 APK 内容校验通过。正式版沿用 `io.pocketfbt`、版本码 5 和原发布证书。覆盖安装后核对安装文件与输出文件的 SHA-256 一致。
+- Chromium 回环检查覆盖 320、390、872、1190 像素宽度、首次自动连接、拖动分页、单次直发、常用语、冲突处理和重连。广播实测间隔 3.01 秒，历史条数不变。
+- 手机布局检查通过。启动时显示 OSC 文本，支持顶栏拖动、页面滑动、快速切页、横竖屏、320 dp 窄屏、明暗主题和软键盘。明暗主题下均在手指尚未松开时采样选中框经过的位置，验证反向滑回和整页切换。展开网页控制里的锁屏帮助时，连续 12 次采样的操作按钮右边界偏移未超过 2 像素。
+- 在本机 UDP 接收端验证填入草稿、快捷键和按钮直发。重复发送相同内容会产生独立记录，常用语保留原草稿。仅本机可填入 127.0.0.1 并保留端口。
+- 单元测试覆盖端口占用时选择空闲端口、设备去重、单设备填入和曾用设备优先。手机使用合成的 OSCQuery `HOST_INFO` 响应检查 UDP 端口、默认值与不支持的传输类型。未用真实头显或电脑上的 VRChat 验证发现与游戏显示，也未在 Android 9–12 真机上复测。
+
+## 早期手动输入验证记录
 
 2026-12-26，一加 PJZ110，Android 16。由提交 `b63e9d1` 导出独立源码，在 Ubuntu chroot 里离线构建，关闭 Gradle 构建缓存。core 30 项、app 53 项单元测试全部通过。Debug 和 Release 的 Lint 均为 0 错误、3 条既有警告，详见下方 v0.3.0 记录。Debug 与未签名 Release 均通过 APK 资源及运行库清单校验。日常开发版覆盖安装后，两份日常偏好、17 个组件文件和手机原正式版 APK 的 SHA-256 均未变化。
 
@@ -117,44 +127,44 @@ LiteRT 日志确认检测图 516/516 个节点交给 OpenCL。主网络仍用 QN
 
 ## 复验
 
-按[中文构建说明](../README.zh-CN.md#从源码构建)构建并安装同一配置的调试应用和仪器测试 APK。默认使用 `io.pocketfbt.dev`，独立于正式版。应用和测试包须使用相同的包名后缀。以下 Android 命令从项目根目录的 Termux 发起。每次检查应返回 `result=PASS` 和 `INSTRUMENTATION_CODE: -1`。回放通过后还需要核对输出数量、校准方式和耗时。
+按照[构建说明](../README.zh-CN.md#从源码构建)准备 AAR 与许可。在构建环境中执行 `./gradlew -PcomponentCheck :app:assembleDebug :app:assembleDebugAndroidTest`，使用独立的 `io.pocketfbt.check` 和 `io.pocketfbt.check.test` 做仪器测试。只分发正式签名的 Release APK。以下 Android 命令从项目根目录的 Termux 发起。每次检查应返回 `result=PASS` 和 `INSTRUMENTATION_CODE: -1`。回放通过后还需要核对输出数量、校准方式和耗时。
 
 先在手机上下载 Full 和 Lite，或用下面第一条命令获取。第二条检查四向旋转和两种模型的空图输出。回放和裁剪检查还需要在支持 HTP V79 的设备上下载 Fit1，可将第一条命令中的列表改为 `FULL,LITE,FIT1`。
 
-    su -c 'am instrument -w -e download FULL,LITE io.pocketfbt.dev.test/io.pocketfbt.DeviceChecks'
-    su -c 'am instrument -w io.pocketfbt.dev.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e download FULL,LITE io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
 
-**完整下载和卸载复验会清空测试包里的组件。** 在构建环境中用 `./gradlew -PcomponentCheck :app:assembleDebug :app:assembleDebugAndroidTest` 生成独立检查包。安装前核对元数据中的应用与测试包名分别为 `io.pocketfbt.check` 和 `io.pocketfbt.check.test`。此检查需要三种模型均可用、可访问下载源和足够存储。允许检查包显示通知后执行以下命令。
+**完整下载和卸载复验会清空测试包里的组件。** 此检查需要三种模型均可用、可访问下载源和足够存储。允许检查包显示通知后执行以下命令。
 
     su -c 'am instrument -w -e components yes -e notifications yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
 
 手动输入和布局检查需要 Android 10 及以上，解锁手机并允许软键盘弹出。测试会切换前台并旋转应用，使用独立偏好及本机 UDP 接收器。仅绘制应用自己的视图，图片位于调试应用私有目录的 `cache/layout/` 下。
 
-    su -c 'am instrument -w -e layout yes io.pocketfbt.dev.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e layout yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
 
 网页检查在手机上运行下面的命令，获得临时的本机地址。保持该测试运行，在同一台手机的 Ubuntu chroot 内使用已安装 Playwright 和 Chromium 的 Python 环境执行 `python3 tools/check-controller.py http://127.0.0.1:<端口>`。用输出的实际端口替换占位符。测试使用独立偏好和本机 UDP 接收器。
 
-    su -c 'am instrument -w -e controller yes io.pocketfbt.dev.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e controller yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
 
 若要只测头显采样和聊天框回环，替换示例地址并开启头显网络 ADB 的 TCP 5555 端口。测试会在前台运行，首次需在头显内允许调试。Android 17 及以上请先授权应用访问局域网。
 
-    su -c 'am instrument -w -e quest 192.168.1.2 io.pocketfbt.dev.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e quest 192.168.1.2 io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
 
 公开样片在真实 Ubuntu chroot 中下载和校验，之后放进调试应用的私有文件夹。仅用于有权限的本机设备。需要防止系统回收长时间后台测试时可加 `-e foreground yes`，临时显示设置页。此选项本身不会开启相机。
 
     ubuntu bash tools/prepare-replay.sh
     su -c 'run-as io.pocketfbt.dev sh -c "mkdir -p files && cat >files/pose_squats.mp4"' < .local/pose_squats.mp4
-    su -c 'am instrument -w -e foreground yes -e replay yes -e partial yes -e headless yes -e stability yes io.pocketfbt.dev.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e foreground yes -e replay yes -e partial yes -e headless yes -e stability yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
     su -c 'run-as io.pocketfbt.dev rm -f files/pose_squats.mp4'
 
 如需用自己的素材，先在调试包私有目录准备 `files/review.bin`。逐帧写入大端有符号 64 位相对时间戳（纳秒，首帧为零）、大端 32 位 JPEG 字节数、正向无镜像 JPEG，末尾写 64 位 -1。输出 `files/review.tsv` 包含逐帧关节坐标，应作为私人数据处理。以下命令取自本次测试。换素材时调整站姿编号或去掉 `-e stance 242` 只测自然时间线。站姿编号须被步长整除。
 
-    su -c 'am instrument -w -e foreground yes -e review FIT1 -e stance 242 -e stride 2 io.pocketfbt.dev.test/io.pocketfbt.DeviceChecks'
-    su -c 'am instrument -w -e foreground yes -e review FIT1 -e stance 242 io.pocketfbt.dev.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e foreground yes -e review FIT1 -e stance 242 -e stride 2 io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e foreground yes -e review FIT1 -e stance 242 io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
 
 前台相机检查会短暂打开相机。先在应用中允许相机，保持手机解锁，确认可以占用前台后单独运行。测试只使用本机回环和隔离的配置。
 
-    su -c 'am instrument -w -e camera yes io.pocketfbt.dev.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e camera yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
 
 ## 下一轮验收
 

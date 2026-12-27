@@ -161,7 +161,7 @@ public final class DeviceChecks extends Instrumentation {
     // Optional browser integration test. Never bind Wi-Fi or touch the normal preferences.
     private void checkController() throws Exception {
         var config = getTargetContext().getSharedPreferences(TEST_SETTINGS, Context.MODE_PRIVATE);
-        config.edit().clear().commit();
+        config.edit().clear().putString("address", "").commit();
         screen = (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try {
@@ -175,11 +175,8 @@ public final class DeviceChecks extends Instrumentation {
             long end = SystemClock.elapsedRealtime() + 120_000;
             while (readUi(screen.tools::getPeer).isEmpty() && SystemClock.elapsedRealtime() < end) SystemClock.sleep(100);
             require("127.0.0.1".equals(readUi(screen.tools::getPeer)), "Missing loopback browser");
-            require(!readUi(screen.tools::getApproved), "Unexpected pre-approval");
-            SystemClock.sleep(1500);
-            runOnMainSync(screen.tools::allowPeer);
             while (readUi(screen.remote::enabled) && SystemClock.elapsedRealtime() < end) SystemClock.sleep(150);
-            require(!readUi(screen.remote::enabled) && !readUi(screen.tools::getApproved), "Browser did not close the panel");
+            require(!readUi(screen.remote::enabled) && readUi(screen.tools::getPeer).isEmpty(), "Browser did not close the panel");
             require(!readUi(screen.ui::getCameraOpen), "Camera opened during controller test");
         } finally {
             runOnMainSync(screen.tools::stopAll);
@@ -419,7 +416,7 @@ public final class DeviceChecks extends Instrumentation {
         var config = context.getSharedPreferences(TEST_SETTINGS, Context.MODE_PRIVATE);
         var lenses = context.getSharedPreferences(TEST_SETTINGS + ".camera", Context.MODE_PRIVATE);
         try {
-            config.edit().clear().putString("height", "175").commit();
+            config.edit().clear().putString("height", "175").putString("address", "").commit();
             lenses.edit().clear().commit();
             Intent intent = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             screen = (MainActivity) startActivitySync(intent);
@@ -559,8 +556,6 @@ public final class DeviceChecks extends Instrumentation {
         String info = readUi(screen.tools::getWebInfo);
         String host = info.split("\\s+")[0].substring(7);
         require(!info.contains("配对码"), "Unexpected code prompt");
-        require(command(host, "{\"action\":\"state\"}").getBoolean("pending"), "Phone must approve controller");
-        runOnMainSync(screen.tools::allowPeer);
         var full = command(host, "{\"action\":\"state\",\"full\":true}");
         require(full.getBoolean("ready") && full.has("models") && full.has("bones") && full.has("names"),
                 "Full controller state missing: " + full);

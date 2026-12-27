@@ -2,40 +2,43 @@
 
 English · [简体中文](README.zh-CN.md)
 
-PocketOSC is an Android toolbox for VRChat. Monitor a Quest headset, edit OSC chatbox messages and track your body with one phone camera. Tap the tabs or swipe between tools. The phone and headset controls use Simplified Chinese, follow the system color scheme and support a two-column layout on wide screens.
+PocketOSC is an Android toolbox for VRChat. Monitor a Quest headset, edit OSC chatbox messages and track your body with one phone camera. The app and web controller open on **OSC 文本** (OSC text), followed by **Quest 监控** (monitoring), **身体追踪** (tracking) and **设置** (settings). Tap a tab or drag the selector and release it. You can also swipe between pages on the phone. The phone and headset controls use Simplified Chinese, follow the system color scheme and support a two-column layout on wide screens.
 
 **[Download PocketOSC v0.3.0](https://github.com/ccc007ccc/PocketOSC/releases/download/v0.3.0/PocketOSC.apk)** · [Release notes and checksums](https://github.com/ccc007ccc/PocketOSC/releases/tag/v0.3.0) · Android 9 or later, ARM64.
 
-One APK includes all three tools. Quest monitoring and OSC text work without downloading any AI components. The signed release updates either edition of PocketFBT v0.2.1 in place. Its bundled models are replaced by optional downloads, so install a model before going offline. Debug builds use the separate package `io.pocketfbt.dev`.
+This guide covers the current branch. The download above is the last published version. On supported systems, only the toolbar and dialog backgrounds use blur.
+
+One APK includes all three tools. Quest monitoring and OSC text work without downloading any AI components. The signed release updates either edition of PocketFBT v0.2.1 in place. Its bundled models are replaced by optional downloads, so install a model before going offline. Build the single release APK with the official package name and signing identity.
 
 ## Set one OSC destination
 
 1. Enable OSC in VRChat and put your phone and the device running the game on the same trusted network. Grant local network access if prompted.
-2. Tap **OSC 目标** in the header. Use the headset IPv4 address for standalone VRChat or your computer's LAN IPv4 for PC VRChat. **使用头显 IP** copies the Quest address. The default receive port is UDP 9000.
-3. **保存** saves the destination for both chat and tracking. **仅本机** clears it for local tracking and disables chatbox output. Stop active tracking and broadcasting before changing the destination. UDP gives no delivery confirmation.
+2. Tap **OSC 目标** in the header. Use the headset IPv4 address for standalone VRChat or your computer's LAN IPv4 for PC VRChat. **使用头显 IP** copies the Quest address. Automatic selection discovers VRChat over mDNS. A single result is filled in automatically. With multiple results, the last device is preferred and you can switch in the list. The OSC UDP advertisement takes priority over the OSCQuery `HOST_INFO` port. The default is UDP 9000.
+3. **保存** saves a manual destination for both chat and tracking. **使用自动选择** follows a discovered VRChat device and remembers the last choice. **仅本机** sends to the phone, while **不发送 OSC** enables local tracking without UDP output. Stop active tracking and broadcasting before changing the destination. UDP gives no delivery confirmation.
 
 ## Quest monitoring
 
 Enable developer mode and network ADB on the headset. If you need to switch from USB to TCP, run `adb -s <serial> tcpip 5555` on a computer already authorized by the headset. PocketOSC uses classic ADB over TCP. Wireless debugging pairing-code ports are unsupported. Turn off network debugging after use.
 
-Under **Quest 监控**, enter the headset's private IPv4 and ADB port (default TCP 5555). Tap **连接头显** and approve the new key inside the headset. PocketOSC stores its ADB key in private non-backup storage. The Quest connection is independent of the OSC destination. Monitoring needs no camera permission.
+Under **Quest 监控**, enter the headset's private IPv4 and ADB port (default TCP 5555). **填入 OSC IP** copies only the address, preserving the ADB port. Tap **连接头显** and approve the new key inside the headset. PocketOSC stores its ADB key in private non-backup storage. The Quest connection is independent of the OSC destination. Monitoring needs no camera permission.
 
 Allow two samples for the first CPU reading. The dashboard shows model, chipset, GPU, core count, Android version and whole-device load. CPU uses successive `/proc/stat` samples with iowait counted as idle. RAM is total minus available. GPU uses the KGSL busy percentage when available. A dash indicates missing data.
 
 ## OSC text and chatbox
 
-Open **OSC 文本 → 手动输入** to compose a message before setting an OSC destination. You can type without a headset connection or model download. Text such as `{cpu}` is sent literally. The development build defaults to manual input and respects your saved mode. In the v0.3.0 release, look for **手写文字**. The following editor improvements are available in the development build.
+Open **OSC 文本 → 手动输入** to compose a message before setting an OSC destination. You can type without a headset connection or model download. Text such as `{cpu}` is sent literally. Manual input and telemetry templates can be switched at any time while keeping their contents.
 
 - The phone and browser show line and UTF-16 counts. Messages can contain up to nine lines and 144 UTF-16 code units. Some emoji take two units. You can edit longer drafts. A paste that would exceed the editor’s 512-unit limit leaves the previous text intact and shows a warning.
-- Enter adds a line. Once a destination is set, **Ctrl + Enter** or **⌘ + Enter** opens a confirmation showing the message and destination.
+- Enter adds a line. Once a destination is set, **Ctrl + Enter** or **⌘ + Enter** sends the manual message immediately.
 - Manual drafts stay in memory. **发送一次** clears the draft when the UDP send succeeds. Canceling, a failed send, filling a game draft, broadcasting and switching modes all preserve it. Use **同步到手机** to keep unsent browser edits on the phone before reloading the page.
+- **设置** stores up to 30 quick phrases and the broadcast interval or sound preference. Tap a phrase to send it immediately while keeping your draft. The phone and web controller share the last 100 manual posts in memory, including quick phrases. Each has a copy button. Drafts, templates and broadcasts stay out of the history.
 
 Choose **监控模板** for a saved template with live fields. Tap a field to insert it at the cursor, or try `{model} · CPU {cpu} · GPU {gpu} · RAM {ram}`. The same message limits apply to the rendered preview.
 
 | Control | Effect |
 | --- | --- |
 | **填入草稿** | Request a [chatbox draft](https://docs.vrchat.com/docs/osc-as-input-controller) for manual confirmation in VRChat |
-| **发送一次** | Confirm and post once, visible to other players |
+| **发送一次** | Post once, visible to other players |
 | **定时广播** | Confirm and post immediately, then repeat every 3, 5, 10, 15, 30 or 60 seconds (default 5) |
 | **停止广播** | Stop repeating from the app or notification while keeping monitoring and web control active |
 
@@ -51,11 +54,11 @@ If monitoring stalls with the screen off, expand the help in **Quest 监控** an
 
 ## Control from a headset or computer
 
-Tap **网页 → 开启网页** on the phone. Open the full HTTP address on the same trusted Wi-Fi. Check the requesting IP on the phone and tap **允许**. The controller can change the global address, monitor Quest, edit and send chat, manage tracking models, view the skeleton and control tracking. You can start the panel with the camera closed. Grant camera access on the phone first and keep PocketOSC in the foreground to use the camera.
+Tap **网页 → 开启网页** on the phone. Open the full HTTP address on the same trusted Wi-Fi. The first device connects automatically and keeps control until the panel closes. On the phone itself, use the address marked **本机**. If port 8765 is busy, the app chooses a free port. The loopback and Wi-Fi ports can differ. The controller can change the global address, monitor Quest, edit and send chat, manage tracking models, view the skeleton and control tracking. You can start the panel with the camera closed. Grant camera access on the phone first and keep PocketOSC in the foreground to use the camera.
 
-**同步到手机** saves web edits to the phone. Sending also syncs changes. Concurrent edits trigger a conflict prompt. The approved controller IP can reconnect by refreshing. Closing a browser tab leaves phone sessions running. Use **关闭网页** on the phone or **断开** in the browser to revoke access. A Wi-Fi address change also closes the controller.
+**同步到手机** saves web edits to the phone. Sending also syncs changes. Concurrent edits trigger a conflict prompt. The current controller IP can reconnect by refreshing. Closing a browser tab leaves phone sessions running. Use **关闭网页** on the phone or **断开** in the browser to revoke access. A Wi-Fi address change also closes the controller.
 
-**Approve only your own device.** HTTP and OSC are unencrypted. An approved controller can read messages, post publicly, operate the camera and remove downloaded components. The phone sends skeleton data and status to the browser. It does not record or upload raw camera frames. MediaPipe Tasks sends usage and performance metrics to Google. See the [MediaPipe privacy notice](https://github.com/google-ai-edge/mediapipe#privacy-notice).
+**Use only your own device on a trusted network.** HTTP and OSC are unencrypted. The connected controller can read messages, post publicly, operate the camera and remove downloaded components. The phone sends skeleton data and status to the browser. It does not record or upload raw camera frames. MediaPipe Tasks sends usage and performance metrics to Google. See the [MediaPipe privacy notice](https://github.com/google-ai-edge/mediapipe#privacy-notice).
 
 ## Body tracking
 
@@ -65,7 +68,7 @@ Under **身体追踪**, choose one model. The app downloads only missing compone
 | --- | ---: | ---: | --- |
 | MediaPipe Full | 18.4 MiB | 30.3 MiB | Start here with a full-body view |
 | MediaPipe Lite | 15.0 MiB | 26.8 MiB | Smaller and lighter, test distant feet and occlusion |
-| Fit1 · NPU | 165.1 MiB | 272.8 MiB | Limited space or head out of frame. Requires Qualcomm HTP V79, tested on Snapdragon 8 Elite. **Non-commercial use only.** [Terms and notices](app/src/main/assets/FIT1-NOTICES.md) |
+| Fit1 · NPU | 165.1 MiB | 272.8 MiB | Best pose quality. Requires Qualcomm HTP V79, found on Snapdragon 8 Elite and similar flagship platforms. Older Snapdragon devices are generally incompatible. Tested on Snapdragon 8 Elite. **Non-commercial use only.** [Terms and notices](app/src/main/assets/FIT1-NOTICES.md) |
 
 Each row assumes a fresh installation. All three share LiteRT and MediaPipe. Adding Lite after Full needs only 5.5 MiB. Fit1 also installs ONNX Runtime and QNN. Removing a model keeps its runtimes. Expand **共享运行库** to remove unused ones. Active or required components are protected.
 
@@ -78,19 +81,19 @@ The phone retrieves model files from Google and Hugging Face, and ARM64 library 
 
 The headset and controllers still track your head and hands. Three trackers cover the waist and feet, five add the knees (default), and six include the chest. [OSC tracker](https://docs.vrchat.com/docs/osc-trackers) IDs 1–6 stay fixed in that order, left before right. The first valid output after calibration includes head position and yaw alignment. A missing tracker pauses its own messages. Losing the waist pauses the entire frame. Change **防抖** (smoothing) during tracking to choose 稳定 (steady), 均衡 (balanced) or 灵敏 (responsive).
 
-Fit1 can initialize with the head cropped out. Visible shoulders and hips can keep the waist active using an estimated floor when feet are missing. A single camera can lose depth or swap legs during turns and occlusion. Fit1 runs person detection on the GPU with a CPU fallback, the main graph on the NPU and the body decoder on six CPU threads by default. Allow a few seconds for the first load. Switch to Full or Lite if the NPU is unavailable.
+Visible shoulders and hips can keep the waist active using an estimated floor when feet are missing. A single camera can lose depth or swap legs during turns and occlusion. Fit1 runs person detection on the GPU with a CPU fallback, the main graph on the NPU and the body decoder on six CPU threads by default. Allow a few seconds for the first load. Switch to Full or Lite if the NPU is unavailable.
 
 ## Build from source
 
 Use JDK 21, Android SDK 37.2 and Build-Tools 37.0.0. Set `ANDROID_HOME` to the SDK. Run from the repository root with Bash, curl, unzip, sha256sum, Python 3 and OpenSSL available.
 
     bash tools/qnn-probe/fetch.sh
-    ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
-    python3 tools/runtime-catalog.py
-    python3 tools/verify-apk.py app/build/outputs/apk/debug/app-debug.apk
-    python3 tools/verify-apk.py app/build/outputs/apk/release/app-release-unsigned.apk
+    export POCKETOSC_RELEASE_KEYSTORE=/path/to/release.p12
+    export POCKETOSC_RELEASE_PASSWORD='keystore password'
+    ./gradlew :app:assembleRelease
+    python3 tools/verify-apk.py app/build/outputs/apk/release/app-release.apk
 
-The fetch script verifies [pinned](tools/qnn-probe/inputs.sha256) archives and notices in the ignored `.local/qnn/` directory. The catalog check recreates the signed byte ranges from those archives and the Gradle cache. No model weights are needed to build the app. The APK includes SAM, Qualcomm and ONNX Runtime terms under `assets/licenses/`. Sign release builds separately. Use `-PdetectorGpu=false` for CPU person detection or `-PbodyThreads=6` to set the body decoder thread count. The optional [native probe](tools/qnn-probe/README.md) has its own setup.
+The fetch script verifies [pinned](tools/qnn-probe/inputs.sha256) archives and notices in the ignored `.local/qnn/` directory. The catalog check recreates the signed byte ranges from those archives and the Gradle cache. No model weights are needed to build the app. The APK includes SAM, Qualcomm and ONNX Runtime terms under `assets/licenses/`. Release builds use the official signing identity. Set `POCKETOSC_RELEASE_KEYSTORE` and `POCKETOSC_RELEASE_PASSWORD` before building. Use a keystore with alias `pocketfbt`. Only the original certificate can upgrade the published app. Without signing credentials, Release produces an unsigned file. Use `-PdetectorGpu=false` for CPU person detection or `-PbodyThreads=6` to set the body decoder thread count. The optional [native probe](tools/qnn-probe/README.md) has its own setup.
 
 [Component architecture (Chinese)](docs/components.zh-CN.md) · [Tracking research (Chinese)](PocketFBT-research.zh-CN.md) · [Validation and replay (Chinese)](docs/validation.zh-CN.md) · [Third-party notices](app/src/main/assets/THIRD_PARTY_NOTICES.txt)
 

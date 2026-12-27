@@ -4,6 +4,7 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.BindException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -18,14 +19,16 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 
-/** Local controller on one Wi-Fi address. One request per connection. */
+/** Local controller on one Wi-Fi address and, when available, the phone's loopback address. */
 final class ControlServer implements AutoCloseable {
     private final ServerSocket server = new ServerSocket();
+    private ServerSocket loopback;
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(0, 4, 5, TimeUnit.SECONDS,
             new SynchronousQueue<>(), r -> new Thread(r, "PocketOSC-request"));
     private final BiFunction<InetAddress, String, String> control;
     private final Map<String, byte[]> assets;
     final String host;
+    final String localHost;
     // First same-origin controller in this session owns it until closed.
     private InetAddress peer;
     private volatile boolean closed;
@@ -36,12 +39,34 @@ final class ControlServer implements AutoCloseable {
         try {
             if (!localAddress(local)) throw new IOException("需要局域网地址");
             server.setReuseAddress(true);
-            server.bind(new InetSocketAddress(local, port), 6);
+            bind(server, local, port);
             host = local.getHostAddress() + ":" + server.getLocalPort();
-            new Thread(this::listen, "PocketOSC-web").start();
+            if (!local.isLoopbackAddress()) openLoopback(server.getLocalPort());
+            localHost = loopback == null ? null : "127.0.0.1:" + loopback.getLocalPort();
+            new Thread(() -> listen(server), "PocketOSC-web").start();
+            if (loopback != null) new Thread(() -> listen(loopback), "PocketOSC-local-web").start();
         } catch (IOException | RuntimeException error) {
             close();
             throw error;
+        }
+    }
+
+    private static void bind(ServerSocket socket, InetAddress address, int port) throws IOException {
+        try { socket.bind(new InetSocketAddress(address, port), 6); }
+        catch (BindException busy) {
+            if (port == 0) throw busy;
+            socket.bind(new InetSocketAddress(address, 0), 6);
+        }
+    }
+
+    private void openLoopback(int port) {
+        try {
+            loopback = new ServerSocket();
+            loopback.setReuseAddress(true);
+            bind(loopback, InetAddress.getByName("127.0.0.1"), port);
+        } catch (IOException | SecurityException ignored) {
+            if (loopback != null) try { loopback.close(); } catch (IOException closeError) { }
+            loopback = null;
         }
     }
 
@@ -49,10 +74,10 @@ final class ControlServer implements AutoCloseable {
         return ip instanceof Inet4Address && (ip.isSiteLocalAddress() || ip.isLoopbackAddress());
     }
 
-    private void listen() {
+    private void listen(ServerSocket listener) {
         try {
             while (!closed) {
-                Socket client = server.accept();
+                Socket client = listener.accept();
                 try {
                     if (!localAddress(client.getInetAddress())) client.close();
                     else workers.execute(() -> serve(client));
@@ -61,7 +86,7 @@ final class ControlServer implements AutoCloseable {
                 }
             }
         } catch (IOException stopped) {
-            close();
+            if (listener == server) close();
         }
     }
 
@@ -105,7 +130,8 @@ final class ControlServer implements AutoCloseable {
     private void dispatch(Socket client, String request, HashMap<String, String> headers, InputStream in)
             throws IOException {
         String origin = headers.get("origin");
-        if (!host.equals(headers.get("host")) || (origin != null && !origin.equals("http://" + host))
+        String requestHost = headers.get("host");
+        if (!allowedHost(client, requestHost) || (origin != null && !origin.equals("http://" + requestHost))
                 || headers.containsKey("transfer-encoding")) {
             respond(client, 403, null); return;
         }
@@ -121,7 +147,7 @@ final class ControlServer implements AutoCloseable {
             return;
         }
         if (!request.equals("POST /api HTTP/1.1")) { respond(client, 404, null); return; }
-        if (!("http://" + host).equals(origin)) { respond(client, 403, null); return; }
+        if (!("http://" + requestHost).equals(origin)) { respond(client, 403, null); return; }
         String length = headers.getOrDefault("content-length", "");
         if (!length.matches("[0-9]{1,4}") || Integer.parseInt(length) > 6144
                 || !"application/json".equals(headers.get("content-type"))) {
@@ -134,6 +160,13 @@ final class ControlServer implements AutoCloseable {
         String response = control.apply(client.getInetAddress(), new String(data, StandardCharsets.UTF_8));
         if (response == null) respond(client, 503, null);
         else respond(client, 200, response.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private boolean allowedHost(Socket client, String value) {
+        var address = client.getLocalAddress();
+        int port = client.getLocalPort();
+        return (address.getHostAddress() + ":" + port).equals(value)
+                || (address.isLoopbackAddress() && ("localhost:" + port).equals(value));
     }
 
     private void respond(Socket socket, int status, byte[] body) throws IOException {
@@ -155,6 +188,7 @@ final class ControlServer implements AutoCloseable {
     @Override public void close() {
         closed = true;
         try { server.close(); } catch (IOException ignored) { }
+        if (loopback != null) try { loopback.close(); } catch (IOException ignored) { }
         // The browser can close its own session. Let its last response finish.
         // Other requests are rejected by closed and RemotePanel's generation check.
         workers.shutdown();

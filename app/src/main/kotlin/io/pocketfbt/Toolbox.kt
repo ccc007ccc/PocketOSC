@@ -46,17 +46,13 @@ internal fun ToolboxContent(activity: MainActivity) {
     val network = networkAction(activity)
     var editTarget by rememberSaveable { mutableStateOf(false) }
     val openTarget = { focus.clearFocus(); editTarget = true }
+    val openWeb = { focus.clearFocus(); web = true }
     ToolboxTheme {
-        TargetDialog(activity, editTarget) { editTarget = false }
+        TargetDialog(activity, editTarget, network) { editTarget = false }
         val colors = MaterialTheme.colorScheme
-        if (tools.peer.isNotEmpty() && !tools.approved) {
-            AlertDialog(onDismissRequest = {}, title = { Text("允许网页控制？") }, text = {
-                Text(tools.peer + " 请求控制 PocketOSC。允许后可编辑和发送文字、修改 OSC 目标、管理模型与运行库及控制追踪。仅允许自己的设备。")
-            }, confirmButton = { Button(onClick = { tools.allowPeer(); web = false }) { Text("允许") } },
-                dismissButton = { TextButton(onClick = { tools.remote.close(); web = false }) { Text("拒绝并关闭") } })
-        } else if (web) WebDialog(tools, network) { web = false }
+        if (web) WebDialog(tools, network) { web = false }
         if (tools.serviceError.isNotEmpty()) AlertDialog(onDismissRequest = { tools.serviceError = "" },
-            text = { Text(tools.serviceError) }, confirmButton = {
+            text = { BlurDialogBackground(); Text(tools.serviceError) }, confirmButton = {
                 TextButton(onClick = { tools.serviceError = "" }) { Text("知道了") }
             })
         val keepAwake = ui.cameraOpen
@@ -80,7 +76,7 @@ internal fun ToolboxContent(activity: MainActivity) {
                         Spacer(Modifier.weight(1f))
                         if (inlineTabs) Box(Modifier.width(310.dp)) { Tabs(tools, pager) }
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { focus.clearFocus(); web = true }, contentPadding = PaddingValues(5.dp),
+                        TextButton(onClick = openWeb, contentPadding = PaddingValues(5.dp),
                             modifier = Modifier.widthIn(min = 48.dp)) {
                             Text(if (tools.webInfo.isNotEmpty() && tools.remote.enabled()) "● 网页" else "网页")
                         }
@@ -92,7 +88,7 @@ internal fun ToolboxContent(activity: MainActivity) {
                     }
                     if (!inlineTabs) Tabs(tools, pager)
                     Spacer(Modifier.height(10.dp))
-                    ToolPages(activity, pager, wide, openTarget, network, Modifier.weight(1f))
+                    ToolPages(activity, pager, wide, openTarget, openWeb, network, Modifier.weight(1f))
                 }
             }
         }
@@ -119,7 +115,7 @@ private fun TargetButton(target: OscTarget, compact: Boolean, open: () -> Unit) 
 @Composable
 internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp), content = content)
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp), content = content)
     }
 }
 
@@ -183,12 +179,14 @@ internal fun networkAction(a: MainActivity, localNetwork: Boolean = true): Netwo
 private fun WebDialog(tools: PocketSession, network: NetworkAccess, close: () -> Unit) {
     val panel = tools.remote
     val info = tools.webInfo
-    AlertDialog(onDismissRequest = close, title = { Text("网页控制") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    AlertDialog(onDismissRequest = close, modifier = Modifier.fillMaxWidth(), title = { Text("网页控制") }, text = {
+        BlurDialogBackground()
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (panel.enabled()) {
                 Text(info, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                Note(if (tools.approved) "已允许 " + tools.peer + " · 用完后请关闭网页撤销授权。"
-                    else "请在手机上确认首次连接。关闭网页可撤销授权。")
+                Note(if (tools.peer.isNotEmpty()) "当前控制设备 · " + tools.peer
+                    else "等待首台设备连接。无需在手机上确认。")
+                Note("用完后请关闭网页控制。")
             } else {
                 Text(stringResource(R.string.remote_confirm))
                 if (info.isNotEmpty()) Note(info, error = true)

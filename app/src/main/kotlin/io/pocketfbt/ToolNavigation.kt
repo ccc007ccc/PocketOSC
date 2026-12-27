@@ -1,12 +1,13 @@
 package io.pocketfbt
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.*
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextOverflow
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -21,7 +22,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalFocusManager
@@ -37,19 +37,28 @@ internal fun rememberToolPager(ui: TrackingState): PagerState {
     val pager = rememberPagerState(initialPage = ui.page.ordinal) { Page.entries.size }
     val focus = LocalFocusManager.current
     val destination = ui.page.ordinal
+    // Only a user swipe can feed a settled position back. Intermediate pages from
+    // a cancelled animateScrollToPage must never replace a newer tab selection.
+    var navigating by remember { mutableStateOf(false) }
     LaunchedEffect(destination) {
         if (pager.currentPage != destination || pager.currentPageOffsetFraction != 0f) {
             focus.clearFocus(force = true)
-            pager.animateScrollToPage(destination, animationSpec = tween(320, easing = FastOutSlowInEasing))
+            navigating = true
+            try {
+                pager.animateScrollToPage(destination, animationSpec = tween(280, easing = FastOutSlowInEasing))
+            } finally {
+                navigating = false
+            }
         }
     }
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.drop(1).collect { index ->
-            if (ui.page.ordinal != index) {
-                focus.clearFocus(force = true)
-                ui.page = Page.entries[index]
+        snapshotFlow { if (navigating || pager.isScrollInProgress) null else pager.settledPage }
+            .drop(1).collect { index ->
+                if (index != null && ui.page.ordinal != index) {
+                    focus.clearFocus(force = true)
+                    ui.page = Page.entries[index]
+                }
             }
-        }
     }
     return pager
 }
@@ -58,35 +67,63 @@ internal fun rememberToolPager(ui: TrackingState): PagerState {
 internal fun Tabs(tools: PocketSession, pager: PagerState) {
     val ui = tools.ui
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(13.dp)
-    val pages = Page.entries
-    Box(Modifier.fillMaxWidth().background(colors.surfaceVariant, RoundedCornerShape(16.dp)).padding(3.dp)) {
-        Box(Modifier.matchParentSize()) {
-            Spacer(Modifier.fillMaxHeight().fillMaxWidth(1f / pages.size)
-                .graphicsLayer { translationX = size.width * (pager.currentPage + pager.currentPageOffsetFraction) }
-                .shadow(2.dp, shape, ambientColor = colors.primary, spotColor = colors.primary)
-                .background(colors.surface, shape))
+    val label: @Composable (Page, Boolean) -> Unit = { page, selected ->
+        val live = when (page) {
+            Page.QUEST -> tools.monitor.running
+            Page.TEXT -> tools.chat.publishing
+            Page.TRACKING -> ui.cameraOpen
+            Page.SETTINGS -> false
         }
-        Row(Modifier.fillMaxWidth().selectableGroup()) {
-            for (page in pages) {
-                val selected = page.ordinal == pager.currentPage
-                val ink by animateColorAsState(if (selected) colors.primary else colors.onSurfaceVariant,
-                    tween(180), label = "tab text")
-                val live = when (page) {
-                    Page.QUEST -> tools.monitor.running
-                    Page.TEXT -> tools.chat.publishing
-                    Page.TRACKING -> ui.cameraOpen
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(page.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) colors.primary else colors.onSurfaceVariant,
+                fontSize = 13.sp, letterSpacing = 0.sp)
+            if (live) Spacer(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
+                .size(5.dp).background(colors.primary, RoundedCornerShape(50)))
+        }
+    }
+    val choose: (Page) -> Unit = { ui.page = it }
+    val selected = ui.page
+    val pages = Page.entries
+    val shape = RoundedCornerShape(13.dp)
+    var drag by remember { mutableStateOf<Float?>(null) }
+    // Only a drag on the tab strip overrides the pager. During a content swipe,
+    // read its fractional position in the draw phase, including the return fling.
+    var dropping by remember { mutableStateOf(false) }
+    val swiping by pager.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dropping, selected, swiping) {
+        if (dropping) {
+            if (!swiping) animate(drag ?: selected.ordinal.toFloat(), selected.ordinal.toFloat(),
+                animationSpec = tween(280, easing = FastOutSlowInEasing)) { value, _ -> drag = value }
+            drag = null
+            dropping = false
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant).padding(3.dp)
+        .pointerInput(Unit) {
+            detectHorizontalDragGestures(
+                onDragStart = { dropping = false },
+                onDragCancel = { dropping = true },
+                onDragEnd = {
+                    drag?.let { choose(pages[it.roundToInt()]) }
+                    dropping = true
                 }
-                Row(Modifier.weight(1f).clip(shape).selectable(selected, role = Role.Tab) {
-                    ui.page = page
-                }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center) {
-                    AnimatedVisibility(live, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
-                        Spacer(Modifier.padding(end = 6.dp).size(7.dp).background(colors.primary, RoundedCornerShape(4.dp)))
-                    }
-                    Text(page.title, maxLines = 1, fontWeight = FontWeight.SemiBold, color = ink, fontSize = 14.sp)
-                }
+            ) { change, _ ->
+                drag = (change.position.x * pages.size / size.width - .5f).coerceIn(0f, pages.lastIndex.toFloat())
             }
+        }) {
+        ToolbarBackdrop(Modifier.matchParentSize())
+        Spacer(Modifier.fillMaxHeight().fillMaxWidth(1f / pages.size)
+            .graphicsLayer {
+                val position = drag ?: (pager.currentPage + pager.currentPageOffsetFraction)
+                translationX = size.width * position
+            }.background(colors.surface, shape))
+        Row(Modifier.fillMaxSize().selectableGroup()) {
+            for (page in pages) Box(Modifier.weight(1f).clip(shape).selectable(
+                selected == page, interactionSource = null, indication = null, role = Role.Tab,
+                onClick = { choose(page) }
+            )) { label(page, selected == page) }
         }
     }
 }
@@ -94,7 +131,7 @@ internal fun Tabs(tools: PocketSession, pager: PagerState) {
 /** Retain the single PreviewView even on the farthest page while a camera session is running. */
 @Composable
 internal fun ToolPages(activity: MainActivity, pager: PagerState, wide: Boolean, openTarget: () -> Unit,
-                      network: NetworkAccess, modifier: Modifier = Modifier) {
+                      openWeb: () -> Unit, network: NetworkAccess, modifier: Modifier = Modifier) {
     HorizontalPager(state = pager, modifier = modifier.fillMaxWidth(), pageSpacing = 12.dp,
         beyondViewportPageCount = if (activity.ui.cameraOpen) Page.entries.lastIndex else 1) { index ->
         Box(Modifier.fillMaxSize().graphicsLayer {
@@ -107,6 +144,7 @@ internal fun ToolPages(activity: MainActivity, pager: PagerState, wide: Boolean,
                 Page.QUEST -> MonitorPage(activity.tools, wide, openTarget, network)
                 Page.TEXT -> ChatPage(activity.tools, wide, openTarget, network)
                 Page.TRACKING -> TrackingPage(activity, wide)
+                Page.SETTINGS -> SettingsPage(activity.tools, openTarget, openWeb)
             }
         }
     }

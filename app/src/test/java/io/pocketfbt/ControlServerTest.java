@@ -30,6 +30,17 @@ public class ControlServerTest {
         }
     }
 
+    @Test public void busyPortFallsBackToAReachableLoopbackServer() throws Exception {
+        var loopback = InetAddress.getByName("127.0.0.1");
+        try (var occupied = new java.net.ServerSocket(0, 1, loopback);
+             var server = new ControlServer(loopback, occupied.getLocalPort(),
+                     java.util.Map.of("controller.html", "PocketOSC".getBytes(StandardCharsets.UTF_8)),
+                     (peer, data) -> data)) {
+            assertNotEquals("127.0.0.1:" + occupied.getLocalPort(), server.host);
+            assertTrue(request(server, "GET /", null, "127.0.0.1").endsWith("PocketOSC"));
+        }
+    }
+
     @Test public void reconnectWithoutPromptAndRejectOtherDevicesUntilReopened() throws Exception {
         var calls = new AtomicInteger();
         String first = "127.0.0.1", second = "127.0.0.2";

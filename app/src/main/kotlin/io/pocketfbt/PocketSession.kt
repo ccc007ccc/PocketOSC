@@ -1,8 +1,11 @@
 package io.pocketfbt
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.runtime.*
 import androidx.core.content.edit
 import io.pocketfbt.pose.PoseModels
@@ -11,7 +14,7 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 
-/** One main-thread session shared by the phone, notification and approved Wi-Fi controller. */
+/** One main-thread session shared by the phone, notification and local Wi-Fi controller. */
 internal class PocketSession private constructor(private val app: Application, val name: String) {
     companion object {
         var current: PocketSession? = null
@@ -20,6 +23,7 @@ internal class PocketSession private constructor(private val app: Application, v
             current?.let {
                 if (it.name == name) return it
                 it.stopAll()
+                it.discovery.stop()
                 it.scope.cancel()
             }
             return PocketSession(context.applicationContext as Application, name).also { current = it }
@@ -39,13 +43,13 @@ internal class PocketSession private constructor(private val app: Application, v
     val components = ComponentLibrary.get(app)
     val models = ModelLibrary(components)
     val osc = OscSettings(prefs)
-    val monitor = QuestMonitor(app, prefs, scope, osc.target.host, ::connectionChanged)
+    val discovery = OscDiscovery(app, scope, ::applyDiscoveredTarget)
+    val phrases = PhraseStore(prefs)
+    val monitor = QuestMonitor(app, prefs, scope, ::connectionChanged)
     val chat = ChatSession(prefs, scope, monitor, osc, changed = ::updateService)
     var webInfo by mutableStateOf("")
         private set
     var peer by mutableStateOf("")
-        private set
-    var approved by mutableStateOf(false)
         private set
     var serviceError by mutableStateOf("")
     private var activity = WeakReference<MainActivity>(null)
@@ -55,11 +59,50 @@ internal class PocketSession private constructor(private val app: Application, v
     private var lastStatus = 0
     private var stopping = false
 
-    fun attach(owner: MainActivity) { activity = WeakReference(owner) }
+    init {
+        scope.launch {
+            snapshotFlow { targetLocked }.collect { if (!it) applyDiscoveredTarget() }
+        }
+    }
+
+    fun attach(owner: MainActivity) {
+        activity = WeakReference(owner)
+        refreshDiscovery()
+    }
+
     fun detach(owner: MainActivity) {
         if (screen === owner) activity.clear()
+        refreshDiscovery()
         monitor.save()
         saveTracking()
+    }
+
+    val targetLocked get() = ui.active || chat.locked
+    val lanGranted get() = Build.VERSION.SDK_INT < 37 ||
+        app.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+    fun refreshDiscovery() {
+        if (lanGranted && (screen != null || remote.enabled())) discovery.start() else discovery.stop()
+    }
+
+    private fun applyDiscoveredTarget() {
+        if (targetLocked || !osc.automatic || discovery.searching) return
+        osc.applyDiscovery(osc.preferred(discovery.devices))
+    }
+
+    fun selectTarget(device: OscDevice): Boolean {
+        if (targetLocked || device !in discovery.devices) return false
+        osc.select(device)
+        chat.stop()
+        return true
+    }
+
+    fun useAutomaticTarget(): Boolean {
+        if (targetLocked) return false
+        osc.enableDiscovery()
+        refreshDiscovery()
+        applyDiscoveredTarget()
+        return true
     }
 
     fun saveTracking() = prefs.edit {
@@ -70,10 +113,9 @@ internal class PocketSession private constructor(private val app: Application, v
     }
 
     fun setTarget(target: OscTarget): Boolean {
-        if (ui.active || chat.locked) return false
+        if (targetLocked) return false
         osc.save(target)
         chat.stop()
-        if (!monitor.running && monitor.host.isEmpty()) monitor.host = target.host
         return true
     }
 
@@ -84,19 +126,14 @@ internal class PocketSession private constructor(private val app: Application, v
 
     private fun onWebChanged(message: String) {
         webInfo = message
-        if (!remote.enabled()) {
-            peer = ""
-            approved = false
-        }
+        if (!remote.enabled()) peer = ""
+        refreshDiscovery()
         updateService()
     }
 
-    fun allowPeer() { if (peer.isNotEmpty()) approved = true }
-
     private fun request(client: String, request: JSONObject): JSONObject {
-        if (peer.isEmpty()) peer = client
-        require(client == peer)
-        if (!approved) return JSONObject().put("pending", true)
+        // ControlServer only dispatches requests from the first browser's IP.
+        peer = client
         return webRequest(request)
     }
 

@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.core.net.toUri
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -35,14 +34,14 @@ internal fun MonitorPage(tools: PocketSession, wide: Boolean, openTarget: () -> 
     if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = spacing) {
         Column(Modifier.weight(1f).then(scroll), verticalArrangement = spacing) {
             DevicePanel(m)
-            ConnectPanel(m, network)
+            ConnectPanel(m, tools.osc.target.host, network)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             ChatPanel(tools, openTarget, network)
         }
     } else Column(Modifier.fillMaxSize().then(scroll), verticalArrangement = spacing) {
         DevicePanel(m)
-        ConnectPanel(m, network)
+        ConnectPanel(m, tools.osc.target.host, network)
         ChatPanel(tools, openTarget, network)
     }
 }
@@ -95,7 +94,7 @@ private fun Gauge(label: String, value: Int?, tint: Color) {
 }
 
 @Composable
-private fun ConnectPanel(m: QuestMonitor, network: NetworkAccess) {
+private fun ConnectPanel(m: QuestMonitor, oscHost: String, network: NetworkAccess) {
     val focus = LocalFocusManager.current
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -108,10 +107,16 @@ private fun ConnectPanel(m: QuestMonitor, network: NetworkAccess) {
                 if (m.running) m.stop() else network(m::start)
             }) { Text(if (m.reading != null) "断开" else if (m.running) "取消" else "连接头显") }
         }
-        AnimatedVisibility(!m.running) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Field("Quest IPv4", m.host, !m.running, ip = true) { m.host = it; m.error = "" }
-                Field(stringResource(R.string.port), m.port, !m.running) { m.port = it; m.error = "" }
+        Disclosure(!m.running) {
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("Quest IPv4", m.host, !m.running, ip = true) { m.host = it; m.error = "" }
+                    Field(stringResource(R.string.port), m.port, !m.running) { m.port = it; m.error = "" }
+                }
+                if (oscHost.isNotEmpty()) TextButton(onClick = {
+                    if (!m.running) { m.host = oscHost; m.error = ""; m.save() }
+                    focus.clearFocus()
+                }, enabled = m.host != oscHost) { Text("填入 OSC IP") }
             }
         }
         when {
@@ -140,7 +145,7 @@ internal fun BackgroundHelp(adb: Boolean = false) {
             else -> "锁屏掉线或看不到通知？  ▾"
         }, fontSize = 13.sp)
     }
-    AnimatedVisibility(expanded) {
+    Disclosure(expanded) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (adb) Note("请在可信 Wi-Fi 上开启头显的网络 ADB。首次连接需在头显内授权。")
             val colorOs = Build.MANUFACTURER.lowercase() in setOf("oneplus", "oppo", "realme")
