@@ -89,7 +89,9 @@ Java_io_pocketfbt_translation_QnnAsrNative_infer(JNIEnv* env, jobject, jlong han
         if (Cancellation::requested(&request)) return nullptr;
         if (!warmup && result.token_limit) {
             report("HTP_TOKEN_LIMIT");
-            return nullptr;
+            // Reject the truncated transcript in Kotlin without discarding a
+            // functioning HTP context. A null return means a native failure.
+            return output(env, {});
         }
         return output(env, warmup ? std::string{} : result.raw);
     } catch (const qwen::Cancelled&) {

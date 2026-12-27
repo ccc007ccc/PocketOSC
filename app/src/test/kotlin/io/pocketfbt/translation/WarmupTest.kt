@@ -9,6 +9,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WarmupTest {
+    @Test fun disablingAutoAfterManualPreparationReleasesThePreviousManualHold() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        var retained = false
+        val warmup = Warmup(scope, { retained = it }, {})
+        try {
+            warmup.requestManual()
+            warmup.reconcile(true, true, false, false)
+            assertTrue(retained)
+            warmup.reconcile(true, true, true, false)
+            warmup.reconcile(true, true, false, false)
+            assertFalse(retained)
+        } finally { scope.cancel() }
+    }
+
     @Test fun defaultDoesNoWorkAndManualRetentionEndsOnExit() = runBlocking {
         val scope = CoroutineScope(Dispatchers.Unconfined)
         var retained = false

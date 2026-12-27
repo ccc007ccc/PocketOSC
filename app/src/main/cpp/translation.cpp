@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -52,8 +53,13 @@ struct Session {
 };
 
 std::string bytes(JNIEnv *env, jbyteArray value) {
-    std::string out(env->GetArrayLength(value), '\0');
-    env->GetByteArrayRegion(value, 0, out.size(), reinterpret_cast<jbyte *>(out.data()));
+    if (!value) throw std::invalid_argument("Missing model input");
+    const auto length = env->GetArrayLength(value);
+    if (length <= 0 || length > 16384) throw std::invalid_argument("Invalid model input length");
+    std::string out(length, '\0');
+    env->GetByteArrayRegion(value, 0, length, reinterpret_cast<jbyte *>(out.data()));
+    if (env->ExceptionCheck() || out.find('\0') != std::string::npos)
+        throw std::invalid_argument("Invalid model input");
     return out;
 }
 }
@@ -98,7 +104,9 @@ Java_io_pocketfbt_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray pa
 extern "C" JNIEXPORT jboolean JNICALL
 Java_io_pocketfbt_translation_CpuNative_begin(JNIEnv *env, jobject, jlong handle, jbyteArray prompt) {
     try {
+        if (!handle || !prompt) return false;
         auto &s = *reinterpret_cast<Session *>(handle);
+        if (s.audio) return false;
         s.reset();
         // Fixed Hy-MT3 single-user chat template. Never parse controls in user text.
         return s.append("<｜hy_begin▁of▁sentence｜><｜hy_User｜>", true) &&
@@ -109,12 +117,14 @@ Java_io_pocketfbt_translation_CpuNative_begin(JNIEnv *env, jobject, jlong handle
 extern "C" JNIEXPORT jboolean JNICALL
 Java_io_pocketfbt_translation_CpuNative_audio(JNIEnv *env, jobject, jlong handle, jshortArray pcm) {
     try {
+        if (!handle || !pcm) return false;
         auto &s = *reinterpret_cast<Session *>(handle);
         const int n = env->GetArrayLength(pcm);
         if (!s.audio || n <= 0 || n > 16 * 16000) return false;
         s.reset();
         std::vector<jshort> samples(n);
         env->GetShortArrayRegion(pcm, 0, n, samples.data());
+        if (env->ExceptionCheck()) return false;
         std::vector<float> wave(n);
         for (int i = 0; i < n; ++i) wave[i] = samples[i] / 32768.f;
         Owned<mtmd_bitmap, mtmd_bitmap_free> data(mtmd_bitmap_init_from_audio(n, wave.data()), mtmd_bitmap_free);
@@ -136,7 +146,9 @@ Java_io_pocketfbt_translation_CpuNative_audio(JNIEnv *env, jobject, jlong handle
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_io_pocketfbt_translation_CpuNative_next(JNIEnv *env, jobject, jlong handle) {
     try {
+        if (!handle) return nullptr;
         auto &s = *reinterpret_cast<Session *>(handle);
+        if (s.pos == 0 && s.input.empty()) return nullptr;
         const int remaining = static_cast<int>(s.input.size()) - s.pos;
         if (remaining > 0) {
             if (!s.decode(s.input.data() + s.pos, std::min(remaining, 128))) return nullptr;
@@ -157,6 +169,7 @@ Java_io_pocketfbt_translation_CpuNative_next(JNIEnv *env, jobject, jlong handle)
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_io_pocketfbt_translation_CpuNative_ready(JNIEnv *, jobject, jlong handle) {
+    if (!handle) return false;
     auto &s = *reinterpret_cast<Session *>(handle);
     return s.pos >= static_cast<int>(s.input.size());
 }

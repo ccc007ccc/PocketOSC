@@ -133,6 +133,7 @@ class Engine {
     }
     std::vector<float> audio(const std::vector<float>& mel,size_t frames) {
         std::vector<float> packed;
+        packed.reserve(((frames + 99) / 100) * 13 * audio_width_);
         for(size_t start=0;start<frames;start+=100) {
             TensorView input(named(cnn_->inputs,"mel"),{1,128,100});
             for(size_t m=0;m<128;++m)for(size_t t=0;t<100;++t)input.set(m*100+t,mel[(start+t)*128+m]);
@@ -165,10 +166,18 @@ class Engine {
         for(size_t i=0;i<sequence*width_;++i)input.set(i,i<static_cast<size_t>(valid*width_)?hidden[i]:0);
         TensorView cosine(named(graph.inputs,"cos"),{1,1,static_cast<uint32_t>(sequence),128});
         TensorView sine(named(graph.inputs,"sin"),{1,1,static_cast<uint32_t>(sequence),128});
-        for(int token=0;token<sequence;++token)for(int feature=0;feature<128;++feature) {
-            const double angle=(position+token)*std::pow(1000000.0,-2.0*(feature%64)/128);
-            cosine.set(token*128+feature,std::cos(angle));
-            sine.set(token*128+feature,std::sin(angle));
+        static const auto frequencies = [] {
+            std::array<double,64> result{};
+            for (size_t i = 0; i < result.size(); ++i)
+                result[i] = std::pow(1000000.0, -2.0 * i / 128);
+            return result;
+        }();
+        for(int token=0;token<sequence;++token)for(int feature=0;feature<64;++feature) {
+            const double angle=(position+token)*frequencies[feature];
+            const float c = std::cos(angle), s = std::sin(angle);
+            const auto offset = token * 128 + feature;
+            cosine.set(offset,c); cosine.set(offset+64,c);
+            sine.set(offset,s); sine.set(offset+64,s);
         }
         TensorView mask(named(graph.inputs,"attention_mask"),{1,1,static_cast<uint32_t>(sequence),static_cast<uint32_t>(capacity+sequence)});
         for(int row=0;row<sequence;++row)for(int key=0;key<capacity+sequence;++key)
@@ -264,7 +273,10 @@ public:
         if (graphs.size()==3 && shared_history_) short_decode_=std::move(graphs[2]);
         token_offsets_=read_values<int32_t>(directory+"/token_offsets.i32");
         token_bytes_=read_values<char>(directory+"/token_bytes.bin");
-        if(token_offsets_.size()!=151937 || token_offsets_.back()!=static_cast<int32_t>(token_bytes_.size()))throw std::runtime_error("Qwen vocabulary size mismatch");
+        if (token_offsets_.size() != 151937 || token_offsets_.front() != 0 ||
+            token_offsets_.back() != static_cast<int32_t>(token_bytes_.size()) ||
+            !std::is_sorted(token_offsets_.begin(), token_offsets_.end()))
+            throw std::runtime_error("Qwen vocabulary offsets mismatch");
     }
     Transcription transcribe(const float* pcm, size_t samples, const std::string& language,
                               const char*& stage, int max_tokens, bool performance_enabled,

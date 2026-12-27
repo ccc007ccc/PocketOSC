@@ -1,13 +1,10 @@
 package io.pocketfbt.translation
 
 import androidx.annotation.Keep
-import io.pocketfbt.components.ComponentFiles
 import io.pocketfbt.components.ComponentRepository
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -24,113 +21,54 @@ internal object CpuNative {
 
 internal val mtLanguages = mapOf("zh" to "中文", "en" to "英语", "ja" to "日语", "ko" to "韩语")
 
-internal enum class WarmState { COLD, LOADING, WARMING, READY, FAILED }
-
-/** One serialized CPU model; the lease covers hashing, mmap, each decode, and native teardown. */
+/** CPU model adapter. JNI advances bounded prefill blocks or individual output tokens. */
 private class CpuModel(
-    private val repository: ComponentRepository, private val owner: CoroutineScope,
-    private val component: String, private val model: String, private val projector: String? = null,
+    repository: ComponentRepository, owner: CoroutineScope,
+    component: String, model: String, projector: String? = null,
 ) {
-    private val mutex = Mutex()
-    private var handle = 0L
-    private var lease: ComponentFiles? = null
-    private var idle: Job? = null
-    @Volatile private var retained = false
-    private val status = MutableStateFlow(WarmState.COLD)
-    val warmState = status.asStateFlow()
-
-    init {
-        owner.coroutineContext.job.invokeOnCompletion { release() }
-    }
-
-    private fun load() {
-        if (handle != 0L) return
-        status.value = WarmState.LOADING
+    private val native = NativeModel(owner, acquire = {
         check(CpuNative.available)
-        val files = repository.acquire(component)
-        try {
-            fun path(name: String) = File(files.directory(component), name).absolutePath.toByteArray()
-            handle = CpuNative.open(path(model), projector?.let(::path), Runtime.getRuntime().availableProcessors().coerceIn(1, 6))
-            check(handle != 0L)
-            lease = files
-        } finally {
-            if (handle == 0L) files.close()
-        }
-    }
+        repository.acquire(component)
+    }, open = { files ->
+        fun path(name: String) = File(files.directory(component), name).absolutePath.toByteArray()
+        CpuNative.open(path(model), projector?.let(::path), Runtime.getRuntime().availableProcessors().coerceIn(1, 6))
+    }, close = { CpuNative.close(it) })
 
-    private fun release() {
-        if (handle != 0L) CpuNative.close(handle)
-        handle = 0L
-        lease?.close()
-        lease = null
-        status.value = WarmState.COLD
-    }
+    private val maxSteps = if (projector == null) 1024 else 256
 
-    fun unload() { owner.launch { unloadAndWait() } }
+    val warmState = native.warmState
+    fun unload() = native.unload()
+    suspend fun unloadAndWait() = native.unloadAndWait()
+    fun retain(value: Boolean) = native.retain(value)
 
-    suspend fun unloadAndWait() = withContext(Dispatchers.IO) {
-        mutex.withLock { idle?.cancel(); release() }
-    }
-
-    fun retain(value: Boolean) {
-        if (retained == value) return
-        retained = value
-        owner.launch(Dispatchers.IO) { mutex.withLock { scheduleIdle() } }
-    }
-
-    private fun scheduleIdle() {
-        idle?.cancel()
-        idle = if (handle != 0L && (!retained || status.value != WarmState.READY)) owner.launch(Dispatchers.IO) {
-            delay(60_000)
-            mutex.withLock { if (!retained || status.value != WarmState.READY) release() }
-        } else null
-    }
-
-    private suspend fun <T> use(block: suspend (Long) -> T): T = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            idle?.cancel()
-            val alreadyWarm = status.value == WarmState.READY
-            try {
-                load()
-                ensureActive()
-                if (!alreadyWarm) status.value = WarmState.WARMING
-                block(handle).also { status.value = WarmState.READY }
-            } catch (cancel: CancellationException) {
-                if (!alreadyWarm) release()
-                throw cancel
-            } catch (error: Exception) {
-                if (!alreadyWarm) { release(); status.value = WarmState.FAILED }
-                throw error
-            } finally {
-                scheduleIdle()
-            }
-        }
-    }
-
-    suspend fun warm(begin: (Long) -> Boolean) = use { handle ->
-        if (status.value != WarmState.READY) {
-            check(begin(handle))
-            currentCoroutineContext().ensureActive()
-            checkNotNull(CpuNative.next(handle))
-        }
-    }
-
-    suspend fun run(begin: (Long) -> Boolean): String = use { handle ->
+    suspend fun warm(begin: (Long) -> Boolean) = native.warm { handle ->
         check(begin(handle))
-        val output = ByteArrayOutputStream()
-        repeat(1024) {
-            currentCoroutineContext().ensureActive()
-            val bytes = checkNotNull(CpuNative.next(handle))
-            if (bytes.isEmpty()) {
-                if (!CpuNative.ready(handle)) return@repeat
-                val text = output.toByteArray().decodeToString(throwOnInvalidSequence = true).trim()
-                check(text.isNotBlank() && '\u0000' !in text)
-                return@use text
+        currentCoroutineContext().ensureActive()
+        checkNotNull(CpuNative.next(handle))
+    }
+
+    suspend fun run(begin: (Long) -> Boolean): String {
+        val bytes = native.run generate@ { handle ->
+            check(begin(handle))
+            val output = ByteArrayOutputStream()
+            val context = currentCoroutineContext()
+            repeat(maxSteps) {
+                context.ensureActive()
+                val piece = checkNotNull(CpuNative.next(handle))
+                if (piece.isEmpty()) {
+                    if (!CpuNative.ready(handle)) return@repeat
+                    return@generate output.toByteArray()
+                }
+                output.write(piece)
+                if (output.size() > 16_384) return@generate byteArrayOf()
             }
-            output.write(bytes)
-            check(output.size() <= 16_384)
+            byteArrayOf() // No EOG within the budget. Never deliver a truncated result.
         }
-        error("Model exceeded generation budget") // never send a truncated result
+        // Reject unusable output outside the model lock. Silence, bad text or a
+        // length limit do not justify re-opening a healthy multi-GiB model.
+        val text = bytes.decodeToString(throwOnInvalidSequence = true).trim()
+        check(text.isNotBlank() && '\u0000' !in text)
+        return text
     }
 }
 
@@ -143,7 +81,9 @@ internal class HyTranslator(repository: ComponentRepository, owner: CoroutineSco
     suspend fun warm() = model.warm { CpuNative.begin(it, prompt("Hello.", "zh")) }
 
     override suspend fun translate(source: TranslationLine, target: String): String {
-        val text = model.run { CpuNative.begin(it, prompt(source.text, target)) }
+        require(source.text.isNotBlank() && '\u0000' !in source.text)
+        val request = prompt(source.text, target)
+        val text = model.run { CpuNative.begin(it, request) }
         check("<｜hy_" !in text)
         return text
     }
@@ -167,7 +107,8 @@ internal class QwenRecognizer(repository: ComponentRepository, owner: CoroutineS
 }
 
 internal fun parseQwenTranscript(result: String): TranslationLine {
-    val language = result.substringBefore("<asr_text>", "").removePrefix("language ").trim().lowercase()
+    val header = result.substringBefore("<asr_text>", "").trim()
+    val language = header.removePrefix("language ").trim().lowercase()
     val tag = when (language) {
         "chinese", "mandarin" -> "zh"
         "cantonese" -> "yue"
@@ -181,6 +122,7 @@ internal fun parseQwenTranscript(result: String): TranslationLine {
         else -> "und"
     }
     val text = result.substringAfter("<asr_text>").trim()
-    check(text.isNotBlank() && !text.startsWith("language ") && "<|" !in text)
+    check(text.isNotBlank() && '\u0000' !in text && "<|" !in text && "<asr_text>" !in text)
+    check("<asr_text>" in result || !text.startsWith("language ", ignoreCase = true))
     return TranslationLine(tag, text)
 }

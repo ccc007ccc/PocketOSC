@@ -1,5 +1,5 @@
 #pragma once
-// Modified for PocketOSC. Pin the device, share graph I/O, and scope performance votes.
+// Modified for PocketOSC. Map contexts read-only, share graph I/O and scope performance votes.
 #include <QnnInterface.h>
 #include <System/QnnSystemInterface.h>
 #include <HTP/QnnHtpDevice.h>
@@ -7,13 +7,18 @@
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace qwen {
 struct Cancelled {};
@@ -30,6 +35,30 @@ struct QnnError : std::runtime_error {
 inline void checked(Qnn_ErrorHandle_t status,const char* operation) {
     if (status!=QNN_SUCCESS) throw QnnError(operation, status);
 }
+
+// The decoder context alone is ~1.75 GB. Keep it file-backed during deserialization
+// so the kernel can reclaim clean pages instead of paging out a second heap copy.
+class ContextBinary {
+    void* data_ = MAP_FAILED;
+    size_t size_ = 0;
+public:
+    explicit ContextBinary(const std::string& path) {
+        const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) throw std::runtime_error("Cannot open QNN context");
+        struct stat info{};
+        if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_size > 0) {
+            size_ = static_cast<size_t>(info.st_size);
+            data_ = mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd, 0);
+        }
+        close(fd);
+        if (data_ == MAP_FAILED) throw std::runtime_error("Cannot map QNN context");
+    }
+    ~ContextBinary() { munmap(data_, size_); }
+    ContextBinary(const ContextBinary&) = delete;
+    ContextBinary& operator=(const ContextBinary&) = delete;
+    const void* data() const { return data_; }
+    size_t size() const { return size_; }
+};
 
 struct SharedBuffer {
     void* pointer = nullptr;
@@ -50,20 +79,30 @@ struct TensorBuffer {
     std::vector<uint32_t> dims;
     std::vector<uint8_t> data;
     std::shared_ptr<SharedBuffer> shared;
-    explicit TensorBuffer(const Qnn_Tensor_t& source):tensor(source) {
-        if (source.version==QNN_TENSOR_VERSION_1) init(source.v1);
-        else if (source.version==QNN_TENSOR_VERSION_2) init(source.v2);
+    size_t bytes = 0;
+    explicit TensorBuffer(const Qnn_Tensor_t& source, bool shared_io):tensor(source) {
+        if (source.version==QNN_TENSOR_VERSION_1) init(source.v1, shared_io);
+        else if (source.version==QNN_TENSOR_VERSION_2) init(source.v2, shared_io);
         else throw std::runtime_error("Unsupported QNN tensor version");
     }
-    template<class T> void init(const T& source) {
+    template<class T> void init(const T& source, bool shared_io) {
+        if (!source.name || (source.rank && !source.dimensions))
+            throw std::runtime_error("Invalid QNN tensor metadata");
         name=source.name;
-        dims.assign(source.dimensions,source.dimensions+source.rank);
-        size_t count=1; for (auto n:dims) count*=n;
+        if (source.rank) dims.assign(source.dimensions,source.dimensions+source.rank);
         size_t width;
         if (source.dataType==QNN_DATATYPE_FLOAT_16) width=2;
         else if (source.dataType==QNN_DATATYPE_FLOAT_32 || source.dataType==QNN_DATATYPE_INT_32 || source.dataType==QNN_DATATYPE_UINT_32) width=4;
         else throw std::runtime_error("Unsupported Qwen graph I/O type: "+name);
-        data.resize(count*width);
+        bytes = width;
+        for (auto n : dims) {
+            if (!n || bytes > std::numeric_limits<int>::max() / n)
+                throw std::runtime_error("Invalid QNN tensor dimensions");
+            bytes *= n;
+        }
+        // Shared inputs, in particular the 28 layers of KV history, are allocated
+        // once by FastRPC. Never allocate duplicate raw buffers per graph.
+        if (!shared_io) data.resize(bytes);
         if (tensor.version==QNN_TENSOR_VERSION_1) bind(tensor.v1);
         else { bind(tensor.v2); tensor.v2.isDynamicDimensions=nullptr; }
     }
@@ -120,13 +159,16 @@ public:
         uint32_t id_=0;
     public:
         explicit PerformanceVote(QnnRuntime& runtime, bool enabled) {
-            if (!enabled) return;
+            // Performance hints are optional. A refused hint should not abort a
+            // valid request or force a full model reload on the next utterance.
+            if (!enabled || !runtime.api.deviceGetInfrastructure) return;
             QnnDevice_Infrastructure_t infrastructure=nullptr;
-            checked(runtime.api.deviceGetInfrastructure(&infrastructure),"QNN performance infrastructure");
-            if(!infrastructure || infrastructure->infraType!=QNN_HTP_DEVICE_INFRASTRUCTURE_TYPE_PERF)
-                throw std::runtime_error("HTP performance infrastructure unavailable");
-            perf_=&infrastructure->perfInfra;
-            checked(perf_->createPowerConfigId(0,0,&id_),"QNN power client create");
+            if (runtime.api.deviceGetInfrastructure(&infrastructure) != QNN_SUCCESS ||
+                !infrastructure || infrastructure->infraType != QNN_HTP_DEVICE_INFRASTRUCTURE_TYPE_PERF) return;
+            auto* perf = &infrastructure->perfInfra;
+            if (!perf->createPowerConfigId || !perf->setPowerConfig || !perf->destroyPowerConfigId ||
+                perf->createPowerConfigId(0, 0, &id_) != QNN_SUCCESS) return;
+            perf_ = perf;
             QnnHtpPerfInfrastructure_PowerConfig_t config{};
             config.option=QNN_HTP_PERF_INFRASTRUCTURE_POWER_CONFIGOPTION_DCVS_V3;
             auto& vote=config.dcvsV3Config;
@@ -140,7 +182,7 @@ public:
             vote.coreVoltageCornerMin=vote.coreVoltageCornerTarget=vote.coreVoltageCornerMax=corner;
             const QnnHtpPerfInfrastructure_PowerConfig_t* configs[]={&config,nullptr};
             auto status=perf_->setPowerConfig(id_,configs);
-            if(status!=QNN_SUCCESS){perf_->destroyPowerConfigId(id_);perf_=nullptr;checked(status,"QNN performance vote");}
+            if(status!=QNN_SUCCESS){perf_->destroyPowerConfigId(id_);perf_=nullptr;}
         }
         ~PerformanceVote(){if(perf_)perf_->destroyPowerConfigId(id_);}
         PerformanceVote(const PerformanceVote&)=delete;
@@ -222,7 +264,7 @@ class QnnGraph {
                 throw std::runtime_error("Shared KV layout mismatch: " + buffer.name);
             buffer.shared = std::move(existing);
         } else {
-            const size_t bytes = buffer.data.size();
+            const size_t bytes = buffer.bytes;
             auto memory = std::make_shared<SharedBuffer>();
             memory->dims = buffer.dims;
             memory->type = buffer.data_type();
@@ -249,14 +291,13 @@ class QnnGraph {
             buffer.tensor.v2.memType = QNN_TENSORMEMTYPE_MEMHANDLE;
             buffer.tensor.v2.memHandle = buffer.shared->handle;
         }
-        std::vector<uint8_t>().swap(buffer.data);
     }
     template<class T> void metadata(const T& info) {
         name=info.graphName;
-        for(uint32_t i=0;i<info.numGraphInputs;++i)inputs.emplace_back(new TensorBuffer(info.graphInputs[i]));
-        for(uint32_t i=0;i<info.numGraphOutputs;++i)outputs.emplace_back(new TensorBuffer(info.graphOutputs[i]));
-        for(auto& t:inputs)input_tensors_.push_back(t->tensor);
-        for(auto& t:outputs)output_tensors_.push_back(t->tensor);
+        for(uint32_t i=0;i<info.numGraphInputs;++i)
+            inputs.push_back(std::make_unique<TensorBuffer>(info.graphInputs[i], runtime_.shared_io));
+        for(uint32_t i=0;i<info.numGraphOutputs;++i)
+            outputs.push_back(std::make_unique<TensorBuffer>(info.graphOutputs[i], runtime_.shared_io));
     }
 public:
     std::string name;
@@ -265,13 +306,8 @@ public:
         QnnRuntime& runtime,const std::string& file,std::vector<std::string> expected_names, bool share_kv = false,
         const char* optional_graph = nullptr
     ) {
-        std::ifstream stream(file,std::ios::binary|std::ios::ate);
-        const auto length=stream.tellg();
-        if(length<=0)throw std::runtime_error("Missing QNN context: "+file);
-        std::vector<uint8_t> binary(static_cast<size_t>(length));
-        stream.seekg(0);
-        stream.read(reinterpret_cast<char*>(binary.data()),length);
-        if(!stream)throw std::runtime_error("Cannot read QNN context: "+file);
+        // The default QNN context config does not require a persistent binary.
+        ContextBinary binary(file);
 
         QnnSystemContext_Handle_t system_context=nullptr;
         checked(runtime.system.systemContextCreate(&system_context),"QNN system context create");
@@ -279,8 +315,9 @@ public:
         std::unique_ptr<void,decltype(free_system)> system_guard(system_context,free_system);
 
         const QnnSystemContext_BinaryInfo_t* info=nullptr;
-        Qnn_ContextBinarySize_t info_size=0;
-        checked(runtime.system.systemContextGetBinaryInfo(system_context,binary.data(),binary.size(),&info,&info_size),"QNN context metadata");
+        if (!runtime.system.systemContextGetMetaData) throw std::runtime_error("No QNN metadata API");
+        checked(runtime.system.systemContextGetMetaData(system_context,binary.data(),binary.size(),&info),"QNN context metadata");
+        if (!info) throw std::runtime_error("Missing QNN context metadata");
         const QnnSystemContext_GraphInfo_t* graphs=nullptr;
         uint32_t count=0;
         if(info->version==QNN_SYSTEM_CONTEXT_BINARY_INFO_VERSION_1){graphs=info->contextBinaryInfoV1.graphs;count=info->contextBinaryInfoV1.numGraphs;}
@@ -315,11 +352,9 @@ private:
         if(runtime_.shared_io) {
             for(auto& buffer:inputs)register_buffer(*buffer, share_kv && buffer->name.starts_with("past_"));
             for(auto& buffer:outputs)register_buffer(*buffer);
-            input_tensors_.clear();
-            output_tensors_.clear();
-            for(auto& buffer:inputs)input_tensors_.push_back(buffer->tensor);
-            for(auto& buffer:outputs)output_tensors_.push_back(buffer->tensor);
         }
+        for(auto& buffer:inputs)input_tensors_.push_back(buffer->tensor);
+        for(auto& buffer:outputs)output_tensors_.push_back(buffer->tensor);
     }
 public:
     void execute(){

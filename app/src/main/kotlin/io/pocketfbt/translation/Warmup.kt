@@ -35,7 +35,7 @@ internal class Warmup(
     }
 
     fun reconcile(foreground: Boolean, available: Boolean, auto: Boolean, blocked: Boolean) {
-        if (!foreground || !available) manual = false
+        if (!foreground || !available || auto) manual = false
         val wanted = foreground && available && (auto || manual)
         retain(wanted)
         if (!wanted || blocked) {
