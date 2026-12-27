@@ -21,6 +21,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboard
@@ -40,18 +41,25 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, network: NetworkAccess) {
     var micCheck by rememberSaveable { mutableStateOf(false) }
+    var translation by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    val checkMic = { focus.clearFocus(); micCheck = true }
+    val switch: (Boolean) -> Unit = { focus.clearFocus(); translation = it }
     if (micCheck) {
         MicCheckPage(tools, openTarget, network) { tools.micProbe.stop(); micCheck = false }
         return
     }
-    val request = deliveryAction(tools, network)
     val chat = tools.chat
+    if (translation) {
+        TranslationPreview(tools, wide, { micCheck = true }, { switch(false) }) {
+            ModeSwitch(chat, Modifier.weight(1f), true, switch)
+        }
+        return
+    }
+    val request = deliveryAction(tools, network)
     if (!chat.input.telemetry) {
-        ManualChat(tools, openTarget, network, request, checkMic)
+        ManualChat(tools, openTarget, network, request, switch)
     } else {
-        val editor: @Composable () -> Unit = { Panel { TelemetryEditor(chat, checkMic) } }
+        val editor: @Composable () -> Unit = { Panel { TelemetryEditor(chat, switch) } }
         val preview: @Composable () -> Unit = { PreviewPanel(tools, openTarget, request, compact = false) }
         val scroll = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 14.dp)
         val gap = Arrangement.spacedBy(12.dp)
@@ -66,23 +74,46 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
 }
 
 @Composable
-private fun ModeSwitch(chat: ChatSession, modifier: Modifier = Modifier) {
+private fun ModeSwitch(chat: ChatSession, modifier: Modifier, translation: Boolean, switch: (Boolean) -> Unit) {
     val focus = LocalFocusManager.current
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        for ((mode, label) in listOf(false to "手动输入", true to "监控模板")) {
-            FilterChip(chat.input.telemetry == mode, {
-                if (chat.input.telemetry != mode) {
-                    focus.clearFocus()
-                    chat.edit(chat.input.copy(telemetry = mode))
+    val modes = listOf("手动输入", "监控模板", "语音翻译")
+    val selected = if (translation) 2 else if (chat.input.telemetry) 1 else 0
+    fun choose(index: Int) {
+        if (index == selected || chat.locked) return
+        focus.clearFocus()
+        if (index != 2) chat.edit(chat.input.copy(telemetry = index == 1))
+        switch(index == 2)
+    }
+    BoxWithConstraints(modifier) {
+        if (maxWidth / LocalDensity.current.fontScale < 216.dp) {
+            var open by remember { mutableStateOf(false) }
+            OutlinedButton({ open = true }, enabled = !chat.locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text(modes[selected] + " ▾")
+            }
+            DropdownMenu(open, onDismissRequest = { open = false }) {
+                modes.forEachIndexed { i, label ->
+                    DropdownMenuItem({ Text(label) }, onClick = { open = false; choose(i) })
                 }
-            }, { Text(label) }, enabled = !chat.locked)
+            }
+        } else Row(Modifier.widthIn(max = 320.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            modes.forEachIndexed { i, label ->
+                val colors = MaterialTheme.colorScheme
+                Surface(selected = i == selected, onClick = { choose(i) }, enabled = !chat.locked,
+                    modifier = Modifier.weight(1f).padding(vertical = 5.dp), shape = RoundedCornerShape(10.dp),
+                    color = if (i == selected) colors.secondaryContainer else colors.surface,
+                    contentColor = if (i == selected) colors.onSecondaryContainer else colors.onSurfaceVariant) {
+                    Box(Modifier.heightIn(min = 38.dp), contentAlignment = Alignment.Center) {
+                        Text(label, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: NetworkAccess,
-                       request: (Delivery) -> Unit, checkMic: () -> Unit) {
+                       request: (Delivery) -> Unit, switch: (Boolean) -> Unit) {
     val chat = tools.chat
     val target = tools.osc.target
     val focus = LocalFocusManager.current
@@ -134,7 +165,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
         val tight = available < 205.dp
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 6.dp)) {
             if (available >= 140.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ModeSwitch(chat, Modifier.weight(1f))
+                ModeSwitch(chat, Modifier.weight(1f), false, switch)
                 if (chat.publishing) TextButton(onClick = chat::stop) { Text("停止广播") }
                 else Box {
                     TextButton(onClick = { options = true }, enabled = !chat.locked,
@@ -149,8 +180,6 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
                         DropdownMenuItem(text = { Text("发送偏好与常用语设置") }, onClick = {
                             options = false; focus.clearFocus(); tools.ui.page = Page.SETTINGS
                         })
-                        DropdownMenuItem(text = { Text("语音翻译 · 检查开麦") },
-                            onClick = { options = false; checkMic() })
                         if (tight && tools.phrases.items.isNotEmpty()) {
                             HorizontalDivider()
                             for (value in tools.phrases.items) DropdownMenuItem(
@@ -240,7 +269,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
 }
 
 @Composable
-private fun TelemetryEditor(chat: ChatSession, checkMic: () -> Unit) {
+private fun TelemetryEditor(chat: ChatSession, switch: (Boolean) -> Unit) {
     val input = chat.input
     val enabled = !chat.locked
     val focus = remember { FocusRequester() }
@@ -257,12 +286,11 @@ private fun TelemetryEditor(chat: ChatSession, checkMic: () -> Unit) {
         value = next
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        ModeSwitch(chat, Modifier.weight(1f))
+        ModeSwitch(chat, Modifier.weight(1f), false, switch)
         TextButton(onClick = { edit(TextFieldValue()); focus.requestFocus() },
             enabled = enabled && (value.text.isNotEmpty() || warning.isNotEmpty()),
             contentPadding = PaddingValues(horizontal = 4.dp)) { Text("清空") }
     }
-    TextButton(onClick = checkMic) { Text("语音翻译 · 检查开麦") }
     OutlinedTextField(value, ::edit, enabled = !chat.publishing, readOnly = chat.sending,
         modifier = Modifier.fillMaxWidth().focusRequester(focus), minLines = 3, maxLines = 7,
         shape = RoundedCornerShape(14.dp), label = { Text("编辑监控模板") },

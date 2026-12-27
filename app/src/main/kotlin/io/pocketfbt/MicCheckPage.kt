@@ -23,7 +23,7 @@ internal fun MicCheckPage(tools: PocketSession, openTarget: () -> Unit, network:
     BackHandler(enabled = tools.ui.page == Page.TEXT, onBack = back)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TextButton(onClick = back) { Text("返回 OSC 文本") }
+        TextButton(onClick = back) { Text("返回语音翻译") }
         Panel {
             Text("语音翻译 · 检查开麦", style = MaterialTheme.typography.titleMedium)
             Note("只接收游戏的开关麦信号。检查期间不会打开手机麦克风、调用模型或发送聊天消息。请保持应用在前台。")

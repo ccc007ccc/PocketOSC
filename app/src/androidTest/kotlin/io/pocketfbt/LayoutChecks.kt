@@ -39,7 +39,7 @@ import java.net.InetAddress
 
 /** Draw only our app with synthetic preferences. Do not capture the display, keyboard or camera. */
 internal object LayoutChecks {
-    @JvmStatic fun run(test: Instrumentation, settings: String) {
+    @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean) {
         check(Build.VERSION.SDK_INT >= 29)
         val context = test.targetContext
         check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock before testing animations" }
@@ -220,6 +220,43 @@ internal object LayoutChecks {
             swipe(reverse = false)
             await("Swipe did not settle on text") { activity.ui.page == Page.TEXT && find("默认模板") != null }
         }
+        fun checkTranslation(socket: DatagramSocket, original: OscTarget) {
+            val revision = activity.chat.revision
+            val history = activity.chat.history
+            click("语音翻译", exact = true)
+            await("Default English preview") { find("35 / 144") != null }
+            click("日语", exact = true)
+            await("Multilingual preview") { find("44 / 144") != null }
+            click("显示原文")
+            await("Original and translations") { find("52 / 144") != null }
+            click("长句", exact = true)
+            click("下一页")
+            await("Numbered continuation") { find("2/") != null }
+            capture("translation-long").recycle()
+            click("检查开麦", exact = true)
+            await("Mic diagnostics not visible") { find("语音翻译 · 检查开麦") != null }
+            click("检查开麦", exact = true)
+            val probe = activity.tools.micProbe
+            await("Mic probe failed to start") { probe.running }
+            val ports = checkNotNull(probe.ports)
+            check(ports.address == LOCAL_OSC_HOST)
+            test.runOnMainSync {
+                check(!activity.setOscTarget(original) && !activity.tools.useAutomaticTarget())
+                check(activity.tools.webRequest(org.json.JSONObject().put("action", "state")).getBoolean("targetLocked"))
+            }
+            for ((index, tag) in listOf("T", "F", "T").withIndex()) {
+                val bytes = (MUTE_ADDRESS + "\u0000".repeat(4 - MUTE_ADDRESS.length % 4) + ",$tag\u0000\u0000").toByteArray()
+                socket.send(DatagramPacket(bytes, bytes.size, socket.localAddress, ports.udp))
+                await("Missed mic status $index") { probe.readings.size == index + 1 }
+            }
+            check(probe.readings.map { it.event } == listOf(MicSignal.MUTED, MicSignal.OPEN, MicSignal.MUTED))
+            capture("mic-probe").recycle()
+            click("返回语音翻译")
+            await("Probe remained active after exit") { !activity.tools.targetLocked && probe.lastSignal == null }
+            click("手动输入", exact = true)
+            check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)
+            check(history == activity.chat.history)
+        }
         fun checkManual() {
             check(!activity.chat.input.telemetry && !activity.monitor.running)
             val original = activity.osc.target
@@ -335,27 +372,7 @@ internal object LayoutChecks {
                 check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)
                 SystemClock.sleep(420)
                 capture("manual-history").recycle()
-                click("发送选项")
-                click("语音翻译 · 检查开麦")
-                click("检查开麦", exact = true)
-                val probe = activity.tools.micProbe
-                await("Mic probe failed to start") { probe.running }
-                val ports = checkNotNull(probe.ports)
-                check(ports.address == LOCAL_OSC_HOST)
-                test.runOnMainSync {
-                    check(!activity.setOscTarget(original) && !activity.tools.useAutomaticTarget())
-                    check(activity.tools.webRequest(org.json.JSONObject().put("action", "state")).getBoolean("targetLocked"))
-                }
-                for ((index, tag) in listOf("T", "F", "T").withIndex()) {
-                    val bytes = (MUTE_ADDRESS + "\u0000".repeat(4 - MUTE_ADDRESS.length % 4) + ",$tag\u0000\u0000").toByteArray()
-                    socket.send(DatagramPacket(bytes, bytes.size, socket.localAddress, ports.udp))
-                    await("Missed mic status $index") { probe.readings.size == index + 1 }
-                }
-                check(probe.readings.map { it.event } == listOf(MicSignal.MUTED, MicSignal.OPEN, MicSignal.MUTED))
-                capture("mic-probe").recycle()
-                click("返回 OSC 文本")
-                await("Probe remained active after exit") { !activity.tools.targetLocked && probe.lastSignal == null }
-                check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)
+                checkTranslation(socket, original)
                 click("监控模板")
                 SystemClock.sleep(590)
                 capture("input-to-template").recycle()
@@ -388,6 +405,17 @@ internal object LayoutChecks {
                 activity.ui.page == Page.TEXT && find("手动输入") != null && button(Page.QUEST.title) != null
             }
             check(Page.entries.map { it.title } == listOf("OSC 文本", "Quest 监控", "身体追踪", "设置"))
+            if (translationOnly) {
+                val original = activity.osc.target
+                DatagramSocket(0, InetAddress.getByName(LOCAL_OSC_HOST)).use { socket ->
+                    test.runOnMainSync {
+                        check(activity.setOscTarget(OscTarget(LOCAL_OSC_HOST, socket.localPort)))
+                        activity.chat.edit(activity.chat.input.edit("第二条草稿"))
+                    }
+                    checkTranslation(socket, original)
+                }
+                return
+            }
             checkHelp()
             dragTab(Page.TEXT, Page.QUEST)
             for (theme in listOf("light", "dark")) {
