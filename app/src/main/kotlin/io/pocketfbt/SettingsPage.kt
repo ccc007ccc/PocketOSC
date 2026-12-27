@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -19,7 +20,8 @@ import io.pocketfbt.translation.WarmState
 private const val REPOSITORY = "https://github.com/ccc007ccc/PocketOSC"
 
 @Composable
-internal fun SettingsPage(tools: PocketSession, openTarget: () -> Unit, openWeb: () -> Unit) {
+internal fun SettingsPage(tools: PocketSession, openTarget: () -> Unit, openWeb: () -> Unit,
+                          protectScreen: () -> Unit) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     fun link(url: String) {
@@ -30,6 +32,10 @@ internal fun SettingsPage(tools: PocketSession, openTarget: () -> Unit, openWeb:
         Column(Modifier.widthIn(max = 660.dp).fillMaxSize().verticalScroll(rememberScrollState())
             .padding(top = LocalToolHeaderInset.current, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Panel {
+                CompactSwitch(stringResource(R.string.screen_protection), checked = false, toggle = protectScreen)
+                Note(stringResource(R.string.screen_protection_help))
+            }
             PhraseSettings(tools.phrases)
             Panel {
                 Text("发送偏好", fontWeight = FontWeight.SemiBold)

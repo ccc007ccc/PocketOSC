@@ -63,4 +63,9 @@
     <string name="point_label">%1$d 点</string>
     <string name="point_title">追踪点 · 更改后请重新做游戏内校准</string>
     <string name="smooth_title">防抖强度</string>
+    <string name="screen_protection">屏幕常亮防烧屏</string>
+    <string name="screen_protection_help">进入纯黑常亮。轻点显示锁，长按任意位置 1 秒退出。</string>
+    <string name="screen_protection_unlock">长按 1 秒退出防烧屏</string>
+    <string name="screen_protection_show_lock">显示锁</string>
+    <string name="screen_protection_exit">退出防烧屏</string>
 </resources>

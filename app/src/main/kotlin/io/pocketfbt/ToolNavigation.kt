@@ -146,7 +146,8 @@ internal fun Tabs(tools: PocketSession, pager: PagerState) {
 /** Retain the single PreviewView even on the farthest page while a camera session is running. */
 @Composable
 internal fun ToolPages(activity: MainActivity, pager: PagerState, wide: Boolean, openTarget: () -> Unit,
-                      openWeb: () -> Unit, network: NetworkAccess, modifier: Modifier = Modifier) {
+                      openWeb: () -> Unit, protectScreen: () -> Unit, network: NetworkAccess,
+                      modifier: Modifier = Modifier) {
     HorizontalPager(state = pager, modifier = modifier.fillMaxWidth(), pageSpacing = 12.dp,
         userScrollEnabled = !LocalQuestWindow.current,
         beyondViewportPageCount = if (activity.ui.cameraOpen) Page.entries.lastIndex else 1) { index ->
@@ -162,7 +163,7 @@ internal fun ToolPages(activity: MainActivity, pager: PagerState, wide: Boolean,
                 Page.TRACKING -> Box(Modifier.fillMaxSize().padding(top = LocalToolHeaderInset.current)) {
                     TrackingPage(activity, wide)
                 }
-                Page.SETTINGS -> SettingsPage(activity.tools, openTarget, openWeb)
+                Page.SETTINGS -> SettingsPage(activity.tools, openTarget, openWeb, protectScreen)
             }
         }
     }

@@ -49,10 +49,12 @@ private fun ToolboxWindow(activity: MainActivity) {
     val focus = LocalFocusManager.current
     val pager = rememberToolPager(ui)
     var web by rememberSaveable { mutableStateOf(false) }
+    var screenProtection by remember { mutableStateOf(false) }
     val network = networkAction(activity)
     var editTarget by rememberSaveable { mutableStateOf(false) }
     val openTarget = { focus.clearFocus(); editTarget = true }
     val openWeb = { focus.clearFocus(); web = true }
+    val protectScreen = { focus.clearFocus(force = true); screenProtection = true }
     ToolboxTheme {
         TargetDialog(activity, editTarget, network) { editTarget = false }
         val colors = MaterialTheme.colorScheme
@@ -67,8 +69,15 @@ private fun ToolboxWindow(activity: MainActivity) {
             val quest = LocalQuestWindow.current
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 val sideInset = if (quest) ((maxWidth - 1100.dp) / 2).coerceAtLeast(0.dp) else 0.dp
-                ToolboxPanel(activity, pager, network, openTarget, openWeb,
+                ToolboxPanel(activity, pager, network, openTarget, openWeb, protectScreen,
                     Modifier.padding(horizontal = sideInset))
+            }
+        }
+        if (screenProtection) {
+            DisposableEffect(activity) {
+                val screen = ScreenProtectionDialog(activity) { screenProtection = false }
+                screen.show()
+                onDispose { screen.dismiss() }
             }
         }
     }
@@ -76,7 +85,8 @@ private fun ToolboxWindow(activity: MainActivity) {
 
 @Composable
 private fun ToolboxPanel(activity: MainActivity, pager: androidx.compose.foundation.pager.PagerState,
-                         network: NetworkAccess, openTarget: () -> Unit, openWeb: () -> Unit, modifier: Modifier) {
+                         network: NetworkAccess, openTarget: () -> Unit, openWeb: () -> Unit,
+                         protectScreen: () -> Unit, modifier: Modifier) {
     val tools = activity.tools
     val ui = activity.ui
     val chat = activity.chat
@@ -101,7 +111,7 @@ private fun ToolboxPanel(activity: MainActivity, pager: androidx.compose.foundat
                           else with(density) { headerHeight.toDp() }
         CompositionLocalProvider(LocalToolHeaderInset provides headerInset) {
             Box(Modifier.matchParentSize().toolbarSource(source).padding(horizontal = 16.dp)) {
-                ToolPages(activity, pager, wide, openTarget, openWeb, network, Modifier.fillMaxSize())
+                ToolPages(activity, pager, wide, openTarget, openWeb, protectScreen, network, Modifier.fillMaxSize())
             }
         }
         Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }
