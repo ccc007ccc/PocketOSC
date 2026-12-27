@@ -1,5 +1,8 @@
 package io.pocketosc.translation
 
+import io.pocketosc.online.OnlineError
+import io.pocketosc.online.OnlineException
+import io.pocketosc.online.notice
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +21,7 @@ internal class VoiceDictation(
     private val source: AudioSource,
     private val recognizer: Recognizer,
     private val live: Boolean = true,
+    private val online: Boolean = false,
     private val feedback: (Cue) -> Unit = {},
 ) {
     enum class Stage { STARTING, RECORDING, PROCESSING, COMPLETE, FAILED }
@@ -30,6 +34,11 @@ internal class VoiceDictation(
         private set
     var partial by mutableStateOf("")
         private set
+    /** Only settled segments may be passed to a paid translation route. */
+    var stable by mutableStateOf("")
+        private set
+    var interruption by mutableStateOf("")
+        private set
     var notice by mutableStateOf("")
         private set
     var incomplete by mutableStateOf(false)
@@ -38,6 +47,7 @@ internal class VoiceDictation(
     val level get() = if (stage == Stage.RECORDING && isHeld) captureLevel else 0f
 
     private val held = AtomicBoolean(true)
+    private val released = CompletableDeferred<Unit>()
     val isHeld get() = held.get()
     private var work: Job? = null
     private var preview: Job? = null
@@ -64,6 +74,7 @@ internal class VoiceDictation(
                     when {
                         duration < MIN_MS -> fail("说话时间太短。请长按按钮说完一句，再松开。")
                         result.isBlank() && !sawSegment -> fail("没有听清声音。请靠近麦克风再试一次。")
+                        result.isBlank() && online -> fail(OnlineException(OnlineError.NO_SPEECH).notice())
                         result.isBlank() -> fail("未能识别清楚，或离线识别超时。试一段较短、清晰的话。")
                         else -> {
                             original = result
@@ -73,8 +84,10 @@ internal class VoiceDictation(
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
+            } catch (failure: OnlineException) {
+                interrupted(failure.notice())
             } catch (_: Exception) {
-                fail("麦克风不可用。请检查权限、系统麦克风开关或其他正在录音的应用。")
+                interrupted("麦克风不可用。请检查权限、系统麦克风开关或其他正在录音的应用。")
             } finally {
                 queue.cancel()
                 stopPreview()
@@ -87,6 +100,7 @@ internal class VoiceDictation(
         if (!held.getAndSet(false)) return
         if (stage == Stage.RECORDING) feedback(Cue.RELEASED)
         stopPreview(keepText = true)
+        released.complete(Unit)
     }
 
     fun cancel() {
@@ -95,13 +109,35 @@ internal class VoiceDictation(
         stopPreview()
         work?.cancel()
         original = ""
+        interruption = ""
         notice = ""
     }
 
     private fun stopPreview(keepText: Boolean = false) {
         preview?.cancel()
-        if (!keepText) partial = ""
+        if (!keepText) {
+            partial = ""
+            stable = ""
+        }
         captureLevel = 0f
+    }
+
+    private suspend fun interrupted(message: String) {
+        if (text.value.isBlank()) return fail(message)
+        // Capture is already closed. Do not lose earlier settled words, publish them as a
+        // complete sentence, or write to the editor before the user can still slide to cancel.
+        queue.cancel()
+        stopPreview()
+        incomplete = true
+        interruption = message
+        notice = message
+        partial = text.value
+        stage = Stage.PROCESSING
+        feedback(Cue.FAILED)
+        released.await()
+        currentCoroutineContext().ensureActive()
+        original = text.value
+        stage = Stage.COMPLETE
     }
 
     private fun fail(message: String) {
@@ -159,7 +195,10 @@ internal class VoiceDictation(
                     notice = "已滚动，仅保留最近的语音文字。"
                     feedback(Cue.WARNING)
                 }
-                if (isHeld) partial = joined
+                if (isHeld) {
+                    stable = joined
+                    partial = joined
+                }
             } finally {
                 recognizing.set(false)
                 audio.pcm.fill(0)
@@ -173,8 +212,12 @@ internal class VoiceDictation(
             val result = withTimeoutOrNull(if (provisional) 4_000L else 15_000L) {
                 cleanTranscript(recognizer.recognize(audio).text)
             }
+            if (result == null && online) throw OnlineException(OnlineError.TIMEOUT)
             if (result == null && !provisional) warnGap()
             result?.takeIf { it.hasSpeech() }?.let(PagePlanner::normalize)?.takeIf { it.hasSpeech() }
+        } catch (failure: OnlineException) {
+            if (failure.reason != OnlineError.NO_SPEECH) throw failure
+            null
         } catch (_: Exception) {
             // Propagate gesture cancellation, but don't stop capture for a failed model request.
             currentCoroutineContext().ensureActive()
@@ -223,7 +266,7 @@ internal class VoiceDictation(
                             if (segment != null) {
                                 offer(owner, segment)
                                 previewed = false
-                            } else if (live && !previewed && !recognizing.get()) {
+                            } else if (live && !online && !previewed && !recognizing.get()) {
                                 segmenter.preview(PREVIEW_MS)?.let {
                                     offer(owner, it)
                                     previewed = true

@@ -1,5 +1,8 @@
 package io.pocketosc.translation
 
+import io.pocketosc.online.OnlineError
+import io.pocketosc.online.OnlineException
+import io.pocketosc.online.notice
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +25,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
+internal const val ONLINE_TRANSLATING = "云端翻译中…"
+
 /** One explicitly started phone recording. UI state and worker queues share the session dispatcher. */
 internal class VoiceTranslation(
     private val scope: CoroutineScope,
@@ -32,6 +37,8 @@ internal class VoiceTranslation(
     private val onCaption: (Long, Long, List<String>) -> Unit = { _, _, _ -> },
     private val onCaptionInvalidated: (Long) -> Unit = {},
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val onlineSpeech: Boolean = false,
+    private val onlineText: Boolean = false,
     private val onFailure: (String) -> Unit,
 ) {
     var status by mutableStateOf("")
@@ -152,7 +159,8 @@ internal class VoiceTranslation(
                 pending[previous.block] = updating
                 wakeTranslation.trySend(Unit)
             }
-            translationWork?.cancel()
+            // Keep the cloud request for a newer sentence. Its dropped prefix is removed below.
+            if (!onlineText) translationWork?.cancel()
         }
     }
 
@@ -272,9 +280,10 @@ internal class VoiceTranslation(
                             showWork(generation, SKIPPED)
                             continue
                         }
-                        if (translationWork == null) showWork(generation, "正在离线识别…")
+                        if (translationWork == null) showWork(generation, if (onlineSpeech) "云端语音识别中…" else "正在离线识别…")
                         val line = work(generation, recognition = true) {
                             withTimeoutOrNull(remaining(audio.endMs)) { recognizer.recognize(audio) }
+                                ?: if (onlineSpeech) throw OnlineException(OnlineError.TIMEOUT) else null
                         }
                         if (!current(generation)) continue
                         val clean = line?.text?.let(::cleanTranscript)
@@ -314,7 +323,7 @@ internal class VoiceTranslation(
         while (pending.size > MAX_BLOCKS_QUEUED) pending.remove(pending.keys.first())
         val active = activeUpdate
         if (active != null && active.generation == generation &&
-            (!fresh(active.block.endMs) || active.outpaced() || active.block.id == block.id &&
+            (!fresh(active.block.endMs) || active.outpaced() || !onlineText && active.block.id == block.id &&
                 !active.block.closed && block.closed && block.source.size - active.skip() > 1)) {
             // Prefer a complete context or a queue full of newer speech to a slow draft.
             translationWork?.cancel()
@@ -347,15 +356,19 @@ internal class VoiceTranslation(
             }
             val skip = maxOf(update.skip(), block.captureEnds.indexOfFirst(::fresh))
             if (skip >= block.source.size) continue
-            if (previous?.generation != generation || previous.block.id != block.id || skip != previousSkip) {
+            if (previous?.generation != generation || previous.block.id != block.id || skip < previousSkip) {
                 parts.clear()
+            } else if (skip > previousSkip) {
+                // The source only grows within a block. Keep translations of its still-fresh suffix.
+                parts.subList(0, minOf(parts.size, skip - previousSkip)).clear()
             }
             previous = update
             previousSkip = skip
             activeUpdate = update
             try {
                 val source = block.source.drop(skip)
-                if (block.closed && source.size > 1) {
+                // A cloud request may be billable. Never resubmit the whole paragraph for refinement.
+                if (!onlineText && block.closed && source.size > 1) {
                     showWork(generation, "正在按上下文复译…")
                     if (published?.generation == generation && published?.block == block.id) {
                         stream = stream.copy(phase = VoiceStreamPhase.REFINING)
@@ -370,7 +383,7 @@ internal class VoiceTranslation(
                 for (line in source.drop(parts.size)) {
                     if (!current(generation) || skip < update.skip() || update.outpaced() ||
                         pending[block.id]?.block?.closed == true) break
-                    showWork(generation, "正在离线翻译…")
+                    showWork(generation, if (onlineText) ONLINE_TRANSLATING else "正在离线翻译…")
                     val result = translateLine(generation, line, block.captureEnds[skip + parts.size]) ?: break
                     parts += result
                     if (!block.closed) publish(update, skip, parts, VoiceStreamPhase.PARTIAL)
@@ -392,8 +405,9 @@ internal class VoiceTranslation(
                 val text = try {
                     withTimeoutOrNull(remaining(endMs)) {
                         PagePlanner.normalize(translator.translate(source, target))
-                    }
+                    } ?: if (onlineText) throw OnlineException(OnlineError.TIMEOUT) else null
                 } catch (e: CancellationException) { throw e }
+                catch (failure: OnlineException) { throw failure }
                 catch (_: Exception) { null }
                 text?.takeIf(String::isNotBlank)?.let { TranslationLine(target, it) }
             }
@@ -441,6 +455,13 @@ internal class VoiceTranslation(
             // A cancelled child must not terminate the long-lived worker. Session
             // cancellation, on the other hand, always propagates out of the worker.
             ensureActive()
+            null
+        } catch (failure: OnlineException) {
+            if (current(generation) && !(recognition && failure.reason == OnlineError.NO_SPEECH)) {
+                // Stop before notifying the owner. A second queued clip must not launch another request.
+                stop()
+                onFailure(failure.notice())
+            }
             null
         } catch (_: Exception) {
             null

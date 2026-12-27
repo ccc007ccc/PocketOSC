@@ -1,5 +1,8 @@
 package io.pocketosc.translation
 
+import io.pocketosc.online.OnlineError
+import io.pocketosc.online.OnlineException
+import io.pocketosc.online.notice
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -66,6 +69,78 @@ class VoiceDictationTest {
             assertEquals(1, source.opened.get())
             assertTrue(withTimeout(1_000) { captured.await() }.all { it == 0.toShort() })
         } finally { run.cancel(); owner.cancel() }
+    }
+
+    @Test fun cloudRecognitionOnlySeesSettledSegmentsEvenWithPreviewEnabled() = runBlocking {
+        val source = Source()
+        val clips = mutableListOf<AudioSegment>()
+        val run = VoiceDictation(source, Recognizer { audio ->
+            clips += audio
+            TranslationLine("zh", "完整片段。")
+        }, online = true)
+        try {
+            run.start(this)
+            source.record(80, 1200)
+            assertTrue(clips.isEmpty())
+            assertTrue(run.partial.isBlank() && run.stable.isBlank())
+            source.record(70, 1200, 80)
+            waitUntil { run.stable == "完整片段。" }
+            assertEquals(AudioSegment.End.HARD_LIMIT, clips.single().reason)
+            run.finish()
+            source.give(0)
+            waitUntil { run.stage == VoiceDictation.Stage.COMPLETE }
+            assertEquals("完整片段。", run.original)
+            assertTrue(run.stable.isEmpty())
+            assertTrue(clips.single().pcm.all { it.toInt() == 0 })
+        } finally { run.cancel() }
+    }
+
+    @Test fun aFailedFinalCloudSegmentKeepsTheStableDraftAndDisablesAutomaticPosting() = runBlocking {
+        val source = Source()
+        val expected = OnlineException(OnlineError.RATE_LIMIT, 429)
+        val cues = mutableListOf<VoiceDictation.Cue>()
+        val clips = mutableListOf<AudioSegment>()
+        val run = VoiceDictation(source, Recognizer { audio ->
+            clips += audio
+            if (audio.reason == AudioSegment.End.MUTED) throw expected
+            TranslationLine("zh", "已听清的一句。")
+        }, online = true, feedback = cues::add)
+        try {
+            run.start(this)
+            source.record(50, 1200)
+            source.record(16, 0, 50)
+            waitUntil { run.stable == "已听清的一句。" }
+            source.record(20, 1500, 66)
+            run.finish()
+            source.give(0)
+            waitUntil { !run.busy }
+            assertEquals(VoiceDictation.Stage.COMPLETE, run.stage)
+            assertEquals("已听清的一句。", run.original)
+            assertTrue(run.incomplete)
+            assertEquals(expected.notice(), run.interruption)
+            assertEquals(expected.notice(), run.notice)
+            assertEquals(VoiceDictation.Cue.FAILED, cues.last())
+            assertEquals(2, clips.size)
+            assertTrue(clips.all { segment -> segment.pcm.all { it.toInt() == 0 } })
+        } finally { run.cancel() }
+    }
+
+    @Test fun firstCloudFailureStopsThePressWithoutRetryOrOfflineFallback() = runBlocking {
+        val source = Source()
+        val expected = OnlineException(OnlineError.AUTH, 401)
+        var calls = 0
+        val run = VoiceDictation(source, Recognizer { calls++; throw expected }, online = true)
+        try {
+            run.start(this)
+            source.recordTen(1200)
+            run.finish()
+            source.give(0)
+            waitUntil { !run.busy }
+            assertEquals(VoiceDictation.Stage.FAILED, run.stage)
+            assertEquals(expected.notice(), run.notice)
+            assertTrue(run.original.isBlank() && run.stable.isBlank())
+            assertEquals(1, calls)
+        } finally { run.cancel() }
     }
 
     @Test fun aCancelledOrSilentPressDoesNotTranscribe() = runBlocking {
@@ -266,6 +341,7 @@ class VoiceDictationTest {
             run.start(owner)
             source.record(60, 1200)
             waitUntil { run.partial == "正在说。" }
+            assertTrue("A speculative result cannot enter cloud translation", run.stable.isEmpty())
             assertEquals(VoiceDictation.Stage.RECORDING, run.stage)
             assertTrue(run.original.isEmpty())
             assertTrue(preview.await().all { it == 0.toShort() })

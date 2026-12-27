@@ -36,11 +36,13 @@
     <string name="cap_last_caption">Last sent to VRChat</string>
     <string name="cap_empty_transcript">Waiting for speech…</string>
     <string name="cap_empty_caption">No captions sent yet</string>
-    <string name="cap_partial">Translating in parts. Pausing lets the model refine the wording.</string>
+    <string name="cap_partial">Captions update as you speak.</string>
     <string name="cap_help">Troubleshoot captions</string>
     <string name="cap_tip_lan">Connect the phone and game device to the same network. Choose the discovered VRChat device when available.</string>
     <string name="cap_tip_speech">Allow microphone access and speak near your phone. Muting yourself in VRChat does not stop recording or sending captions.</string>
     <string name="cap_tip_language">To show captions in the language you speak, turn on Show original even if you selected that language for translation.</string>
     <string name="cap_tip_chat">Enable OSC in the VRChat Quick Menu. If sent captions do not appear, check chatbox visibility.</string>
     <string name="cap_settings_hint">Manage microphone access for this app in system settings.</string>
+    <string name="cap_cloud_consent">Your phone will keep listening. Online services may charge for audio or text. Nearby players see your captions even if you mute yourself in VRChat.</string>
+    <string name="cap_prepare">Choose speech and translation models</string>
 </resources>

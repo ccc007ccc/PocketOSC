@@ -1,6 +1,8 @@
 package io.pocketosc.translation
 
 import io.pocketosc.chat.Chatbox
+import io.pocketosc.online.OnlineException
+import io.pocketosc.online.OnlineError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -76,10 +78,12 @@ class VoiceTranslationTest {
             onCaption: (Long, Long, List<String>) -> Unit = { _, _, pages -> captions.addAll(pages) },
             invalidate: (Long) -> Unit = { invalidated.add(it) },
             open: Boolean = true,
+            onlineSpeech: Boolean = false,
+            onlineText: Boolean = false,
             onFailure: (String) -> Unit = { error(it) },
         ) {
             voice = VoiceTranslation(scope, source, recognizer, translator, TranslationOptions(),
-                onCaption, invalidate, source.clock::get, onFailure)
+                onCaption, invalidate, source.clock::get, onlineSpeech, onlineText, onFailure)
             assertEquals(0, source.opened.get())
             voice.start()
             eventually { source.opened.get() == 1 }
@@ -106,6 +110,87 @@ class VoiceTranslationTest {
         val session = Session(this)
         try { withTimeout(6_000) { session.block() } }
         finally { session.close() }
+    }
+
+    @Test fun onlineFailureStopsTheCaptureWithoutSendingOrRetrying() = recording {
+        var attempts = 0
+        val stopped = CompletableDeferred<String>()
+        start(onlineText = true, translator = Translator { _, _ ->
+            attempts++
+            throw OnlineException(OnlineError.RATE_LIMIT, 429)
+        }, onFailure = { reason -> voice.stop(); stopped.complete(reason) })
+        source.sentence()
+        assertTrue(stopped.await().contains("额度"))
+        assertEquals(1, attempts)
+        assertTrue(captions.isEmpty())
+    }
+
+    @Test fun queuedAudioCannotStartAnotherCloudRequestAfterAnAuthenticationError() = recording {
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val reported = CompletableDeferred<String>()
+        var requests = 0
+        start(onlineSpeech = true, recognizer = Recognizer {
+            requests++
+            started.complete(Unit)
+            resume.await()
+            throw OnlineException(OnlineError.AUTH, 401)
+        }, onFailure = { reported.complete(it) })
+        source.sentence()
+        started.await()
+        source.sentence()
+        resume.complete(Unit)
+        assertTrue(reported.await().contains("认证"))
+        eventually { invalidated.isNotEmpty() }
+        assertEquals(1, requests)
+        assertTrue(captions.isEmpty())
+        assertFalse(voice.captureReady)
+    }
+
+    @Test fun closingACloudBlockDoesNotRestartPaidWorkAlreadyInFlight() = recording {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val closed = CompletableDeferred<Unit>()
+        val requests = mutableListOf<String>()
+        var heard = 0
+        start(onlineText = true, recognizer = Recognizer {
+            if (++heard == 1) TranslationLine("zh", "等等。别走。")
+            else TranslationLine("zh", "[noise]").also { closed.complete(Unit) }
+        }, translator = Translator { line, _ ->
+            requests += line.text
+            if (line.text == "等等。") {
+                started.complete(Unit)
+                release.await()
+                "Wait."
+            } else "Stay."
+        })
+        source.sentence()
+        started.await()
+        source.feed(0, 29)
+        source.sentence() // Processing this segment proves the preceding silence event reached the worker.
+        closed.await()
+        release.complete(Unit)
+        eventually { voice.stream.phase == VoiceStreamPhase.FINAL }
+        assertEquals(listOf("等等。", "别走。"), requests)
+        assertEquals(listOf("Wait.\nStay."), captions)
+    }
+
+    @Test fun cloudCaptionsDoNotRequestAnExtraPaidParagraphRefinement() = recording {
+        val translated = mutableListOf<String>()
+        var first = true
+        start(onlineText = true, recognizer = Recognizer {
+            TranslationLine("zh", if (first) "等一下。" else "别忘了我。").also { first = false }
+        }, translator = Translator { source, _ ->
+            translated += source.text
+            if (translated.size == 1) "Please wait." else "Remember me."
+        })
+        source.sentence()
+        eventually { translated.size == 1 }
+        source.sentence()
+        eventually { translated.size == 2 }
+        source.feed(0, 40)
+        eventually { voice.stream.phase == VoiceStreamPhase.FINAL }
+        assertEquals(listOf("等一下。", "别忘了我。"), translated)
     }
 
     @Test fun startAloneSendsRealPacketsAndKeepsListeningPastTwelveSeconds() = recording {

@@ -36,6 +36,7 @@ import io.pocketosc.chat.chatLines
 import io.pocketosc.chat.editProblem
 import io.pocketosc.chat.malformedText
 import io.pocketosc.translation.VoiceDictation
+import io.pocketosc.ui.models.CloudNotice
 import io.pocketosc.ui.ActionMenu
 import io.pocketosc.ui.MenuAction
 import io.pocketosc.ui.Glyph
@@ -75,8 +76,8 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     var showSpeechSendStatus by remember { mutableStateOf(false) }
     val voiceDeliverySettings = VoiceDeliverySettings(target, chat.translate, chat.translationLanguage, chat.showOriginal,
         chat.split, chat.splitSeconds, chat.splitCycles)
-    var voiceLive by remember(voiceDeliverySettings, editorVisible, voiceInput) { mutableStateOf(false) }
-    var voiceAuto by remember(voiceDeliverySettings, editorVisible, voiceInput) { mutableStateOf(false) }
+    var voiceLive by remember(voiceDeliverySettings, editorVisible, voiceInput, tools.routes.speech, tools.routes.translation) { mutableStateOf(false) }
+    var voiceAuto by remember(voiceDeliverySettings, editorVisible, voiceInput, tools.routes.speech, tools.routes.translation) { mutableStateOf(false) }
     val dictation = tools.dictation
     val recording = dictation?.busy == true
     if (splitHelp) SplitSettings(chat) { splitHelp = false }
@@ -132,6 +133,11 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
             if (tools.ui.page == Page.TEXT && tools.osc.target == target && value in tools.phrases.items && !chat.blocksInput) chat.sendPhrase(value)
         }
     }
+    fun releaseLive() {
+        val take = pendingVoice ?: return
+        if (voiceAuto && take.auto && !take.recording.incomplete) take.live?.release()
+        else take.live?.close()
+    }
     fun cancelVoice() {
         pendingVoice?.live?.close()
         pendingVoice = null
@@ -162,9 +168,12 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
         when (option) {
             VoiceSendOption.LIVE -> {
                 voiceLive = !voiceLive
-                if (!voiceLive) pendingVoice?.live?.close()
+                if (!voiceLive) releaseLive()
             }
-            VoiceSendOption.AUTO -> voiceAuto = !voiceAuto
+            VoiceSendOption.AUTO -> {
+                voiceAuto = !voiceAuto
+                if (!voiceAuto && !voiceLive) pendingVoice?.live?.close()
+            }
         }
         voiceNotice = ""
     }
@@ -179,15 +188,20 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     }
     val partial = dictation?.partial.orEmpty()
     val take = pendingVoice
+    val cloudSpeech = voiceInput && tools.routes.speech != null
+    val cloudTranslation = chat.translate && tools.routes.translation != null
+    val liveText = if (cloudTranslation) dictation?.stable.orEmpty() else partial
+    val liveFailure = take?.live?.failure
     val liveSnapshot = take?.outbound?.takeIf {
-        editorVisible && focused && voiceLive && voiceInput && take.live != null && dictation === take.recording &&
+        editorVisible && focused && voiceLive && voiceInput && take.live != null && liveFailure == null &&
+            dictation === take.recording &&
             take.recording.isHeld && !take.recording.incomplete && take.recording.stage == VoiceDictation.Stage.RECORDING && chat.maySendSpeech(it)
     }
     val canPublishSpeech = if (recording) take?.outbound?.let(chat::maySendSpeech) == true &&
-        !dictation.incomplete else target.endpoint != null && tools.lanGranted && (!chat.translate || chat.translationReady)
-    LaunchedEffect(take, liveSnapshot, partial) {
-        if (liveSnapshot != null && partial.isNotBlank() && editProblem(partial).isEmpty()) {
-            take.live?.offer(liveSnapshot.copy(text = partial))
+        !dictation.incomplete && liveFailure == null else target.endpoint != null && tools.lanGranted && (!chat.translate || chat.translationReady)
+    LaunchedEffect(take, liveSnapshot, liveText) {
+        if (liveSnapshot != null && liveText.isNotBlank() && editProblem(liveText).isEmpty()) {
+            take.live?.offer(liveSnapshot.copy(text = liveText))
         }
     }
     LaunchedEffect(dictation, dictation?.stage) {
@@ -207,11 +221,13 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                         chat.editManual(fallback.text, composing = false)
                         if (editorVisible && voiceInput) {
                             field = TextFieldValue(fallback.text, TextRange(fallback.cursor))
-                            voiceNotice = strings.getString(if (fallback.clipped) R.string.dictation_clipped else R.string.dictation_saved)
+                            // The session reports the specific service error together with draft recovery.
+                            voiceNotice = if (fallback.clipped) strings.getString(R.string.dictation_clipped) else ""
                         }
                         true
                     } else false
                 }
+                val failure = dictation.interruption.ifBlank { take.live?.failure.orEmpty() }
                 if (!submitted && (auto || next == null || next.clipped)) view.dictationFeedback(VoiceDictation.Cue.WARNING)
                 showSpeechSendStatus = submitted
                 voiceNotice = when {
@@ -225,6 +241,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                         edit(TextFieldValue(next.text, TextRange(next.cursor)))
                         when {
                             next.clipped -> strings.getString(R.string.dictation_clipped)
+                            failure.isNotBlank() -> failure + " 已保留语音草稿。"
                             dictation.incomplete -> strings.getString(R.string.dictation_skipped)
                             auto && !chat.split -> strings.getString(R.string.dictation_needs_split)
                             auto -> strings.getString(R.string.dictation_saved)
@@ -260,6 +277,8 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
             voiceNotice = strings.getString(R.string.chat_updating)
             false
         } else if (startDictation(view::dictationFeedback)) {
+            speechPreview = ""
+            speechStatus = ""
             val run = checkNotNull(tools.dictation)
             val snapshot = chat.speechDraft("")?.takeIf(chat::maySendSpeech)
             val live = if (voiceLive && snapshot != null) chat.speechPublication(active = {
@@ -299,6 +318,9 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
             if (!tight && tools.phrases.items.isNotEmpty()) {
                 PhraseStrip(tools.phrases.items, unlocked && !recording, phrases, ::phrase)
             }
+            if ((cloudSpeech || cloudTranslation) && !tight) Box(Modifier.padding(horizontal = 9.dp)) {
+                CloudNotice(tools, voiceInput, chat.translate)
+            }
             val detail = chat.translate || chat.live || chat.livePreview.isNotBlank()
             if (!tight && detail) Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -325,9 +347,11 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                 !voiceInput -> ""
                 voiceNotice.isNotEmpty() -> notice(voiceNotice)
                 showSpeechSendStatus -> notice(chat.output)
+                recording && liveFailure != null -> notice(liveFailure)
                 recording && dictation.notice.isNotBlank() -> notice(dictation.notice)
                 recording && speechStatus.isNotBlank() -> notice(speechStatus)
-                recording && !voiceLive && !voiceAuto -> stringResource(R.string.dictation_local)
+                recording && !voiceLive && !voiceAuto -> stringResource(
+                    if (tools.routes.speech != null) R.string.dictation_online else R.string.dictation_local)
                 !chat.automaticChatAvailable -> stringResource(R.string.dictation_captions)
                 !voiceLive && !voiceAuto -> ""
                 target.endpoint == null -> stringResource(R.string.dictation_target)
@@ -394,14 +418,28 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                     }
                     Row(Modifier.fillMaxWidth().padding(end = 4.dp, top = 1.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        ManualInputModeButton(voiceInput, enabled = !chat.publishing, onClick = ::switchInput)
+                        Box {
+                            ManualInputModeButton(voiceInput, enabled = !chat.publishing, onClick = ::switchInput)
+                            if (tight && (cloudSpeech || cloudTranslation)) {
+                                val description = stringResource(when {
+                                    cloudSpeech && cloudTranslation -> R.string.chat_cloud_both
+                                    cloudSpeech -> R.string.chat_cloud_speech
+                                    else -> R.string.chat_cloud_translation
+                                })
+                                // Anchor the disclosure to an existing control even when the IME leaves just one row.
+                                Box(Modifier.align(Alignment.TopEnd).size(18.dp)
+                                    .background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
+                                    Symbol(Glyph.Web, description = description, size = 14.dp, tint = colors.onPrimary)
+                                }
+                            }
+                        }
                         if (voiceInput) ManualDictationField(Modifier.weight(1f), tools,
                             editorVisible && focused && unlocked && chat.automaticChatAvailable,
                             dictation, live = voiceLive && canPublishSpeech && (!recording || take?.live != null),
                             auto = voiceAuto && canPublishSpeech && (!recording || take?.auto == true),
                             notice = { voiceNotice = it }, finish = {
                                 tools.finishDictation()
-                                pendingVoice?.live?.close()
+                                releaseLive()
                             }, cancel = {
                                 if (pendingVoice != null) voiceNotice = strings.getString(R.string.chat_cancel_voice)
                                 cancelVoice()

@@ -54,4 +54,10 @@
     <string name="chat_split_duration">%1$d s</string>
     <string name="chat_split_cycles">Total cycles</string>
     <string name="chat_split_stop">Stop</string>
+    <string name="translation_online">%1$s translates when you send. Live display also uploads drafts and may cost extra. Failed messages stay in drafts.</string>
+    <string name="dictation_online">Uploading audio segments. Release to edit.</string>
+    <string name="chat_models">Choose a translator</string>
+    <string name="chat_cloud_speech">Online speech recognition</string>
+    <string name="chat_cloud_translation">Online translation</string>
+    <string name="chat_cloud_both">Online speech recognition and translation</string>
 </resources>

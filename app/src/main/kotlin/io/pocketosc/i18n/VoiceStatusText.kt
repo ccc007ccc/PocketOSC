@@ -1,6 +1,18 @@
 package io.pocketosc.i18n
 
 internal fun StatusMessages.voiceMessages() {
+    text("在线服务只能在手机上使用。", "Only the phone can use online services.", "オンラインサービスは端末でのみ利用できます。", "온라인 서비스는 휴대폰에서만 사용할 수 있습니다.")
+    text("模型或运行设备不可用，请检查下载与使用状态。", "The model or device is unavailable. Check downloads and active tasks.", "モデルや実行デバイスが利用できません。ダウンロードと使用状況を確認してください。", "모델 또는 실행 장치를 사용할 수 없습니다. 다운로드와 실행 상태를 확인하세요.")
+    text("在线服务认证失败，请检查密钥、区域和权限。", "Online authentication failed. Check your key, region and permissions.", "オンライン認証に失敗しました。キー、リージョン、権限を確認してください。", "인증에 실패했습니다. 키, 리전, 권한을 확인하세요.")
+    text("在线请求受限，请检查账号额度和模型权限。", "Request denied. Check your quota and model access.", "オンライン要求が制限されました。利用枠とモデルの権限を確認してください。", "요청이 제한되었습니다. 잔여 한도와 모델 권한을 확인하세요.")
+    text("在线服务连接失败或超时，请稍后重试。", "The service is unreachable or timed out. Try again later.", "接続できないか、時間切れになりました。後でお試しください。", "온라인 연결에 실패했거나 시간 초과되었습니다. 나중에 다시 시도하세요.")
+    text("找不到在线模型，请检查接口与模型 ID。", "Online model unavailable. Check the API and model ID.", "オンラインモデルが見つかりません。API とモデル ID を確認してください。", "온라인 모델을 찾을 수 없습니다. API와 모델 ID를 확인하세요.")
+    text("在线服务返回异常，已停止请求。请检查地址和接口。", "Invalid service response. Requests stopped. Check the URL and API.", "応答が正しくないためリクエストを停止しました。URL と API を確認してください。", "응답이 올바르지 않아 요청을 중지했습니다. 주소와 API를 확인하세요.")
+    text("云端语音识别中…", "Transcribing online…", "オンラインで音声認識中…", "온라인 음성 인식 중…")
+    text("云端翻译中…", "Translating online…", "オンラインで翻訳中…", "온라인 번역 중…")
+    text("在线翻译或排版失败，未发送。", "Online translation or formatting failed. Nothing was sent.",
+        "オンライン翻訳または整形に失敗しました。送信していません。", "온라인 번역 또는 서식 지정에 실패해 보내지 않았어요.")
+    text("此设备没有匹配的 QNN 语音识别模型。", "No QNN speech model matches this chip.", "このチップに対応する QNN 音声モデルがありません。", "일치하는 QNN 음성 모델이 없습니다.")
     text("语音识别", "Speech recognition", "音声認識", "음성 인식")
     text("文字翻译", "Text translation", "テキスト翻訳", "텍스트 번역")
     text("语音 → 文字 → 翻译", "Speech → text → translation", "音声 → テキスト → 翻訳", "음성 → 텍스트 → 번역")

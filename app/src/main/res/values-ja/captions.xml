@@ -36,11 +36,13 @@
     <string name="cap_last_caption">VRChat に送った最新の字幕</string>
     <string name="cap_empty_transcript">発話を待っています…</string>
     <string name="cap_empty_caption">まだ字幕を送信していません</string>
-    <string name="cap_partial">区切って翻訳中です。発話が途切れたら文脈に合わせて再翻訳します。</string>
+    <string name="cap_partial">発話に合わせて字幕を更新しています。</string>
     <string name="cap_help">字幕のトラブル対処</string>
     <string name="cap_tip_lan">スマホとゲーム端末を同じ LAN に接続し、自動検出された VRChat 端末を選びます。</string>
     <string name="cap_tip_speech">マイクの使用を許可し、スマホの近くで話してください。VRChat でミュートしても集音と字幕の送信は続きます。</string>
     <string name="cap_tip_language">話す言語と同じ言語の字幕を送るには、翻訳先にその言語を選んでいても「原文を表示」をオンにしてください。</string>
     <string name="cap_tip_chat">VRChat のクイックメニューで OSC をオンにしてください。送信済みの字幕が見えない場合はチャットボックスの表示設定を確認してください。</string>
     <string name="cap_settings_hint">システム設定からこのアプリのマイク権限を変更してください。</string>
+    <string name="cap_cloud_consent">連続で録音します。選んだサービスへ送る音声やテキストに料金がかかる場合があります。VRChat でミュートしても周囲に字幕が公開されます。</string>
+    <string name="cap_prepare">認識と翻訳のモデルを選択</string>
 </resources>

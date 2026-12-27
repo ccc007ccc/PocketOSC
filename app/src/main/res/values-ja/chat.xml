@@ -54,4 +54,10 @@
     <string name="chat_split_duration">%1$d 秒</string>
     <string name="chat_split_cycles">合計回数</string>
     <string name="chat_split_stop">停止</string>
+    <string name="translation_online">送信時に %1$s が翻訳します。ライブ表示中は下書きも送信され、料金がかかる場合があります。失敗時は下書きが残ります。</string>
+    <string name="dictation_online">音声を分けて送信中です。離すと編集できます。</string>
+    <string name="chat_models">翻訳モデルを選択</string>
+    <string name="chat_cloud_speech">オンライン音声認識</string>
+    <string name="chat_cloud_translation">オンライン翻訳</string>
+    <string name="chat_cloud_both">オンライン音声認識と翻訳</string>
 </resources>

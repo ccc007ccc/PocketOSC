@@ -1,8 +1,14 @@
 package io.pocketosc.chat
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.pocketosc.online.OnlineException
+import io.pocketosc.online.notice
 import io.pocketosc.translation.*
 import java.net.InetSocketAddress
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 
 internal val splitIntervals = listOf(3, 5, 7, 10, 15)
 internal val splitCycleRange = 1..5
@@ -23,7 +29,11 @@ internal data class PlannedMessage(val text: String, val pages: List<String>)
 internal suspend fun planManual(draft: ManualDraft, translator: Translator?): PlannedMessage {
     val source = TranslationLine("und", draft.text)
     val translation = draft.language?.let { language ->
-        val result = checkNotNull(translator).translate(source, language).trim()
+        val result = try { checkNotNull(translator).translate(source, language).trim() }
+        catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw ManualProblem("未得到有效译文，没有发送。")
+        }
         if (result.isBlank()) throw ManualProblem("未得到有效译文，没有发送。")
         TranslationLine(language, result)
     }
@@ -58,14 +68,117 @@ internal class SpeechPreview(private val translator: Translator?) {
         if (source.isBlank()) throw ManualProblem("没有可发送的内容。")
         val message = planManual(draft.copy(text = source, split = true), translator)
         val clipped = source != draft.text || message.pages.size > 1
-        if (source == draft.text && (draft.split || message.pages.size == 1)) prepared = draft to message
+        if (source == draft.text) prepared = draft to message
         return message.pages.last() to clipped
     }
 
     fun take(draft: ManualDraft): PlannedMessage? {
         val result = prepared
         prepared = null
-        return result?.takeIf { it.first == draft }?.second
+        val message = result?.takeIf { it.first == draft }?.second ?: return null
+        // The translation already exists. Enforcing split here avoids a second, billable request.
+        if (!draft.split && message.pages.size > 1) throw ManualProblem("内容超过 144 单元或 9 行，请开启智能拆分。")
+        return message
+    }
+}
+
+/**
+ * One press owns its live worker. Releasing the button stops OSC updates immediately. An
+ * automatic post can claim a cloud translation already in progress, including its failure.
+ * Cancelling the gesture, by contrast, stops all work that no post has claimed.
+ */
+internal abstract class LiveSpeech(
+    scope: CoroutineScope,
+    translator: Translator?,
+    private val online: Boolean,
+    private val active: () -> Boolean,
+    private val maySend: (ManualDraft) -> Boolean,
+    private val update: (String, String) -> Unit,
+) : AutoCloseable {
+    private val preview = SpeechPreview(translator)
+    private val queue = Channel<ManualDraft>(Channel.CONFLATED)
+    private var pending: Job? = null
+    private var claimed = false
+    private val sendGate = Any()
+    @Volatile private var released = false
+
+    var failure by mutableStateOf<String?>(null)
+        private set
+
+    protected abstract suspend fun publish(draft: ManualDraft, page: String)
+    abstract suspend fun needsFinal(message: PlannedMessage, sound: Boolean): Boolean
+
+    protected fun current(draft: ManualDraft) = !released && active() && maySend(draft)
+
+    protected fun sendIfCurrent(draft: ManualDraft, send: () -> Unit): Boolean = synchronized(sendGate) {
+        if (!current(draft)) false else { send(); true }
+    }
+
+    private fun failed(error: Exception) {
+        if (failure != null) return
+        failure = when (error) {
+            is OnlineException -> error.notice()
+            is ManualProblem -> error.reason
+            else -> "实时翻译或发送失败。"
+        }
+        // Publish the error once. Further ASR updates and release must never clear or retry it.
+        close()
+    }
+
+    private val worker = scope.launch {
+        for (draft in queue) {
+            if (!current(draft)) continue
+            try {
+                if (online && draft.language != null) update("", ONLINE_TRANSLATING)
+                val (page, rolled) = preview.render(draft)
+                ensureActive()
+                if (!current(draft)) continue
+                pending?.cancel()
+                update(page, if (rolled) "实时只更新末页 · 其他玩家可见" else "实时显示中 · 其他玩家可见")
+                pending = launch {
+                    try { publish(draft, page) }
+                    catch (error: Exception) { ensureActive(); failed(error) }
+                }
+            } catch (error: Exception) { ensureActive(); failed(error) }
+        }
+    }
+
+    fun offer(draft: ManualDraft) {
+        if (released) return
+        if (draft.language == null) pending?.cancel()
+        queue.trySend(draft)
+    }
+
+    fun release() {
+        synchronized(sendGate) {
+            if (released) return
+            released = true
+        }
+        queue.close()
+        pending?.cancel()
+        if (!online) worker.cancel()
+        update("", failure.orEmpty())
+    }
+
+    override fun close() {
+        release()
+        if (!claimed) worker.cancel()
+    }
+
+    fun claim(): Boolean {
+        release()
+        if (claimed || failure != null) return false
+        claimed = true
+        return true
+    }
+
+    suspend fun take(draft: ManualDraft): PlannedMessage? {
+        check(claimed)
+        try {
+            worker.join()
+            failure?.let { throw ManualProblem(it) }
+            return preview.take(draft)
+        } finally { worker.cancel() }
     }
 }
 
@@ -79,6 +192,8 @@ internal class ManualDelivery(
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val pause: suspend (Long) -> Unit = { delay(it) },
     private val mayPublishLive: () -> Boolean = { true },
+    private val online: () -> Boolean = { false },
+    private val stopLive: () -> Unit = {},
 ) {
     private data class Candidate(val draft: ManualDraft, val result: Deferred<PlannedMessage>)
     private var candidate: Candidate? = null
@@ -101,9 +216,10 @@ internal class ManualDelivery(
             return
         }
         refresh = scope.launch {
-            pause(if (draft.language == null) 300L else 500L)
+            val cloud = draft.language != null && online()
+            pause(if (draft.language == null) 300L else if (cloud) 1_200L else 500L)
             ensureActive()
-            if (draft.language != null) preview("", "正在本机翻译…")
+            if (draft.language != null) preview("", if (cloud) ONLINE_TRANSLATING else "正在本机翻译…")
             val task = scope.async(start = CoroutineStart.LAZY) { prepare(draft) }
             candidate = Candidate(draft, task)
             try {
@@ -124,7 +240,10 @@ internal class ManualDelivery(
             catch (e: Exception) {
                 if (candidate?.result === task) {
                     candidate = null
-                    preview("", (e as? ManualProblem)?.reason ?: "实时翻译或发送失败，未改发原文。")
+                    if (e is OnlineException) {
+                        stopLive()
+                        preview("", e.notice())
+                    } else preview("", (e as? ManualProblem)?.reason ?: "实时翻译或发送失败，未改发原文。")
                 }
             }
         }
@@ -134,7 +253,7 @@ internal class ManualDelivery(
     suspend fun post(
         draft: ManualDraft,
         beforeFirstPage: suspend (PlannedMessage) -> Boolean = { true },
-        speech: SpeechPreview? = null,
+        speech: LiveSpeech? = null,
         onFirstPageSent: () -> Unit = {},
         progress: (Int, Int) -> Unit,
     ): PlannedMessage {
