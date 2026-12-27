@@ -4,6 +4,8 @@ import androidx.annotation.Keep
 import io.pocketfbt.components.ComponentFiles
 import io.pocketfbt.components.ComponentRepository
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
@@ -22,6 +24,8 @@ internal object CpuNative {
 
 internal val mtLanguages = mapOf("zh" to "中文", "en" to "英语", "ja" to "日语", "ko" to "韩语")
 
+internal enum class WarmState { COLD, LOADING, WARMING, READY, FAILED }
+
 /** One serialized CPU model; the lease covers hashing, mmap, each decode, and native teardown. */
 private class CpuModel(
     private val repository: ComponentRepository, private val owner: CoroutineScope,
@@ -31,6 +35,9 @@ private class CpuModel(
     private var handle = 0L
     private var lease: ComponentFiles? = null
     private var idle: Job? = null
+    @Volatile private var retained = false
+    private val status = MutableStateFlow(WarmState.COLD)
+    val warmState = status.asStateFlow()
 
     init {
         owner.coroutineContext.job.invokeOnCompletion { release() }
@@ -38,6 +45,7 @@ private class CpuModel(
 
     private fun load() {
         if (handle != 0L) return
+        status.value = WarmState.LOADING
         check(CpuNative.available)
         val files = repository.acquire(component)
         try {
@@ -55,56 +63,102 @@ private class CpuModel(
         handle = 0L
         lease?.close()
         lease = null
+        status.value = WarmState.COLD
     }
 
-    fun unload() {
-        owner.launch(Dispatchers.IO) { mutex.withLock { idle?.cancel(); release() } }
+    fun unload() { owner.launch { unloadAndWait() } }
+
+    suspend fun unloadAndWait() = withContext(Dispatchers.IO) {
+        mutex.withLock { idle?.cancel(); release() }
     }
 
-    suspend fun run(begin: (Long) -> Boolean): String = withContext(Dispatchers.IO) {
+    fun retain(value: Boolean) {
+        if (retained == value) return
+        retained = value
+        owner.launch(Dispatchers.IO) { mutex.withLock { scheduleIdle() } }
+    }
+
+    private fun scheduleIdle() {
+        idle?.cancel()
+        idle = if (handle != 0L && (!retained || status.value != WarmState.READY)) owner.launch(Dispatchers.IO) {
+            delay(60_000)
+            mutex.withLock { if (!retained || status.value != WarmState.READY) release() }
+        } else null
+    }
+
+    private suspend fun <T> use(block: suspend (Long) -> T): T = withContext(Dispatchers.IO) {
         mutex.withLock {
             idle?.cancel()
+            val alreadyWarm = status.value == WarmState.READY
             try {
                 load()
                 ensureActive()
-                check(begin(handle))
-                val output = ByteArrayOutputStream()
-                repeat(1024) {
-                    ensureActive()
-                    val bytes = checkNotNull(CpuNative.next(handle))
-                    if (bytes.isEmpty()) {
-                        if (!CpuNative.ready(handle)) return@repeat
-                        val text = output.toByteArray().decodeToString(throwOnInvalidSequence = true).trim()
-                        check(text.isNotBlank() && '\u0000' !in text)
-                        return@withLock text
-                    }
-                    output.write(bytes)
-                    check(output.size() <= 16_384)
-                }
-                error("Model exceeded generation budget") // never send a truncated result
+                if (!alreadyWarm) status.value = WarmState.WARMING
+                block(handle).also { status.value = WarmState.READY }
+            } catch (cancel: CancellationException) {
+                if (!alreadyWarm) release()
+                throw cancel
+            } catch (error: Exception) {
+                if (!alreadyWarm) { release(); status.value = WarmState.FAILED }
+                throw error
             } finally {
-                idle = owner.launch(Dispatchers.IO) { delay(60_000); mutex.withLock { release() } }
+                scheduleIdle()
             }
         }
+    }
+
+    suspend fun warm(begin: (Long) -> Boolean) = use { handle ->
+        if (status.value != WarmState.READY) {
+            check(begin(handle))
+            currentCoroutineContext().ensureActive()
+            checkNotNull(CpuNative.next(handle))
+        }
+    }
+
+    suspend fun run(begin: (Long) -> Boolean): String = use { handle ->
+        check(begin(handle))
+        val output = ByteArrayOutputStream()
+        repeat(1024) {
+            currentCoroutineContext().ensureActive()
+            val bytes = checkNotNull(CpuNative.next(handle))
+            if (bytes.isEmpty()) {
+                if (!CpuNative.ready(handle)) return@repeat
+                val text = output.toByteArray().decodeToString(throwOnInvalidSequence = true).trim()
+                check(text.isNotBlank() && '\u0000' !in text)
+                return@use text
+            }
+            output.write(bytes)
+            check(output.size() <= 16_384)
+        }
+        error("Model exceeded generation budget") // never send a truncated result
     }
 }
 
 internal class HyTranslator(repository: ComponentRepository, owner: CoroutineScope) : Translator {
     private val model = CpuModel(repository, owner, MT_COMPONENT, MT_FILE)
     fun unload() = model.unload()
+    suspend fun unloadAndWait() = model.unloadAndWait()
+    fun retainWarm(value: Boolean) = model.retain(value)
+    val warmState = model.warmState
+    suspend fun warm() = model.warm { CpuNative.begin(it, prompt("Hello.", "zh")) }
 
     override suspend fun translate(source: TranslationLine, target: String): String {
-        val language = mtLanguages.getValue(target)
-        val prompt = "将以下文本翻译为${language}，注意只需要输出翻译后的结果，不要额外解释：\n\n${source.text}"
-        val text = model.run { CpuNative.begin(it, prompt.toByteArray()) }
+        val text = model.run { CpuNative.begin(it, prompt(source.text, target)) }
         check("<｜hy_" !in text)
         return text
     }
+
+    private fun prompt(source: String, target: String): ByteArray =
+        "将以下文本翻译为${mtLanguages.getValue(target)}，注意只需要输出翻译后的结果，不要额外解释：\n\n$source".toByteArray()
 }
 
 internal class QwenRecognizer(repository: ComponentRepository, owner: CoroutineScope) : Recognizer {
     private val model = CpuModel(repository, owner, ASR_COMPONENT, ASR_FILE, ASR_PROJECTOR)
     fun unload() = model.unload()
+    suspend fun unloadAndWait() = model.unloadAndWait()
+    fun retainWarm(value: Boolean) = model.retain(value)
+    val warmState = model.warmState
+    suspend fun warm() = model.warm { CpuNative.audio(it, ShortArray(16_000)) }
     override suspend fun recognize(segment: AudioSegment): TranslationLine {
         require(segment.pcm.size in 1..16 * 16000)
         val result = model.run { CpuNative.audio(it, segment.pcm) }

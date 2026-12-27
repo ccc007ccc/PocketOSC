@@ -25,6 +25,7 @@ import io.pocketfbt.translation.MT_COMPONENT
 import io.pocketfbt.translation.MT_SOURCE
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val targets = mapOf("zh" to "中文", "en" to "英语", "ja" to "日语", "ko" to "韩语")
@@ -52,6 +53,7 @@ private fun ModelsDialog(tools: PocketSession, speech: Boolean, close: () -> Uni
     val library = tools.components
     val ids = if (speech) listOf(ASR_COMPONENT, MT_COMPONENT) else listOf(MT_COMPONENT)
     var request by remember(speech) { mutableStateOf<ModelRequest?>(null) }
+    var performance by remember { mutableStateOf(false) }
     // Keep the notification permission launcher alive after dismissing the download confirmation.
     val activity = LocalActivity.current as? MainActivity ?: tools.screen
     val notify = activity?.let { networkAction(it, localNetwork = false) }
@@ -72,6 +74,13 @@ private fun ModelsDialog(tools: PocketSession, speech: Boolean, close: () -> Uni
                     Note("离线语音翻译需要以下两个模型，分别下载，全部安装占用 ${exactSize(total)}。" +
                         "文字翻译模型与手动输入共用，无需重复下载。下载不会启动录音或翻译。")
                 } else TranslationSettings(tools, close)
+                Panel {
+                    Text("运行后端", style = MaterialTheme.typography.titleMedium)
+                    Note(if (speech) "Qwen3-ASR 语音识别、音频编码和 Hy-MT3 文字翻译都在 CPU 上运行。"
+                        else "Hy-MT3 文字翻译在 CPU 上运行。")
+                    Note("当前版本未接入 GPU 或 NPU 翻译后端。")
+                    OutlinedButton(onClick = { performance = true }) { Text("测试离线性能") }
+                }
                 for (id in ids) {
                     val asr = id == ASR_COMPONENT
                     val description = if (asr) "语音识别 · GGUF · Q8_0" else "文字翻译 · GGUF · Q4_K_M"
@@ -89,6 +98,7 @@ private fun ModelsDialog(tools: PocketSession, speech: Boolean, close: () -> Uni
         }
     }
     request?.let { ConfirmModelAction(tools, it, notify) { request = null } }
+    if (performance) OfflinePerformanceDialog(tools, speech) { performance = false }
 }
 
 @Composable
@@ -161,6 +171,8 @@ private fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, noti
     val state = library[id]
     val model = library.catalog[id]
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var removing by remember { mutableStateOf(false) }
     val free by produceState<Long?>(null, request) {
         if (action == ModelAction.DOWNLOAD) value = withContext(Dispatchers.IO) {
             // Match ComponentStore's space check. These are raw files, not archives to unpack.
@@ -174,7 +186,7 @@ private fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, noti
         ModelAction.DOWNLOAD -> notify != null && free != null && !insufficient &&
             (state.phase == Phase.MISSING || state.phase == Phase.FAILED)
         ModelAction.CANCEL -> state.canPause
-        ModelAction.REMOVE -> state.removable && !inUse()
+        ModelAction.REMOVE -> state.removable && !inUse() && !removing
     }
     val label = when (action) {
         ModelAction.DOWNLOAD -> if (state.resumable) "继续下载" else "下载"
@@ -214,7 +226,14 @@ private fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, noti
             when (action) {
                 ModelAction.DOWNLOAD -> notify?.invoke { if (!library.download(id)) unavailable() }
                 ModelAction.CANCEL -> if (!library.cancel(id)) unavailable()
-                ModelAction.REMOVE -> if (inUse() || !library.remove(id)) unavailable()
+                ModelAction.REMOVE -> {
+                    removing = true
+                    scope.launch {
+                        if (inUse() || !tools.removeOfflineModel(id)) unavailable()
+                        dismiss()
+                    }
+                    return@TextButton
+                }
             }
             dismiss()
         }) { Text(label) }

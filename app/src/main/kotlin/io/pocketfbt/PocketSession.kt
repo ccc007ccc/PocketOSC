@@ -56,8 +56,18 @@ internal class PocketSession private constructor(private val app: Application, v
     private val repository = AppComponents.get(app)
     private val translator = HyTranslator(repository, scope)
     private val recognizer = QwenRecognizer(repository, scope)
+    private val asrWarmup = Warmup(scope, recognizer::retainWarm, recognizer::warm)
+    private val mtWarmup = Warmup(scope, translator::retainWarm, translator::warm)
+    private var warmForeground by mutableStateOf(false)
+    private var asrAutoWarm by mutableStateOf(prefs.getBoolean("asrAutoWarm", false))
+    private var mtAutoWarm by mutableStateOf(prefs.getBoolean("mtAutoWarm", false))
+    private var suppressWarmup by mutableStateOf(false)
+    var benchmarkRunning by mutableStateOf(false)
+        private set
+    private var benchmarkJob: Job? = null
     val chat = ChatSession(prefs, scope, monitor, osc, translator = translator,
-        installed = { components[MT_COMPONENT].ready }, allowed = { lanGranted }, changed = ::updateService)
+        installed = { components[MT_COMPONENT].ready }, allowed = { lanGranted },
+        inferenceReserved = { benchmarkRunning }, changed = ::updateService)
     var webInfo by mutableStateOf("")
         private set
     var peer by mutableStateOf("")
@@ -79,6 +89,7 @@ internal class PocketSession private constructor(private val app: Application, v
     val screen get() = activity.get()
     private val foregroundVoiceObserver = LifecycleEventObserver { owner, event ->
         if (screen === owner && event == Lifecycle.Event.ON_PAUSE) {
+            benchmarkJob?.cancel()
             cancelVoiceTest()
             cancelDictation()
         }
@@ -92,18 +103,26 @@ internal class PocketSession private constructor(private val app: Application, v
         scope.launch {
             snapshotFlow { targetLocked }.collect { if (!it) applyDiscoveredTarget() }
         }
+        scope.launch {
+            snapshotFlow { listOf(warmForeground, asrAutoWarm, mtAutoWarm, dictationReady, translationModelReady,
+                modelWorkActive, suppressWarmup) }.collect { reconcileWarmup() }
+        }
     }
 
     fun attach(owner: MainActivity) {
         screen?.lifecycle?.removeObserver(foregroundVoiceObserver)
         activity = WeakReference(owner)
         owner.lifecycle.addObserver(foregroundVoiceObserver)
+        suppressWarmup = false
+        warmForeground = true
         refreshDiscovery()
     }
 
     fun detach(owner: MainActivity) {
         owner.lifecycle.removeObserver(foregroundVoiceObserver)
         if (screen === owner) {
+            warmForeground = false
+            reconcileWarmup()
             cancelVoiceTest()
             cancelDictation()
             if (!chat.liveWeb) chat.setLive(false)
@@ -137,10 +156,73 @@ internal class PocketSession private constructor(private val app: Application, v
 
     val dictationReady get() = CpuNative.available && components[ASR_COMPONENT].ready
     val speechReady get() = dictationReady && components[MT_COMPONENT].ready
+    val translationModelReady get() = CpuNative.available && components[MT_COMPONENT].ready
+    val offlineBenchmarkBlocked get() = benchmarkRunning || voice != null || voiceTest?.busy == true || dictation?.busy == true ||
+        chat.live || chat.locked || chat.composing || ui.active
+    private val modelWorkActive get() = offlineBenchmarkBlocked
+
+    suspend fun benchmarkOfflineModels(request: BenchmarkRequest, update: (BenchmarkProgress) -> Unit): BenchmarkResult {
+        check(!offlineBenchmarkBlocked && CpuNative.available)
+        check(!request.speech || dictationReady)
+        check(!request.translation || translationModelReady)
+        benchmarkJob = currentCoroutineContext().job
+        benchmarkRunning = true
+        try {
+            reconcileWarmup()
+            val pcm = if (request.speech) loadOfflineBenchmarkAudio(app) else null
+            return runOfflineBenchmark(recognizer, translator, request, pcm, update)
+        } finally {
+            benchmarkJob = null
+            benchmarkRunning = false
+            reconcileWarmup()
+        }
+    }
+
+    private fun reconcileWarmup() {
+        val foreground = warmForeground && !suppressWarmup
+        asrWarmup.reconcile(foreground, dictationReady, asrAutoWarm, modelWorkActive)
+        mtWarmup.reconcile(foreground, translationModelReady, mtAutoWarm, modelWorkActive)
+    }
+
+    fun autoWarm(speech: Boolean) = if (speech) asrAutoWarm else mtAutoWarm
+    fun warmState(speech: Boolean) = if (speech) recognizer.warmState else translator.warmState
+    fun canWarm(speech: Boolean) = warmForeground && !modelWorkActive &&
+        if (speech) dictationReady else translationModelReady
+
+    fun setAutoWarm(speech: Boolean, enabled: Boolean) {
+        if (speech) asrAutoWarm = enabled else mtAutoWarm = enabled
+        prefs.edit { putBoolean(if (speech) "asrAutoWarm" else "mtAutoWarm", enabled) }
+        suppressWarmup = false
+        reconcileWarmup()
+    }
+
+    fun warmManually(speech: Boolean) {
+        if (autoWarm(speech) || !canWarm(speech)) return
+        suppressWarmup = false
+        (if (speech) asrWarmup else mtWarmup).requestManual()
+        reconcileWarmup()
+    }
+
+    suspend fun removeOfflineModel(id: String): Boolean {
+        if (modelWorkActive || id == MT_COMPONENT && chat.translate) return false
+        when (id) {
+            ASR_COMPONENT -> {
+                asrWarmup.clear()
+                recognizer.unloadAndWait()
+            }
+            MT_COMPONENT -> {
+                mtWarmup.clear()
+                translator.unloadAndWait()
+            }
+            else -> return false
+        }
+        return (!modelWorkActive && (id != MT_COMPONENT || !chat.translate) && components.remove(id))
+            .also { if (!it) reconcileWarmup() }
+    }
 
     fun startDictation(): Boolean {
         val activity = screen ?: return false
-        if (voice != null || voiceTest?.busy == true || dictation?.busy == true || ui.page != Page.TEXT ||
+        if (benchmarkRunning || voice != null || voiceTest?.busy == true || dictation?.busy == true || ui.page != Page.TEXT ||
             chat.input.telemetry || chat.locked || chat.composing || chat.live || !dictationReady ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
@@ -159,7 +241,7 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun startVoiceTest(options: TranslationOptions): Boolean {
         val activity = screen ?: return false
-        if (voice != null || voiceTest?.busy == true || dictation?.busy == true || ui.page != Page.TEXT || !speechReady ||
+        if (benchmarkRunning || voice != null || voiceTest?.busy == true || dictation?.busy == true || ui.page != Page.TEXT || !speechReady ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         voiceTest?.cancel() // Keep the model warm when repeating a completed test.
@@ -173,12 +255,11 @@ internal class PocketSession private constructor(private val app: Application, v
         val test = voiceTest ?: return
         voiceTest = null
         test.cancel()
-        recognizer.unload()
     }
 
     fun startVoice(expectedTarget: OscTarget, choices: TranslationOptions) {
         val activity = screen ?: return
-        if (voice != null || voiceTest?.busy == true || dictation?.busy == true || osc.target != expectedTarget ||
+        if (benchmarkRunning || voice != null || voiceTest?.busy == true || dictation?.busy == true || osc.target != expectedTarget ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val peer = expectedTarget.endpoint?.address as? Inet4Address ?: return
         if (!speechReady || !lanGranted || app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -228,7 +309,6 @@ internal class PocketSession private constructor(private val app: Application, v
         voiceStartup = null
         micProbe.stop()
         active.stop()
-        recognizer.unload()
         if (stopService) app.stopService(Intent(app, VoiceTranslationService::class.java))
         if (screen == null && !remote.enabled()) discovery.stop()
     }
@@ -310,12 +390,17 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun stopAll() {
         stopping = true
+        benchmarkJob?.cancel()
+        suppressWarmup = true
+        asrWarmup.clear()
+        mtWarmup.clear()
         cancelVoiceTest()
         cancelDictation()
         stopVoice()
         micProbe.stop()
         components.pauseAll()
         chat.stop()
+        recognizer.unload()
         translator.unload()
         monitor.stop()
         remote.close()

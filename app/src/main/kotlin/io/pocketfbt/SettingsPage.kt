@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.pocketfbt.translation.WarmState
 
 private const val REPOSITORY = "https://github.com/ccc007ccc/PocketOSC"
 
@@ -48,6 +49,7 @@ internal fun SettingsPage(tools: PocketSession, openTarget: () -> Unit, openWeb:
                 }
                 BackgroundHelp()
             }
+            OfflineWarmupSettings(tools)
             Panel {
                 Text("关于 PocketOSC", fontWeight = FontWeight.SemiBold)
                 Note("版本 " + BuildConfig.VERSION_NAME)
@@ -64,6 +66,41 @@ internal fun SettingsPage(tools: PocketSession, openTarget: () -> Unit, openWeb:
             }
         }
     }
+}
+
+@Composable
+private fun OfflineWarmupSettings(tools: PocketSession) {
+    Panel {
+        Text("离线模型预热", fontWeight = FontWeight.SemiBold)
+        Note("自动预热默认关闭。第一次使用时按需装载，也可以提前手动预热。预热不会录音或联网，会占用内存。")
+        WarmupControls(tools, speech = true)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        WarmupControls(tools, speech = false)
+    }
+}
+
+@Composable
+private fun WarmupControls(tools: PocketSession, speech: Boolean) {
+    val automatic = tools.autoWarm(speech)
+    val state by tools.warmState(speech).collectAsState()
+    val installed = if (speech) tools.dictationReady else tools.translationModelReady
+    val busy = state == WarmState.LOADING || state == WarmState.WARMING
+    val label = if (speech) "语音识别" else "文字翻译"
+    CompactSwitch("自动预热$label", automatic) { tools.setAutoWarm(speech, !automatic) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        Note(when {
+            !installed -> "请先安装并校验模型"
+            state == WarmState.LOADING -> "正在装载模型…"
+            state == WarmState.WARMING -> "正在运行预热推理…"
+            state == WarmState.READY -> "推理已就绪"
+            state == WarmState.FAILED -> if (automatic) "预热未完成，可关闭自动预热后重试" else "预热未完成，可重试"
+            automatic -> "将在应用前台空闲时预热"
+            else -> "尚未预热"
+        }, error = state == WarmState.FAILED)
+        if (!automatic) OutlinedButton(onClick = { tools.warmManually(speech) },
+            enabled = tools.canWarm(speech) && !busy) { Text("预热$label") }
+    }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 }
 
 @Composable
