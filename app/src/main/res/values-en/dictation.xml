@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dictation_saved">Send failed. Text kept in draft.</string>
+    <string name="dictation_live">Live text is on. Draft unchanged.</string>
+    <string name="dictation_conflict">Draft changed. Transcript not inserted.</string>
+    <string name="dictation_invalid">Invalid transcript. Draft unchanged.</string>
+    <string name="dictation_ready">Review the text before sending.</string>
+    <string name="dictation_target">Choose an OSC target to post. Dictation still works.</string>
+    <string name="dictation_permission">Allow local network access to post. Dictation still works.</string>
+    <string name="dictation_captions">Stop captions before dictating.</string>
+    <string name="dictation_model">Translator unavailable. Dictation still works.</string>
+    <string name="dictation_both">Live while speaking. Release to post in VRChat.</string>
+    <string name="dictation_show">Shows live in VRChat as you speak.</string>
+    <string name="dictation_auto">Release to post in VRChat.</string>
+</resources>

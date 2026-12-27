@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dictation_saved">送信できず、下書きに保存しました。</string>
+    <string name="dictation_live">ライブ表示中のため、下書きは変更していません。</string>
+    <string name="dictation_conflict">下書きが変わったため、結果を挿入しませんでした。</string>
+    <string name="dictation_invalid">無効な文字があるため挿入しませんでした。</string>
+    <string name="dictation_ready">結果を確認して送信してください。</string>
+    <string name="dictation_target">送信先が未設定です。下書きへの入力はできます。</string>
+    <string name="dictation_permission">端末のネットワーク権限が必要です。下書きへの入力はできます。</string>
+    <string name="dictation_captions">先に字幕を停止してください。</string>
+    <string name="dictation_model">翻訳の準備中です。下書きへの入力はできます。</string>
+    <string name="dictation_both">発話中はライブ表示。離すと VRChat に送信します。</string>
+    <string name="dictation_show">発話中に VRChat にライブ表示します。</string>
+    <string name="dictation_auto">離すと VRChat に送信します。</string>
+</resources>

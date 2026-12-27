@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dictation_saved">전송하지 못해 초안에 보관했어요.</string>
+    <string name="dictation_live">실시간 표시 중이라 초안을 변경하지 않았어요.</string>
+    <string name="dictation_conflict">초안이 변경되어 인식 결과를 넣지 않았어요.</string>
+    <string name="dictation_invalid">잘못된 문자가 있어 넣지 않았어요.</string>
+    <string name="dictation_ready">텍스트를 확인한 뒤 보내세요.</string>
+    <string name="dictation_target">OSC 대상을 선택하세요. 초안에 입력할 수 있어요.</string>
+    <string name="dictation_permission">로컬 네트워크를 허용하세요. 초안에 입력할 수 있어요.</string>
+    <string name="dictation_captions">받아쓰기 전에 자막을 중지하세요.</string>
+    <string name="dictation_model">번역을 사용할 수 없어요. 초안에 입력할 수 있어요.</string>
+    <string name="dictation_both">말하는 동안 실시간으로 표시하고 놓으면 VRChat에 보내요.</string>
+    <string name="dictation_show">말하는 동안 VRChat에 실시간으로 표시해요.</string>
+    <string name="dictation_auto">놓으면 VRChat에 자동으로 보내요.</string>
+</resources>

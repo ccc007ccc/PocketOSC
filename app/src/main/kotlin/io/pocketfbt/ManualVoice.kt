@@ -5,10 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,7 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.pocketfbt.translation.VoiceDictation
@@ -34,16 +31,15 @@ internal data class DictationTake(
     val recording: VoiceDictation,
     val draft: DictationDraft,
     val outbound: ManualDraft?,
-    val live: ChatSession.SpeechPublication?,
+    val live: LiveSpeech?,
     val auto: Boolean,
 )
 
 @Composable
 internal fun ManualInputModeButton(voice: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
-        Icon(painterResource(if (voice) R.drawable.ic_keyboard else R.drawable.ic_microphone),
-            if (voice) "切换到键盘" else "切换到语音输入", Modifier.size(24.dp))
-    }
+    RoundButton(if (voice) Glyph.Keyboard else Glyph.Mic,
+        stringResource(if (voice) R.string.chat_keys else R.string.chat_voice),
+        active = voice, enabled = enabled, onClick = onClick)
 }
 
 @Composable
@@ -52,22 +48,21 @@ internal fun ManualDictationField(modifier: Modifier, tools: PocketSession, enab
                                   start: () -> Boolean) {
     val context = LocalContext.current
     var requesting by remember { mutableStateOf(false) }
-    var models by remember { mutableStateOf(false) }
+    val models = LocalOpenModels.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         requesting = false
-        notice(if (allowed) "已授权麦克风，请重新按住说话。" else "未获麦克风权限，可在系统设置中允许。")
+        notice(context.getString(if (allowed) R.string.chat_mic_ok else R.string.chat_mic_denied))
     }
-    if (models) SpeechModelsDialog(tools) { models = false }
     if (!tools.dictationReady && test == null) {
-        OutlinedButton(onClick = { models = true }, enabled = enabled, modifier = modifier.heightIn(min = 54.dp),
-            shape = RoundedCornerShape(18.dp)) { Text("离线语音模型", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        OutlinedButton(onClick = { models(ModelSection.VOICE) }, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
+            shape = RoundedCornerShape(18.dp)) { Text(stringResource(R.string.chat_get_voice), maxLines = 1, overflow = TextOverflow.Ellipsis) }
     } else HoldToSpeak(enabled && !requesting, test, start = {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requesting = true
             permission.launch(Manifest.permission.RECORD_AUDIO)
             false
         } else start()
-    }, finish = finish, cancel = cancel, modifier = modifier, tag = "holdToDictate", height = 54.dp)
+    }, finish = finish, cancel = cancel, modifier = modifier, tag = "holdToDictate", height = 48.dp)
 }
 
 /** Freeze the text and caret at the start of capture. A remote edit also advances the draft revision. */

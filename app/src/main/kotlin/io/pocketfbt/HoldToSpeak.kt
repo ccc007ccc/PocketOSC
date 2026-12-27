@@ -2,7 +2,11 @@ package io.pocketfbt
 
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -144,17 +148,30 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> B
                 }
             }
         }.then(outline), shape = shape, color = fill, contentColor = foreground) {
-        Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Text(when {
-                cancelArmed -> "松开取消"
-                stage == VoiceDictation.Stage.STARTING -> "正在打开麦克风"
-                recording && test?.limitReached == true -> "已到上限 · 松开转文字"
-                recording && heldPointer -> "录音中 · 上滑取消"
-                recording -> "录音中 · 松开转文字"
-                stage == VoiceDictation.Stage.PROCESSING -> "正在转文字…"
-                enabled && pressing -> "继续按住…"
-                else -> "按住说话"
-            }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            if (recording && !cancelArmed) {
+                val ink = foreground
+                Canvas(Modifier.size(22.dp)) {
+                    val value = test.level.coerceIn(0f, 1f)
+                    for (i in 0..4) {
+                        val x = (i + 1) * size.width / 6f
+                        val h = size.height * (.07f + value * when (i) { 1 -> .28f; 2 -> .4f; 3 -> .21f; else -> .12f })
+                        drawLine(ink, Offset(x, center.y - h), Offset(x, center.y + h), 2.dp.toPx(), StrokeCap.Round)
+                    }
+                }
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(stringResource(when {
+                cancelArmed -> R.string.chat_abandon
+                stage == VoiceDictation.Stage.STARTING -> R.string.chat_hearing
+                recording && test.limitReached -> R.string.chat_limit
+                recording && heldPointer -> R.string.chat_listening
+                recording -> R.string.chat_release
+                stage == VoiceDictation.Stage.PROCESSING -> R.string.chat_converting
+                enabled && pressing -> R.string.chat_holding
+                else -> R.string.chat_hold
+            }), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

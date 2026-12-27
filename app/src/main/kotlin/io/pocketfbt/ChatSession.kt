@@ -14,6 +14,11 @@ import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal enum class Delivery { DRAFT, POST, REPEAT }
+internal interface LiveSpeech : AutoCloseable {
+    fun offer(draft: ManualDraft)
+    suspend fun needsFinal(message: PlannedMessage, sound: Boolean): Boolean
+}
+
 internal data class SentMessage(val id: Long, val text: String)
 
 /** Captures a destination and an input snapshot for the entire send. Drafts and history stay in memory. */
@@ -105,7 +110,7 @@ internal class ChatSession(
     val locked get() = publishing || sending
     val automaticChatAvailable get() = !voiceActive()
     private var chatReadableUntil = 0L
-    val singlePageOptions get() = input.telemetry || !live && !translate && textProblem(input.plain).isEmpty()
+    val singlePageOptions get() = !live && !translate && textProblem(input.plain).isEmpty()
     val preview get() = input.render(monitor.reading)
     val problem get() = problemFor(input)
     fun problemFor(value: ChatText) = when {
@@ -140,8 +145,23 @@ internal class ChatSession(
         }
     }
 
+    // Browsing the other page is read-only. Only taking an editor or explicitly
+    // sending from it can switch the active draft shared with the controller.
+    fun takeEditor(telemetry: Boolean): Boolean {
+        if (input.telemetry == telemetry) return true
+        if (locked || dictationActive() || composing || live) return false
+        edit(input.copy(telemetry = telemetry))
+        return input.telemetry == telemetry
+    }
+
+    fun sendFrom(telemetry: Boolean, mode: Delivery): Boolean {
+        val chosen = input.copy(telemetry = telemetry)
+        if (problemFor(chosen).isNotEmpty() || locked || !takeEditor(telemetry)) return false
+        return send(mode)
+    }
+
     fun editManual(text: String, composing: Boolean) {
-        if (locked && !busyManual || input.telemetry) return
+        if (locked && !busyManual || !takeEditor(false)) return
         if (composing) {
             this.composing = true
             pendingLive = false
@@ -179,7 +199,7 @@ internal class ChatSession(
         speechDraft(snapshot.text) == snapshot && (snapshot.language == null || translationReady)
 
     /** Owns provisional publication for one press, including its final-send handoff. */
-    inner class SpeechPublication(private val active: () -> Boolean, private val update: (String, String) -> Unit) {
+    private inner class SpeechPublication(private val active: () -> Boolean, private val update: (String, String) -> Unit) : LiveSpeech {
         private val current = AtomicBoolean(true)
         private val sendGate = Any()
         // Written at the socket boundary even if cancellation precedes the resume on main.
@@ -219,9 +239,9 @@ internal class ChatSession(
             }
         }
 
-        fun offer(draft: ManualDraft) { if (current.get()) queue.trySend(draft) }
+        override fun offer(draft: ManualDraft) { if (current.get()) queue.trySend(draft) }
 
-        fun close() {
+        override fun close() {
             if (!synchronized(sendGate) { current.getAndSet(false) }) return
             queue.cancel()
             worker.cancel()
@@ -229,7 +249,7 @@ internal class ChatSession(
         }
 
         // A packet already being sent can finish while close runs. Read its receipt under the same mutex.
-        suspend fun needsFinal(message: PlannedMessage, sound: Boolean): Boolean {
+        override suspend fun needsFinal(message: PlannedMessage, sound: Boolean): Boolean {
             val sent = wire.withLock { last }
             val now = SystemClock.elapsedRealtime()
             if (!sound && sent != null && now - sent.sentAt < pageDurationMs(sent.text) &&
@@ -246,7 +266,7 @@ internal class ChatSession(
         if (wait > 0) delay(wait)
     }
 
-    fun speechPublication(active: () -> Boolean, update: (String, String) -> Unit) = SpeechPublication(active, update)
+    fun speechPublication(active: () -> Boolean, update: (String, String) -> Unit): LiveSpeech = SpeechPublication(active, update)
 
     private fun refreshLive() {
         pendingLive = false
@@ -328,7 +348,6 @@ internal class ChatSession(
         translate = enabled
         revision++
         if (liveWeb) manual.update(null) else if (live) refreshLive()
-        if (!enabled) translator?.unload()
     }
 
     fun configureTranslation(language: String, original: Boolean) {
@@ -355,7 +374,7 @@ internal class ChatSession(
     }
 
     /** Posts just the utterance. An existing editor draft never becomes part of an automatic post. */
-    fun postSpeech(snapshot: ManualDraft, text: String, speech: SpeechPublication?, onFailure: () -> Boolean): Boolean {
+    fun postSpeech(snapshot: ManualDraft, text: String, speech: LiveSpeech?, onFailure: () -> Boolean): Boolean {
         speech?.close()
         if (!maySendSpeech(snapshot) || editProblem(text).isNotEmpty() || text.isBlank() ||
             snapshot.language == null && !snapshot.split && textProblem(text).isNotEmpty()) return false
@@ -363,7 +382,7 @@ internal class ChatSession(
     }
 
     private fun postPrepared(
-        frozen: ManualDraft, frozenDraftRevision: Long?, speech: SpeechPublication? = null,
+        frozen: ManualDraft, frozenDraftRevision: Long?, speech: LiveSpeech? = null,
         onFailure: (() -> Boolean)? = null,
     ): Boolean {
         busyManual = true

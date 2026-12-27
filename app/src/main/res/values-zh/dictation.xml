@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dictation_saved">发送未完成，文字已保留在草稿。</string>
+    <string name="dictation_live">实时显示已开启，本次识别未写入草稿。</string>
+    <string name="dictation_conflict">草稿已变更，本次识别未写入。</string>
+    <string name="dictation_invalid">识别结果包含无效字符，本次未写入。</string>
+    <string name="dictation_ready">已转成文字，确认后发送。</string>
+    <string name="dictation_target">请先选择 OSC 目标。语音仍可转成草稿。</string>
+    <string name="dictation_permission">请允许局域网访问。语音仍可转成草稿。</string>
+    <string name="dictation_captions">请先停止头顶字幕，再使用手动语音。</string>
+    <string name="dictation_model">离线翻译未就绪。语音仍可转成草稿。</string>
+    <string name="dictation_both">说话时实时显示，松手后自动发送至 VRChat。</string>
+    <string name="dictation_show">说话时在 VRChat 实时显示。</string>
+    <string name="dictation_auto">松手后自动发送至 VRChat。</string>
+</resources>

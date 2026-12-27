@@ -3,6 +3,9 @@ package io.pocketfbt
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -14,6 +17,7 @@ internal fun liveAction(tools: PocketSession, network: NetworkAccess, openTarget
                         canStart: Boolean): () -> Unit {
     val chat = tools.chat
     val target = tools.osc.target
+    val revision = chat.revision
     val lifecycle = (LocalActivity.current as MainActivity).lifecycle
     val visible = tools.ui.page == Page.TEXT
     var visit by remember { mutableIntStateOf(0) }
@@ -35,7 +39,7 @@ internal fun liveAction(tools: PocketSession, network: NetworkAccess, openTarget
         }
     }
 
-    fun current() = visit == expectedVisit && tools.ui.page == Page.TEXT && !chat.input.telemetry &&
+    fun current() = visit == expectedVisit && tools.ui.page == Page.TEXT && chat.revision == revision &&
         lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && tools.osc.target == target &&
         !chat.live && !chat.locked && !chat.busyManual && allowed
 
@@ -43,7 +47,7 @@ internal fun liveAction(tools: PocketSession, network: NetworkAccess, openTarget
         when {
             chat.live -> chat.setLive(false)
             current() -> if (target.endpoint == null) openTarget() else network.request(notifications = false) {
-                if (current()) chat.setLive(true)
+                if (current() && chat.takeEditor(false)) chat.setLive(true)
             }
         }
     }
@@ -53,16 +57,15 @@ internal fun ManualSwitches(chat: ChatSession, modifier: Modifier, canStartLive:
                             toggleLive: () -> Unit, voice: VoiceInputOptions? = null,
                             settings: () -> Unit) {
     val enabled = !chat.locked && !chat.busyManual && voice?.recording != true
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (voice == null) CompactSwitch("实时显示", chat.live, chat.live || canStartLive, toggleLive)
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (voice == null) CompactSwitch(stringResource(R.string.chat_live), chat.live, chat.live || canStartLive, toggleLive)
         else {
-            CompactSwitch("实时显示", voice.live, voice.live || !voice.recording) { voice.toggle(VoiceSendOption.LIVE) }
-            CompactSwitch("自动发送", voice.auto, voice.auto || !voice.recording) { voice.toggle(VoiceSendOption.AUTO) }
+            CompactSwitch(stringResource(R.string.chat_live), voice.live, voice.live || !voice.recording) { voice.toggle(VoiceSendOption.LIVE) }
+            CompactSwitch(stringResource(R.string.chat_auto), voice.auto, voice.auto || !voice.recording) { voice.toggle(VoiceSendOption.AUTO) }
         }
-        CompactSwitch("翻译", chat.translate, enabled) {
+        CompactSwitch(stringResource(R.string.chat_translate), chat.translate, enabled) {
             if (!chat.translate && !chat.translationReady) settings() else chat.enableTranslation(!chat.translate)
         }
-        CompactSwitch("智能拆分", chat.split, enabled) { chat.enableSplit(!chat.split) }
+        CompactSwitch(stringResource(R.string.chat_split), chat.split, enabled) { chat.enableSplit(!chat.split) }
     }
 }
