@@ -1,25 +1,19 @@
 package io.pocketfbt
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 
 /** Permission and a user start are checked by PocketSession before the source can open. */
-class VoiceTranslationService : Service() {
+class VoiceTranslationService : LocalizedService(CHANNEL, R.string.voice_channel, ID) {
     private var recordingTicket = 0L
     override fun onBind(intent: Intent?) = null
 
-    override fun onCreate() {
-        super.onCreate()
-        val channel = NotificationChannel(CHANNEL, "离线语音翻译", NotificationManager.IMPORTANCE_LOW)
-        channel.setShowBadge(false)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-    }
+    override fun currentNotification() = recordingTicket.takeIf {
+        it != 0L && PocketSession.current?.voiceTicket == it
+    }?.let(::notification)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val ticket = intent?.getLongExtra(TICKET, 0L) ?: 0L
@@ -59,13 +53,13 @@ class VoiceTranslationService : Service() {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags)
         val stop = PendingIntent.getService(this, ticket.toInt(), Intent(this, VoiceTranslationService::class.java)
             .setAction(STOP).putExtra(TICKET, ticket), flags)
-        return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_status)
-            .setContentTitle("PocketOSC · VRChat 头顶字幕")
-            .setContentText("游戏开麦时用手机收音，译文自动发往 VRChat。")
+        return Notification.Builder(messages, CHANNEL).setSmallIcon(R.drawable.ic_status)
+            .setContentTitle(messages.getString(R.string.voice_title))
+            .setContentText(messages.getString(R.string.voice_message))
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_SERVICE)
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
-            .addAction(Notification.Action.Builder(null, "停止语音翻译", stop).build()).build()
+            .addAction(Notification.Action.Builder(null, messages.getString(R.string.voice_stop), stop).build()).build()
     }
 
     override fun onDestroy() {

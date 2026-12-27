@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PocketOSC</string>
+    <string name="locale_system">システムに合わせる</string>
+    <string name="tracker_separator">、</string>
+    <string name="intro">狭い場所ではスマホを腰の高さで縦に置き、腰、膝、足先まで映してください。</string>
+    <string name="open">カメラを開く</string>
+    <string name="close">カメラを閉じる</string>
+    <string name="setup">カメラの映像は端末内で処理されます。MediaPipe は使用状況とパフォーマンスの統計を Google に送信します。</string>
+    <string name="host">VRChat の IPv4</string>
+    <string name="port">ポート</string>
+    <string name="height">身長 (cm)</string>
+    <string name="automatic">レンズを自動選択</string>
+    <string name="start">キャリブレーション開始</string>
+    <string name="start_network">調整して OSC を送信</string>
+    <string name="stop">トラッキングを停止</string>
+    <string name="privacy">上部で OSC の送信先を選びます。アプリがバックグラウンドに移るとトラッキングは停止します。</string>
+    <string name="instruction">カメラに向かって直立し、足を少し開いて 1 秒ほど静止してください。</string>
+    <string name="estimated_focal">このレンズの焦点距離を取得できないため、推定値を使用しています。</string>
+    <string name="status_line">%1$d × %2$d · %3$d FPS · 解析 %4$d ms</string>
+    <string name="expired">遅延が大きいためフレームをスキップしました。</string>
+    <string name="delivery">" · 転送 %1$d ms"</string>
+    <string name="valid">" · 腰と両足 %1$d FPS"</string>
+    <string name="calibrating">調整中 %1$d%% · 動かないでください</string>
+    <string name="sending">OSC 送信中 · %1$s:%2$d</string>
+    <string name="tracking">端末内でトラッキング中</string>
+    <string name="lost">腰を検出できず、出力を一時停止しました。画面の中央に戻ってください。</string>
+    <string name="detected">腰と両足を検出しました。キャリブレーションを開始できます。</string>
+    <string name="empty">カメラの前に立ってください。狭い場所では縦置きで背面の超広角レンズをお試しください。</string>
+    <string name="local_permission">ローカルネットワークへのアクセスが許可されていません。OSC 送信先にこの端末を選べます。</string>
+    <string name="send_error">OSC の送信に失敗し、トラッキングを停止しました。%1$s</string>
+    <string name="permission">プレビューにはカメラの許可が必要です。再度許可するか、アプリの設定で許可してください。</string>
+    <string name="open_settings">アプリの設定</string>
+    <string name="lens_title">レンズを選択</string>
+    <string name="restore">レンズの自動選択に戻す</string>
+    <string name="model_title">姿勢推定モデルを選択</string>
+    <string name="switch_warning">端末の向き、レンズ、モデルを変更した後は再調整が必要です。</string>
+    <string name="loading">カメラとモデルを準備中…</string>
+    <string name="stalled">映像が途切れたためトラッキングを停止しました。カメラを確認するか、開き直してください。</string>
+    <string name="preparing_fit">InstantHMR を準備中です。初回の読み込みには数秒かかります。</string>
+    <string name="body_only">肩と腰を検出しました。床を推定して腰を追跡できます。</string>
+    <string name="framing">腰と両脚、または両肩と腰が映るようにしてください。</string>
+    <string name="face_camera">直立し、肩と腰をカメラに向けてください。</string>
+    <string name="straight_legs">脚を伸ばし、膝と足首が映るようにしてください。</string>
+    <string name="even_stance">足を少し開き、両足を同じ高さの床にしっかりつけてください。</string>
+    <string name="hold_still">動きを検出しました。1 秒間静止してください。</string>
+    <string name="smoothing">手ぶれ補正 · %1$s</string>
+    <string-array name="profiles">
+        <item>安定</item>
+        <item>バランス</item>
+        <item>高感度</item>
+    </string-array>
+    <string name="remote_starting">Web 操作を起動中…</string>
+    <string name="remote_wifi">プライベート IPv4 アドレスのある Wi-Fi に接続して、もう一度お試しください。</string>
+    <string name="remote_failed">Web 操作を起動できません。ネットワークとポートの使用状況を確認してください。</string>
+    <string name="remote_lost">Wi-Fi アドレスが変わったため、Web 操作を停止しました。</string>
+    <string name="remote_info">http://%1$s\nヘッドセットかパソコンのブラウザで開きます。再読み込みで再接続できます。</string>
+    <string name="remote_local">この端末 http://%1$s</string>
+    <string name="remote_confirm">信頼できる Wi-Fi でのみ使用してください。最初に接続した端末は、テキストの閲覧、公開メッセージの送信、送信先の変更、トラッキングの操作ができます。テキスト、状態、骨格データを暗号化されていない HTTP で送信します。カメラ映像や音声は送信しません。バックグラウンドでも操作できるので、使用後は停止してください。</string>
+    <string name="output_mask">%1$s · %2$s%3$s</string>
+    <string name="floor_note">（床位置を推定）</string>
+    <string name="rotation_note">向きが変わりました。立ち位置を整えて再調整してください。</string>
+    <string-array name="tracker_names">
+        <item>腰</item>
+        <item>左足</item>
+        <item>右足</item>
+        <item>左膝</item>
+        <item>右膝</item>
+        <item>胸</item>
+    </string-array>
+    <string-array name="point_modes">
+        <item>3 点 · 腰と両足</item>
+        <item>5 点 · 両膝を追加（推奨）</item>
+        <item>6 点 · 胸も追加。両肩を映してください。</item>
+    </string-array>
+    <string name="point_label">%1$d 点</string>
+    <string name="point_title">トラッカー数 · 変更後はゲーム内で再調整してください</string>
+    <string name="smooth_title">補正の強さ</string>
+    <string name="screen_protection">黒画面でスリープを防止</string>
+    <string name="screen_protection_help">画面を真っ黒にしてスリープを防ぎます。タップで鍵を表示し、画面のどこかを 1 秒間長押しすると終了します。</string>
+    <string name="screen_protection_unlock">1 秒間長押しして終了</string>
+    <string name="screen_protection_show_lock">鍵を表示</string>
+    <string name="screen_protection_exit">黒画面を終了</string>
+    <string name="session_channel">モニタリング、定期送信、Web 操作</string>
+    <string name="session_title">PocketOSC · バックグラウンドで実行中</string>
+    <string name="session_reconnect">Quest に再接続中（%1$d/3）</string>
+    <string name="session_quest">Quest モニター</string>
+    <string name="session_repeat">%1$d 秒ごとに公開送信</string>
+    <string name="session_web">Web 操作</string>
+    <string name="session_mute">定期送信を停止</string>
+    <string name="session_stop">すべて停止</string>
+    <string name="download_channel">コンポーネントのダウンロード</string>
+    <string name="download_title">PocketOSC · ダウンロード中 %1$d%%</string>
+    <string name="download_pause">すべて一時停止</string>
+    <string name="voice_channel">オフライン音声翻訳</string>
+    <string name="voice_title">PocketOSC · VRChat 頭上字幕</string>
+    <string name="voice_message">VRChat のマイクがオンの間、スマホで音声を拾い、訳文を自動送信します。</string>
+    <string name="voice_stop">音声翻訳を停止</string>
+</resources>

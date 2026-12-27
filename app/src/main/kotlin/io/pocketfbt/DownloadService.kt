@@ -9,7 +9,7 @@ import android.os.Looper
 import android.os.PowerManager
 
 /** Lifetime follows user-initiated transfers. Separate from the connected-device session. */
-class DownloadService : Service() {
+class DownloadService : LocalizedService(CHANNEL, R.string.download_channel, ID) {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var library: ComponentLibrary
     private val power by lazy {
@@ -41,10 +41,9 @@ class DownloadService : Service() {
     override fun onCreate() {
         super.onCreate()
         library = ComponentLibrary.get(application)
-        val channel = NotificationChannel(CHANNEL, "组件下载", NotificationManager.IMPORTANCE_LOW)
-        channel.setShowBadge(false)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
+
+    override fun currentNotification() = library.downloadProgress()?.let(::notification)
 
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -59,15 +58,15 @@ class DownloadService : Service() {
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags)
         val pause = PendingIntent.getService(this, 1, Intent(this, DownloadService::class.java).setAction(PAUSE), flags)
-        return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_status)
-            .setContentTitle("PocketOSC · 下载组件 ${progress.percent}%").setContentText(progress.titles)
+        return Notification.Builder(messages, CHANNEL).setSmallIcon(R.drawable.ic_status)
+            .setContentTitle(messages.getString(R.string.download_title, progress.percent)).setContentText(progress.titles)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setProgress(100, progress.percent, false).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             }
-            .addAction(Notification.Action.Builder(null, "全部暂停", pause).build()).build()
+            .addAction(Notification.Action.Builder(null, messages.getString(R.string.download_pause), pause).build()).build()
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {

@@ -1,0 +1,48 @@
+package io.pocketfbt
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+import org.w3c.dom.Element
+import java.io.File
+import java.util.Locale
+import javax.xml.parsers.DocumentBuilderFactory
+
+class LocaleResourcesTest {
+    private fun elements(path: String): List<Element> {
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/res", path))
+        val children = document.documentElement.childNodes
+        return (0 until children.length).mapNotNull { children.item(it) as? Element }
+    }
+
+    private fun strings(dir: String) = elements("$dir/strings.xml").associate { element ->
+        val items = element.getElementsByTagName("item")
+        val values = if (element.tagName == "string-array")
+            List(items.length) { items.item(it).textContent } else listOf(element.textContent)
+        element.getAttribute("name") to values
+    }
+
+    private fun placeholders(values: List<String>) = values.map { value ->
+        Regex("""%%|%\d+[$][a-zA-Z]""").findAll(value).map { it.value }.sorted().toList()
+    }
+
+    @Test fun androidAndAppOfferTheSameLanguages() {
+        val android = elements("xml/locales_config.xml").map { it.getAttribute("android:name") }
+        assertEquals(LocalePreferences.choices.keys.toList(), android)
+    }
+
+    @Test fun eachLanguagePreservesFormatsAndArrayIndexes() {
+        val base = strings("values")
+        for (tag in LocalePreferences.choices.keys) {
+            val localized = strings("values-" + Locale.forLanguageTag(tag).language)
+            assertEquals(tag, base.keys, localized.keys)
+            for ((name, values) in base) {
+                val translation = localized.getValue(name)
+                assertFalse("$tag $name", translation.any { it.isBlank() })
+                assertEquals("$tag $name", placeholders(values), placeholders(translation))
+            }
+            if (tag == "zh-Hans") assertEquals(base, localized)
+        }
+    }
+}

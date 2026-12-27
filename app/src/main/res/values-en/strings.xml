@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PocketOSC</string>
+    <string name="locale_system">System default</string>
+    <string name="tracker_separator">", "</string>
+    <string name="intro">In a small space, set your phone upright at waist level. Keep your hips, knees and feet in view.</string>
+    <string name="open">Open camera</string>
+    <string name="close">Close camera</string>
+    <string name="setup">Your phone processes camera images locally. MediaPipe sends usage and performance statistics to Google.</string>
+    <string name="host">VRChat IPv4</string>
+    <string name="port">Port</string>
+    <string name="height">Height (cm)</string>
+    <string name="automatic">Auto lens</string>
+    <string name="start">Calibrate</string>
+    <string name="start_network">Calibrate and send OSC</string>
+    <string name="stop">Stop tracking</string>
+    <string name="privacy">Choose the OSC target at the top. Tracking stops when the app leaves the foreground.</string>
+    <string name="instruction">Face the camera. Stand straight with your feet slightly apart and hold still for one second.</string>
+    <string name="estimated_focal">This lens does not report a focal length. Using an estimate.</string>
+    <string name="status_line">%1$d × %2$d · %3$d FPS · Analysis %4$d ms</string>
+    <string name="expired">Skipped a delayed frame.</string>
+    <string name="delivery">" · Delivery %1$d ms"</string>
+    <string name="valid">" · Hips and feet %1$d FPS"</string>
+    <string name="calibrating">Calibrating %1$d%% · Hold still</string>
+    <string name="sending">Sending OSC · %1$s:%2$d</string>
+    <string name="tracking">Tracking locally</string>
+    <string name="lost">Output paused because your hips are out of view. Move back to the center.</string>
+    <string name="detected">Hips and both feet detected. Ready to calibrate.</string>
+    <string name="empty">Step into view. In a small space, try the rear ultrawide lens with the phone upright.</string>
+    <string name="local_permission">Local network access is off. You can choose this phone as the OSC target.</string>
+    <string name="send_error">Tracking stopped because OSC failed to send. %1$s</string>
+    <string name="permission">Allow camera access to preview tracking. You can also grant it in app settings.</string>
+    <string name="open_settings">App settings</string>
+    <string name="lens_title">Lens</string>
+    <string name="restore">Auto-select lens</string>
+    <string name="model_title">Choose a pose model</string>
+    <string name="switch_warning">Recalibrate after rotating the phone or switching lenses or models.</string>
+    <string name="loading">Preparing camera and model…</string>
+    <string name="stalled">Tracking stopped because the camera feed was interrupted. Check or reopen the camera.</string>
+    <string name="preparing_fit">Preparing InstantHMR. The first load may take a few seconds.</string>
+    <string name="body_only">Shoulders and hips detected. Floor estimation and hip tracking are available.</string>
+    <string name="framing">Keep your hips and legs in view, or show both shoulders and hips.</string>
+    <string name="face_camera">Stand straight with your shoulders and hips facing the camera.</string>
+    <string name="straight_legs">Straighten your legs and keep your knees and ankles in view.</string>
+    <string name="even_stance">Stand with your feet slightly apart and flat on level ground.</string>
+    <string name="hold_still">Movement detected. Hold still for one second.</string>
+    <string name="smoothing">Smoothing · %1$s</string>
+    <string-array name="profiles">
+        <item>Steady</item>
+        <item>Balanced</item>
+        <item>Responsive</item>
+    </string-array>
+    <string name="remote_starting">Starting web control…</string>
+    <string name="remote_wifi">Connect to Wi-Fi with a private IPv4 address and try again.</string>
+    <string name="remote_failed">Could not start web control. Check the network and port.</string>
+    <string name="remote_lost">Web control stopped because the Wi-Fi address changed.</string>
+    <string name="remote_info">http://%1$s\nOpen in a headset or desktop browser. Refresh to reconnect.</string>
+    <string name="remote_local">This phone http://%1$s</string>
+    <string name="remote_confirm">Use trusted Wi-Fi only. The first device to connect can read text, post public messages, change the target and control tracking. Unencrypted HTTP carries text, status and skeleton data. Camera images and microphone audio stay on this phone. Control stays active in the background. Turn it off when done.</string>
+    <string name="output_mask">%1$s · %2$s%3$s</string>
+    <string name="floor_note">" (estimated floor)"</string>
+    <string name="rotation_note">Orientation changed. Stand in position and recalibrate.</string>
+    <string-array name="tracker_names">
+        <item>Hip</item>
+        <item>Left foot</item>
+        <item>Right foot</item>
+        <item>Left knee</item>
+        <item>Right knee</item>
+        <item>Chest</item>
+    </string-array>
+    <string-array name="point_modes">
+        <item>3 trackers · Hip and both feet</item>
+        <item>5 trackers · Add both knees (recommended)</item>
+        <item>6 trackers · Add chest. Keep shoulders visible.</item>
+    </string-array>
+    <string name="point_label">Trackers · %1$d</string>
+    <string name="point_title">Trackers · Recalibrate in the game after changing</string>
+    <string name="smooth_title">Smoothing strength</string>
+    <string name="screen_protection">Keep screen black and awake</string>
+    <string name="screen_protection_help">Keep the screen on and black. Tap to show the lock. Hold anywhere for one second to exit.</string>
+    <string name="screen_protection_unlock">Hold for one second to exit</string>
+    <string name="screen_protection_show_lock">Show lock</string>
+    <string name="screen_protection_exit">Exit black screen</string>
+    <string name="session_channel">Monitoring, broadcasts and web control</string>
+    <string name="session_title">PocketOSC · Running in background</string>
+    <string name="session_reconnect">Reconnecting to Quest (%1$d/3)</string>
+    <string name="session_quest">Quest monitoring</string>
+    <string name="session_repeat">Public broadcast every %1$d s</string>
+    <string name="session_web">Web control</string>
+    <string name="session_mute">Stop broadcast</string>
+    <string name="session_stop">Stop all</string>
+    <string name="download_channel">Component downloads</string>
+    <string name="download_title">PocketOSC · Downloading %1$d%%</string>
+    <string name="download_pause">Pause all</string>
+    <string name="voice_channel">Offline voice translation</string>
+    <string name="voice_title">PocketOSC · VRChat captions</string>
+    <string name="voice_message">When unmuted in VRChat, your phone captures speech and posts translations automatically.</string>
+    <string name="voice_stop">Stop voice translation</string>
+</resources>

@@ -1,6 +1,7 @@
 package io.pocketfbt;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -55,6 +56,11 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     private String[] trackerNames;
     String[] profiles;
     private int outputMask;
+    private interface TrackingText { String render(Context context); }
+    private TrackingText statusText = context -> "";
+    private TrackingText statsText = context -> "";
+    private Context browserContext;
+    private String browserLanguage;
     RemotePanel remote;
     ChatSession chat;
     OscSettings osc;
@@ -69,7 +75,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     private final Runnable stalled = () -> {
         stopTracking();
         clearFrame();
-        ui.setStatus(getString(R.string.stalled));
+        status(R.string.stalled);
     };
     private final androidx.activity.result.ActivityResultLauncher<String> requestCamera =
             registerForActivityResult(new RequestPermission(), granted -> {
@@ -82,11 +88,16 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     private final androidx.activity.result.ActivityResultLauncher<String> requestLocal =
             registerForActivityResult(new RequestPermission(), granted -> {
                 if (granted && hasFrame && camera != null) begin();
-                else if (!granted) showError(getString(R.string.local_permission));
+                else if (!granted) showError(context -> context.getString(R.string.local_permission));
             });
+
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(LocalePreferences.localized(base));
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        LocalePreferences.migrate(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         questWindow = DeviceProfile.isQuest(Build.MANUFACTURER, Build.MODEL);
         tools = PocketSession.get(this, settingsName);
@@ -102,7 +113,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         trackerNames = getResources().getStringArray(R.array.tracker_names);
         profiles = getResources().getStringArray(R.array.profiles);
         ui.setIntro(getString(R.string.intro));
-        ui.setStatus(getString(R.string.setup));
+        status(R.string.setup);
         analyzer = new FrameAnalyzer(this);
         resumeCamera = state != null && state.getBoolean("camera");
         controls();
@@ -142,7 +153,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
 
     void toggleTracking() {
         if (session == null) begin();
-        else { stopTracking(); ui.setStatus(getString(R.string.instruction)); }
+        else { stopTracking(); status(R.string.instruction); }
     }
 
     @Override protected void onStart() {
@@ -158,7 +169,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     private void rotationChanged() {
-        if (camera != null && camera.updateRotation()) ui.setStatus(getString(R.string.rotation_note));
+        if (camera != null && camera.updateRotation()) status(R.string.rotation_note);
     }
 
     boolean trackingCameraAvailable() {
@@ -172,12 +183,33 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         tools.saveTracking();
     }
 
-    private String labels(int mask) {
+    /** Keep source values for the browser, whose display language is independent. */
+    private Context browser(String language) {
+        if (!language.equals(browserLanguage)) {
+            browserContext = LocalePreferences.forLanguage(this, language);
+            browserLanguage = language;
+        }
+        return browserContext;
+    }
+
+    String trackingStatus(String language) { return statusText.render(browser(language)); }
+    String trackingStats(String language) { return statsText.render(browser(language)); }
+
+    private void status(int id) { status(context -> context.getString(id)); }
+
+    private void status(TrackingText text) {
+        statusText = text;
+        ui.setStatus(text.render(this));
+    }
+
+    private String labels(Context context, int mask, int points) {
+        String[] labels = context == this ? trackerNames : context.getResources().getStringArray(R.array.tracker_names);
+        String separator = context.getString(R.string.tracker_separator);
         StringBuilder names = new StringBuilder();
-        for (int i = 0; i < ui.getPoints(); i++) {
+        for (int i = 0; i < points; i++) {
             if ((mask & (1 << i)) == 0) continue;
-            if (names.length() > 0) names.append('、');
-            names.append(trackerNames[i]);
+            if (names.length() > 0) names.append(separator);
+            names.append(labels[i]);
         }
         return names.toString();
     }
@@ -195,7 +227,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     private void openCamera() {
         if (camera != null || !trackingCameraAvailable() || !models.ready(ui.getModel()) || !granted(Manifest.permission.CAMERA)) return;
         resumeCamera = true;
-        ui.setStatus(getString(R.string.loading));
+        status(R.string.loading);
         camera = new CameraController(this, preview, this, getSharedPreferences(settingsName + ".camera", MODE_PRIVATE));
         controls();
         camera.start();
@@ -214,7 +246,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         analyzer = new FrameAnalyzer(this);
         lenses = Collections.emptyList();
 
-        ui.setStatus(getString(R.string.setup));
+        status(R.string.setup);
         clearFrame();
         preview.setKeepScreenOn(false);
     }
@@ -254,19 +286,20 @@ public final class MainActivity extends ComponentActivity implements CameraContr
             session = new TrackingSession(settings, message -> main.post(() -> {
                 if (session == null || session.settings != settings) return;
                 stopTracking();
-                showError(getString(R.string.send_error, message));
+                showError(context -> context.getString(R.string.send_error, message));
             }));
             session.setSmoothing(ui.getProfile());
-            ui.setStatus(getString(R.string.instruction));
+            status(R.string.instruction);
             controls();
         } catch (IllegalArgumentException error) {
-            showError(error.getMessage());
+            String message = error.getMessage();
+            showError(context -> message);
         }
     }
 
-    private void showError(String message) {
+    private void showError(TrackingText message) {
         stickyStatus = true;
-        ui.setStatus(message);
+        status(message);
     }
 
     private void stopTracking() {
@@ -294,7 +327,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     @Override public void onStatus(String message) {
-        if (!lenses.contains(message) || ui.getModel() != PoseModels.FIT1) ui.setStatus(message);
+        if (!lenses.contains(message) || ui.getModel() != PoseModels.FIT1) status(context -> message);
     }
 
     @Override public void onLensChanged(long generation) {
@@ -302,7 +335,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         clearFrame();
         source = camera == null ? null : new FrameAnalyzer.Source(generation, ui.getModel());
         if (camera != null) {
-            ui.setStatus(getString(ui.getModel() == PoseModels.FIT1 ? R.string.preparing_fit : R.string.loading));
+            status(ui.getModel() == PoseModels.FIT1 ? R.string.preparing_fit : R.string.loading);
         }
     }
 
@@ -318,7 +351,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
             if (source != input) return;
             stopTracking();
             clearFrame();
-            ui.setStatus(message);
+            status(context -> message);
         }));
     }
 
@@ -329,6 +362,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         stickyStatus = false;
         hasFrame = false;
         nextStats = 0;
+        statsText = context -> "";
         ui.setStats("");
         ui.setApproximate(false);
         controls();
@@ -352,15 +386,21 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         }
         if (now >= nextStats && hasFrame) {
             nextStats = now + 500;
-            String info = getString(R.string.status_line, pose.width(), pose.height(), frame.fps(), frame.analysisMs());
-            if (frame.deliveryMs() >= 0) info += getString(R.string.delivery, frame.deliveryMs());
-            if (session != null) info += getString(R.string.valid, frame.validFps());
-            ui.setStats(info);
+            // Capture numbers only. Do not retain the frame or tracking session.
+            int width = pose.width(), height = pose.height(), fps = frame.fps(), analysis = frame.analysisMs();
+            int delivery = frame.deliveryMs(), valid = session == null ? -1 : frame.validFps();
+            statsText = context -> {
+                String info = context.getString(R.string.status_line, width, height, fps, analysis);
+                if (delivery >= 0) info += context.getString(R.string.delivery, delivery);
+                if (valid >= 0) info += context.getString(R.string.valid, valid);
+                return info;
+            };
+            ui.setStats(statsText.render(this));
             ui.setApproximate(frame.approximate());
         }
         if (frame.expired()) {
             if (frame.result() != null) ui.setProgress((int) (100 * frame.result().progress()));
-            if (!stickyStatus) ui.setStatus(getString(R.string.expired));
+            if (!stickyStatus) status(R.string.expired);
             return;
         }
         var result = frame.result();
@@ -370,32 +410,33 @@ public final class MainActivity extends ComponentActivity implements CameraContr
             boolean hips = s.visible(Joint.LEFT_HIP) && s.visible(Joint.RIGHT_HIP);
             boolean feet = s.visible(Joint.LEFT_ANKLE) && s.visible(Joint.RIGHT_ANKLE);
             boolean shoulders = s.visible(Joint.LEFT_SHOULDER) && s.visible(Joint.RIGHT_SHOULDER);
-            String message = getString(pose.joints().isEmpty() ? R.string.empty
+            status(pose.joints().isEmpty() ? R.string.empty
                     : hips && feet ? R.string.detected : hips && shoulders ? R.string.body_only : R.string.framing);
-            ui.setStatus(message);
         } else if (result != null) {
             int percent = (int) (100 * result.progress());
             ui.setProgress(percent);
             if (!result.calibrated()) {
-                String message = switch (result.hint()) {
-                    case FRAME -> getString(pose.joints().isEmpty() ? R.string.empty : R.string.framing);
-                    case FACE -> getString(R.string.face_camera);
-                    case LEGS -> getString(R.string.straight_legs);
-                    case STANCE -> getString(R.string.even_stance);
-                    case MOTION -> getString(R.string.hold_still);
-                    case HOLD -> getString(R.string.calibrating, percent);
-                };
-                ui.setStatus(message);
-            } else if (result.trackers() == null) ui.setStatus(getString(R.string.lost));
+                switch (result.hint()) {
+                    case FRAME -> status(pose.joints().isEmpty() ? R.string.empty : R.string.framing);
+                    case FACE -> status(R.string.face_camera);
+                    case LEGS -> status(R.string.straight_legs);
+                    case STANCE -> status(R.string.even_stance);
+                    case MOTION -> status(R.string.hold_still);
+                    case HOLD -> status(context -> context.getString(R.string.calibrating, percent));
+                }
+            } else if (result.trackers() == null) status(R.string.lost);
             else {
                 TrackingFrame t = result.trackers();
                 outputMask = t.mask();
-                String labels = labels(outputMask);
-                String transport = session.settings.local() ? getString(R.string.tracking)
-                        : getString(R.string.sending, session.settings.address(), session.settings.port());
-                String msg = getString(R.string.output_mask, transport, labels,
-                        result.estimatedFloor() ? getString(R.string.floor_note) : "");
-                ui.setStatus(msg);
+                int mask = outputMask;
+                boolean estimated = result.estimatedFloor();
+                var settings = session.settings;
+                status(context -> {
+                    String transport = settings.local() ? context.getString(R.string.tracking)
+                            : context.getString(R.string.sending, settings.address(), settings.port());
+                    return context.getString(R.string.output_mask, transport, labels(context, mask, settings.points()),
+                            estimated ? context.getString(R.string.floor_note) : "");
+                });
             }
         }
     }

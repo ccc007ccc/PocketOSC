@@ -9,7 +9,7 @@ import android.os.Looper
 import android.os.PowerManager
 
 /** Keeps only explicit connected-device sessions alive. No automatic restart or saved broadcast. */
-class SessionService : Service() {
+class SessionService : LocalizedService(CHANNEL, R.string.session_channel, ID) {
     private val handler = Handler(Looper.getMainLooper())
     private val power by lazy {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PocketOSC:session")
@@ -24,12 +24,7 @@ class SessionService : Service() {
 
     override fun onBind(intent: Intent?) = null
 
-    override fun onCreate() {
-        super.onCreate()
-        val channel = NotificationChannel(CHANNEL, "监控、广播与网页控制", NotificationManager.IMPORTANCE_LOW)
-        channel.setShowBadge(false)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-    }
+    override fun currentNotification() = PocketSession.current?.takeIf { it.ongoing }?.let(::notification)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val session = PocketSession.current
@@ -61,20 +56,20 @@ class SessionService : Service() {
             return Notification.Action.Builder(null, label, pending).build()
         }
         val tasks = listOfNotNull(when {
-            session.monitor.retry > 0 -> "Quest 重连中（${session.monitor.retry}/3）"
-            session.monitor.running -> "Quest 监控"
+            session.monitor.retry > 0 -> messages.getString(R.string.session_reconnect, session.monitor.retry)
+            session.monitor.running -> messages.getString(R.string.session_quest)
             else -> null
         },
-            if (session.chat.publishing) "每 ${session.chat.input.seconds} 秒公开广播" else null,
-            if (session.remote.enabled()) "网页控制" else null)
-        return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_status)
-            .setContentTitle("PocketOSC · 后台运行中").setContentText(tasks.joinToString(" · "))
+            if (session.chat.publishing) messages.getString(R.string.session_repeat, session.chat.input.seconds) else null,
+            if (session.remote.enabled()) messages.getString(R.string.session_web) else null)
+        return Notification.Builder(messages, CHANNEL).setSmallIcon(R.drawable.ic_status)
+            .setContentTitle(messages.getString(R.string.session_title)).setContentText(tasks.joinToString(" · "))
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_SERVICE)
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-                if (session.chat.publishing) addAction(action(MUTE, "停止广播"))
-            }.addAction(action(STOP, "全部停止")).build()
+                if (session.chat.publishing) addAction(action(MUTE, messages.getString(R.string.session_mute)))
+            }.addAction(action(STOP, messages.getString(R.string.session_stop))).build()
     }
 
     override fun onDestroy() {

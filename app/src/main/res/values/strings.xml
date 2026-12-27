@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PocketOSC</string>
+    <string name="locale_system">跟随系统</string>
+    <string name="tracker_separator">、</string>
     <string name="intro">小空间优先竖放，镜头对准腰部。尽量拍到髋、膝和脚。</string>
     <string name="open">打开相机</string>
     <string name="close">关闭相机</string>
@@ -50,7 +52,7 @@
     <string name="remote_lost">Wi-Fi 地址已变更，网页已关闭。</string>
     <string name="remote_info">http://%1$s\n在头显或电脑浏览器打开，刷新可重连</string>
     <string name="remote_local">本机 http://%1$s</string>
-    <string name="remote_confirm">请在可信 Wi-Fi 上开启。首台访问此地址的设备会自动连接，可以控制追踪、发送聊天消息和管理组件。网页使用明文 HTTP，仅传输状态和骨架。切到后台仍可控制，用完请关闭。</string>
+    <string name="remote_confirm">仅在可信 Wi-Fi 上开启。首台访问设备能查看文字、公开发送消息、修改目标和控制追踪。采用明文 HTTP，传输文字、状态与骨架，不传相机原图或麦克风音频。切到后台仍可控制，用完请关闭。</string>
     <string name="output_mask">%1$s · %2$s%3$s</string>
     <string name="floor_note">（估算地面）</string>
     <string name="rotation_note">方向已切换，请站好后重新校准。</string>
@@ -68,4 +70,19 @@
     <string name="screen_protection_unlock">长按 1 秒退出防烧屏</string>
     <string name="screen_protection_show_lock">显示锁</string>
     <string name="screen_protection_exit">退出防烧屏</string>
+    <string name="session_channel">监控、广播与网页控制</string>
+    <string name="session_title">PocketOSC · 后台运行中</string>
+    <string name="session_reconnect">Quest 重连中（%1$d/3）</string>
+    <string name="session_quest">Quest 监控</string>
+    <string name="session_repeat">每 %1$d 秒公开广播</string>
+    <string name="session_web">网页控制</string>
+    <string name="session_mute">停止广播</string>
+    <string name="session_stop">全部停止</string>
+    <string name="download_channel">组件下载</string>
+    <string name="download_title">PocketOSC · 下载组件 %1$d%%</string>
+    <string name="download_pause">全部暂停</string>
+    <string name="voice_channel">离线语音翻译</string>
+    <string name="voice_title">PocketOSC · VRChat 头顶字幕</string>
+    <string name="voice_message">游戏开麦时用手机收音，译文自动发往 VRChat。</string>
+    <string name="voice_stop">停止语音翻译</string>
 </resources>

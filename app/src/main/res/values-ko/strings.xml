@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PocketOSC</string>
+    <string name="locale_system">시스템 설정 사용</string>
+    <string name="tracker_separator">", "</string>
+    <string name="intro">공간이 좁다면 휴대폰을 허리 높이에 세로로 놓고 골반, 무릎과 발이 모두 보이게 해 주세요.</string>
+    <string name="open">카메라 열기</string>
+    <string name="close">카메라 닫기</string>
+    <string name="setup">카메라 영상은 휴대폰에서 처리됩니다. MediaPipe는 사용 및 성능 통계를 Google에 전송합니다.</string>
+    <string name="host">VRChat IPv4</string>
+    <string name="port">포트</string>
+    <string name="height">키 (cm)</string>
+    <string name="automatic">렌즈 자동 선택</string>
+    <string name="start">보정 시작</string>
+    <string name="start_network">보정 후 OSC 전송</string>
+    <string name="stop">트래킹 중지</string>
+    <string name="privacy">상단에서 OSC 대상을 선택하세요. 앱이 백그라운드로 전환되면 트래킹이 중지됩니다.</string>
+    <string name="instruction">카메라를 향해 똑바로 서서 두 발을 살짝 벌리고 1초 동안 가만히 있어 주세요.</string>
+    <string name="estimated_focal">렌즈의 초점 거리 정보가 없어 추정값을 사용 중입니다.</string>
+    <string name="status_line">%1$d × %2$d · %3$d FPS · 분석 %4$d ms</string>
+    <string name="expired">지연이 큰 프레임을 건너뛰었습니다.</string>
+    <string name="delivery">" · 전달 %1$d ms"</string>
+    <string name="valid">" · 허리와 양발 %1$d FPS"</string>
+    <string name="calibrating">보정 중 %1$d%% · 움직이지 마세요</string>
+    <string name="sending">OSC 전송 중 · %1$s:%2$d</string>
+    <string name="tracking">로컬 트래킹 중</string>
+    <string name="lost">허리가 보이지 않아 출력을 일시 중지했습니다. 화면 가운데로 돌아와 주세요.</string>
+    <string name="detected">허리와 양발이 감지되었습니다. 보정을 시작할 수 있습니다.</string>
+    <string name="empty">카메라 앞에 서 주세요. 공간이 좁다면 휴대폰을 세로로 놓고 후면 초광각 렌즈를 사용해 보세요.</string>
+    <string name="local_permission">로컬 네트워크 권한이 없습니다. 이 기기를 OSC 대상으로 선택할 수 있습니다.</string>
+    <string name="send_error">OSC 전송에 실패해 트래킹이 중지되었습니다. %1$s</string>
+    <string name="permission">미리보기를 사용하려면 카메라 권한이 필요합니다. 다시 허용하거나 앱 설정에서 허용하세요.</string>
+    <string name="open_settings">앱 설정</string>
+    <string name="lens_title">렌즈 선택</string>
+    <string name="restore">렌즈 자동 선택으로 복귀</string>
+    <string name="model_title">자세 모델 선택</string>
+    <string name="switch_warning">휴대폰을 회전하거나 렌즈 또는 모델을 바꾼 후에는 다시 보정해야 합니다.</string>
+    <string name="loading">카메라 및 모델 준비 중…</string>
+    <string name="stalled">영상이 끊겨 트래킹이 중지되었습니다. 카메라를 확인하거나 다시 열어 주세요.</string>
+    <string name="preparing_fit">InstantHMR 준비 중입니다. 처음에는 몇 초 정도 걸릴 수 있습니다.</string>
+    <string name="body_only">어깨와 골반이 감지되었습니다. 바닥을 추정하여 허리를 추적할 수 있습니다.</string>
+    <string name="framing">골반과 양쪽 다리 또는 양쪽 어깨와 골반이 보이게 해 주세요.</string>
+    <string name="face_camera">똑바로 서서 어깨와 골반이 카메라를 향하게 해 주세요.</string>
+    <string name="straight_legs">다리를 곧게 펴고 무릎과 발목이 함께 보이게 해 주세요.</string>
+    <string name="even_stance">두 발을 살짝 벌리고 평평한 바닥에 나란히 디뎌 주세요.</string>
+    <string name="hold_still">움직임이 감지되었습니다. 1초 동안 가만히 있어 주세요.</string>
+    <string name="smoothing">떨림 보정 · %1$s</string>
+    <string-array name="profiles">
+        <item>안정</item>
+        <item>균형</item>
+        <item>민감</item>
+    </string-array>
+    <string name="remote_starting">웹 제어 시작 중…</string>
+    <string name="remote_wifi">사설 IPv4 주소가 있는 Wi-Fi에 연결한 뒤 다시 시도하세요.</string>
+    <string name="remote_failed">웹 제어를 시작하지 못했습니다. 네트워크와 포트 사용 여부를 확인하세요.</string>
+    <string name="remote_lost">Wi-Fi 주소가 변경되어 웹 제어를 중지했습니다.</string>
+    <string name="remote_info">http://%1$s\n헤드셋 또는 PC 브라우저에서 열어 주세요. 새로고침하면 다시 연결됩니다.</string>
+    <string name="remote_local">이 기기 http://%1$s</string>
+    <string name="remote_confirm">신뢰할 수 있는 Wi-Fi에서만 사용하세요. 먼저 연결한 기기에서 텍스트를 읽고 공개 메시지를 보내거나 대상을 변경하고 트래킹을 제어할 수 있습니다. 텍스트, 상태와 골격 데이터가 암호화되지 않은 HTTP로 전송됩니다. 카메라 영상과 마이크 음성은 전송되지 않습니다. 백그라운드에서도 제어할 수 있으니 사용 후 꺼 주세요.</string>
+    <string name="output_mask">%1$s · %2$s%3$s</string>
+    <string name="floor_note">" (바닥 추정)"</string>
+    <string name="rotation_note">화면 방향이 변경되었습니다. 자세를 잡고 다시 보정해 주세요.</string>
+    <string-array name="tracker_names">
+        <item>허리</item>
+        <item>왼발</item>
+        <item>오른발</item>
+        <item>왼쪽 무릎</item>
+        <item>오른쪽 무릎</item>
+        <item>가슴</item>
+    </string-array>
+    <string-array name="point_modes">
+        <item>3개 · 허리와 양발</item>
+        <item>5개 · 양쪽 무릎 추가 (권장)</item>
+        <item>6개 · 가슴 추가. 양쪽 어깨가 보여야 합니다.</item>
+    </string-array>
+    <string name="point_label">트래커 %1$d개</string>
+    <string name="point_title">트래커 수 · 변경 후 게임에서 다시 보정하세요</string>
+    <string name="smooth_title">떨림 보정 강도</string>
+    <string name="screen_protection">검은 화면으로 켜 두기</string>
+    <string name="screen_protection_help">화면을 검은 상태로 켜 둡니다. 탭하면 잠금 아이콘이 나타납니다. 아무 곳이나 1초 동안 길게 눌러 종료하세요.</string>
+    <string name="screen_protection_unlock">1초 동안 길게 눌러 종료</string>
+    <string name="screen_protection_show_lock">잠금 아이콘 표시</string>
+    <string name="screen_protection_exit">검은 화면 종료</string>
+    <string name="session_channel">모니터링, 반복 전송 및 웹 제어</string>
+    <string name="session_title">PocketOSC · 백그라운드 실행 중</string>
+    <string name="session_reconnect">Quest 다시 연결 중 (%1$d/3)</string>
+    <string name="session_quest">Quest 모니터링</string>
+    <string name="session_repeat">%1$d초마다 공개 전송</string>
+    <string name="session_web">웹 제어</string>
+    <string name="session_mute">반복 전송 중지</string>
+    <string name="session_stop">모두 중지</string>
+    <string name="download_channel">구성 요소 다운로드</string>
+    <string name="download_title">PocketOSC · 다운로드 중 %1$d%%</string>
+    <string name="download_pause">모두 일시 중지</string>
+    <string name="voice_channel">오프라인 음성 번역</string>
+    <string name="voice_title">PocketOSC · VRChat 머리 위 자막</string>
+    <string name="voice_message">VRChat에서 마이크를 켜면 휴대폰으로 음성을 인식해 번역문을 자동 전송합니다.</string>
+    <string name="voice_stop">음성 번역 중지</string>
+</resources>
