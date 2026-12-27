@@ -91,7 +91,7 @@ class NativeModelTest {
     }
 
     /** Simulate cancellation while a synchronous JNI graph call is still in flight. */
-    private suspend fun cancelQnn(model: NativeModel, output: ByteArray?) = coroutineScope {
+    private suspend fun cancelQnn(model: NativeModel<Long>, output: ByteArray?) = coroutineScope {
         val request = launch {
             model.run {
                 val job = currentCoroutineContext().job
@@ -182,5 +182,21 @@ class NativeModelTest {
         model.unloadAndWait()
         assertEquals(WarmState.COLD, model.warmState.value)
         assertEquals(listOf("acquire", "open", "close 1", "release"), f.events)
+    }
+
+    @Test fun objectHandlesCloseBeforeTheirLeaseOnFailureAndOnExplicitUnload() = exercise { f ->
+        val model = NativeModel(f.owner, acquire = {
+            f.events += "acquire"
+            ComponentFiles(emptyMap()) { f.events += "release" }
+        }, open = { Any().also { f.events += "open" } }, close = { f.events += "close" })
+        val first = model.run { it }
+        assertSame(first, model.run { it })
+        val error = runCatching { model.run<Unit> { error("graph failed") } }.exceptionOrNull()
+        assertEquals("graph failed", error?.message)
+        assertEquals(WarmState.FAILED, model.warmState.value)
+        assertNotSame(first, model.run { it })
+        model.unloadAndWait()
+        model.unloadAndWait()
+        assertEquals(List(2) { listOf("acquire", "open", "close", "release") }.flatten(), f.events)
     }
 }

@@ -11,18 +11,18 @@ internal enum class WarmState { COLD, LOADING, WARMING, READY, FAILED }
 
 /**
  * One serial native context. The component lease outlives every JNI call, including close.
- * A cancelled preview may leave a loaded handle for the next request. Both engines reset
+ * A cancelled preview may leave a loaded handle for the next request. Engines reset
  * request state at the start of each inference. A native failure always drops the handle.
  */
-internal class NativeModel(
+internal class NativeModel<Handle : Any>(
     private val owner: CoroutineScope,
     private val acquire: () -> ComponentFiles,
-    private val open: (ComponentFiles) -> Long,
-    private val close: (Long) -> Unit,
+    private val open: (ComponentFiles) -> Handle,
+    private val close: (Handle) -> Unit,
     private val idleMs: Long = 60_000L,
 ) {
     private val mutex = Mutex()
-    private var handle = 0L
+    private var handle: Handle? = null
     private var lease: ComponentFiles? = null
     private var idle: Job? = null
     @Volatile private var retained = false
@@ -43,25 +43,29 @@ internal class NativeModel(
         }
     }
 
-    private fun load() {
-        if (handle != 0L) return
+    private fun load(): Handle {
+        handle?.let { return it }
         state.value = WarmState.LOADING
         val files = acquire()
         try {
             owner.ensureActive()
-            handle = open(files)
-            check(handle != 0L) { "Unable to initialize offline model" }
+            val opened = open(files)
+            // JNI adapters report a failed open as a null native pointer. ORT
+            // returns a managed session object and throws on failure.
+            check(opened !is Long || opened != 0L) { "Unable to initialize offline model" }
+            handle = opened
             lease = files
+            return opened
         } finally {
-            if (handle == 0L) files.close()
+            if (handle == null) files.close()
         }
     }
 
     private fun release(next: WarmState = WarmState.COLD) {
         val previous = handle
-        handle = 0L
+        handle = null
         try {
-            if (previous != 0L) close(previous)
+            if (previous != null) close(previous)
         } finally {
             lease?.close()
             lease = null
@@ -85,7 +89,7 @@ internal class NativeModel(
         owner.launch(Dispatchers.IO) { mutex.withLock { scheduleIdle() } }
     }
 
-    private fun shouldExpire() = handle != 0L && (!retained || state.value != WarmState.READY)
+    private fun shouldExpire() = handle != null && (!retained || state.value != WarmState.READY)
 
     private fun scheduleIdle() {
         idle?.cancel()
@@ -98,14 +102,14 @@ internal class NativeModel(
         } else null
     }
 
-    suspend fun warm(block: suspend (Long) -> Unit) {
+    suspend fun warm(block: suspend (Handle) -> Unit) {
         execute(preparing = true, block)
     }
 
-    suspend fun <T : Any> run(block: suspend (Long) -> T): T =
+    suspend fun <T : Any> run(block: suspend (Handle) -> T): T =
         checkNotNull(execute(preparing = false, block))
 
-    private suspend fun <T : Any> execute(preparing: Boolean, block: suspend (Long) -> T): T? =
+    private suspend fun <T : Any> execute(preparing: Boolean, block: suspend (Handle) -> T): T? =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 owner.ensureActive()
@@ -114,11 +118,11 @@ internal class NativeModel(
                 if (preparing && ready) return@withLock null
                 idle?.cancel()
                 try {
-                    load()
+                    val active = load()
                     owner.ensureActive()
                     ensureActive()
                     if (!ready) state.value = WarmState.WARMING
-                    val value = block(handle)
+                    val value = block(active)
                     owner.ensureActive()
                     ensureActive()
                     state.value = WarmState.READY
