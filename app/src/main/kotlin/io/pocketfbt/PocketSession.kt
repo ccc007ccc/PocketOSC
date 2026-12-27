@@ -107,6 +107,9 @@ internal class PocketSession private constructor(private val app: Application, v
     ))
         private set
 
+    fun updateCaptionOptions(shown: TranslationOptions, next: TranslationOptions): Boolean =
+        captionOptions.applyEdit(shown, next)?.let(::setCaptionOptions) ?: false
+
     fun setCaptionOptions(options: TranslationOptions): Boolean {
         if (voice != null || options.targets.any { it !in mtLanguages }) return false
         captionOptions = options
