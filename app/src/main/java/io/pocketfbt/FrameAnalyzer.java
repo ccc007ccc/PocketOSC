@@ -25,9 +25,15 @@ final class FrameAnalyzer implements AutoCloseable {
     volatile TimingListener timings;
 
     record Source(long generation, PoseModels model) {}
+    /** A frame dropped before inference has no pose or crop and an expired deadline. */
     record Frame(Source source, TrackingSession session, Observation pose, RectF crop,
                  TrackingSession.Result result, boolean approximate, int fps, int validFps,
-                 int deliveryMs, int analysisMs, boolean expired) {}
+                 int deliveryMs, int analysisMs, long deadline) {
+        static Frame dropped(Source source, TrackingSession session, long deadline) {
+            return new Frame(source, session, null, null, session == null ? null : session.expired(),
+                    false, 0, 0, -1, 0, deadline);
+        }
+    }
 
     private final Context context;
     private Source opened;
@@ -35,7 +41,6 @@ final class FrameAnalyzer implements AutoCloseable {
     private long windowStart;
     private int count, fps, valid, validFps;
     private TrackingSession measuredSession;
-    private static final long MAX_AGE_NS = 250_000_000L;
 
     FrameAnalyzer(Context context) {
         this.context = context.getApplicationContext();
@@ -44,7 +49,7 @@ final class FrameAnalyzer implements AutoCloseable {
     void analyze(ImageProxy image, double focal, Source source, TrackingSession session, long delivery,
                  Consumer<Frame> onResult, Consumer<String> onFailure) {
         if (source == null) return;
-        long deadline = System.nanoTime() + MAX_AGE_NS - Math.max(0, delivery);
+        long deadline = FrameWatchdog.deadline(System.nanoTime(), delivery);
         try {
             if (opened != source) {
                 close();
@@ -52,10 +57,13 @@ final class FrameAnalyzer implements AutoCloseable {
                 estimator = source.model().open(context);
                 windowStart = SystemClock.elapsedRealtimeNanos();
                 count = fps = valid = validFps = 0;
-                // Discard a frame held during a long cold start before it enters temporal tracking.
-                if (System.nanoTime() - deadline >= 0) return;
             }
             if (estimator == null) return; // An initialization or inference failure needs explicit retry.
+            // Delivery and cold starts both consume the same end-to-end budget.
+            if (FrameWatchdog.expired(System.nanoTime(), deadline)) {
+                onResult.accept(Frame.dropped(source, session, deadline));
+                return;
+            }
             if (measuredSession != session) {
                 measuredSession = session;
                 windowStart = SystemClock.elapsedRealtimeNanos();
@@ -71,12 +79,16 @@ final class FrameAnalyzer implements AutoCloseable {
             long prepared = SystemClock.elapsedRealtimeNanos();
             Observation pose;
             try {
+                if (FrameWatchdog.expired(System.nanoTime(), deadline)) {
+                    onResult.accept(Frame.dropped(source, session, deadline));
+                    return;
+                }
                 pose = estimator.estimate(upright, info.getTimestamp(), focal);
             } finally {
                 if (!upright.isRecycled()) upright.recycle();
             }
             var result = session == null ? null : session.process(pose, deadline);
-            boolean expired = System.nanoTime() - deadline >= 0;
+            boolean expired = FrameWatchdog.expired(System.nanoTime(), deadline);
             if (!expired && result != null && result.completeLowerBody()) valid++;
             long end = SystemClock.elapsedRealtimeNanos();
             var listener = timings;
@@ -91,7 +103,7 @@ final class FrameAnalyzer implements AutoCloseable {
                 count = 0;
             }
             onResult.accept(new Frame(source, session, pose, crop, result, approximate, fps, validFps,
-                    delivery < 0 ? -1 : (int) (delivery / 1_000_000L), (int) ((end - start) / 1_000_000L), expired));
+                    delivery < 0 ? -1 : (int) (delivery / 1_000_000L), (int) ((end - start) / 1_000_000L), deadline));
         } catch (RuntimeException | LinkageError error) {
             Log.e("PocketOSC", "Analysis failed for " + source.model(), error);
             close();
@@ -121,9 +133,17 @@ final class FrameAnalyzer implements AutoCloseable {
     }
 
     @Override public void close() {
-        if (estimator != null) estimator.close();
+        // Native teardown can fail after releasing the lease. Detach first so a
+        // retry or camera reopen never closes the same native estimator twice.
+        PoseEstimator old = estimator;
         estimator = null;
         opened = null;
         measuredSession = null;
+        if (old == null) return;
+        try {
+            old.close();
+        } catch (RuntimeException | LinkageError error) {
+            Log.w("PocketOSC", "Unable to close pose estimator", error);
+        }
     }
 }

@@ -51,7 +51,8 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     private volatile FrameAnalyzer.Source source;
     private volatile TrackingSession session;
     private boolean stickyStatus;
-    private boolean hasFrame, resumeCamera;
+    private final FrameWatchdog frames = new FrameWatchdog();
+    private boolean resumeCamera;
     private long nextStats;
     private String[] trackerNames;
     String[] profiles;
@@ -72,11 +73,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         @Override public void onDisplayAdded(int id) { }
         @Override public void onDisplayRemoved(int id) { }
     };
-    private final Runnable stalled = () -> {
-        stopTracking();
-        clearFrame();
-        status(R.string.stalled);
-    };
+    private final Runnable checkFrames = () -> updatePreview(null);
     private final androidx.activity.result.ActivityResultLauncher<String> requestCamera =
             registerForActivityResult(new RequestPermission(), granted -> {
                 if (granted) openCamera();
@@ -87,7 +84,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
             });
     private final androidx.activity.result.ActivityResultLauncher<String> requestLocal =
             registerForActivityResult(new RequestPermission(), granted -> {
-                if (granted && hasFrame && camera != null) begin();
+                if (granted && camera != null) begin();
                 else if (!granted) showError(context -> context.getString(R.string.local_permission));
             });
 
@@ -274,7 +271,8 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     private void begin() {
-        if (!hasFrame || session != null || !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) return;
+        if (!frames.ready(System.nanoTime()) || session != null ||
+                !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) return;
         try {
             var settings = osc.getTarget().tracking(number(ui.getHeight()), ui.getPoints());
             if (!settings.local() && Build.VERSION.SDK_INT >= 37 && !granted(Manifest.permission.ACCESS_LOCAL_NETWORK)) {
@@ -313,7 +311,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
 
     private void controls() {
         ui.setCameraOpen(camera != null);
-        ui.setReady(hasFrame);
+        ui.setReady(frames.state() == FrameWatchdog.State.FRESH);
         ui.setActive(session != null);
         ui.setLenses(lenses);
         ui.setLensIndex(selected);
@@ -356,11 +354,16 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     private void clearFrame() {
-        main.removeCallbacks(stalled);
+        main.removeCallbacks(checkFrames);
+        frames.reset();
         latest.set(null);
-        overlay.clear();
         stickyStatus = false;
-        hasFrame = false;
+        clearPreview();
+    }
+
+    private void clearPreview() {
+        outputMask = 0;
+        overlay.clear();
         nextStats = 0;
         statsText = context -> "";
         ui.setStats("");
@@ -368,23 +371,55 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         controls();
     }
 
+    /** A timer also ages the last visible pose when CameraX stops calling us entirely. */
+    private void updatePreview(FrameAnalyzer.Frame frame) {
+        long now = System.nanoTime();
+        var previous = frames.state();
+        if (frame == null) frames.tick(now);
+        else frames.observe(now, frame.deadline());
+        var state = frames.state();
+        // Keep the existing timer during a steady stream. Its next tick reads the
+        // latest deadline, so the main thread need not churn callbacks at camera FPS.
+        if (frame == null || previous != state) {
+            main.removeCallbacks(checkFrames);
+            long delay = frames.nextDelayMs(now);
+            if (delay >= 0) main.postDelayed(checkFrames, delay);
+        }
+        if (state == previous) return;
+        switch (state) {
+            case FRESH -> controls();
+            case LATE -> {
+                clearPreview();
+                if (!stickyStatus) status(R.string.expired);
+            }
+            case STALLED -> {
+                stopTracking();
+                clearPreview();
+                stickyStatus = false;
+                status(R.string.stalled);
+            }
+            case IDLE -> {}
+        }
+    }
+
     private void render() {
         var frame = latest.getAndSet(null);
         if (frame == null || source != frame.source() || frame.session() != session) return;
-        main.removeCallbacks(stalled);
-        main.postDelayed(stalled, 2500);
+        boolean first = frames.state() != FrameWatchdog.State.FRESH;
+        updatePreview(frame);
+        if (frames.state() != FrameWatchdog.State.FRESH) {
+            if (session != null && frame.result() != null) ui.setProgress((int) (100 * frame.result().progress()));
+            return;
+        }
         var pose = frame.pose();
         outputMask = 0;
-        if (frame.expired()) overlay.clear();
-        else overlay.show(pose, frame.crop(), camera.isFrontFacing());
+        overlay.show(pose, frame.crop(), camera.isFrontFacing());
         long now = SystemClock.uptimeMillis();
-        if (!hasFrame && !frame.expired()) {
-            hasFrame = true;
-            controls();
+        if (first) {
             Log.i("PocketOSC", "Ready " + ui.getModel() + " " + pose.width() + "x" + pose.height()
                     + " f=" + Math.round(pose.focalPixels()) + " estimated=" + frame.approximate());
         }
-        if (now >= nextStats && hasFrame) {
+        if (now >= nextStats) {
             nextStats = now + 500;
             // Capture numbers only. Do not retain the frame or tracking session.
             int width = pose.width(), height = pose.height(), fps = frame.fps(), analysis = frame.analysisMs();
@@ -397,11 +432,6 @@ public final class MainActivity extends ComponentActivity implements CameraContr
             };
             ui.setStats(statsText.render(this));
             ui.setApproximate(frame.approximate());
-        }
-        if (frame.expired()) {
-            if (frame.result() != null) ui.setProgress((int) (100 * frame.result().progress()));
-            if (!stickyStatus) status(R.string.expired);
-            return;
         }
         var result = frame.result();
         if (session == null) {
@@ -442,7 +472,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     void startTracking() {
-        if (session == null && hasFrame) begin();
+        if (session == null) begin();
     }
 
     void endTracking() {

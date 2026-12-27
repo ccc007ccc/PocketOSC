@@ -59,6 +59,22 @@ public class TrackingSessionTest {
         }
     }
 
+    @Test public void skippedInferenceResetsOnlyAnUnfinishedStandingAttempt() {
+        try (var local = new TrackingSession(new Settings(175, "", 9000), e -> fail(e))) {
+            for (int i = 0; i < 20; i++) local.process(stance(i));
+            long deadline = System.nanoTime();
+            var dropped = FrameAnalyzer.Frame.dropped(null, local, deadline);
+            assertEquals(deadline, dropped.deadline());
+            assertNull(dropped.pose());
+            assertNull(dropped.result().trackers());
+            assertEquals(0, dropped.result().progress(), 0);
+            for (int i = 21; i < 41; i++) assertNull(local.process(stance(i)).trackers());
+            assertNotNull(local.process(stance(41)).trackers());
+            assertTrue(local.expired().calibrated());
+            assertNotNull(local.process(stance(43)).trackers());
+        }
+    }
+
     @Test public void partialFramesStillTrackWithoutInflatingTheWaistAndFeetRate() {
         try (var local = new TrackingSession(new Settings(175, "", 9000), e -> fail(e))) {
             for (int i = 0; i < 20; i++) local.process(stance(i));

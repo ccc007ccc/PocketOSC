@@ -53,14 +53,23 @@ final class TrackingSession implements AutoCloseable {
 
     Result process(Observation input, long deadline) {
         if (closed) return null;
-        if (deadline != 0 && System.nanoTime() - deadline >= 0) {
-            if (!solver.calibrated()) solver.reset();
-            return result(null);
-        }
+        if (deadline != 0 && FrameWatchdog.expired(System.nanoTime(), deadline)) return expired();
+        boolean calibrating = !solver.calibrated();
         TrackingFrame frame = solver.update(input);
         if (closed) return null;
+        if (deadline != 0 && FrameWatchdog.expired(System.nanoTime(), deadline)) {
+            if (calibrating) solver.reset();
+            return result(null);
+        }
         if (frame != null && output != null) output.submit(frame, solver.calibrationHead(), deadline);
         return result(frame);
+    }
+
+    /** A dropped input breaks a standing attempt without discarding a completed calibration. */
+    Result expired() {
+        if (closed) return null;
+        if (!solver.calibrated()) solver.reset();
+        return result(null);
     }
 
     private Result result(TrackingFrame frame) {
