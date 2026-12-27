@@ -21,7 +21,8 @@ internal fun MicCheckPage(tools: PocketSession, openTarget: () -> Unit, network:
     val peer = device.endpoint?.address as? Inet4Address
     val source = tools.discovery.devices.singleOrNull { it.target == device }
     BackHandler(enabled = tools.ui.page == Page.TEXT, onBack = back)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 14.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        .padding(top = LocalToolHeaderInset.current, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TextButton(onClick = back) { Text("返回语音翻译") }
         Panel {

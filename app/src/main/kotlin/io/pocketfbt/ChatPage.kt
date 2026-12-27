@@ -2,6 +2,7 @@ package io.pocketfbt
 
 import android.content.ClipData
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -50,35 +52,60 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
         return
     }
     val chat = tools.chat
-    if (translation) {
-        TranslationPreview(tools, wide, network, openTarget, { micCheck = true }, { switch(false) }) {
-            ModeSwitch(chat, Modifier.weight(1f), true, switch)
+    val mode = if (translation) 2 else if (chat.input.telemetry) 1 else 0
+    val modeControl = remember(chat) {
+        movableContentOf { modifier: Modifier, selected: Int, onSwitch: (Boolean) -> Unit ->
+            ModeSwitch(chat, modifier, selected, onSwitch)
         }
-        return
     }
-    val request = deliveryAction(tools, network)
-    if (!chat.input.telemetry) {
-        ManualChat(tools, openTarget, network, request, switch)
-    } else {
-        val editor: @Composable () -> Unit = { Panel { TelemetryEditor(chat, switch) } }
-        val preview: @Composable () -> Unit = { PreviewPanel(tools, openTarget, request, compact = false) }
-        val scroll = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 14.dp)
-        val gap = Arrangement.spacedBy(12.dp)
-        if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = gap) {
-            Column(Modifier.weight(1f).then(scroll)) { editor() }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 14.dp)) { preview() }
-        } else Column(Modifier.fillMaxSize().then(scroll), verticalArrangement = gap) {
-            editor()
-            preview()
+    ChatModeContent(mode) {
+        if (translation) {
+            TranslationPreview(tools, wide, network, openTarget, { micCheck = true }, { switch(false) }) {
+                modeControl(Modifier.weight(1f), mode, switch)
+            }
+        } else {
+            val request = deliveryAction(tools, network)
+            if (!chat.input.telemetry) {
+                ManualChat(tools, openTarget, network, request) { modeControl(Modifier.weight(1f), mode, switch) }
+            } else {
+                val editor: @Composable () -> Unit = {
+                    Panel { TelemetryEditor(chat) { modeControl(Modifier.weight(1f), mode, switch) } }
+                }
+                val preview: @Composable () -> Unit = { PreviewPanel(tools, openTarget, request, compact = false) }
+                val inset = LocalToolHeaderInset.current
+                val scroll = Modifier.verticalScroll(rememberScrollState()).padding(top = inset, bottom = 14.dp)
+                val gap = Arrangement.spacedBy(12.dp)
+                if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = gap) {
+                    Column(Modifier.weight(1f).then(scroll)) { editor() }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = inset, bottom = 14.dp)) { preview() }
+                } else Column(Modifier.fillMaxSize().then(scroll), verticalArrangement = gap) {
+                    editor()
+                    preview()
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ModeSwitch(chat: ChatSession, modifier: Modifier, translation: Boolean, switch: (Boolean) -> Unit) {
+private fun ChatModeContent(mode: Int, content: @Composable () -> Unit) {
+    // Change the editor immediately so the outgoing editor cannot receive input or publish
+    // while its replacement animates in.
+    val previous = remember { mutableIntStateOf(mode) }
+    val direction = remember(mode) { mode.compareTo(previous.intValue) }
+    val progress = remember(mode) { Animatable(if (direction == 0) 1f else 0f) }
+    SideEffect { previous.intValue = mode }
+    LaunchedEffect(progress) { if (progress.value < 1f) progress.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        alpha = .40f + .60f * progress.value
+        translationX = (1f - progress.value) * direction * 18.dp.toPx()
+    }) { content() }
+}
+
+@Composable
+private fun ModeSwitch(chat: ChatSession, modifier: Modifier, selected: Int, switch: (Boolean) -> Unit) {
     val focus = LocalFocusManager.current
     val modes = listOf("手动输入", "监控模板", "语音翻译")
-    val selected = if (translation) 2 else if (chat.input.telemetry) 1 else 0
     fun choose(index: Int) {
         if (index == selected || chat.locked) return
         if (!chat.liveWeb) chat.setLive(false)
@@ -89,25 +116,15 @@ private fun ModeSwitch(chat: ChatSession, modifier: Modifier, translation: Boole
     BoxWithConstraints(modifier) {
         if (maxWidth / LocalDensity.current.fontScale < 216.dp) {
             var open by remember { mutableStateOf(false) }
-            OutlinedButton({ open = true }, enabled = !chat.locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text(modes[selected] + " ▾")
-            }
+            CompactAction(modes[selected] + " ▾", enabled = !chat.locked) { open = true }
             DropdownMenu(open, onDismissRequest = { open = false }) {
                 modes.forEachIndexed { i, label ->
                     DropdownMenuItem({ Text(label) }, onClick = { open = false; choose(i) })
                 }
             }
-        } else Row(Modifier.widthIn(max = 320.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        } else Row(Modifier.widthIn(max = 320.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             modes.forEachIndexed { i, label ->
-                val colors = MaterialTheme.colorScheme
-                Surface(selected = i == selected, onClick = { choose(i) }, enabled = !chat.locked,
-                    modifier = Modifier.weight(1f).padding(vertical = 5.dp), shape = RoundedCornerShape(10.dp),
-                    color = if (i == selected) colors.secondaryContainer else colors.surface,
-                    contentColor = if (i == selected) colors.onSecondaryContainer else colors.onSurfaceVariant) {
-                    Box(Modifier.heightIn(min = 38.dp), contentAlignment = Alignment.Center) {
-                        Text(label, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
+                CompactChoice(label, i == selected, Modifier.weight(1f), enabled = !chat.locked) { choose(i) }
             }
         }
     }
@@ -115,7 +132,7 @@ private fun ModeSwitch(chat: ChatSession, modifier: Modifier, translation: Boole
 
 @Composable
 private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: NetworkAccess,
-                       request: (Delivery) -> Unit, switch: (Boolean) -> Unit) {
+                       request: (Delivery) -> Unit, modes: @Composable RowScope.() -> Unit) {
     val chat = tools.chat
     val target = tools.osc.target
     val focus = LocalFocusManager.current
@@ -193,18 +210,17 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
     LaunchedEffect(chat.history.lastOrNull()?.id) {
         if (chat.history.isNotEmpty()) history.scrollToItem(0)
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(top = LocalToolHeaderInset.current)) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val available = maxHeight / scale
         val tight = available < 300.dp
-        val inline = available < 126.dp
-        val stacked = maxWidth / scale < 346.dp
-        val switches: @Composable (Modifier, Boolean) -> Unit = { modifier, stack ->
-            ManualSwitches(chat, modifier, stack, canStartLive, toggleLive) { languageSettings = true }
+        val inline = available < 126.dp && maxWidth / scale >= 440.dp
+        val switches: @Composable (Modifier) -> Unit = { modifier ->
+            ManualSwitches(chat, modifier, canStartLive, toggleLive) { languageSettings = true }
         }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 6.dp)) {
             if (available >= 190.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ModeSwitch(chat, Modifier.weight(1f), false, switch)
+                modes()
                 if (chat.publishing) TextButton(onClick = chat::stop) { Text("停止广播") }
                 else Box {
                     TextButton(onClick = { options = true }, enabled = unlocked,
@@ -276,7 +292,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
                     }
                 }
             }
-            if (!inline) switches(Modifier.fillMaxWidth(), stacked && !tight)
+            if (!inline) switches(Modifier.fillMaxWidth())
             if (!tight && (chat.translate || chat.live || chat.livePreview.isNotEmpty())) {
                 val hint = if (chat.liveWeb) "网页实时显示" else if (chat.live) "正在公开更新" else "发送时翻译"
                 Text(hint + (if (chat.translate) " · ${chat.translationLabel} ›" else "") +
@@ -285,7 +301,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
                     style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (inline) switches(Modifier.weight(1f), true)
+                if (inline) switches(Modifier.wrapContentWidth().align(Alignment.CenterVertically))
                 OutlinedTextField(field, ::edit, modifier = Modifier.weight(1f).focusRequester(editorFocus).onPreviewKeyEvent { event ->
                     val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
                     if (!enter || !(event.isCtrlPressed || event.isMetaPressed)) return@onPreviewKeyEvent false
@@ -321,7 +337,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
 }
 
 @Composable
-private fun TelemetryEditor(chat: ChatSession, switch: (Boolean) -> Unit) {
+private fun TelemetryEditor(chat: ChatSession, modes: @Composable RowScope.() -> Unit) {
     val input = chat.input
     val enabled = !chat.locked
     val focus = remember { FocusRequester() }
@@ -330,44 +346,55 @@ private fun TelemetryEditor(chat: ChatSession, switch: (Boolean) -> Unit) {
     LaunchedEffect(input.template) {
         if (value.text != input.template) value = TextFieldValue(input.template, TextRange(input.template.length))
     }
-    fun edit(next: TextFieldValue) {
-        if (chat.locked || !chat.input.telemetry || value.text != chat.input.template) return
+    fun edit(next: TextFieldValue, source: String = value.text) {
+        if (chat.locked || !chat.input.telemetry || source != chat.input.template) return
         warning = editProblem(next.text)
         if (warning.isNotEmpty()) return
         chat.edit(chat.input.copy(template = next.text))
         value = next
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        ModeSwitch(chat, Modifier.weight(1f), false, switch)
+        modes()
         TextButton(onClick = { edit(TextFieldValue()); focus.requestFocus() },
             enabled = enabled && (value.text.isNotEmpty() || warning.isNotEmpty()),
             contentPadding = PaddingValues(horizontal = 4.dp)) { Text("清空") }
     }
-    OutlinedTextField(value, ::edit, enabled = !chat.publishing, readOnly = chat.sending,
+    OutlinedTextField(value, { edit(it) }, enabled = !chat.publishing, readOnly = chat.sending,
         modifier = Modifier.fillMaxWidth().focusRequester(focus), minLines = 3, maxLines = 7,
         shape = RoundedCornerShape(14.dp), label = { Text("编辑监控模板") },
         placeholder = { Text("点下方字段插入实时数据") }, isError = warning.isNotEmpty())
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((key, title) in fields) AssistChip(onClick = {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((key, title) in fields) CompactAction(title, enabled = enabled) {
             val token = "{" + key + "}"
-            val sel = value.selection
-            edit(TextFieldValue(value.text.replaceRange(sel.min, sel.max, token), TextRange(sel.min + token.length)))
-        }, enabled = enabled, label = { Text(title, fontSize = 12.sp) })
+            val current = chat.input.template
+            val sel = if (value.text == current) value.selection else TextRange(current.length)
+            edit(TextFieldValue(current.replaceRange(sel.min, sel.max, token), TextRange(sel.min + token.length)), current)
+        }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { chat.edit(chat.input.copy(template = DEFAULT_TEMPLATE)) }, enabled = enabled) { Text("默认模板") }
-        TextButton(onClick = { chat.edit(chat.input.copy(template = SHORT_TEMPLATE)) }, enabled = enabled) { Text("精简模板") }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        CompactAction("默认模板", enabled = enabled) {
+            edit(TextFieldValue(DEFAULT_TEMPLATE, TextRange(DEFAULT_TEMPLATE.length)), chat.input.template)
+        }
+        CompactAction("精简模板", enabled = enabled) {
+            edit(TextFieldValue(SHORT_TEMPLATE, TextRange(SHORT_TEMPLATE.length)), chat.input.template)
+        }
+        ChatSoundSwitch(chat)
     }
     if (warning.isNotEmpty()) Note(warning, error = true)
+}
+
+@Composable
+internal fun ChatSoundSwitch(chat: ChatSession) {
+    CompactSwitch("发送提示音", chat.input.sound, enabled = !chat.locked) {
+        chat.edit(chat.input.copy(sound = !chat.input.sound))
+    }
 }
 
 @Composable
 internal fun IntervalMenu(chat: ChatSession) {
     var show by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { show = true }, enabled = !chat.locked) {
-            Text("每 " + chat.input.seconds + " 秒  ▾")
-        }
+        CompactAction("每 " + chat.input.seconds + " 秒  ▾", enabled = !chat.locked) { show = true }
         DropdownMenu(show, { show = false }) {
             for (n in intervals) DropdownMenuItem({ Text("每 " + n + " 秒") }, onClick = {
                 show = false

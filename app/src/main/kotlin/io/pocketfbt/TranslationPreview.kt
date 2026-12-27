@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -56,19 +57,20 @@ internal fun TranslationPreview(tools: PocketSession, wide: Boolean, network: Ne
         Panel {
             Text("离线翻译 · 固定样例", style = MaterialTheme.typography.titleMedium)
             Note("固定样例模拟开关麦和收音。演示不录音、不联网，也不发送 OSC。")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (item in PreviewSample.entries) {
-                    FilterChip(sample == item, { sample = item }, { Text(item.title) })
+                    CompactChoice(item.title, sample == item) { sample = item }
                 }
             }
             Text("中文 → " + options.targets.joinToString("、") { languages.getValue(it) })
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val selected = options.targets
                 for ((language, label) in languages) {
                     val active = language in selected
-                    FilterChip(active, {
+                    CompactSwitch(label, active, enabled = !active || selected.size > 1) {
                         update(options.copy(targets = if (active) selected - language else selected + language))
-                    }, { Text(label) }, enabled = !active || selected.size > 1)
+                    }
                 }
             }
             if (options.targets.size > 1) {
@@ -81,19 +83,19 @@ internal fun TranslationPreview(tools: PocketSession, wide: Boolean, network: Ne
                     }
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(options.showOriginal, { update(options.copy(showOriginal = !options.showOriginal)) }, { Text("显示原文") })
-                FilterChip(options.labels, { update(options.copy(labels = !options.labels)) }, { Text("语种标签") })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                CompactSwitch("显示原文", options.showOriginal) { update(options.copy(showOriginal = !options.showOriginal)) }
+                CompactSwitch("语种标签", options.labels) { update(options.copy(labels = !options.labels)) }
             }
         }
     }
     val preview: @Composable () -> Unit = {
         key(sample, options) { SamplePages(sample, options, tools.ui.page == Page.TEXT) }
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().padding(top = LocalToolHeaderInset.current), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             modes()
-            TextButton(check, enabled = tools.voice == null) { Text("检查开麦") }
+            CompactAction("检查开麦", enabled = tools.voice == null, onClick = check)
         }
         val gap = Arrangement.spacedBy(10.dp)
         val scroll = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 14.dp)
@@ -156,9 +158,9 @@ private fun VoicePreview(tools: PocketSession, options: TranslationOptions, netw
         Text("手机麦克风 · 本机预览", style = MaterialTheme.typography.titleMedium)
         if (active == null) {
             Note("先安装离线模型并选定 VRChat 设备。仅在手机上显示语音翻译结果。")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { showModels = true }) { Text("离线模型") }
-                if (target.endpoint?.address !is Inet4Address) OutlinedButton(onClick = openTarget) { Text("设置 VRChat 设备") }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                CompactAction("离线模型") { showModels = true }
+                if (target.endpoint?.address !is Inet4Address) CompactAction("设置 VRChat 设备", onClick = openTarget)
                 else Button(onClick = { confirm = target }, enabled = tools.speechReady && pending == null) { Text("开始本机预览") }
             }
             val notice = error.ifEmpty { tools.voiceNotice }

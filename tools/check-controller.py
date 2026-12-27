@@ -28,6 +28,18 @@ def check(page, url, receiver, quest, screenshots):
         if screenshots:
             page.screenshot(path=screenshots / (name + '.png'), full_page=True)
 
+    def compact_style(selector, active, scheme):
+        control = element(selector)
+        background = ('rgb(0, 105, 87)' if active else
+                      'rgb(41, 63, 63)' if scheme == 'dark' else 'rgb(229, 239, 236)')
+        expect(control).to_have_css('background-color', background)
+        expect(control).to_have_css('border-top-width', '0px')
+        expect(control).to_have_css('border-top-left-radius', '8px')
+        expect(control).to_have_css('height', '30px')
+        expect(control).to_have_css('transition-duration', '0.18s, 0.18s')
+        if active:
+            expect(control).to_have_css('color', 'rgb(255, 255, 255)')
+
     def packet(tags, text=None, timeout=5):
         deadline = monotonic() + timeout
         while True:
@@ -76,6 +88,20 @@ def check(page, url, receiver, quest, screenshots):
     page.mouse.up()
     expect(element('#quest')).to_be_visible()
     expect(element('nav')).to_have_attribute('data-current', 'quest')
+    page.set_viewport_size({'width':390, 'height':530})
+    page.wait_for_function('document.documentElement.scrollHeight - innerHeight >= 80')
+    page.evaluate('window.scrollTo(0, 80)')
+    page.wait_for_function('scrollY >= 80')
+    expect(element('header')).to_have_css('backdrop-filter', 'blur(14px)')
+    expect(element('.toolbar')).to_have_css('backdrop-filter', 'blur(14px)')
+    assert page.evaluate('''() => {
+        const header = document.querySelector('header'), toolbar = document.querySelector('.toolbar');
+        const title = header.getBoundingClientRect(), tabs = toolbar.getBoundingClientRect();
+        return title.top === 0 && tabs.top === title.bottom &&
+            document.querySelector('#deviceCard').getBoundingClientRect().top < tabs.bottom;
+    }'''), 'Title and tabs must remain above the scrolled content'
+    page.set_viewport_size({'width':1190, 'height':780})
+    page.evaluate('window.scrollTo(0, 0)')
     print('PASS automatic connection, initial OSC text and pointer drag', flush=True)
     port = receiver.getsockname()[1]
     click('#target')
@@ -145,9 +171,19 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#sendManual')).to_be_disabled()
     expect(element('#confirm')).to_be_hidden()
     editor.fill('等下要发的文字')
-    click('#telemetry')
+    def switch_with_motion(selector):
+        assert element(selector).evaluate('''button => {
+            button.click();
+            return document.querySelector('#editorControls').getAnimations().some(animation =>
+              animation.effect.getKeyframes().some(frame => frame.opacity === '0.4'));
+        }'''), 'Expected an animated input panel after switching modes'
+
+    switch_with_motion('#telemetry')
+    compact_style('#tokens button:first-child', False, 'dark')
+    compact_style('#telemetry', True, 'dark')
+    compact_style('#manual', False, 'dark')
     click('#shortText')
-    click('#manual')
+    switch_with_motion('#manual')
     expect(editor).to_have_value('等下要发的文字')
     text = 'PocketOSC · 你好 🌍\n{cpu} <b>文字</b>'
     element('#editor').fill(text)
@@ -160,13 +196,22 @@ def check(page, url, receiver, quest, screenshots):
         capture(f'manual-{width}-{scheme}')
         expect(element('#sendManual')).to_be_in_viewport(ratio=1)
         assert element('#text').evaluate('card => card.scrollWidth <= card.clientWidth')
+        for switch in ('live', 'split'):
+            compact_style(f'#{switch}+span', False, scheme)
     page.set_viewport_size({'width':1190,'height':780})
     page.emulate_media(color_scheme='dark')
     editor.fill(text)
     tab('settings')
+    compact_style('#settingsChooseTarget', False, 'dark')
     element('#seconds').select_option('3')
     expect(element('#sound')).to_be_enabled()
-    click('#sound')
+    compact_style('#sound+span', False, 'dark')
+    element('#seconds').press('Shift+Tab')
+    expect(element('#sound')).to_be_focused()
+    expect(element('#sound+span')).to_have_css('outline-width', '3px')
+    element('#sound').press('Space')
+    expect(element('#sound')).to_be_checked()
+    compact_style('#sound+span', True, 'dark')
     expect(element('#addPhrase')).to_be_enabled()
     click('#addPhrase')
     phrase = '马上回来 🌍'
@@ -379,6 +424,7 @@ def check(page, url, receiver, quest, screenshots):
     click('#live')
     click('#accept')
     expect(element('#live')).to_be_checked()
+    compact_style('#live+span', True, 'dark')
     live = command({'action':'state'})
     assert live['live'] and live['liveWeb'] and live['plain'] == '来自手机的编辑'
     expect(element('#repeat')).to_be_disabled()

@@ -56,8 +56,8 @@
           </section>
         </div>
         <section id="text" class="card manual">
-          <div class="between"><div class="segments" role="group" aria-label="输入方式">
-            <button id="manual">手动输入</button><button id="telemetry">监控模板</button>
+          <div class="between"><div class="compact-options" role="group" aria-label="输入方式">
+            <button class="compact-choice" id="manual">手动输入</button><button class="compact-choice" id="telemetry">监控模板</button>
           </div><button class="quiet" id="clear">清空</button></div>
           <div id="history" role="log" aria-label="本次会话的已发送消息" tabindex="0"></div>
           <div id="phraseBar">
@@ -66,10 +66,10 @@
           </div>
           <div id="manualDelivery"></div>
           <fieldset id="manualOptions" aria-label="手动发送选项" hidden>
-            <div class="between">
-              <label for="live">实时显示<input id="live" type="checkbox" role="switch" aria-describedby="liveNote"></label>
-              <label for="translate">翻译<input id="translate" type="checkbox" role="switch" aria-describedby="translationInfo"></label>
-              <label for="split">智能拆分<input id="split" type="checkbox" role="switch" aria-describedby="splitNote"></label>
+            <div class="compact-options">
+              <label class="compact-switch"><input id="live" type="checkbox" role="switch" aria-describedby="liveNote"><span>实时显示</span></label>
+              <label class="compact-switch"><input id="translate" type="checkbox" role="switch" aria-describedby="translationInfo"><span>翻译</span></label>
+              <label class="compact-switch"><input id="split" type="checkbox" role="switch" aria-describedby="splitNote"><span>智能拆分</span></label>
             </div>
             <p id="liveNote" role="status"></p>
             <p id="translationInfo"></p>
@@ -85,8 +85,8 @@
                 <button id="sendManual" class="primary" aria-label="发送一次"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 14 21 10 14 3 10Z M10 14 21 3"/></svg></button></div>
               <p class="warn" id="editorError" role="alert"></p>
             </div>
-            <div id="macros"><p>在光标处插入实时数据</p><div id="tokens" class="wrap"></div>
-              <div class="row"><button id="standard" class="quiet">默认模板</button><button id="shortText" class="quiet">精简模板</button></div>
+            <div id="macros"><p>在光标处插入实时数据</p><div id="tokens" class="compact-options"></div>
+              <div class="compact-options"><button id="standard" class="compact-action">默认模板</button><button id="shortText" class="compact-action">精简模板</button></div>
             </div>
           </fieldset>
           <div id="conflict" hidden><p>手机上的文字已更改。请选择要继续编辑的版本。</p>
@@ -144,13 +144,13 @@
           </section>
           <section class="card">
             <h2>发送偏好</h2>
-            <fieldset id="delivery"><label class="between" for="sound">发送提示音<input id="sound" type="checkbox" role="switch"></label>
-              <label class="between" for="seconds">定时广播间隔<select id="seconds"></select></label></fieldset>
+            <fieldset id="delivery"><label class="compact-switch"><input id="sound" type="checkbox" role="switch"><span>发送提示音</span></label>
+              <label class="between" for="seconds">定时广播间隔<select class="compact-action" id="seconds"></select></label></fieldset>
             <p id="deliveryHint"></p>
           </section>
           <section class="card">
             <h2>连接</h2><p id="settingsTarget"></p>
-            <button id="settingsChooseTarget">选择目标设备</button>
+            <button class="compact-action" id="settingsChooseTarget">选择目标设备</button>
             <p>手机开启网页控制后，同一局域网内首台连接的设备可以操作。</p>
           </section>
           <section class="card">

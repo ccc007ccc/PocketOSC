@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -117,18 +118,21 @@ private fun TargetCard(activity: MainActivity, network: NetworkAccess, close: ()
                     tools.discovery.devices.size == 1 -> tools.discovery.devices.single().let { "已发现 "+it.name+" · "+it.target.label }
                     else -> "点选设备后保存。自动选择会优先使用上次的设备。"
                 })
-                if (tools.discovery.devices.size > 1) for (device in tools.discovery.devices) {
-                    val current = device == selected || draftHost == null && device.target == target
-                    FilterChip(selected = current, onClick = {
-                        draftHost = device.target.host
-                        draftPort = device.target.port.toString()
-                        selectedName = device.name
-                    }, label = {
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            Text(device.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Note(device.target.label)
+                if (tools.discovery.devices.size > 1) Column(Modifier.selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (device in tools.discovery.devices) {
+                        val current = device == selected || draftHost == null && device.target == target
+                        CompactChoice(current, Modifier.fillMaxWidth(), alignment = Alignment.CenterStart, onClick = {
+                            draftHost = device.target.host
+                            draftPort = device.target.port.toString()
+                            selectedName = device.name
+                        }) {
+                            Column(Modifier.padding(vertical = 4.dp)) {
+                                Text(device.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(device.target.label)
+                            }
                         }
-                    }, modifier = Modifier.fillMaxWidth())
+                    }
                 }
                 TextButton(onClick = {
                     network.request(notifications = false) {

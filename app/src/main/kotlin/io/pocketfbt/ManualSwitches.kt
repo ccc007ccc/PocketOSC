@@ -2,15 +2,10 @@ package io.pocketfbt
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -75,31 +70,16 @@ internal fun liveAction(tools: PocketSession, network: NetworkAccess, openTarget
         }
     }
 }
-
 @Composable
-internal fun ManualSwitches(chat: ChatSession, modifier: Modifier, stacked: Boolean, canStartLive: Boolean,
+internal fun ManualSwitches(chat: ChatSession, modifier: Modifier, canStartLive: Boolean,
                             toggleLive: () -> Unit, settings: () -> Unit) {
     val enabled = !chat.locked && !chat.busyManual
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        ManualSwitch("实时显示", chat.live, chat.live || canStartLive, stacked, Modifier.weight(1f), toggleLive)
-        ManualSwitch("翻译", chat.translate, enabled, stacked, Modifier.weight(if (stacked) 1f else .8f)) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        CompactSwitch("实时显示", chat.live, chat.live || canStartLive, toggleLive)
+        CompactSwitch("翻译", chat.translate, enabled) {
             if (!chat.translate && !chat.translationReady) settings() else chat.enableTranslation(!chat.translate)
         }
-        ManualSwitch("智能拆分", chat.split, enabled, stacked, Modifier.weight(1f)) { chat.enableSplit(!chat.split) }
+        CompactSwitch("智能拆分", chat.split, enabled) { chat.enableSplit(!chat.split) }
     }
-}
-
-@Composable
-private fun ManualSwitch(label: String, checked: Boolean, enabled: Boolean, stacked: Boolean,
-                         modifier: Modifier, toggle: () -> Unit) {
-    val touch = modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-        .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = { toggle() })
-    val content: @Composable () -> Unit = {
-        Text(label, style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .38f))
-        Switch(checked, onCheckedChange = null, enabled = enabled)
-    }
-    if (stacked) Column(touch, horizontalAlignment = Alignment.CenterHorizontally) { content() }
-    else Row(touch, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) { content() }
 }

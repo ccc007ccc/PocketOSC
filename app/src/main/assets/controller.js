@@ -545,6 +545,7 @@ function problem(s, input, text, finalPost = false) {
   return '';
 }
 // Move the same controls between the editor and the preview; keep one set of handlers and locks.
+let modeAnimation = [];
 function placeDelivery(manual) {
   const destination = $(manual ? 'manualDelivery' : 'panelDelivery');
   if ($('outbox').parentNode !== destination) destination.append($('outbox'));
@@ -663,7 +664,18 @@ function renderChat(s) {
   const input = edit || s, locked = s.publishing || s.sending || s.busyManual || s.phoneComposing;
   const manual = page === 'text' && !input.telemetry;
   const entering = manual && $('history').hidden;
+  const mode = input.telemetry ? 'telemetry' : 'manual';
+  const previousMode = $('text').dataset.mode;
+  $('text').dataset.mode = mode;
   placeDelivery(manual);
+  if (page === 'text' && previousMode && mode !== previousMode && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    modeAnimation.forEach(animation => animation.cancel());
+    const offset = manual ? -12 : 12;
+    const ids = manual ? ['editorControls', 'history', 'manualOptions', 'phraseBar'] : ['editorControls', 'chat'];
+    modeAnimation = ids.map(id => $(id).animate([
+      {opacity:.4, transform:'translateX('+offset+'px)'}, {opacity:1, transform:'none'}
+    ], {duration:250, easing:'cubic-bezier(.2,.7,.2,1)'}));
+  }
   renderHistory(s.history);
   if (entering) $('history').scrollTop = $('history').scrollHeight;
   const conflict = !!edit && edit.revision !== s.revision;
@@ -808,7 +820,11 @@ $('quickStop').onclick = $('mute').onclick = () => {
 
 function size(bytes) { return (bytes/1048576).toFixed(1)+' MiB' }
 function initialize(s) {
-  $('tokens').replaceChildren(...s.tokens.map(([key,title]) => button(title, () => insertToken(key))));
+  $('tokens').replaceChildren(...s.tokens.map(([key,title]) => {
+    const node = button(title, () => insertToken(key));
+    node.className = 'compact-action';
+    return node;
+  }));
   $('seconds').replaceChildren(...s.intervals.map(n => new Option('每 '+n+' 秒',n)));
   $('profiles').replaceChildren(...s.profiles.map((title,index) => button(title, () => request('smoothing',{index}))));
   function card(title, note) {

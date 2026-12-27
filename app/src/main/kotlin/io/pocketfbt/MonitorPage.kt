@@ -29,14 +29,15 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun MonitorPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, network: NetworkAccess) {
     val m = tools.monitor
-    val scroll = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
+    val inset = LocalToolHeaderInset.current
+    val scroll = Modifier.verticalScroll(rememberScrollState()).padding(top = inset, bottom = 16.dp)
     val spacing = Arrangement.spacedBy(12.dp)
     if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = spacing) {
         Column(Modifier.weight(1f).then(scroll), verticalArrangement = spacing) {
             DevicePanel(m)
             ConnectPanel(m, tools.osc.target.host, network)
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = inset, bottom = 16.dp)) {
             ChatPanel(tools, openTarget, network)
         }
     } else Column(Modifier.fillMaxSize().then(scroll), verticalArrangement = spacing) {

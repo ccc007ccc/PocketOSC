@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -64,7 +66,24 @@ internal fun ToolboxContent(activity: MainActivity) {
                 val inlineTabs = usableWidth >= 728.dp
                 val compact = usableWidth < 380.dp || (inlineTabs && usableWidth < 770.dp)
                 val logo = usableWidth >= 400.dp && (!inlineTabs || usableWidth >= 750.dp)
-                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                val density = LocalDensity.current
+                // The recording layer stays out of the camera preview path.
+                val useBlur = Build.VERSION.SDK_INT >= 31 && !ui.cameraOpen
+                val source = if (useBlur) rememberGraphicsLayer() else null
+                val strip = if (useBlur) rememberGraphicsLayer() else null
+                val radius = with(density) { 14.dp.toPx() }
+                val effect = remember(radius) { if (Build.VERSION.SDK_INT >= 31) toolbarBlur(radius) else null }
+                SideEffect { strip?.renderEffect = effect }
+                var headerHeight by remember { mutableIntStateOf(0) }
+                val headerInset = if (headerHeight == 0) (if (inlineTabs) 64 else 116).dp
+                                  else with(density) { headerHeight.toDp() }
+                CompositionLocalProvider(LocalToolHeaderInset provides headerInset) {
+                    Box(Modifier.matchParentSize().toolbarSource(source).padding(horizontal = 16.dp)) {
+                        ToolPages(activity, pager, wide, openTarget, openWeb, network, Modifier.fillMaxSize())
+                    }
+                }
+                Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }
+                    .toolbarBackdrop(source, strip, colors.background).padding(horizontal = 16.dp)) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (logo) {
                             Image(painterResource(R.drawable.icon), null, Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)))
@@ -88,7 +107,6 @@ internal fun ToolboxContent(activity: MainActivity) {
                     }
                     if (!inlineTabs) Tabs(tools, pager)
                     Spacer(Modifier.height(10.dp))
-                    ToolPages(activity, pager, wide, openTarget, openWeb, network, Modifier.weight(1f))
                 }
             }
         }

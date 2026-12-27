@@ -1,0 +1,94 @@
+package io.pocketfbt
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun CompactSwitch(label: String, checked: Boolean, enabled: Boolean = true, toggle: () -> Unit) {
+    CompactControl(checked, enabled, Modifier, {
+        toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = { toggle() })
+    }) { Text(label) }
+}
+
+@Composable
+internal fun CompactChoice(label: String, selected: Boolean, modifier: Modifier = Modifier,
+                           enabled: Boolean = true, onClick: () -> Unit) {
+    CompactChoice(selected, modifier, enabled, onClick = onClick) {
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+internal fun CompactChoice(selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true,
+                           alignment: Alignment = Alignment.Center, onClick: () -> Unit,
+                           content: @Composable () -> Unit) {
+    CompactControl(selected, enabled, modifier, {
+        selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+    }, alignment, content = content)
+}
+
+@Composable
+internal fun CompactAction(label: String, modifier: Modifier = Modifier, enabled: Boolean = true,
+                           onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val colors = MaterialTheme.colorScheme
+    CompactControl(false, enabled, modifier, {
+        clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+    }, idleFill = if (pressed && enabled) colors.secondaryContainer else compactIdleFill()) { Text(label) }
+}
+
+@Composable
+private fun compactIdleFill(): Color = MaterialTheme.colorScheme.run {
+    lerp(surfaceContainerHighest, surface, .28f)
+}
+
+@Composable
+private fun CompactControl(active: Boolean, enabled: Boolean, modifier: Modifier,
+                           interaction: Modifier.() -> Modifier, alignment: Alignment = Alignment.Center,
+                           idleFill: Color = compactIdleFill(),
+                           content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val activeFill = if (isSystemInDarkTheme()) colors.inversePrimary else colors.primary
+    val fill by animateColorAsState(
+        if (active) activeFill else idleFill, tween(180), label = "Compact control fill"
+    )
+    val foreground by animateColorAsState(
+        (if (active) Color.White else colors.onSurface).copy(alpha = if (enabled) 1f else .55f),
+        tween(180), label = "Compact control text"
+    )
+    Box(modifier.sizeIn(minWidth = 48.dp, minHeight = 30.dp)
+        .clip(RoundedCornerShape(8.dp)).background(fill).interaction()
+        .padding(horizontal = 10.dp, vertical = 5.dp), contentAlignment = alignment) {
+        CompositionLocalProvider(LocalContentColor provides foreground) {
+            ProvideTextStyle(MaterialTheme.typography.labelMedium, content)
+        }
+    }
+}

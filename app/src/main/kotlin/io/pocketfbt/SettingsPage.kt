@@ -26,16 +26,13 @@ internal fun SettingsPage(tools: PocketSession, openTarget: () -> Unit, openWeb:
         catch (_: IllegalArgumentException) { Toast.makeText(context, "没有可打开链接的浏览器。", Toast.LENGTH_SHORT).show() }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 660.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
+        Column(Modifier.widthIn(max = 660.dp).fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(top = LocalToolHeaderInset.current, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             PhraseSettings(tools.phrases)
             Panel {
                 Text("发送偏好", fontWeight = FontWeight.SemiBold)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("发送提示音", Modifier.weight(1f))
-                    Switch(tools.chat.input.sound, { tools.chat.edit(tools.chat.input.copy(sound = it)) },
-                        enabled = !tools.chat.locked)
-                }
+                ChatSoundSwitch(tools.chat)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("定时广播间隔", Modifier.weight(1f))
                     IntervalMenu(tools.chat)
@@ -45,9 +42,9 @@ internal fun SettingsPage(tools: PocketSession, openTarget: () -> Unit, openWeb:
             Panel {
                 Text("连接与权限", fontWeight = FontWeight.SemiBold)
                 Note("当前 OSC 目标 · " + tools.osc.target.label)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = openTarget) { Text("选择目标设备") }
-                    OutlinedButton(onClick = openWeb) { Text("网页控制") }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CompactAction("选择目标设备", onClick = openTarget)
+                    CompactAction("网页控制", onClick = openWeb)
                 }
                 BackgroundHelp()
             }

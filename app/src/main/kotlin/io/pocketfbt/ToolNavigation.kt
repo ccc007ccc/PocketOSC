@@ -100,7 +100,7 @@ internal fun Tabs(tools: PocketSession, pager: PagerState) {
             dropping = false
         }
     }
-    Box(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant).padding(3.dp)
+    Box(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant.copy(alpha = .72f)).padding(3.dp)
         .pointerInput(Unit) {
             detectHorizontalDragGestures(
                 onDragStart = { dropping = false },
@@ -113,7 +113,6 @@ internal fun Tabs(tools: PocketSession, pager: PagerState) {
                 drag = (change.position.x * pages.size / size.width - .5f).coerceIn(0f, pages.lastIndex.toFloat())
             }
         }) {
-        ToolbarBackdrop(Modifier.matchParentSize())
         Spacer(Modifier.fillMaxHeight().fillMaxWidth(1f / pages.size)
             .graphicsLayer {
                 val position = drag ?: (pager.currentPage + pager.currentPageOffsetFraction)
@@ -143,7 +142,9 @@ internal fun ToolPages(activity: MainActivity, pager: PagerState, wide: Boolean,
             when (Page.entries[index]) {
                 Page.QUEST -> MonitorPage(activity.tools, wide, openTarget, network)
                 Page.TEXT -> ChatPage(activity.tools, wide, openTarget, network)
-                Page.TRACKING -> TrackingPage(activity, wide)
+                Page.TRACKING -> Box(Modifier.fillMaxSize().padding(top = LocalToolHeaderInset.current)) {
+                    TrackingPage(activity, wide)
+                }
                 Page.SETTINGS -> SettingsPage(activity.tools, openTarget, openWeb)
             }
         }

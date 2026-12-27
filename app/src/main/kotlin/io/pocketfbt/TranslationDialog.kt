@@ -4,7 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -14,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -113,17 +112,13 @@ private fun TranslationSettings(tools: PocketSession, close: () -> Unit) {
     Panel {
         Text("输入语言：自动识别", fontWeight = FontWeight.SemiBold)
         Note("手动输入在手机上翻译，不需要麦克风。请选择一种目标语言。")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for ((code, label) in targets) {
-                FilterChip(selected = language == code, onClick = { language = code },
-                    label = { Text(label) }, enabled = !chat.locked)
+                CompactChoice(label, language == code, enabled = !chat.locked) { language = code }
             }
         }
-        Row(Modifier.fillMaxWidth().toggleable(original, enabled = !chat.locked, role = Role.Switch) { original = it },
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("随译文显示原文", Modifier.weight(1f))
-            Switch(checked = original, onCheckedChange = null, enabled = !chat.locked)
-        }
+        CompactSwitch("随译文显示原文", original, enabled = !chat.locked) { original = !original }
         if (original) Note("发到游戏时，其他玩家也会看到原文。")
         when {
             state.ready && !ready -> Note("模型已安装，但当前设备或应用版本不支持原生翻译引擎，无法启用。", error = true)
