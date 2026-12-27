@@ -9,6 +9,7 @@ import io.pocketosc.components.ComponentRepository
 import io.pocketosc.components.NativeLibraries
 import java.util.function.BooleanSupplier
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -29,6 +30,14 @@ internal object QnnAsrNative {
 
 // The current context binary targets only SM8750. open() also verifies the HTP architecture.
 internal fun qnnAsrDeviceSupported() = Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL.equals("SM8750", ignoreCase = true)
+
+/** A graph error must retire the context even when cancellation raced with JNI.
+ * Cooperative cancellation returns an empty array and is propagated by the job. */
+internal inline fun runQnnRequest(job: Job, infer: (BooleanSupplier) -> ByteArray?): ByteArray {
+    val output = checkNotNull(infer(BooleanSupplier { !job.isActive })) { "QNN ASR inference failed" }
+    job.ensureActive()
+    return output
+}
 
 internal class QnnRecognizer(
     context: Context,
@@ -56,9 +65,9 @@ internal class QnnRecognizer(
         val job = currentCoroutineContext().job
         val turbo = power != null && !power.isPowerSaveMode &&
             Build.VERSION.SDK_INT >= 29 && power.currentThermalStatus <= PowerManager.THERMAL_STATUS_LIGHT
-        val output = QnnAsrNative.infer(handle, pcm, warmup, turbo, BooleanSupplier { !job.isActive })
-        job.ensureActive()
-        return checkNotNull(output) { "QNN ASR inference failed" }
+        return runQnnRequest(job) { cancelled ->
+            QnnAsrNative.infer(handle, pcm, warmup, turbo, cancelled)
+        }
     }
 
     override suspend fun warm() = native.warm { infer(it, ShortArray(16_000), warmup = true) }

@@ -128,6 +128,12 @@ internal class NativeModel(
                     throw e
                 } catch (failure: Throwable) {
                     release(WarmState.FAILED)
+                    // A native error may arrive after the user cancelled. Drop the damaged
+                    // handle first, then let a cancelled caller finish as cancelled.
+                    if (failure is Exception || failure is LinkageError) {
+                        owner.ensureActive()
+                        ensureActive()
+                    }
                     if (failure is LinkageError) throw IllegalStateException("Native engine unavailable", failure)
                     throw failure
                 } finally {

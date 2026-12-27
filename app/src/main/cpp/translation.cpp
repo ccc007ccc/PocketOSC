@@ -11,6 +11,7 @@
 
 namespace {
 template<class T, void (*release)(T *)> using Owned = std::unique_ptr<T, decltype(release)>;
+constexpr int batch_tokens = 128;
 
 // The Kotlin owner serializes all use (including destruction) and holds the model lease.
 struct Session {
@@ -18,21 +19,22 @@ struct Session {
     Owned<mtmd_context, mtmd_free> audio{nullptr, mtmd_free};
     Owned<llama_context, llama_free> ctx{nullptr, llama_free};
     Owned<llama_batch_ext, llama_batch_ext_free> batch{nullptr, llama_batch_ext_free};
-    Owned<llama_sampler, llama_sampler_free> greedy{nullptr, llama_sampler_free};
     std::vector<llama_token> input;
+    int capacity = 0;
+    int prompt_limit = 0;
     int pos = 0;
 
     void reset() {
         pos = 0;
         input.clear();
         llama_memory_clear(llama_get_memory(ctx.get()), true);
-        llama_sampler_reset(greedy.get());
     }
 
     bool append(const std::string &text, bool special) {
         const auto *vocab = llama_model_get_vocab(model.get());
         const auto offset = input.size();
-        input.resize(2048);
+        if (offset >= static_cast<size_t>(prompt_limit)) return false;
+        input.resize(prompt_limit);
         const int n = llama_tokenize(vocab, text.data(), text.size(), input.data() + offset,
                                      input.size() - offset, false, special);
         if (n <= 0) return false;
@@ -41,6 +43,7 @@ struct Session {
     }
 
     bool decode(const llama_token *tokens, int count) {
+        if (pos < 0 || count <= 0 || pos > capacity - count) return false;
         llama_batch_ext_clear(batch.get());
         for (int i = 0; i < count; ++i) {
             const int idx = llama_batch_ext_add_token(batch.get(), 0, tokens[i]);
@@ -65,7 +68,8 @@ std::string bytes(JNIEnv *env, jbyteArray value) {
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_io_pocketosc_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray path, jbyteArray projector, jint threads) {
+Java_io_pocketosc_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray path, jbyteArray projector,
+                                             jint threads, jint max_steps) {
     try {
         static std::once_flag init;
         std::call_once(init, [] {
@@ -81,11 +85,16 @@ Java_io_pocketosc_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray pa
         s->model.reset(llama_model_load_from_file(bytes(env, path).c_str(), model));
         if (!s->model) return 0;
         auto params = llama_context_default_params();
-        params.n_ctx = 3072;
-        params.n_batch = params.n_ubatch = 128;
+        // Qwen3-ASR uses 13 audio tokens per second. Even a 16 s clip fits
+        // with the template and 256 generated tokens. Hy-MT3 accepts longer text.
+        params.n_ctx = projector ? 768 : 3072;
+        params.n_batch = params.n_ubatch = batch_tokens;
         params.n_threads = params.n_threads_batch = std::clamp<int>(threads, 1, 8);
         s->ctx.reset(llama_init_from_model(s->model.get(), params));
         if (!s->ctx) return 0;
+        s->capacity = static_cast<int>(llama_n_ctx_seq(s->ctx.get()));
+        if (max_steps <= 0 || max_steps >= s->capacity) return 0;
+        s->prompt_limit = s->capacity - max_steps;
         if (projector) {
             auto audio = mtmd_context_params_default();
             audio.use_gpu = false;
@@ -96,8 +105,7 @@ Java_io_pocketosc_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray pa
             if (!s->audio || !mtmd_support_audio(s->audio.get()) || mtmd_get_audio_sample_rate(s->audio.get()) != 16000) return 0;
         }
         s->batch.reset(llama_batch_ext_init(s->ctx.get()));
-        s->greedy.reset(llama_sampler_init_greedy());
-        return s->batch && s->greedy ? reinterpret_cast<jlong>(s.release()) : 0;
+        return s->batch ? reinterpret_cast<jlong>(s.release()) : 0;
     } catch (...) { return 0; }
 }
 
@@ -136,8 +144,9 @@ Java_io_pocketosc_translation_CpuNative_audio(JNIEnv *env, jobject, jlong handle
         const mtmd_input_text text{prompt.c_str(), prompt.size(), false, true};
         const mtmd_bitmap *item = data.get();
         if (mtmd_tokenize(s.audio.get(), chunks.get(), &text, &item, 1) != 0) return false;
-        if (mtmd_helper_get_n_tokens(chunks.get()) > 2048) return false;
-        return mtmd_helper_eval_chunks(s.audio.get(), s.ctx.get(), chunks.get(), 0, 0, 128, true, &s.pos) == 0;
+        if (mtmd_helper_get_n_tokens(chunks.get()) > static_cast<size_t>(s.prompt_limit)) return false;
+        return mtmd_helper_eval_chunks(s.audio.get(), s.ctx.get(), chunks.get(), 0, 0, batch_tokens, true, &s.pos) == 0 &&
+               s.pos > 0 && s.pos <= s.prompt_limit;
     } catch (...) { return false; }
 }
 
@@ -151,13 +160,22 @@ Java_io_pocketosc_translation_CpuNative_next(JNIEnv *env, jobject, jlong handle)
         if (s.pos == 0 && s.input.empty()) return nullptr;
         const int remaining = static_cast<int>(s.input.size()) - s.pos;
         if (remaining > 0) {
-            if (!s.decode(s.input.data() + s.pos, std::min(remaining, 128))) return nullptr;
-            if (remaining > 128) return env->NewByteArray(0); // prefill; Kotlin checks ready()
+            if (!s.decode(s.input.data() + s.pos, std::min(remaining, batch_tokens))) return nullptr;
+            if (remaining > batch_tokens) return env->NewByteArray(0); // prefill; Kotlin checks ready()
         }
         const auto *vocab = llama_model_get_vocab(s.model.get());
-        const llama_token id = llama_sampler_sample(s.greedy.get(), s.ctx.get(), -1);
+        // This CPU context has no backend sampler. Match llama_sampler_greedy_apply's
+        // first-maximum rule directly on the logits, avoiding a vocabulary-sized
+        // temporary array of {id, logit, probability} for every output token.
+        const auto *logits = llama_get_logits_ith(s.ctx.get(), -1);
+        const int count = llama_vocab_n_tokens(vocab);
+        if (!logits || count <= 0) return nullptr;
+        llama_token id = 0;
+        for (llama_token i = 1; i < count; ++i) {
+            if (logits[i] > logits[id]) id = i;
+        }
         if (llama_vocab_is_eog(vocab, id)) return env->NewByteArray(0);
-        if ((!s.audio && llama_vocab_is_control(vocab, id)) || s.pos >= 3072) return nullptr;
+        if (!s.audio && llama_vocab_is_control(vocab, id)) return nullptr;
         char piece[1024];
         const int n = llama_token_to_piece(vocab, id, piece, sizeof(piece), 0, s.audio != nullptr);
         if (n <= 0 || !s.decode(&id, 1)) return nullptr;

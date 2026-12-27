@@ -11,7 +11,7 @@ import java.io.File
 @Keep
 internal object CpuNative {
     val available = try { System.loadLibrary("pocketosc_mt"); true } catch (_: LinkageError) { false }
-    external fun open(path: ByteArray, projector: ByteArray?, threads: Int): Long
+    external fun open(path: ByteArray, projector: ByteArray?, threads: Int, maxSteps: Int): Long
     external fun begin(handle: Long, prompt: ByteArray): Boolean
     external fun audio(handle: Long, pcm: ShortArray): Boolean
     external fun ready(handle: Long): Boolean
@@ -26,15 +26,15 @@ private class CpuModel(
     repository: ComponentRepository, owner: CoroutineScope,
     component: String, model: String, projector: String? = null,
 ) {
+    private val maxSteps = if (projector == null) 1024 else 256
     private val native = NativeModel(owner, acquire = {
         check(CpuNative.available)
         repository.acquire(component)
     }, open = { files ->
         fun path(name: String) = File(files.directory(component), name).absolutePath.toByteArray()
-        CpuNative.open(path(model), projector?.let(::path), Runtime.getRuntime().availableProcessors().coerceIn(1, 6))
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 6)
+        CpuNative.open(path(model), projector?.let(::path), threads, maxSteps)
     }, close = { CpuNative.close(it) })
-
-    private val maxSteps = if (projector == null) 1024 else 256
 
     val warmState = native.warmState
     fun unload() = native.unload()

@@ -90,6 +90,42 @@ class NativeModelTest {
         assertEquals(listOf("acquire", "open"), f.events)
     }
 
+    /** Simulate cancellation while a synchronous JNI graph call is still in flight. */
+    private suspend fun cancelQnn(model: NativeModel, output: ByteArray?) = coroutineScope {
+        val request = launch {
+            model.run {
+                val job = currentCoroutineContext().job
+                runQnnRequest(job) { cancelled ->
+                    assertFalse(cancelled.getAsBoolean())
+                    job.cancel()
+                    assertTrue(cancelled.getAsBoolean())
+                    output
+                }
+            }
+        }
+        request.join()
+        assertTrue(request.isCancelled)
+    }
+
+    @Test fun cooperativeQnnCancellationKeepsTheReadyLease() = exercise { f ->
+        val model = f.model()
+        model.warm { }
+        cancelQnn(model, byteArrayOf())
+        assertEquals(WarmState.READY, model.warmState.value)
+        assertEquals(1L, model.run { it })
+        assertEquals(listOf("acquire", "open"), f.events)
+    }
+
+    @Test fun qnnGraphFailureDuringCancellationStillRetiresTheHandle() = exercise { f ->
+        val model = f.model()
+        model.warm { }
+        cancelQnn(model, null)
+        assertEquals(WarmState.FAILED, model.warmState.value)
+        assertEquals(listOf("acquire", "open", "close 1", "release"), f.events)
+        f.open = { 2L }
+        assertEquals(2L, model.run { it })
+    }
+
     @Test fun failureDropsEvenAWarmContextAndNextRequestReopensIt() = exercise { f ->
         val model = f.model()
         model.warm { }

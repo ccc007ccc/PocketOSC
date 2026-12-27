@@ -77,7 +77,10 @@ Java_io_pocketosc_translation_QnnAsrNative_infer(JNIEnv* env, jobject, jlong han
         if (!type) return nullptr;
         request.getter = env->GetMethodID(type, "getAsBoolean", "()Z");
         env->DeleteLocalRef(type);
-        if (!request.getter || Cancellation::requested(&request)) return nullptr;
+        if (!request.getter) return nullptr;
+        // A cancelled request has no transcript but its context is still usable.
+        // Reserve null for failures even when the caller cancels at the same time.
+        if (Cancellation::requested(&request)) return output(env, {});
         std::vector<jshort> input(n);
         env->GetShortArrayRegion(pcm, 0, n, input.data());
         if (env->ExceptionCheck()) return nullptr;
@@ -86,7 +89,7 @@ Java_io_pocketosc_translation_QnnAsrNative_infer(JNIEnv* env, jobject, jlong han
         auto& engine = *reinterpret_cast<Engine*>(handle);
         auto result = engine.transcribe(samples.data(), samples.size(), "auto", stage,
                                         warmup ? 3 : 256, performance, {}, Cancellation::requested, &request);
-        if (Cancellation::requested(&request)) return nullptr;
+        if (Cancellation::requested(&request)) return output(env, {});
         if (!warmup && result.token_limit) {
             report("HTP_TOKEN_LIMIT");
             // Reject the truncated transcript in Kotlin without discarding a
@@ -95,7 +98,7 @@ Java_io_pocketosc_translation_QnnAsrNative_infer(JNIEnv* env, jobject, jlong han
         }
         return output(env, warmup ? std::string{} : result.raw);
     } catch (const qwen::Cancelled&) {
-        return nullptr;
+        return output(env, {});
     } catch (const qwen::QnnError& failure) {
         report(stage, failure);
     } catch (...) {
