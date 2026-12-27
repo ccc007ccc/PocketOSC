@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quest_device">Monitor</string>
+    <string name="quest_template">Broadcast</string>
+    <string name="quest_idle">Disconnected</string>
+    <string name="quest_pending">Connecting…</string>
+    <string name="quest_retry">Reconnecting…</string>
+    <string name="quest_live">Every second</string>
+    <string name="quest_hw">Connect to see hardware and live usage.</string>
+    <string name="quest_cores">%1$d cores</string>
+    <string name="quest_gpu">GPU usage unavailable</string>
+    <string name="quest_adb">Wireless ADB</string>
+    <string name="quest_hint">Enter the headset’s debug address. Choose the OSC target at the top.</string>
+    <string name="quest_start">Connect headset</string>
+    <string name="quest_stop">Disconnect</string>
+    <string name="quest_fill">Use OSC device IP</string>
+    <string name="quest_interrupted">Reconnecting (%1$d/3). Restart broadcasting manually after reconnection.</string>
+    <string name="quest_allow">Allow USB debugging in the headset to continue.</string>
+    <string name="quest_sampling">Measuring CPU usage…</string>
+    <string name="quest_background">Monitoring continues in the background. Allow background activity while locked.</string>
+    <string name="quest_preview">Chatbox preview</string>
+    <string name="quest_preview_blank">Edit the template to preview it here.</string>
+    <string name="quest_insert">Tap fields to insert live values</string>
+    <string name="quest_default">Default</string>
+    <string name="quest_short">Compact</string>
+    <string name="quest_publish">Posts and broadcasts are public. Confirm drafts in the game.</string>
+    <string name="quest_busy">Finish live typing, dictation or IME input first.</string>
+    <string name="quest_help">Connection and background help</string>
+    <string name="quest_network">Enable network ADB on a trusted Wi-Fi network. Approve the first connection in the headset. Turn off debugging when done.</string>
+    <string name="bg_help">Disconnected or missing notifications?</string>
+    <string name="bg_close">Hide help</string>
+    <string name="bg_allow">Allow PocketOSC to run in the background in the app’s battery settings.</string>
+    <string name="bg_coloros">In the app’s battery settings, choose Allow all background activity or a similar option.</string>
+    <string name="bg_battery">Background use drains battery. Allow notifications to stop a broadcast or all tasks from there.</string>
+    <string name="bg_notifications">Notifications</string>
+    <string name="bg_missing">This setting is unavailable on this device.</string>
+</resources>

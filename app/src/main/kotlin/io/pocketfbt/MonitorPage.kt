@@ -3,47 +3,59 @@ package io.pocketfbt
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun MonitorPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, network: NetworkAccess) {
-    val m = tools.monitor
-    val inset = LocalToolHeaderInset.current
-    val scroll = Modifier.verticalScroll(rememberScrollState()).padding(top = inset, bottom = 16.dp)
-    val spacing = Arrangement.spacedBy(12.dp)
-    if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = spacing) {
-        Column(Modifier.weight(1f).then(scroll), verticalArrangement = spacing) {
-            DevicePanel(m)
-            ConnectPanel(m, tools.osc.target.host, network)
+    val monitor = tools.monitor
+    val focus = LocalFocusManager.current
+    var template by rememberSaveable { mutableStateOf(false) }
+    val locked = tools.chat.publishing && tools.chat.input.telemetry
+    val connection: @Composable () -> Unit = {
+        DevicePanel(monitor)
+        ConnectPanel(monitor, tools.osc.target.host, network)
+    }
+    val broadcast: @Composable () -> Unit = {
+        BroadcastEditor(tools, openTarget, network, if (wide) null else ({ template = false }))
+    }
+    if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        ToolColumn(Modifier.weight(1f)) { connection() }
+        ToolColumn(Modifier.weight(1f)) {
+            broadcast()
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = inset, bottom = 16.dp)) {
-            ChatPanel(tools, openTarget, network)
+    } else {
+        Column(Modifier.fillMaxSize().padding(top = LocalToolHeaderInset.current + 5.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Segments(listOf(stringResource(R.string.quest_device),
+                stringResource(if (locked) R.string.status_broadcast else R.string.quest_template)),
+                if (template) 1 else 0) { focus.clearFocus(); template = it == 1 }
+            key(template) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+                    .padding(bottom = LocalToolBottomInset.current + 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (template) broadcast() else connection()
+                }
+            }
         }
-    } else Column(Modifier.fillMaxSize().then(scroll), verticalArrangement = spacing) {
-        DevicePanel(m)
-        ConnectPanel(m, tools.osc.target.host, network)
-        ChatPanel(tools, openTarget, network)
     }
 }
 
@@ -51,44 +63,50 @@ internal fun MonitorPage(tools: PocketSession, wide: Boolean, openTarget: () -> 
 private fun DevicePanel(m: QuestMonitor) {
     val sample = m.reading
     val device = sample?.hardware
-    Column(Modifier.fillMaxWidth().background(Color(0xff102e31), RoundedCornerShape(22.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(device?.model ?: "Meta Quest", Modifier.weight(1f), color = Color.White,
-                fontSize = 21.sp, fontWeight = FontWeight.Bold)
-            Text(when {
-                m.retry > 0 -> "重连中…"
-                device != null -> "每秒更新"
-                m.running -> "连接中…"
-                else -> "等待连接"
-            }, color = Color(0xff82edd0), fontSize = 12.sp)
+    val colors = MaterialTheme.colorScheme
+    Group {
+        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
+            colors.primaryContainer.copy(alpha = .60f), colors.surface))).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Symbol(Glyph.Quest, size = 28.dp, tint = colors.primary)
+                Text(device?.model ?: "Meta Quest", Modifier.weight(1f), fontSize = 20.sp,
+                    lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+                StatusPill(stringResource(when {
+                    m.retry > 0 -> R.string.quest_retry
+                    device != null -> R.string.quest_live
+                    m.running -> R.string.quest_pending
+                    else -> R.string.quest_idle
+                }), active = device != null)
+            }
+            val details = listOfNotNull(device?.chips, device?.cores?.let { stringResource(R.string.quest_cores, it) },
+                device?.android?.takeIf { it.isNotBlank() }?.let { "Android $it" }).filter(String::isNotBlank)
+            Note(if (details.isEmpty()) stringResource(R.string.quest_hw) else details.joinToString(" · "))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Gauge("CPU", sample?.cpu, colors.primary)
+                Gauge("GPU", sample?.gpu, colors.tertiary)
+                Gauge("RAM", sample?.ram, if (LocalNight.current) Color(0xffffc797) else Color(0xffb75c00))
+            }
+            if (sample != null) {
+                val info = listOfNotNull(sample.memory.ifBlank { null },
+                    if (sample.gpu == null) stringResource(R.string.quest_gpu) else null)
+                if (info.isNotEmpty()) Note(info.joinToString("  ·  "))
+            }
         }
-        val details = listOfNotNull(device?.chips, device?.cores?.let { "$it 核" },
-            device?.android?.takeIf { it.isNotBlank() }?.let { "Android $it" }).filter(String::isNotBlank)
-        Text(details.joinToString(" · ").ifBlank { "连接头显后显示机型和硬件配置" },
-            fontSize = 12.sp, lineHeight = 17.sp, color = Color(0xffbbd7d4))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-            Gauge("CPU", sample?.cpu, Color(0xff6bf0ca))
-            Gauge("GPU", sample?.gpu, Color(0xff99c6ff))
-            Gauge("内存", sample?.ram, Color(0xffffc797))
-        }
-        if (sample != null) Text(listOfNotNull(sample.memory.takeIf { it.isNotBlank() }?.let { "内存  $it" },
-            if (sample.gpu == null) "GPU 暂不可读" else null).joinToString("  ·  "),
-            fontSize = 12.sp, color = Color(0xffbbd7d4))
     }
 }
 
 @Composable
-private fun Gauge(label: String, value: Int?, tint: Color) {
+private fun RowScope.Gauge(label: String, value: Int?, tint: Color) {
     val progress by animateFloatAsState((value ?: 0) / 100f, tween(420), label = label)
-    Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().padding(5.dp)) {
+    Box(Modifier.weight(1f).semantics(mergeDescendants = true) { }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.widthIn(max = 112.dp).aspectRatio(1f).padding(5.dp)) {
             val stroke = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
-            drawArc(Color(0xff305154), 140f, 260f, false, style = stroke)
+            drawArc(tint.copy(alpha = .13f), 140f, 260f, false, style = stroke)
             if (progress > 0) drawArc(tint, 140f, 260f * progress, false, style = stroke)
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 10.dp)) {
-            Text(usage(value), fontWeight = FontWeight.Bold, color = Color.White, fontSize = 19.sp, lineHeight = 23.sp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 8.dp)) {
+            Text(usage(value), fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 22.sp)
             Text(label, color = tint, fontSize = 12.sp, lineHeight = 16.sp)
         }
     }
@@ -98,67 +116,86 @@ private fun Gauge(label: String, value: Int?, tint: Color) {
 private fun ConnectPanel(m: QuestMonitor, oscHost: String, network: NetworkAccess) {
     val focus = LocalFocusManager.current
     Panel {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text("无线 ADB", fontWeight = FontWeight.SemiBold)
-                if (m.running) Note("${m.host}:${m.port}")
-            }
-            Button(onClick = {
-                focus.clearFocus()
-                if (m.running) m.stop() else network(m::start)
-            }) { Text(if (m.reading != null) "断开" else if (m.running) "取消" else "连接头显") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlyphTile(Glyph.Radio, Color(0xff316fc7))
+            Text(stringResource(R.string.quest_adb), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            if (m.running) Note("${m.host}:${m.port}")
         }
-        Disclosure(!m.running) {
-            Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Field("Quest IPv4", m.host, !m.running, ip = true) { m.host = it; m.error = "" }
-                    Field(stringResource(R.string.port), m.port, !m.running) { m.port = it; m.error = "" }
-                }
-                if (oscHost.isNotEmpty()) TextButton(onClick = {
-                    if (!m.running) { m.host = oscHost; m.error = ""; m.save() }
-                    focus.clearFocus()
-                }, enabled = m.host != oscHost) { Text("填入 OSC IP") }
+        if (!m.running) {
+            Note(stringResource(R.string.quest_hint))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field("Quest IPv4", m.host, true, ip = true) { m.host = it; m.error = "" }
+                Field(stringResource(R.string.port), m.port, true) { m.port = it; m.error = "" }
+            }
+            if (oscHost.isNotEmpty() && m.host != oscHost) CompactAction(stringResource(R.string.quest_fill)) {
+                if (!m.running) { m.host = oscHost; m.error = ""; m.save() }
+                focus.clearFocus()
             }
         }
         when {
-            m.error.isNotEmpty() -> Note(m.error, error = true)
+            m.error.isNotEmpty() -> StatusNote(m.error, error = true)
             !m.running -> Unit
             m.retry > 0 -> {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Note("连接中断，正在重连（${m.retry}/3）。监控广播已停止，重连后需手动开启。")
+                Note(stringResource(R.string.quest_interrupted, m.retry))
             }
-            m.reading == null -> { LinearProgressIndicator(Modifier.fillMaxWidth()); Note("请在头显内允许 USB 调试，等待连接。") }
-            !m.ready -> Note("正在计算 CPU 占用…")
-            else -> Note("切换应用后继续监控。锁屏时请允许后台活动。")
+            m.reading == null -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Note(stringResource(R.string.quest_allow))
+            }
+            !m.ready -> Note(stringResource(R.string.quest_sampling))
+            else -> Note(stringResource(R.string.quest_background))
         }
-        BackgroundHelp(adb = !m.running)
+        val host = m.host
+        val port = m.port
+        PrimaryAction(stringResource(when {
+            m.reading != null -> R.string.quest_stop
+            m.running -> R.string.action_cancel
+            else -> R.string.quest_start
+        }), stop = m.running, icon = if (m.running) Glyph.Stop else Glyph.Link) {
+            focus.clearFocus()
+            if (m.running) m.stop() else network { if (m.host == host && m.port == port) m.start() }
+        }
     }
+    BackgroundHelp(adb = !m.running)
 }
 
 @Composable
 internal fun BackgroundHelp(adb: Boolean = false) {
     val context = LocalContext.current
-    var expanded by remember { mutableStateOf(false) }
-    TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 2.dp)) {
-        Text(when {
-            expanded -> "收起说明  ▴"
-            adb -> "连接说明和后台设置  ▾"
-            else -> "锁屏掉线或看不到通知？  ▾"
-        }, fontSize = 13.sp)
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    fun open(intent: Intent) {
+        if (runCatching { context.startActivity(intent) }.isFailure) {
+            Toast.makeText(context, R.string.bg_missing, Toast.LENGTH_SHORT).show()
+        }
     }
-    Disclosure(expanded) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (adb) Note("请在可信 Wi-Fi 上开启头显的网络 ADB。首次连接需在头显内授权。")
-            val colorOs = Build.MANUFACTURER.lowercase() in setOf("oneplus", "oppo", "realme")
-            Note(if (colorOs) "在应用设置中打开「耗电管理」，选择「完全允许后台行为」。如果系统没有此项，请允许后台活动。"
-                 else "在应用设置中打开电池或耗电管理，允许 PocketOSC 在后台运行。")
-            Note("后台运行会增加耗电。允许通知后可在通知栏停止广播或结束全部任务。")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + context.packageName).toUri())
-                val notifications = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                OutlinedButton(onClick = { context.startActivity(details) }) { Text("应用设置") }
-                OutlinedButton(onClick = { context.startActivity(notifications) }) { Text("通知设置") }
+    Group {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+            .heightIn(min = if (LocalQuestWindow.current) 62.dp else 52.dp).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Symbol(Glyph.Info, size = 19.dp, tint = colors.primary)
+            Text(stringResource(when {
+                expanded -> R.string.bg_close
+                adb -> R.string.quest_help
+                else -> R.string.bg_help
+            }), Modifier.weight(1f), fontSize = 14.sp, color = colors.primary)
+            Symbol(Glyph.Down, Modifier.graphicsLayer { rotationZ = if (expanded) 180f else 0f },
+                size = 14.dp, tint = colors.onSurfaceVariant)
+        }
+        Disclosure(expanded) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (adb) Note(stringResource(R.string.quest_network))
+                val colorOs = Build.MANUFACTURER.lowercase() in setOf("oneplus", "oppo", "realme")
+                Note(stringResource(if (colorOs) R.string.bg_coloros else R.string.bg_allow))
+                Note(stringResource(R.string.bg_battery))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + context.packageName).toUri())
+                    val notifications = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    TextButton(onClick = { open(details) }) { Text(stringResource(R.string.open_settings)) }
+                    TextButton(onClick = { open(notifications) }) { Text(stringResource(R.string.bg_notifications)) }
+                }
             }
         }
     }

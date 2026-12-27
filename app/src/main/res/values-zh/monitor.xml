@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quest_device">设备监控</string>
+    <string name="quest_template">广播模板</string>
+    <string name="quest_idle">等待连接</string>
+    <string name="quest_pending">连接中…</string>
+    <string name="quest_retry">重连中…</string>
+    <string name="quest_live">每秒更新</string>
+    <string name="quest_hw">连接头显后查看硬件和实时负载。</string>
+    <string name="quest_cores">%1$d 核</string>
+    <string name="quest_gpu">GPU 数据暂不可用</string>
+    <string name="quest_adb">无线 ADB</string>
+    <string name="quest_hint">填写头显的调试地址。游戏的 OSC 目标在顶栏设置。</string>
+    <string name="quest_start">连接头显</string>
+    <string name="quest_stop">断开连接</string>
+    <string name="quest_fill">填入 OSC 设备 IP</string>
+    <string name="quest_interrupted">连接中断，正在重连（%1$d/3）。监控广播已停止，重连后需手动开启。</string>
+    <string name="quest_allow">请在头显内允许 USB 调试，等待连接。</string>
+    <string name="quest_sampling">正在计算 CPU 占用…</string>
+    <string name="quest_background">切换应用后继续监控。锁屏时请允许后台活动。</string>
+    <string name="quest_preview">聊天框预览</string>
+    <string name="quest_preview_blank">编辑模板后在这里预览。</string>
+    <string name="quest_insert">点按字段插入实时数据</string>
+    <string name="quest_default">默认模板</string>
+    <string name="quest_short">精简模板</string>
+    <string name="quest_publish">发送和广播对其他玩家可见。草稿在游戏内确认。</string>
+    <string name="quest_busy">请先结束实时显示、语音输入或组字。</string>
+    <string name="quest_help">连接说明和后台设置</string>
+    <string name="quest_network">在可信 Wi-Fi 下开启头显的网络 ADB，首次连接在头显内授权。用完请关闭调试。</string>
+    <string name="bg_help">锁屏掉线或看不到通知？</string>
+    <string name="bg_close">收起说明</string>
+    <string name="bg_allow">在应用设置的电池或耗电管理中，允许 PocketOSC 在后台运行。</string>
+    <string name="bg_coloros">在应用设置的耗电管理中选择「完全允许后台行为」。如果没有此项，请允许后台活动。</string>
+    <string name="bg_battery">后台运行会增加耗电。允许通知后可在通知栏停止广播或结束全部任务。</string>
+    <string name="bg_notifications">通知设置</string>
+    <string name="bg_missing">系统未提供此设置页面。</string>
+</resources>

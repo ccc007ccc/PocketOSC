@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quest_device">端末モニター</string>
+    <string name="quest_template">配信テンプレート</string>
+    <string name="quest_idle">未接続</string>
+    <string name="quest_pending">接続中…</string>
+    <string name="quest_retry">再接続中…</string>
+    <string name="quest_live">毎秒更新</string>
+    <string name="quest_hw">接続すると機器情報と使用率が表示されます。</string>
+    <string name="quest_cores">%1$d コア</string>
+    <string name="quest_gpu">GPU 使用率を取得できません</string>
+    <string name="quest_adb">ワイヤレス ADB</string>
+    <string name="quest_hint">ヘッドセットのデバッグ用アドレスを入力。OSC 送信先は上部で選びます。</string>
+    <string name="quest_start">ヘッドセットに接続</string>
+    <string name="quest_stop">切断</string>
+    <string name="quest_fill">OSC 端末の IP を使用</string>
+    <string name="quest_interrupted">再接続中（%1$d/3）。配信は切断時に停止しました。再接続後に手動で再開してください。</string>
+    <string name="quest_allow">ヘッドセット内で USB デバッグを許可してください。</string>
+    <string name="quest_sampling">CPU 使用率を計算中…</string>
+    <string name="quest_background">アプリ切り替え後も監視します。画面ロック中のバックグラウンド動作を許可してください。</string>
+    <string name="quest_preview">チャット欄のプレビュー</string>
+    <string name="quest_preview_blank">テンプレートを編集してプレビューします。</string>
+    <string name="quest_insert">項目をタップして値を挿入</string>
+    <string name="quest_default">標準</string>
+    <string name="quest_short">シンプル</string>
+    <string name="quest_publish">送信と配信は他のプレイヤーに公開されます。下書きはゲーム内で確認します。</string>
+    <string name="quest_busy">ライブ表示、音声入力または文字の変換を先に終了してください。</string>
+    <string name="quest_help">接続とバックグラウンド設定</string>
+    <string name="quest_network">信頼できる Wi-Fi でネットワーク ADB を有効にし、初回接続をヘッドセットで許可します。使用後は無効にしてください。</string>
+    <string name="bg_help">接続が切れる、通知が出ない場合</string>
+    <string name="bg_close">説明を閉じる</string>
+    <string name="bg_allow">アプリのバッテリー設定で PocketOSC のバックグラウンド動作を許可します。</string>
+    <string name="bg_coloros">アプリの電池設定でバックグラウンド動作をすべて許可してください。</string>
+    <string name="bg_battery">バックグラウンド動作は電池を消費します。通知から配信やすべてのタスクを停止できます。</string>
+    <string name="bg_notifications">通知設定</string>
+    <string name="bg_missing">この端末では設定を開けません。</string>
+</resources>

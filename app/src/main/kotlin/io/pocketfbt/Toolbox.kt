@@ -129,6 +129,8 @@ private fun Header(tools: PocketSession, target: () -> Unit, web: () -> Unit, mo
     val endpoint = tools.osc.target
     val hasTarget = endpoint.endpoint != null
     val broadcast = tools.chat.publishing
+    val captioning = tools.voice != null
+    val quest = LocalQuestWindow.current
     val downloading = tools.components.downloadProgress()
     BoxWithConstraints(modifier.background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = .86f), bg.copy(alpha = 0f))))
         .padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
@@ -141,7 +143,10 @@ private fun Header(tools: PocketSession, target: () -> Unit, web: () -> Unit, mo
             Text(stringResource(if (compact && ui.page != Page.CAPTIONS) ui.page.label else ui.page.heading),
                 Modifier.weight(1f).semantics { heading() }, fontSize = (if (tight) 22 else 27).sp,
                 lineHeight = 33.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (broadcast) {
+            if (captioning) {
+                RoundButton(Glyph.Mic, stringResource(R.string.voice_stop),
+                    Modifier.background(colors.errorContainer, CircleShape), onClick = { tools.stopVoice() })
+            } else if (broadcast) {
                 RoundButton(Glyph.Stop, stringResource(R.string.stop_broadcast),
                     Modifier.background(colors.errorContainer, CircleShape), onClick = tools.chat::stop)
             } else GlassPill {
