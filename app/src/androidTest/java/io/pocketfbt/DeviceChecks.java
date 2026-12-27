@@ -28,7 +28,7 @@ public final class DeviceChecks extends Instrumentation {
     private String review, quest, downloads;
     private int stance = -1;
     private int stride = 1;
-    private boolean headless, translationOnly, manualMt, speechCpu, voiceCapture, questWindow;
+    private boolean headless, translationOnly, manualMt, speechCpu, voiceCapture, questWindow, qnnAsr;
     private final Bundle results = new Bundle();
     private MainActivity screen;
 
@@ -40,6 +40,7 @@ public final class DeviceChecks extends Instrumentation {
         manualMt = arguments != null && "yes".equals(arguments.getString("manualMt"));
         speechCpu = arguments != null && "yes".equals(arguments.getString("speechCpu"));
         voiceCapture = arguments != null && "yes".equals(arguments.getString("voiceCapture"));
+        qnnAsr = arguments != null && "yes".equals(arguments.getString("qnnAsr"));
         questWindow = arguments != null && "yes".equals(arguments.getString("questWindow"));
         controller = arguments != null && "yes".equals(arguments.getString("controller"));
         components = arguments != null && "yes".equals(arguments.getString("components"));
@@ -65,6 +66,11 @@ public final class DeviceChecks extends Instrumentation {
         int code = Activity.RESULT_OK;
         Activity preview = null;
         try {
+            if (qnnAsr) {
+                QnnAsrCheck.run(this, results);
+                results.putString("result", "PASS");
+                return;
+            }
             // Some phones suspend long-running instrumentation without a visible activity.
             // The setup screen alone needs neither camera access nor a tracking session.
             if (voiceCapture) {

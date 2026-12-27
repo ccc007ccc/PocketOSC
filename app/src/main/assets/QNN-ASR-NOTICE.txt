@@ -1,0 +1,3 @@
+Qwen3-ASR-1.7B QNN W8/FP16 conversion
+Original model: Qwen/Qwen3-ASR-1.7B, published by the Qwen team under Apache-2.0.
+Checkpoint source for this benchmark: mlx-community/Qwen3-ASR-1.7B-8bit at a8379a2e2f9e313c9292cdf1af4055ab56d50d55, restored and requantized for QNN.

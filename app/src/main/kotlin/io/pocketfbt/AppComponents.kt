@@ -5,6 +5,9 @@ import android.os.Build
 import android.util.Log
 import io.pocketfbt.components.*
 import io.pocketfbt.pose.poseComponents
+import io.pocketfbt.translation.QnnAsrNative
+import io.pocketfbt.translation.qnnAsrComponent
+import io.pocketfbt.translation.qnnAsrDeviceSupported
 import io.pocketfbt.translation.translationComponents
 import java.io.File
 
@@ -16,9 +19,16 @@ internal object AppComponents {
         instance?.let { return it }
         val app = context.applicationContext
         val abiSupported = android.os.Process.is64Bit() && "arm64-v8a" in Build.SUPPORTED_64_BIT_ABIS
+        val qnnAsr = qnnAsrComponent().let {
+            when {
+                !abiSupported || !qnnAsrDeviceSupported() -> it.copy(incompatibility = "此语音识别模型仅支持骁龙 8 Elite（SM8750）。")
+                !QnnAsrNative.available -> it.copy(incompatibility = "当前应用未包含 QNN 语音识别适配器。")
+                else -> it
+            }
+        }
         val models = poseComponents() + translationComponents().map {
             if (abiSupported) it else it.copy(incompatibility = "离线翻译需要 ARM64 手机和 64 位应用。")
-        }
+        } + qnnAsr
         val catalog = try {
             val runtimes = RuntimeCatalog.read { name -> app.assets.open(name).use { it.readBytes() } }
             val manufacturer = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER.lowercase() else ""

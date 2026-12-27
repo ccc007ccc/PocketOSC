@@ -122,7 +122,8 @@ internal object ComponentChecks {
             await("notification stopped") { notification() == null }
             val status = request("state")
             check(status.getJSONArray("runtimes").length() == 4)
-            check(status.getLong("componentDisk") == library.catalog.components.sumOf { it.installedBytes })
+            val installed = listOf(full, lite, fit).flatMap { library.catalog.plan(it.componentId) }.toSet()
+            check(status.getLong("componentDisk") == installed.sumOf { library.catalog[it].installedBytes })
             results.putLong("installedBytes", status.getLong("componentDisk"))
             results.putString("components", "cancel, resume, integrity, leases, all ready in background")
         } finally {

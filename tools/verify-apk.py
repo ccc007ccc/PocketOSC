@@ -14,9 +14,10 @@ LICENSES = {'SAM-LICENSE.txt', 'QNN-LICENSE.pdf', 'QNN-NOTICE.txt',
 BASE_LIBRARIES = {'libpocket_mt.so', 'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so', 'libsurface_util_jni.so'}
 SOURCE_ASSETS = {'assets/runtimes.txt', 'assets/runtimes.sig', 'assets/runtimes.pub',
                  'assets/controller.html', 'assets/controller.js', 'assets/controller.css',
-                 'assets/THIRD_PARTY_NOTICES.txt', 'assets/FIT1-NOTICES.md'}
+                 'assets/THIRD_PARTY_NOTICES.txt', 'assets/FIT1-NOTICES.md',
+                 'assets/QNN-ASR-LICENSE.txt', 'assets/QNN-ASR-NOTICE.txt'}
+QNN_ASR_LIBRARY = 'lib/arm64-v8a/libpocket_qnn_asr.so'
 PROFILES = {'assets/dexopt/baseline.prof', 'assets/dexopt/baseline.profm'}
-BENCHMARK_PCM = 'res/raw/offline_benchmark_speech.pcm'
 BENCHMARK_PCM_SHA256 = 'c2bc16d40d5ea85099cf630bebf936a39784425746b4ad6f2c9a5cad449c20fa'
 BENCHMARK_PCM_BYTES = 94_560
 MEDIA = ('.aac', '.aif', '.aiff', '.amr', '.flac', '.m4a', '.mp3', '.oga', '.ogg', '.opus', '.pcm', '.wav')
@@ -24,7 +25,7 @@ PRIVATE = ('.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.3gp', '.jpg', '.jp
            '.ass', '.srt', '.tsv', '.bin', '.log', '.jks', '.keystore', '.p12', '.pfx', '.pem', '.key', '.pass')
 
 
-def check(apk):
+def check(apk, qnn_asr=False):
     manifest = Path(__file__).parent / 'qnn-probe/inputs.sha256'
     expected = {}
     for line in manifest.read_text(encoding='utf-8').splitlines():
@@ -37,6 +38,8 @@ def check(apk):
         expected[name] = hashlib.sha256((manifest.parents[2] / 'app/src/main' / name).read_bytes()).hexdigest()
     assets = set(expected)
     required = {'lib/arm64-v8a/' + name for name in BASE_LIBRARIES}
+    if qnn_asr:
+        required.add(QNN_ASR_LIBRARY)
     with ZipFile(apk) as archive:
         entries = archive.namelist()
         if len(entries) != len(set(entries)):
@@ -47,9 +50,13 @@ def check(apk):
         if private or actual != assets:
             raise ValueError(f'private, unexpected or missing files {sorted(private | (actual ^ assets))}')
         fixtures = {s for s in entries if s.lower().endswith(MEDIA)}
-        if fixtures != {BENCHMARK_PCM} or archive.getinfo(BENCHMARK_PCM).file_size != BENCHMARK_PCM_BYTES:
+        if len(fixtures) != 1:
             raise ValueError(f'unexpected or missing benchmark audio {sorted(fixtures)}')
-        expected[BENCHMARK_PCM] = BENCHMARK_PCM_SHA256
+        # Release builds shorten resource file names. Pin the content and file type.
+        (fixture,) = fixtures
+        if not fixture.startswith('res/') or not fixture.endswith('.pcm') or archive.getinfo(fixture).file_size != BENCHMARK_PCM_BYTES:
+            raise ValueError(f'invalid benchmark audio entry {fixture}')
+        expected[fixture] = BENCHMARK_PCM_SHA256
         models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite', '.gguf'))}
         runtime = {s for s in entries if s.lower().endswith(('.so', '.aar', '.task', '.apk'))}
         if models or runtime != required:
@@ -76,9 +83,10 @@ def check(apk):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk', type=Path)
+    parser.add_argument('--qnn-asr', action='store_true', help='require the optional QNN ASR adapter')
     args = parser.parse_args()
     try:
-        check(args.apk)
+        check(args.apk, qnn_asr=args.qnn_asr)
     except ValueError as error:
         parser.error(str(error))
     print(f'PASS {args.apk}')
