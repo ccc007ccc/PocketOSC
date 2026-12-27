@@ -136,7 +136,7 @@ internal class PocketSession private constructor(private val app: Application, v
         if (voice != null || voiceTest?.busy == true || ui.page != Page.TEXT || !speechReady ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
-        cancelVoiceTest()
+        voiceTest?.cancel() // Keep the model warm when repeating a completed test.
         voiceTest = VoiceTest(AndroidAudioSource(timestamped = false), recognizer, translator, options).also { it.start(scope) }
         return true
     }

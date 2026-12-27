@@ -122,7 +122,7 @@ internal class VoiceTest(
                     ensureActive()
                     val frame = source.read()
                     try {
-                        if (!held.get()) break
+                        if (!held.get() || System.nanoTime() >= deadline) break
                         check(frame != null && frame.size == Segmenter.FRAME_SAMPLES)
                         frame.copyInto(pcm, position)
                         position += frame.size
