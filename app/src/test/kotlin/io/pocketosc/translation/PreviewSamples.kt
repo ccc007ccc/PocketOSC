@@ -4,37 +4,24 @@ package io.pocketosc.translation
 internal enum class PreviewSample(val title: String, private vararg val markers: Int) {
     SHORT("短句", 1), LONG("长句", 2), PAIR("连续两句", 1, 3);
 
-    // Only the fake recognizer interprets these constant PCM markers. Exercise both
-    // end-of-silence and normal mute, with unrelated frames before/after the open turn.
+    // Exercise both a silence cut and the explicit end of a finite fixture.
     fun segments(): List<AudioSegment> {
         var time = 0L
-        var frame = ShortArray(Segmenter.FRAME_SAMPLES)
         val captured = mutableListOf<AudioSegment>()
-        val gate = MicGate(AudioSource { frame.copyOf() }, { time },
-            { if (it[0].toInt() == 0) Vad.SILENCE else Vad.SPEECH }, captured::add)
+        val segmenter = Segmenter(1, 1) { if (it[0].toInt() == 0) Vad.SILENCE else Vad.SPEECH }
         fun feed(marker: Int, count: Int) {
-            frame = ShortArray(Segmenter.FRAME_SAMPLES) { marker.toShort() }
+            val frame = ShortArray(Segmenter.FRAME_SAMPLES) { marker.toShort() }
             repeat(count) {
-                gate.read()
+                segmenter.push(frame, time)?.let(captured::add)
                 time += Segmenter.FRAME_MS
             }
         }
-        gate.start()
-        try {
-            feed(-1, 10)
-            gate.signal(MicSignal.MUTED)
-            feed(-1, 10)
-            gate.signal(MicSignal.OPEN)
-            for ((index, marker) in markers.withIndex()) {
-                if (index > 0) feed(0, 30)
-                feed(marker, if (marker == 2) 210 else 50)
-            }
-            gate.signal(MicSignal.MUTED)
-            feed(-1, 10)
-            return captured
-        } finally {
-            gate.stop()
+        for ((index, marker) in markers.withIndex()) {
+            if (index > 0) feed(0, 30)
+            feed(marker, if (marker == 2) 210 else 50)
         }
+        segmenter.finish()?.let(captured::add)
+        return captured
     }
 
     suspend fun pages(options: TranslationOptions): List<TranslationPage> {

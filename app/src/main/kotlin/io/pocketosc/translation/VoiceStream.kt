@@ -12,21 +12,23 @@ internal data class VoiceStreamView(
     val phase: VoiceStreamPhase = VoiceStreamPhase.WAITING,
 )
 
-/** Time and text budgets are independent of how long the game leaves its microphone open. */
+/** Split continuous audio into short contexts. Preserve the capture clock through every revision. */
 internal class VoiceBlocks {
     private var nextId = 0L
     private var startedMs = 0L
+    private val captureEnds = mutableListOf<Long>()
     private val lines = mutableListOf<TranslationLine>()
 
     fun willExceed(line: TranslationLine, endMs: Long): Boolean = lines.isNotEmpty() &&
         (endMs - startedMs > MAX_AUDIO_MS || lines.sumOf { it.text.length + 1 } + line.text.length > MAX_TEXT ||
             lines.size >= MAX_LINES)
 
-    fun append(line: TranslationLine, startMs: Long): Block {
+    fun append(line: TranslationLine, startMs: Long, endMs: Long = startMs): Block {
         require(line.text.length <= MAX_TEXT)
         if (lines.isEmpty()) startedMs = startMs
+        captureEnds += endMs
         lines += line
-        return Block(nextId, lines.toList(), false)
+        return Block(nextId, lines.toList(), false, captureEnds.toList())
     }
 
     /** Split exceptional long ASR output without silently throwing away its suffix. */
@@ -36,23 +38,31 @@ internal class VoiceBlocks {
             for (chunk in chunks) {
                 val part = line.copy(text = chunk)
                 if (willExceed(part, endMs)) close()?.let(::add)
-                add(append(part, startMs))
+                add(append(part, startMs, endMs))
             }
         }
     }
 
     fun close(): Block? {
         if (lines.isEmpty()) return null
-        val result = Block(nextId++, lines.toList(), true)
+        val result = Block(nextId++, lines.toList(), true, captureEnds.toList())
         lines.clear()
+        captureEnds.clear()
         return result
     }
 
-    data class Block(val id: Long, val source: List<TranslationLine>, val closed: Boolean) {
-        fun context(): TranslationLine = TranslationLine(
-            source.first().language.takeIf { candidate -> source.all { it.language.equals(candidate, true) } } ?: "und",
-            source.map { it.text }.reduce(::joinSpeech),
-        )
+    data class Block(
+        val id: Long, val source: List<TranslationLine>, val closed: Boolean, val captureEnds: List<Long>,
+    ) {
+        val endMs: Long get() = captureEnds.last()
+
+        fun context(skip: Int = 0): TranslationLine {
+            val lines = source.drop(skip)
+            return TranslationLine(
+                lines.first().language.takeIf { candidate -> lines.all { it.language.equals(candidate, true) } } ?: "und",
+                lines.map { it.text }.reduce(::joinSpeech),
+            )
+        }
     }
 
     companion object {

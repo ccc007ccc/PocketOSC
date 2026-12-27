@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.pocketosc.translation.VoiceCaptionDelivery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -23,20 +22,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Owns one explicitly started recording and produces captions for its locked game target. */
+/** One explicitly started phone recording. UI state and worker queues share the session dispatcher. */
 internal class VoiceTranslation(
     private val scope: CoroutineScope,
     private val source: AudioSource,
     private val recognizer: Recognizer,
     private val translator: Translator,
     private val options: TranslationOptions,
-    gateMode: MicGate.Mode = MicGate.Mode.CHANGES_ONLY,
     private val onCaption: (Long, Long, List<String>) -> Unit = { _, _, _ -> },
     private val onCaptionInvalidated: (Long) -> Unit = {},
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val onFailure: (String) -> Unit,
 ) {
-    var state by mutableStateOf(MicGate.State.STOPPED)
-        private set
     var status by mutableStateOf("")
         private set
     var pages by mutableStateOf<List<TranslationPage>>(emptyList())
@@ -50,7 +47,7 @@ internal class VoiceTranslation(
         private set
     var transcript by mutableStateOf("")
         private set
-    var finishing by mutableStateOf(false)
+    var captionCapturedAt = 0L
         private set
     private var recognitionWork: Deferred<*>? = null
     private var translationWork: Deferred<*>? = null
@@ -58,15 +55,17 @@ internal class VoiceTranslation(
     private val queuedSamples = AtomicInteger(0)
     private sealed interface Event {
         val generation: Long
-        val turn: Long
         data class Segment(val audio: AudioSegment) : Event {
             override val generation get() = audio.generation
-            override val turn get() = audio.turnId
         }
-        data class Boundary(override val generation: Long, override val turn: Long) : Event
+        data class Boundary(override val generation: Long) : Event
     }
     private val queue = Channel<Event>(12, onUndeliveredElement = ::discard)
     private data class Update(val generation: Long, val block: VoiceBlocks.Block)
+    private data class Published(val generation: Long, val block: Long, val count: Int)
+    private var published: Published? = null
+    private var dropped: Published? = null
+    private var activeUpdate: Update? = null
 
     // Recognition and translation use separate workers. These snapshots share a dispatcher
     // and only the latest unpublished update per block is useful to the translation worker.
@@ -79,45 +78,23 @@ internal class VoiceTranslation(
     private var watchdog: Job? = null
     private val sourceReady = AtomicBoolean(false)
     private val meter = SpeechMeter()
-    private val gate = MicGate(source, ::nowMs, meter::accept, { segment ->
+    private val gate: MicGate = MicGate(source, nowMs, meter::accept, onSegment = { segment ->
         queuedSamples.addAndGet(segment.pcm.size)
         enqueue(Event.Segment(segment))
-    }, onCancel = { cancelled ->
-        meter.reset()
-        // All producers are serialized by MicGate. Nothing from a newer generation is queued yet.
-        while (true) discard(queue.tryReceive().getOrNull() ?: break)
-        scope.launch {
-            if (!accepting.get()) return@launch
-            if (recognitionGeneration == cancelled) recognitionWork?.cancel()
-            if (translationGeneration == cancelled) translationWork?.cancel()
-            pending.values.removeAll { it.generation == cancelled }
-            if (publishedGeneration == cancelled) clearCaption()
-            if (transcriptGeneration == cancelled) transcript = ""
-            if (statusGeneration == cancelled) status = ""
-            onCaptionInvalidated(cancelled)
-            showResync()
-        }
-    }, mode = gateMode,
-        ownsSource = false,
-        onTurnClosed = { generation, turn -> enqueue(Event.Boundary(generation, turn)) },
-        onSpeechSilence = { generation, turn -> enqueue(Event.Boundary(generation, turn)) })
+    }, onSilence = { enqueue(Event.Boundary(it)) }, onCancel = ::invalidate)
     private var recognitionGeneration = 0L
-    private var translationGeneration = 0L
-    private var publishedGeneration = 0L
     private var transcriptGeneration = 0L
     private var statusGeneration = 0L
 
     /** On main after foreground service promotion; the blocking capture operations run on IO. */
     fun start() {
-        check(accepting.compareAndSet(false, true))
-        // The game can reply as soon as the receiver is advertised, including during source.open().
+        check(process == null && accepting.compareAndSet(false, true))
         gate.start()
-        state = gate.state
         status = STARTING
         process = scope.launch { recognize() }
         translate = scope.launch { translate() }
         capture = scope.launch {
-            try {
+            val failure = try {
                 withContext(Dispatchers.IO) {
                     voiceCaptureLock.withLock {
                         ensureActive()
@@ -127,9 +104,9 @@ internal class VoiceTranslation(
                             ensureActive()
                             if (!accepting.get()) return@withLock
                             sourceReady.set(true)
-                            while (accepting.get() && gate.state != MicGate.State.STOPPED) {
+                            while (accepting.get()) {
                                 ensureActive()
-                                gate.read()
+                                if (!gate.read()) break
                             }
                         } finally {
                             sourceReady.set(false)
@@ -138,34 +115,42 @@ internal class VoiceTranslation(
                         }
                     }
                 }
-                if (accepting.get()) onFailure("录音已中断或输入设备已变化，请重新启动。")
+                "录音已中断或输入设备已变化，请重新启动。"
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (accepting.get()) onFailure("手机麦克风不可用，请检查权限和系统麦克风开关。") }
+            catch (_: Exception) { "手机麦克风不可用，请检查权限和系统麦克风开关。" }
+            if (accepting.get()) {
+                stop()
+                onFailure(failure)
+            }
         }
         watchdog = scope.launch {
             while (accepting.get()) {
-                gate.tick()
-                val current = gate.state
                 captureReady = sourceReady.get()
-                level = if (captureReady && current == MicGate.State.OPEN) meter.level else 0f
-                finishing = current == MicGate.State.MUTED && (queuedSamples.get() > 0 ||
-                    pending.isNotEmpty() || recognitionWork != null || translationWork != null)
-                if ((status == STARTING && captureReady) ||
-                    (status == RESYNC && (current == MicGate.State.MUTED || current == MicGate.State.OPEN))) status = ""
-                state = current
+                level = if (captureReady) meter.level else 0f
+                if (status == STARTING && captureReady) status = ""
                 delay(75)
             }
         }
     }
 
-    /** Receiver thread. Never dispatch game state through a delayed UI update. */
-    fun signal(signals: List<MicSignal>, receivedMs: Long) {
-        if (!accepting.get()) return
-        gate.signals(signals, receivedMs)
+    /** Explicit chat interrupts every stage, including audio buffered before the manual message. */
+    fun manualPriority() {
+        if (accepting.get()) gate.reset()
     }
 
-    fun verifiedSignal(signals: List<MicSignal>, observedMs: Long) {
-        if (accepting.get()) gate.verifiedSignals(signals, observedMs)
+    /** A dropped revision must never become the prefix of a later caption. */
+    fun discardUnsent(generation: Long) {
+        val previous = published?.takeIf { it.generation == generation } ?: return
+        dropped = previous
+        clearCaption()
+        val updating = activeUpdate ?: return
+        if (updating.generation == generation && updating.block.id == previous.block) {
+            if (updating.block.source.size > previous.count && previous.block !in pending) {
+                pending[previous.block] = updating
+                wakeTranslation.trySend(Unit)
+            }
+            translationWork?.cancel()
+        }
     }
 
     /** Invoked on IO after encoding and binding the game packet. */
@@ -175,7 +160,8 @@ internal class VoiceTranslation(
         }
 
     fun stop() {
-        accepting.set(false)
+        if (!accepting.getAndSet(false)) return
+        gate.stop()
         watchdog?.cancel()
         capture?.cancel()
         process?.cancel()
@@ -185,24 +171,37 @@ internal class VoiceTranslation(
         queue.cancel()
         wakeTranslation.cancel()
         pending.clear()
-        gate.stop()
-        state = MicGate.State.STOPPED
+        activeUpdate = null
+        dropped = null
         level = 0f
         captureReady = false
-        finishing = false
         transcript = ""
         clearCaption()
         status = ""
     }
 
     private fun clearCaption() {
+        published = null
+        captionCapturedAt = 0L
         caption.clear()
         stream = VoiceStreamView()
         pages = emptyList()
     }
 
-    private fun showResync() {
-        if (gate.state == MicGate.State.WAITING_FOR_STATUS && status != STARTING) status = RESYNC
+    private fun invalidate(cancelled: Long) {
+        // The gate serializes all producers. A newer generation cannot enqueue audio yet.
+        meter.reset()
+        while (true) discard(queue.tryReceive().getOrNull() ?: break)
+        scope.launch {
+            if (recognitionGeneration == cancelled) recognitionWork?.cancel()
+            if (activeUpdate?.generation == cancelled) translationWork?.cancel()
+            pending.values.removeAll { it.generation == cancelled }
+            if (published?.generation == cancelled) clearCaption()
+            if (dropped?.generation == cancelled) dropped = null
+            if (transcriptGeneration == cancelled) transcript = ""
+            if (statusGeneration == cancelled) status = ""
+            onCaptionInvalidated(cancelled)
+        }
     }
 
     private fun showWork(generation: Long, message: String) {
@@ -223,10 +222,10 @@ internal class VoiceTranslation(
             discard(event)
         } else if (queuedSamples.get() > 16 * 16_000 || queue.trySend(event).isFailure) {
             discard(event)
-            if (accepting.getAndSet(false)) {
-                gate.invalidate()
-                scope.launch { onFailure("手机来不及处理音频，已停止录音并丢弃积压。") }
-            }
+            // Discard a full backlog and keep capturing the current conversation.
+            if (!accepting.get()) return
+            val next = gate.reset() ?: return
+            scope.launch { showWork(next, SKIPPED) }
         }
     }
 
@@ -234,7 +233,6 @@ internal class VoiceTranslation(
         var assembler = SentenceAssembler()
         var blocks = VoiceBlocks()
         var generation = 0L
-        var turn = 0L
         var language = "und"
         var startMs = 0L
         var endMs = 0L
@@ -261,30 +259,37 @@ internal class VoiceTranslation(
                     generation = event.generation
                     blocks = VoiceBlocks()
                     assembler = SentenceAssembler()
-                } else if (turn != event.turn) {
-                    finish()
-                    assembler = SentenceAssembler()
                 }
-                turn = event.turn
                 when (event) {
                     is Event.Boundary -> finish()
                     is Event.Segment -> {
+                        val audio = event.audio
+                        if (!fresh(audio.endMs)) {
+                            finish()
+                            showWork(generation, SKIPPED)
+                            continue
+                        }
                         if (translationWork == null) showWork(generation, "正在离线识别…")
                         val line = work(generation, recognition = true) {
-                            withTimeoutOrNull(RECOGNIZE_MS) { recognizer.recognize(event.audio) }
+                            withTimeoutOrNull(remaining(audio.endMs)) { recognizer.recognize(audio) }
                         }
+                        if (!current(generation)) continue
                         val clean = line?.text?.let(::cleanTranscript)
-                        if (line == null || clean.isNullOrBlank()) {
-                            if (translationWork == null) showWork(generation, "未识别出语音，或识别超时。")
+                        if (line == null || clean.isNullOrBlank() || !clean.hasSpeech() || !fresh(audio.endMs)) {
+                            // Never strip an apparent overlap across a blank, failed or expired recognition.
+                            finish()
+                            if (translationWork == null) showWork(generation,
+                                if (fresh(audio.endMs)) "未识别出语音，或识别超时。" else SKIPPED)
                             continue
                         }
                         transcriptGeneration = generation
                         transcript = clean
                         if (line.language != language) submit(assembler.flush())
                         language = line.language
-                        startMs = event.audio.startMs + event.audio.overlapMs
-                        endMs = event.audio.endMs
-                        val sentences = assembler.accept(line.text, nowMs(), event.audio.overlapMs > 0)
+                        startMs = audio.startMs + audio.overlapMs
+                        endMs = audio.endMs
+                        val sentences = assembler.accept(line.text, endMs, audio.overlapMs > 0)
+                        if (audio.reason == AudioSegment.End.HARD_LIMIT) assembler.onSpeechStart(endMs)
                         if (sentences.isEmpty() && translationWork == null) {
                             showWork(generation, if (assembler.awaitingFragment) "等待下一句…" else "没有识别出有效文字。")
                         }
@@ -295,17 +300,35 @@ internal class VoiceTranslation(
         }
     }
 
-    private fun current(generation: Long) = accepting.get() && gate.mayFinish(generation)
+    private fun current(generation: Long) = accepting.get() && gate.current(generation)
+
+    private fun remaining(endMs: Long) = VoiceCaptionDelivery.MAX_AGE_MS - (nowMs() - endMs).coerceAtLeast(0)
+    private fun fresh(endMs: Long) = remaining(endMs) > 0
 
     private fun offer(generation: Long, block: VoiceBlocks.Block) {
-        if (!current(generation)) return
+        if (!current(generation) || !fresh(block.endMs)) return
         pending[block.id] = Update(generation, block)
         while (pending.size > MAX_BLOCKS_QUEUED) pending.remove(pending.keys.first())
+        val active = activeUpdate
+        if (active != null && active.generation == generation &&
+            (!fresh(active.block.endMs) || active.outpaced() || active.block.id == block.id &&
+                !active.block.closed && block.closed && block.source.size - active.skip() > 1)) {
+            // Prefer a complete context or a queue full of newer speech to a slow draft.
+            translationWork?.cancel()
+        }
         wakeTranslation.trySend(Unit)
     }
 
+    private fun Update.outpaced() = pending.size >= MAX_BLOCKS_QUEUED &&
+        pending.values.all { it.generation == generation && it.block.id > block.id }
+
+    private fun Update.skip(): Int = dropped?.takeIf {
+        it.generation == generation && it.block == block.id
+    }?.count ?: 0
+
     private suspend fun translate() {
         var previous: Update? = null
+        var previousSkip = 0
         val parts = mutableListOf<TranslatedSentence>()
         while (true) {
             val update = pending.entries.firstOrNull()?.let { pending.remove(it.key) }
@@ -315,67 +338,89 @@ internal class VoiceTranslation(
             }
             val (generation, block) = update
             if (!current(generation)) continue
-            if (previous?.generation != generation || previous.block.id != block.id) parts.clear()
-            previous = update
-            if (block.closed && block.source.size > 1) {
-                val source = block.context()
-                showWork(generation, "正在按上下文复译…")
-                if (publishedGeneration != generation) clearCaption()
-                stream = stream.copy(phase = VoiceStreamPhase.REFINING)
-                publishedGeneration = generation
-                val refined = translateLine(generation, source) ?: continue
-                val complete = completeRefinement(options.targets, block.source, refined, parts)
-                publish(generation, block.id, listOf(complete), VoiceStreamPhase.FINAL)
+            if (!fresh(block.endMs)) {
+                showWork(generation, SKIPPED)
                 continue
             }
-
-            for (source in block.source.drop(parts.size)) {
-                if (!current(generation) || pending[block.id]?.block?.closed == true) break
-                showWork(generation, "正在离线翻译…")
-                val result = translateLine(generation, source) ?: break
-                parts += result
-                if (!block.closed) publish(generation, block.id, parts, VoiceStreamPhase.PARTIAL)
+            val skip = maxOf(update.skip(), block.captureEnds.indexOfFirst(::fresh))
+            if (skip >= block.source.size) continue
+            if (previous?.generation != generation || previous.block.id != block.id || skip != previousSkip) {
+                parts.clear()
             }
-            if (block.closed && parts.size == block.source.size) {
-                publish(generation, block.id, parts, VoiceStreamPhase.FINAL)
+            previous = update
+            previousSkip = skip
+            activeUpdate = update
+            try {
+                val source = block.source.drop(skip)
+                if (block.closed && source.size > 1) {
+                    showWork(generation, "正在按上下文复译…")
+                    if (published?.generation == generation && published?.block == block.id) {
+                        stream = stream.copy(phase = VoiceStreamPhase.REFINING)
+                    }
+                    val context = block.context(skip)
+                    val refined = translateLine(generation, context, block.endMs) ?: continue
+                    val complete = completeRefinement(options.targets, source, refined, parts)
+                    publish(update, skip, listOf(complete), VoiceStreamPhase.FINAL)
+                    continue
+                }
+
+                for (line in source.drop(parts.size)) {
+                    if (!current(generation) || skip < update.skip() || update.outpaced() ||
+                        pending[block.id]?.block?.closed == true) break
+                    showWork(generation, "正在离线翻译…")
+                    val result = translateLine(generation, line, block.captureEnds[skip + parts.size]) ?: break
+                    parts += result
+                    if (!block.closed) publish(update, skip, parts, VoiceStreamPhase.PARTIAL)
+                }
+                if (block.closed && parts.size == source.size) {
+                    publish(update, skip, parts, VoiceStreamPhase.FINAL)
+                }
+            } finally {
+                activeUpdate = null
+                if (!fresh(block.endMs)) showWork(generation, SKIPPED)
             }
         }
     }
 
-    private suspend fun translateLine(generation: Long, source: TranslationLine): TranslatedSentence? =
+    private suspend fun translateLine(generation: Long, source: TranslationLine, endMs: Long): TranslatedSentence? =
         work(generation, recognition = false) {
-            // Bound a whole caption, not each requested language independently. Earlier
-            // choices get priority; any completed translations survive a later timeout.
-            val until = nowMs() + TRANSLATE_MS
+            // All languages share one capture deadline, including time already spent in ASR.
             val lines = options.targets.filterNot { it.equals(source.language, true) }.mapNotNull { target ->
                 val text = try {
-                    withTimeoutOrNull(until - nowMs()) { PagePlanner.normalize(translator.translate(source, target)) }
-                }
-                catch (e: CancellationException) { throw e }
+                    withTimeoutOrNull(remaining(endMs)) {
+                        PagePlanner.normalize(translator.translate(source, target))
+                    }
+                } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { null }
                 text?.takeIf(String::isNotBlank)?.let { TranslationLine(target, it) }
             }
             TranslatedSentence(source, lines)
         }
 
-    private suspend fun publish(generation: Long, block: Long, sentences: List<TranslatedSentence>, phase: VoiceStreamPhase) {
-        if (!current(generation)) return
+    private suspend fun publish(update: Update, skip: Int, sentences: List<TranslatedSentence>, phase: VoiceStreamPhase) {
+        val (generation, block) = update
+        val count = if (phase == VoiceStreamPhase.FINAL) block.source.size else skip + sentences.size
+        val capturedAt = block.captureEnds[count - 1]
+        fun valid() = current(generation) && fresh(capturedAt) && update.skip() <= skip && !update.outpaced() &&
+            !(phase == VoiceStreamPhase.PARTIAL && pending[block.id]?.block?.closed == true)
+        if (!valid()) return
         val result = withContext(Dispatchers.Default) { formatVoice(sentences, options, caption) }
-        if (!current(generation)) return
-        // The final result may already be queued by the time a provisional page is
-        // formatted. Skip it when the same single sentence can go straight to final.
-        if (phase == VoiceStreamPhase.PARTIAL && pending[block]?.block?.let { it.closed && it.source.size == 1 } == true) return
-        if (publishedGeneration != generation) clearCaption()
+        if (!valid()) return
+        // Rolling text belongs to one live context. Never append unconfirmed rows from older blocks.
+        if (published?.generation != generation || published?.block != block.id) clearCaption()
         pages = result.pages
-        if (pages.isNotEmpty()) {
-            caption.replace(block, result.rows)
-            val outgoing = if (phase == VoiceStreamPhase.FINAL && sentences.size == 1 &&
-                pages.size in 2..VoiceCaptionDelivery.MAX_PAGES) pages.map { it.text } else listOf(caption.text)
-            onCaption(generation, block, outgoing)
-        }
-        publishedGeneration = generation
-        stream = VoiceStreamView(caption.text, phase)
         showWork(generation, result.notice)
+        if (pages.isEmpty()) {
+            stream = stream.copy(phase = phase)
+            return
+        }
+        caption.replace(block.id, result.rows)
+        published = Published(generation, block.id, count)
+        captionCapturedAt = capturedAt
+        stream = VoiceStreamView(caption.text, phase)
+        val outgoing = if (phase == VoiceStreamPhase.FINAL && sentences.size == 1 &&
+            pages.size in 2..VoiceCaptionDelivery.MAX_PAGES) pages.map { it.text } else listOf(caption.text)
+        onCaption(generation, block.id, outgoing)
     }
 
     private suspend fun <T> work(generation: Long, recognition: Boolean, body: suspend () -> T): T? = supervisorScope {
@@ -385,7 +430,6 @@ internal class VoiceTranslation(
             recognitionGeneration = generation
             recognitionWork = task
         } else {
-            translationGeneration = generation
             translationWork = task
         }
         try {
@@ -406,10 +450,7 @@ internal class VoiceTranslation(
 
     companion object {
         private const val STARTING = "正在启动手机麦克风…"
-        private const val RESYNC = "游戏麦克风状态待确认，已暂停字幕。"
-        private const val RECOGNIZE_MS = 15_000L
-        private const val TRANSLATE_MS = 12_000L
+        private const val SKIPPED = "已跳过积压的语音，继续聆听。"
         private const val MAX_BLOCKS_QUEUED = 3
-        private fun nowMs() = System.nanoTime() / 1_000_000L
     }
 }

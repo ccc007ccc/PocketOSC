@@ -1,14 +1,11 @@
 package io.pocketosc.translation
 
 import io.pocketosc.chat.Chatbox
-import io.pocketosc.translation.VoiceCaptionDelivery
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -19,19 +16,21 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class VoiceTranslationTest {
     private class Source : AudioSource {
         val opened = AtomicInteger()
         val closed = AtomicInteger()
         val requested = AtomicInteger()
+        val clock = AtomicLong()
         val allowOpen = CountDownLatch(1)
         private val frames = LinkedBlockingQueue<ShortArray>()
+        private var last = CaptureTime(0, 0)
         override fun open() {
             opened.incrementAndGet()
             check(allowOpen.await(3, TimeUnit.SECONDS))
@@ -39,233 +38,387 @@ class VoiceTranslationTest {
         override fun close() { closed.incrementAndGet() }
         fun unblock() {
             allowOpen.countDown()
-            frames.offer(ShortArray(Segmenter.FRAME_SAMPLES))
+            frames.offer(ShortArray(0))
         }
         override fun read(): ShortArray? {
             requested.incrementAndGet()
-            return frames.poll(1, TimeUnit.SECONDS)
+            val frame = frames.poll(4, TimeUnit.SECONDS) ?: return null
+            val end = clock.addAndGet(Segmenter.FRAME_MS.toLong())
+            last = CaptureTime(end - Segmenter.FRAME_MS, end)
+            return frame.takeIf { it.isNotEmpty() }
         }
-        suspend fun frame(marker: Int) {
-            val next = requested.get() + 1
-            frames.put(ShortArray(Segmenter.FRAME_SAMPLES) { marker.toShort() })
+        override fun captureTime(readStartedMs: Long) = last
+
+        suspend fun feed(marker: Int, count: Int) {
+            val next = requested.get() + count
+            repeat(count) { frames.put(ShortArray(Segmenter.FRAME_SAMPLES) { marker.toShort() }) }
             eventually { requested.get() >= next }
         }
-        suspend fun sentence(marker: Int) {
-            repeat(4) { frame(marker) }
-            repeat(16) { frame(0) }
+        suspend fun sentence(marker: Int = 1400) {
+            feed(marker, 6)
+            feed(0, 16)
         }
     }
 
-    @Test fun firstOpenDuringAudioStartupSendsCaptionAndIgnoresLaterMutedAudio() = runBlocking {
+    private class Session(val scope: CoroutineScope) {
         val source = Source()
-        val seen = CompletableDeferred<List<Int>>()
-        val calls = AtomicInteger()
-        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
-        val loopback = InetAddress.getByName("127.0.0.1")
-        val socket = DatagramSocket(0, loopback).apply { soTimeout = 1_000 }
-        val destination = InetSocketAddress(loopback, socket.localPort)
-        lateinit var run: VoiceTranslation
-        val delivery = VoiceCaptionDelivery(owner, { generation, text, isLatest ->
-            Chatbox.send(destination, text, true, false, {}, { run.sendIfCurrent(generation, isLatest, it) })
-        }, {}, { error("Loopback caption failed") })
-        run = VoiceTranslation(owner, source, Recognizer { audio ->
-            calls.incrementAndGet()
-            seen.complete(audio.pcm.map(Short::toInt).distinct())
-            TranslationLine("zh", "等一下。")
-        }, Translator { _, _ -> "<|im_start|>assistant One moment.<|im_end|>" }, TranslationOptions(),
-            onCaption = delivery::offer, onCaptionInvalidated = delivery::invalidate) { error(it) }
-        try {
-            run.signal(listOf(MicSignal.OPEN), time())
+        val captions = mutableListOf<String>()
+        val invalidated = mutableListOf<Long>()
+        lateinit var voice: VoiceTranslation
+        suspend fun start(
+            recognizer: Recognizer = Recognizer { TranslationLine("zh", "等一下。") },
+            translator: Translator = Translator { _, _ -> "One moment." },
+            onCaption: (Long, Long, List<String>) -> Unit = { _, _, pages -> captions.addAll(pages) },
+            invalidate: (Long) -> Unit = { invalidated.add(it) },
+            open: Boolean = true,
+            onFailure: (String) -> Unit = { error(it) },
+        ) {
+            voice = VoiceTranslation(scope, source, recognizer, translator, TranslationOptions(),
+                onCaption, invalidate, source.clock::get, onFailure)
             assertEquals(0, source.opened.get())
-            run.start()
+            voice.start()
             eventually { source.opened.get() == 1 }
-            run.signal(listOf(MicSignal.OPEN), time())
-            delay(6)
-            source.allowOpen.countDown()
-            eventually { source.requested.get() > 0 }
-            source.sentence(1400)
-            assertEquals(listOf(1400, 0), withTimeout(1500) { seen.await() })
-            eventually { run.pages.singleOrNull()?.text == "One moment." }
-            val packet = DatagramPacket(ByteArray(256), 256)
-            withContext(Dispatchers.IO) { socket.receive(packet) }
-            assertEquals(listOf("/chatbox/input", ",sTF", "One moment."),
-                String(packet.data, 0, packet.length, Charsets.UTF_8).split('\u0000').filter(String::isNotEmpty))
-            run.signal(listOf(MicSignal.MUTED), time())
-            source.sentence(3200)
-            eventually { run.state == MicGate.State.MUTED }
-            assertEquals(1, calls.get())
+            if (open) {
+                source.allowOpen.countDown()
+                eventually { source.requested.get() > 0 }
+            }
+        }
+
+        suspend fun close() {
+            if (!::voice.isInitialized) return
+            voice.stop()
+            source.unblock()
+            eventually { source.closed.get() == 1 }
+            assertFalse(voice.captureReady)
+            assertEquals(0f, voice.level)
+            assertTrue(voice.pages.isEmpty())
+            assertEquals("", voice.stream.text)
+            assertEquals("", voice.transcript)
+        }
+    }
+
+    private fun recording(block: suspend Session.() -> Unit) = runBlocking {
+        val session = Session(this)
+        try { withTimeout(6_000) { session.block() } }
+        finally { session.close() }
+    }
+
+    @Test fun startAloneSendsRealPacketsAndKeepsListeningPastTwelveSeconds() = recording {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        val socket = DatagramSocket(0, loopback).apply { soTimeout = 1_500 }
+        val destination = InetSocketAddress(loopback, socket.localPort)
+        val delivery = VoiceCaptionDelivery(scope, { generation, text, isLatest ->
+            Chatbox.send(destination, text, true, false, {}, { voice.sendIfCurrent(generation, isLatest, it) })
+        }, {}, { error("Loopback caption failed") }, now = source.clock::get, interval = { 0 },
+            capturedAt = { voice.captionCapturedAt }, onDropped = { voice.discardUnsent(it) })
+        val heard = mutableListOf<List<Int>>()
+        try {
+            start(recognizer = Recognizer { audio ->
+                heard += audio.pcm.map(Short::toInt).distinct()
+                TranslationLine("zh", "等一下。")
+            }, translator = Translator { _, _ -> "<|im_start|>assistant One moment.<|im_end|>" },
+                onCaption = delivery::offer, invalidate = delivery::invalidate)
+            for (marker in listOf(1400, 2200)) {
+                source.sentence(marker)
+                val packet = DatagramPacket(ByteArray(256), 256)
+                withContext(Dispatchers.IO) { socket.receive(packet) }
+                assertEquals(listOf("/chatbox/input", ",sTF", "One moment."),
+                    String(packet.data, 0, packet.length, Charsets.UTF_8).split(0.toChar()).filter(String::isNotEmpty))
+                assertEquals("One moment.", voice.pages.single().text)
+                assertEquals(listOf(marker), heard.last().filterNot { it == 0 })
+                source.feed(0, 700)
+            }
+            assertEquals(2, heard.size)
             assertEquals(1, source.opened.get())
             assertEquals(0, source.closed.get())
-        } finally { source.allowOpen.countDown(); run.stop(); delivery.stop(); socket.close(); owner.cancel() }
-        eventually { source.closed.get() == 1 }
-        assertTrue(run.pages.isEmpty())
+        } finally { delivery.stop(); socket.close() }
     }
 
-    @Test fun confirmedMuteFlushesTrailingSpeechAndPublishesOnlyPreMuteAudio() = runBlocking {
-        val source = Source()
-        val detected = CompletableDeferred<List<Int>>()
-        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
-        val loopback = InetAddress.getByName("127.0.0.1")
-        val socket = DatagramSocket(0, loopback).apply { soTimeout = 1500 }
-        lateinit var run: VoiceTranslation
-        val delivery = VoiceCaptionDelivery(owner, { generation, text, isLatest ->
-            Chatbox.send(InetSocketAddress(loopback, socket.localPort), text, true, false, {},
-                { run.sendIfCurrent(generation, isLatest, it) })
-        }, {}, { error("Loopback caption failed") })
-        run = VoiceTranslation(owner, source, Recognizer { audio ->
-            assertEquals(AudioSegment.End.MUTED, audio.reason)
-            detected.complete(audio.pcm.map(Short::toInt).distinct())
+    @Test fun stopDuringOpenClosesSourceWithoutReadingOrPublishing() = recording {
+        start(open = false)
+        voice.stop()
+        source.allowOpen.countDown()
+        eventually { source.closed.get() == 1 }
+        assertEquals(0, source.requested.get())
+        assertTrue(captions.isEmpty())
+    }
+
+    @Test fun stopNeverFlushesTheUnfinishedTail() = recording {
+        var recognized = false
+        start(recognizer = Recognizer {
+            recognized = true
             TranslationLine("zh", "尾句。")
-        }, Translator { _, _ -> "Final words." }, TranslationOptions(), onCaption = delivery::offer,
-            onCaptionInvalidated = delivery::invalidate) { error(it) }
-        try {
-            run.start()
-            run.verifiedSignal(listOf(MicSignal.OPEN), time())
-            delay(6)
-            source.allowOpen.countDown()
-            eventually { source.requested.get() > 0 }
-            repeat(6) { source.frame(1400) }
-            run.verifiedSignal(listOf(MicSignal.MUTED), time())
-            source.sentence(3200)
-            assertEquals(listOf(1400), withTimeout(1500) { detected.await() })
-            val packet = DatagramPacket(ByteArray(256), 256)
-            withContext(Dispatchers.IO) { socket.receive(packet) }
-            val parts = String(packet.data, 0, packet.length, Charsets.UTF_8).split(0.toChar()).filter(String::isNotEmpty)
-            assertEquals(listOf("/chatbox/input", ",sTF", "Final words."), parts)
-        } finally { source.allowOpen.countDown(); run.stop(); delivery.stop(); socket.close(); owner.cancel() }
+        })
+        source.feed(1400, 8)
+        eventually { voice.captureReady && voice.level > 0f }
+        voice.stop()
+        source.unblock()
+        eventually { source.closed.get() == 1 }
+        assertFalse(recognized)
+        assertTrue(captions.isEmpty())
     }
 
-    @Test fun avatarSwitchCancelsUnfinishedRecognitionUntilFreshStatus() = runBlocking {
-        val source = Source()
-        val first = CompletableDeferred<Unit>()
+    @Test fun stopCancelsRecognitionAndWipesAudioWhileMoreIsQueued() = recording {
+        val received = CompletableDeferred<ShortArray>()
         val cancelled = CompletableDeferred<Unit>()
-        val calls = AtomicInteger()
-        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
-        val run = VoiceTranslation(owner, source, Recognizer {
-            if (calls.incrementAndGet() == 1) {
-                first.complete(Unit)
-                try { awaitCancellation() } finally { cancelled.complete(Unit) }
-            } else TranslationLine("zh", "再试一次。")
-        }, Translator { _, _ -> "Try again." }, TranslationOptions()) { error(it) }
-        suspend fun speak() {
-            run.signal(listOf(MicSignal.OPEN), time())
-            delay(6)
-            source.frame(3200)
-            source.sentence(1300)
-        }
-        try {
-            run.start()
-            source.allowOpen.countDown()
-            eventually { source.requested.get() > 0 }
-            speak()
-            withTimeout(1500) { first.await() }
-            run.signal(listOf(MicSignal.AVATAR_CHANGED), time())
-            withTimeout(1500) { cancelled.await() }
-            source.sentence(3200)
-            assertTrue(run.pages.isEmpty())
-            assertEquals(1, calls.get())
-            speak()
-            eventually { run.pages.singleOrNull()?.text == "Try again." }
-            assertEquals(2, calls.get())
-        } finally { source.allowOpen.countDown(); run.stop(); owner.cancel() }
-        eventually { source.closed.get() == 1 }
+        start(recognizer = Recognizer {
+            received.complete(it.pcm)
+            try { awaitCancellation() } finally { cancelled.complete(Unit) }
+        })
+        source.sentence()
+        val pcm = received.await()
+        source.sentence(2200)
+        voice.stop()
+        cancelled.await()
+        eventually { pcm.all { it.toInt() == 0 } }
+        assertTrue(captions.isEmpty())
     }
 
-    @Test fun queuedCaptionCannotSendAfterReopenCancelsTail() = runBlocking {
-        val source = Source()
-        val queued = CompletableDeferred<Long>()
-        val resumeSend = CompletableDeferred<Unit>()
-        val sendFinished = CompletableDeferred<Boolean>()
-        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
-        val loopback = InetAddress.getByName("127.0.0.1")
-        val socket = DatagramSocket(0, loopback).apply { soTimeout = 100 }
-        val destination = InetSocketAddress(loopback, socket.localPort)
-        lateinit var run: VoiceTranslation
-        val delivery = VoiceCaptionDelivery(owner, { generation, text, isLatest ->
-            queued.complete(generation)
-            resumeSend.await()
-            Chatbox.send(destination, text, true, false, {}, { run.sendIfCurrent(generation, isLatest, it) })
-                .also { sendFinished.complete(it) }
-        }, { error("Stale caption was sent") }, { error("Loopback caption failed") })
-        run = VoiceTranslation(owner, source, Recognizer { TranslationLine("zh", "等一下。") },
-            Translator { _, _ -> "One moment." }, TranslationOptions(), onCaption = delivery::offer,
-            onCaptionInvalidated = delivery::invalidate) { error(it) }
-        try {
-            run.start()
-            run.signal(listOf(MicSignal.OPEN), time())
-            delay(6)
-            source.allowOpen.countDown()
-            eventually { source.requested.get() > 0 }
-            source.sentence(1400)
-            val generation = withTimeout(1500) { queued.await() }
-            run.signal(listOf(MicSignal.MUTED), time())
-            assertTrue(run.sendIfCurrent(generation, { true }) {})
-            run.signal(listOf(MicSignal.OPEN), time())
-            assertFalse(run.sendIfCurrent(generation, { true }) { error("Reopened stale caption") })
-            resumeSend.complete(Unit)
-            assertFalse(withTimeout(1500) { sendFinished.await() })
-            withContext(Dispatchers.IO) {
-                assertThrows(SocketTimeoutException::class.java) { socket.receive(DatagramPacket(ByteArray(256), 256)) }
+    @Test fun stopCancelsTranslationAndForgetsLocalTranscriptAndMeter() = recording {
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        start(Recognizer { TranslationLine("zh", "[noise]等一下。") }, Translator { _, _ ->
+            started.complete(Unit)
+            try { awaitCancellation() } finally { cancelled.complete(Unit) }
+        })
+        source.sentence()
+        started.await()
+        eventually { voice.captureReady && voice.transcript == "等一下。" }
+        assertTrue(captions.isEmpty())
+        voice.stop()
+        assertTrue(voice.transcript.isEmpty())
+        assertEquals(0f, voice.level)
+        assertFalse(voice.captureReady)
+        cancelled.await()
+        assertTrue(captions.isEmpty())
+    }
+
+    @Test fun manualPriorityCancelsRecognitionAndForgetsTheOldCaption() = recording {
+        var calls = 0
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        start(Recognizer {
+            when (++calls) {
+                1 -> TranslationLine("zh", "旧句。")
+                2 -> {
+                    started.complete(Unit)
+                    try { awaitCancellation() } finally { cancelled.complete(Unit) }
+                }
+                else -> TranslationLine("zh", "新句。")
             }
-        } finally { source.allowOpen.countDown(); run.stop(); delivery.stop(); socket.close(); owner.cancel() }
-        eventually { source.closed.get() == 1 }
+        }, Translator { source, _ -> if (source.text == "旧句。") "Old." else "New." })
+        source.sentence()
+        eventually { captions == listOf("Old.") }
+        source.sentence()
+        started.await()
+        source.sentence(2000)
+        voice.manualPriority()
+        cancelled.await()
+        eventually { voice.stream.text.isEmpty() && voice.transcript.isEmpty() }
+        val old = invalidated.single()
+        assertFalse(voice.sendIfCurrent(old, { true }) { error("Stale generation") })
+        source.sentence(2200)
+        eventually { captions.lastOrNull() == "New." }
+        assertEquals(listOf("Old.", "New."), captions)
+        assertEquals(3, calls)
+        assertEquals(1, source.opened.get())
     }
 
-    @Test fun meterAndTranscriptAreLocalOnlyAndTailStatusTracksRealWork() = runBlocking {
-        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
-        val source = Source()
-        val finish = CompletableDeferred<Unit>()
-        val submitted = mutableListOf<List<String>>()
-        val run = VoiceTranslation(owner, source, Recognizer { TranslationLine("zh", "[noise]等一下。") },
-            Translator { _, _ -> finish.await(); "Just a moment." }, TranslationOptions(),
-            onCaption = { _, _, pages -> submitted += pages }) { error(it) }
+    @Test fun stopRejectsPreparedPacketsEvenBeforeDeliveryIsCancelled() = recording {
+        val queued = CompletableDeferred<Long>()
+        val release = CompletableDeferred<Unit>()
+        val result = CompletableDeferred<Boolean>()
+        val delivery = VoiceCaptionDelivery(scope, { generation, _, isLatest ->
+            queued.complete(generation)
+            release.await()
+            voice.sendIfCurrent(generation, isLatest) { error("Sent after stop") }.also { result.complete(it) }
+        }, { error("Unexpected send") }, { error("Unexpected send failure") })
         try {
-            run.start()
-            run.signal(listOf(MicSignal.OPEN), time())
-            delay(6)
-            source.allowOpen.countDown()
-            eventually { source.requested.get() > 0 }
-            repeat(6) { source.frame(1600) }
-            eventually { run.captureReady && run.state == MicGate.State.OPEN && run.level > 0f }
-            run.signal(listOf(MicSignal.MUTED), time())
-            eventually { run.state == MicGate.State.MUTED && run.finishing && run.transcript == "等一下。" }
-            source.sentence(2200)
-            assertEquals(0f, run.level)
-            assertTrue(submitted.isEmpty())
-            finish.complete(Unit)
-            eventually { !run.finishing && run.stream.phase == VoiceStreamPhase.FINAL }
-            assertEquals(listOf(listOf("Just a moment.")), submitted)
-            run.signal(listOf(MicSignal.AVATAR_CHANGED), time())
-            eventually { run.transcript.isEmpty() && run.stream.text.isEmpty() && run.pages.isEmpty() }
-        } finally { run.stop(); source.unblock(); owner.cancel() }
-        assertFalse(run.captureReady)
-        assertEquals(0f, run.level)
+            start(onCaption = delivery::offer, invalidate = delivery::invalidate)
+            source.sentence()
+            val generation = queued.await()
+            assertTrue(voice.sendIfCurrent(generation, { true }) {})
+            voice.stop()
+            assertFalse(voice.sendIfCurrent(generation, { true }) { error("Sent after stop") })
+            release.complete(Unit)
+            assertFalse(result.await())
+        } finally { delivery.stop() }
     }
 
-    @Test fun aCancelledRecognitionDoesNotTerminateTheCaptureWorker() = runBlocking {
-        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
-        val source = Source()
+    @Test fun captureLossEndsCurrentGenerationAndClearsOutstandingWork() = recording {
+        val reported = CompletableDeferred<String>()
+        start(onFailure = { reported.complete(it) })
+        source.sentence()
+        eventually { captions.isNotEmpty() }
+        source.unblock()
+        assertTrue(reported.await().contains("中断"))
+        eventually { invalidated.size == 1 && voice.pages.isEmpty() }
+        assertFalse(voice.sendIfCurrent(invalidated.single(), { true }) { error("Stale send") })
+    }
+
+    @Test fun aCancelledRecognitionDoesNotTerminateTheCaptureWorker() = recording {
         var attempts = 0
-        val run = VoiceTranslation(owner, source, Recognizer {
-            if (++attempts == 1) throw kotlinx.coroutines.CancellationException("Superseded request")
+        start(Recognizer {
+            if (++attempts == 1) throw CancellationException("Superseded request")
             TranslationLine("zh", "继续。")
-        }, Translator { _, _ -> "Continue." }, TranslationOptions()) { error(it) }
-        try {
-            run.start()
-            run.signal(listOf(MicSignal.OPEN), time())
-            delay(6)
-            source.allowOpen.countDown()
-            eventually { source.requested.get() > 0 }
-            source.sentence(1200)
-            source.sentence(1300)
-            eventually { run.pages.singleOrNull()?.text == "Continue." }
-            assertEquals(2, attempts)
-        } finally { run.stop(); source.unblock(); owner.cancel() }
+        }, Translator { _, _ -> "Continue." })
+        source.sentence()
+        source.sentence()
+        eventually { voice.pages.singleOrNull()?.text == "Continue." }
+        assertEquals(2, attempts)
+    }
+
+    @Test fun fullQueueDropsTheBacklogAndContinuesWithoutReopeningTheRecorder() = recording {
+        var calls = 0
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        start(recognizer = Recognizer {
+            if (++calls == 1) {
+                started.complete(Unit)
+                try { awaitCancellation() } finally { cancelled.complete(Unit) }
+            }
+            TranslationLine("zh", "继续。")
+        })
+        source.sentence()
+        started.await()
+        repeat(13) { source.sentence() }
+        cancelled.await()
+        eventually { voice.status.contains("积压") }
+        assertTrue(captions.isEmpty())
+        source.sentence(2200)
+        eventually { captions.isNotEmpty() }
+        assertEquals(2, calls)
+        assertEquals(1, source.opened.get())
+        assertEquals(1, invalidated.size)
+    }
+
+    @Test fun fullTranslationQueuePreemptsAnOutdatedDraft() = recording {
+        var heard = 0
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        start(Recognizer { TranslationLine("zh", if (++heard == 1) "旧句。" else "新句。") },
+            Translator { line, _ ->
+                if (line.text == "旧句。") {
+                    started.complete(Unit)
+                    try { awaitCancellation() } finally { cancelled.complete(Unit) }
+                }
+                "New."
+            })
+        source.sentence()
+        started.await()
+        source.feed(0, 29)
+        repeat(3) {
+            source.sentence()
+            source.feed(0, 29)
+        }
+        cancelled.await()
+        eventually { captions.isNotEmpty() }
+        assertTrue(captions.all { it == "New." })
+        assertEquals(4, heard)
+        assertTrue(invalidated.isEmpty())
+    }
+
+    @Test fun staleRecognitionAndTranslationCannotPublishAndFreshAudioStillWorks() = recording {
+        var heard = 0
+        var translated = 0
+        start(Recognizer {
+            if (++heard == 1) source.clock.addAndGet(13_000L)
+            TranslationLine("zh", "继续。")
+        }, Translator { _, _ ->
+            if (++translated == 1) source.clock.addAndGet(13_000L)
+            "Continue."
+        })
+        source.sentence()
+        eventually { heard == 1 && voice.status.contains("积压") }
+        assertEquals(0, translated)
+        source.sentence()
+        eventually { translated == 1 && voice.status.contains("积压") }
+        assertTrue(captions.isEmpty())
+        source.sentence()
+        eventually { captions == listOf("Continue.") }
+        assertEquals(3, heard)
+    }
+
+    @Test fun aRecentSuffixCannotRenewTheExpiredPrefixOfItsContext() = recording {
+        var heard = 0
+        val translating = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        start(Recognizer { TranslationLine("zh", if (++heard == 1) "旧句。" else "新句。") },
+            Translator { line, _ ->
+                if (line.text == "旧句。") {
+                    translating.complete(Unit)
+                    release.await()
+                    "Old."
+                } else "New."
+            })
+        source.sentence()
+        translating.await()
+        source.sentence()
+        eventually { voice.transcript == "新句。" }
+        // Only the first of the two adjacent captures exceeds the freshness budget.
+        source.clock.addAndGet(11_600L)
+        release.complete(Unit)
+        eventually { captions.isNotEmpty() }
+        assertEquals(listOf("New."), captions)
+    }
+
+    @Test fun blankRecognitionBreaksOverlapHistoryAcrossHardCuts() = recording {
+        var heard = 0
+        val translated = mutableListOf<String>()
+        start(Recognizer {
+            val text = when (++heard) {
+                1 -> "先去蓝色通道"
+                2 -> "[noise]"
+                else -> "蓝色通道左转。"
+            }
+            TranslationLine("zh", text)
+        }, Translator { line, _ -> translated += line.text; "Continue." })
+        source.feed(1400, 150 + 140 + 140)
+        eventually { heard == 3 && translated.lastOrNull() == "蓝色通道左转。" }
+        assertFalse("左转。" in translated)
+    }
+
+    @Test fun contextTranslationPreemptsSlowProvisionalWork() = recording {
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        start(Recognizer { TranslationLine("zh", "等等。别走。") }, Translator { line, _ ->
+            if (line.text == "等等。") {
+                started.complete(Unit)
+                try { awaitCancellation() } finally { cancelled.complete(Unit) }
+            }
+            "Wait. Stay."
+        })
+        source.sentence()
+        started.await()
+        source.feed(0, 29)
+        cancelled.await()
+        eventually { voice.stream.phase == VoiceStreamPhase.FINAL }
+        assertEquals(listOf("Wait.\nStay."), captions)
+    }
+
+    @Test fun discardedPartialCannotReturnInTheSameContextOrInItsFinalRevision() = recording {
+        var heard = 0
+        val rejected = CompletableDeferred<Unit>()
+        start(Recognizer { TranslationLine("zh", if (++heard == 1) "旧句。" else "新句。") },
+            Translator { line, _ -> if (line.text == "新句。") "New." else "Old." },
+            onCaption = { generation, _, pages ->
+                if (pages.single() == "Old.") {
+                    voice.discardUnsent(generation)
+                    rejected.complete(Unit)
+                } else captions.addAll(pages)
+            })
+        source.sentence()
+        rejected.await()
+        assertTrue(voice.stream.text.isEmpty())
+        source.sentence()
+        source.feed(0, 29)
+        eventually { voice.stream.phase == VoiceStreamPhase.FINAL }
+        assertTrue(captions.isNotEmpty())
+        assertTrue(captions.all { it == "New." })
     }
 
     companion object {
-        private fun time() = System.nanoTime() / 1_000_000L
-        private suspend fun eventually(predicate: () -> Boolean) = withTimeout(1500) {
+        private suspend fun eventually(predicate: () -> Boolean) = withTimeout(2_500) {
             while (!predicate()) delay(1)
         }
     }

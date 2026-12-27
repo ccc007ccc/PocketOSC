@@ -35,7 +35,7 @@ class VoiceCaptionDeliveryTest {
         val delivery = VoiceCaptionDelivery(scope, { generation, text, _ -> sent += generation to text; true }, {},
             { error("Unexpected send failure") }, awaitWire = { window.await() }, now = { time }, interval = { 0 })
         try {
-            delivery.offer(1, 0, listOf("Before an avatar change"))
+            delivery.offer(1, 0, listOf("Before the recording is reset"))
             delivery.invalidate(1)
             delivery.offer(2, 0, listOf("Before a manual message"))
             delivery.yieldToManual()
@@ -89,6 +89,7 @@ class VoiceCaptionDeliveryTest {
             delivery.offer(1, 0, listOf("Discard this caption"))
             withTimeout(1000) { entered.await() }
             delivery.stop()
+            delivery.offer(2, 0, listOf("Never reopen"))
             mayEmit.complete(Unit)
             delay(10)
             assertFalse(sent)
@@ -145,26 +146,28 @@ class VoiceCaptionDeliveryTest {
         } finally { delivery.stop(); scope.cancel() }
     }
 
-    @Test fun aPreWireStatusRaceRetriesTheSamePageAndNeverSkipsIt() = runBlocking {
+    @Test fun aPreWireRefusalRetriesTheSamePageAndNeverSkipsIt() = runBlocking {
         for (recover in listOf(true, false)) {
             val scope = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
             val attempts = mutableListOf<String>()
             val posted = mutableListOf<String>()
+            val dropped = mutableListOf<Long>()
             val delivery = VoiceCaptionDelivery(scope, { _, text, _ ->
                 attempts += text
                 recover && attempts.size > 1
-            }, { posted += it }, { error("Refusal is not a send failure") }, interval = { 0 })
+            }, { posted += it }, { error("Refusal is not a send failure") }, interval = { 0 }, onDropped = dropped::add)
             val pages = listOf("1/2 First", "2/2 Second")
             try {
                 delivery.offer(1, 0, pages)
                 withTimeout(1_500) { while (attempts.size < 2) delay(2) }
                 assertEquals(listOf(pages.first()) + if (recover) pages else pages.take(1), attempts)
                 assertEquals(if (recover) pages else emptyList<String>(), posted)
+                assertEquals(if (recover) emptyList<Long>() else listOf(1L), dropped)
             } finally { delivery.stop(); scope.cancel() }
         }
     }
 
-    @Test fun aStatusCheckThatRunsPastExpiryCannotEmitAPacket() = runBlocking {
+    @Test fun aSocketPreparationThatRunsPastExpiryCannotEmitAPacket() = runBlocking {
         val scope = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
         var time = 0L
         val checked = CompletableDeferred<Boolean>()
@@ -221,5 +224,43 @@ class VoiceCaptionDeliveryTest {
             assertEquals(listOf("First", "Revised"), packets)
             assertEquals(packets, displayed)
         } finally { delivery.stop(); scope.cancel() }
+    }
+
+    @Test fun budgetStartsAtCaptureAndExpiredSpeechIsDroppedOnlyOnce() = runBlocking {
+        var clock = 11_500L
+        val window = CompletableDeferred<Unit>()
+        val dropped = mutableListOf<Long>()
+        val posted = mutableListOf<String>()
+        val delivery = VoiceCaptionDelivery(this, { _, text, _ -> posted += text; true }, {},
+            { error("Unexpected failure") }, awaitWire = { window.await() }, now = { clock },
+            capturedAt = { 0L }, onDropped = dropped::add)
+        try {
+            delivery.offer(7, 2, listOf("Expired while waiting"))
+            clock = 12_000L
+            window.complete(Unit)
+            withTimeout(1_000) { while (dropped.isEmpty()) delay(1) }
+            delivery.offer(8, 1, listOf("Expired before offer"))
+            assertEquals(listOf(7L, 8L), dropped)
+            assertTrue(posted.isEmpty())
+        } finally { delivery.stop() }
+    }
+
+    @Test fun aFailedSendDropsOnlyItsCurrentGeneration() = runBlocking {
+        val failed = mutableListOf<Long>()
+        val sent = mutableListOf<String>()
+        var failures = 0
+        val delivery = VoiceCaptionDelivery(this, { generation, _, _ ->
+            if (generation == 1L) throw java.io.IOException()
+            true
+        }, sent::add, { failures++ }, interval = { 0 }, onDropped = failed::add)
+        try {
+            delivery.offer(1, 0, listOf("Failed"))
+            withTimeout(1_000) { while (failed.isEmpty()) delay(1) }
+            delivery.offer(2, 0, listOf("Fresh"))
+            withTimeout(1_000) { while (sent.isEmpty()) delay(1) }
+            assertEquals(listOf(1L), failed)
+            assertEquals(1, failures)
+            assertEquals(listOf("Fresh"), sent)
+        } finally { delivery.stop() }
     }
 }

@@ -49,7 +49,7 @@ internal class SentenceAssembler {
         return if (nowMs - waiting.sinceMs >= limit) release() else emptyList()
     }
 
-    /** Normal mic close, after the last admitted segment. On cancellation discard the instance instead. */
+    /** Seal a speech boundary or a gap in recognition. On cancellation discard the instance instead. */
     fun flush(): List<String> {
         previousTail = ""
         return release()

@@ -17,6 +17,22 @@ class VoiceStreamTest {
         assertNull(blocks.close())
     }
 
+    @Test fun revisionAndClosureRetainTheActualCaptureEndTime() {
+        val blocks = VoiceBlocks()
+        val line = TranslationLine("zh", "出发。")
+        val first = blocks.appendAll(line, 0, 800).single()
+        val revision = blocks.appendAll(line, 1_000, 1_500).single()
+        val updates = blocks.appendAll(line, 11_000, 12_000)
+        assertEquals(800L, first.endMs)
+        assertEquals(1_500L, revision.endMs)
+        assertEquals(listOf(800L, 1_500L), revision.captureEnds)
+        assertEquals("出发。", revision.context(skip = 1).text)
+        assertEquals(1_500L, updates.first().endMs)
+        assertTrue(updates.first().closed)
+        assertEquals(12_000L, updates.last().endMs)
+        assertEquals(12_000L, blocks.close()!!.endMs)
+    }
+
     @Test fun captionReplacesProvisionalRowsAndEvictsWholeOldSentences() {
         val caption = RollingVoiceCaption(TranslationOptions())
         fun sentence(value: String) = TranslatedSentence(TranslationLine("zh", "原文"), listOf(TranslationLine("en", value)))
@@ -40,7 +56,7 @@ class VoiceStreamTest {
         assertTrue(caption.text.removePrefix("…").replace(grapheme, "").isEmpty())
     }
 
-    @Test fun silenceFlushesAfterShortChunksWithoutClosingTheGameMic() {
+    @Test fun silenceFlushesAfterShortChunksWithoutStoppingCapture() {
         val events = mutableListOf<String>()
         val segmenter = Segmenter(2, 1, streaming = true,
             onSilence = { events += "paused" }, vad = { if (it[0] == 0.toShort()) Vad.SILENCE else Vad.SPEECH })
