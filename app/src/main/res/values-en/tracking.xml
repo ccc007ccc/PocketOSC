@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tracking_phone">Track your body with a phone</string>
+    <string name="tracking_headset">Use the phone camera to track your body while VRChat runs on the headset.</string>
+    <string name="tracking_no_camera">This device has no camera suitable for tracking. Use a phone and control it from a web browser.</string>
+    <string name="tracking_position">Get your whole body in frame</string>
+    <string name="tracking_phone_position">Install PocketOSC on the phone and choose a pose model. Mount the phone at waist height and open the camera.</string>
+    <string name="tracking_enable_web">Enable web control on the phone</string>
+    <string name="tracking_same_wifi">Connect both devices to the same trusted Wi-Fi. Tap the globe at the top of the phone app and turn on web control.</string>
+    <string name="tracking_browser">Connect in the browser</string>
+    <string name="tracking_browser_hint">Open the Wi-Fi address shown on the phone in your browser to see the skeleton and calibrate. Keep PocketOSC open on the phone.</string>
+    <string name="tracking_install">Camera-based tracking</string>
+    <string name="tracking_model_hint">Install a pose model to track your hips, knees and feet. MediaPipe Full is a good first choice.</string>
+    <string name="tracking_checking">Checking installed pose models…</string>
+    <string name="tracking_allow_camera">Allow camera access</string>
+    <string name="tracking_stand">Stand still to calibrate</string>
+    <string name="tracking_download_failed">Could not download %1$s</string>
+    <string name="tracking_download_paused">%1$s paused</string>
+    <string name="tracking_verifying">Checking %1$s</string>
+    <string name="tracking_progress">%1$s · %2$d%%</string>
+    <string name="tracking_height_range">Enter your height in centimeters (50–300).</string>
+    <string name="tracking_model">Pose model</string>
+    <string name="tracking_points">Tracking mode</string>
+    <string name="tracking_downloading">You can open the camera once the model is installed.</string>
+    <string name="tracking_left">Left</string>
+    <string name="tracking_right">Right</string>
+    <string name="tracking_resume_install">Open Models and select a pose model to finish your download.</string>
+</resources>

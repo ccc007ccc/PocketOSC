@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tracking_phone">スマホで全身をトラッキング</string>
+    <string name="tracking_headset">スマホのカメラで全身を捉え、ヘッドセットでは VRChat を続けられます。</string>
+    <string name="tracking_no_camera">この端末にはトラッキング用のカメラがありません。スマホで撮影し、この端末のブラウザから操作できます。</string>
+    <string name="tracking_position">全身を画面に収める</string>
+    <string name="tracking_phone_position">スマホに PocketOSC を入れて姿勢推定モデルを選び、腰の高さに固定してカメラを起動します。</string>
+    <string name="tracking_enable_web">スマホでウェブ操作を開始</string>
+    <string name="tracking_same_wifi">両方の端末を同じ信頼できる Wi-Fi に接続し、スマホの上部にある地球のアイコンからウェブ操作を開始します。</string>
+    <string name="tracking_browser">ブラウザで接続</string>
+    <string name="tracking_browser_hint">スマホに表示される Wi-Fi のアドレスをこの端末のブラウザで開きます。骨格の確認や調整中はスマホのアプリを前面に保ってください。</string>
+    <string name="tracking_install">カメラで全身をトラッキング</string>
+    <string name="tracking_model_hint">腰、膝、両足を追跡する姿勢推定モデルを入れましょう。初めてなら MediaPipe Full がおすすめです。</string>
+    <string name="tracking_checking">インストール済みの姿勢推定モデルを確認中…</string>
+    <string name="tracking_allow_camera">カメラへのアクセスを許可</string>
+    <string name="tracking_stand">直立して調整</string>
+    <string name="tracking_download_failed">%1$s のダウンロードに失敗</string>
+    <string name="tracking_download_paused">%1$s を一時停止</string>
+    <string name="tracking_verifying">%1$s を確認中</string>
+    <string name="tracking_progress">%1$s · %2$d%%</string>
+    <string name="tracking_height_range">身長は 50～300 cm で入力してください。</string>
+    <string name="tracking_model">姿勢推定モデル</string>
+    <string name="tracking_points">トラッカー数</string>
+    <string name="tracking_downloading">モデルのインストールが終わると、カメラを起動できます。</string>
+    <string name="tracking_left">左側</string>
+    <string name="tracking_right">右側</string>
+    <string name="tracking_resume_install">ダウンロードは未完了です。モデル管理から姿勢推定モデルを選び、インストールを再開できます。</string>
+</resources>

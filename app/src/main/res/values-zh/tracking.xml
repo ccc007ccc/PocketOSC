@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tracking_phone">使用手机进行身体追踪</string>
+    <string name="tracking_headset">手机负责拍摄全身，头显可以继续运行 VRChat。</string>
+    <string name="tracking_no_camera">这台设备没有可用的追踪相机。你可以用手机拍摄，在这里用浏览器控制。</string>
+    <string name="tracking_position">让全身入镜</string>
+    <string name="tracking_phone_position">在手机上安装 PocketOSC，选择姿态模型。把手机固定在腰部高度，打开相机。</string>
+    <string name="tracking_enable_web">在手机开启网页控制</string>
+    <string name="tracking_same_wifi">两台设备连接同一可信 Wi-Fi，在手机顶栏点地球图标，开启网页控制。</string>
+    <string name="tracking_browser">在浏览器中连接</string>
+    <string name="tracking_browser_hint">在这台设备的浏览器输入手机显示的局域网地址，即可查看骨架和校准。请保持手机应用在前台。</string>
+    <string name="tracking_install">用相机追踪身体</string>
+    <string name="tracking_model_hint">先安装一个姿态模型，用手机相机追踪腰、膝盖和双脚。首次使用推荐 MediaPipe Full。</string>
+    <string name="tracking_checking">正在检查已安装的姿态模型…</string>
+    <string name="tracking_allow_camera">允许相机访问</string>
+    <string name="tracking_stand">站直校准</string>
+    <string name="tracking_download_failed">%1$s 下载失败</string>
+    <string name="tracking_download_paused">%1$s 已暂停</string>
+    <string name="tracking_verifying">正在校验 %1$s</string>
+    <string name="tracking_progress">%1$s · %2$d%%</string>
+    <string name="tracking_height_range">请输入 50 到 300 厘米之间的身高。</string>
+    <string name="tracking_model">姿态模型</string>
+    <string name="tracking_points">追踪点</string>
+    <string name="tracking_downloading">模型安装完成后，你就可以打开相机。</string>
+    <string name="tracking_left">左侧</string>
+    <string name="tracking_right">右侧</string>
+    <string name="tracking_resume_install">下载尚未完成。打开模型中心，选择姿态模型继续安装。</string>
+</resources>

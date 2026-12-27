@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tracking_phone">휴대폰으로 전신 트래킹</string>
+    <string name="tracking_headset">헤드셋에서 VRChat을 실행하고 휴대폰 카메라로 전신을 트래킹하세요.</string>
+    <string name="tracking_no_camera">이 기기에는 트래킹에 쓸 카메라가 없어요. 휴대폰으로 촬영하고 이 기기에서 웹으로 제어하세요.</string>
+    <string name="tracking_position">전신이 보이도록 조정</string>
+    <string name="tracking_phone_position">휴대폰에 PocketOSC를 설치하고 자세 모델을 선택하세요. 휴대폰을 허리 높이에 고정하고 카메라를 켜세요.</string>
+    <string name="tracking_enable_web">휴대폰에서 웹 제어 켜기</string>
+    <string name="tracking_same_wifi">두 기기를 같은 신뢰할 수 있는 Wi-Fi에 연결하세요. 휴대폰 앱 상단의 지구본 아이콘을 눌러 웹 제어를 켜세요.</string>
+    <string name="tracking_browser">브라우저에서 연결</string>
+    <string name="tracking_browser_hint">이 기기의 브라우저에서 휴대폰에 표시된 Wi-Fi 주소를 열어 골격을 확인하고 보정하세요. 휴대폰의 앱은 화면에 열어 두세요.</string>
+    <string name="tracking_install">카메라로 전신 트래킹</string>
+    <string name="tracking_model_hint">허리, 무릎과 발을 추적할 자세 모델을 설치하세요. 처음이라면 MediaPipe Full을 추천해요.</string>
+    <string name="tracking_checking">설치된 자세 모델 확인 중…</string>
+    <string name="tracking_allow_camera">카메라 권한 허용</string>
+    <string name="tracking_stand">똑바로 서서 보정</string>
+    <string name="tracking_download_failed">%1$s 다운로드 실패</string>
+    <string name="tracking_download_paused">%1$s 일시 중지됨</string>
+    <string name="tracking_verifying">%1$s 확인 중</string>
+    <string name="tracking_progress">%1$s · %2$d%%</string>
+    <string name="tracking_height_range">키를 50~300 cm 범위로 입력하세요.</string>
+    <string name="tracking_model">자세 모델</string>
+    <string name="tracking_points">트래커 수</string>
+    <string name="tracking_downloading">모델 설치가 끝나면 카메라를 켤 수 있어요.</string>
+    <string name="tracking_left">왼쪽</string>
+    <string name="tracking_right">오른쪽</string>
+    <string name="tracking_resume_install">다운로드가 끝나지 않았어요. 모델 관리에서 자세 모델을 선택해 설치를 계속하세요.</string>
+</resources>
