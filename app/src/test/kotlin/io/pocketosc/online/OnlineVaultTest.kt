@@ -22,6 +22,10 @@ class OnlineVaultTest {
         override fun delete(provider: OnlineProvider) { aliases.remove(provider) }
     }
 
+    internal companion object {
+        fun ephemeralVault() = OnlineVault(Records(), Keys())
+    }
+
     private val records = Records()
     private val keys = Keys()
     private val vault = OnlineVault(records, keys)
