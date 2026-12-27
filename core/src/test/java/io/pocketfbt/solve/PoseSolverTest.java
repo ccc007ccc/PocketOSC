@@ -143,6 +143,47 @@ public class PoseSolverTest {
         near(room.get(RIGHT_ANKLE).add(translation), pose.rightFoot().position(), 0.01);
     }
 
+    @Test public void aSlowThirtyCentimetreSidestepCannotCalibrateAgainstItsOwnAverage() {
+        for (int i = 0; i <= 25; i++) {
+            translation = new Vec3(0.30 * i / 25, 0, 0);
+            assertNull(solver.update(image(i)));
+        }
+        assertFalse(solver.calibrated());
+        assertTrue(solver.progress() < 0.5);
+        for (int i = 26; i <= 51; i++) solver.update(image(i));
+        assertTrue(solver.calibrated());
+    }
+
+    @Test public void turningInPlaceRestartsTheHoldEvenWhenTheHipsStayCentered() {
+        var standing = new EnumMap<>(room);
+        for (int i = 0; i <= 25; i++) {
+            double angle = Math.toRadians(2 * i - 25);
+            double c = Math.cos(angle), s = Math.sin(angle);
+            standing.forEach((joint, p) -> room.put(joint, new Vec3(
+                    c * p.x() + s * p.z(), p.y(), c * p.z() - s * p.x())));
+            assertNull(solver.update(image(i)));
+        }
+        assertFalse(solver.calibrated());
+        for (int i = 26; i <= 51; i++) solver.update(image(i));
+        assertTrue(solver.calibrated());
+    }
+
+    @Test public void minorSwayAndIntermittentlyVisibleShouldersDoNotRestartTheHold() {
+        Vec3 left = room.get(LEFT_SHOULDER), right = room.get(RIGHT_SHOULDER);
+        for (int i = 0; i <= 25; i++) {
+            translation = new Vec3(0.03 * Math.sin(i), 0, 0.02 * Math.cos(i));
+            if (i % 2 == 0) {
+                room.remove(LEFT_SHOULDER);
+                room.remove(RIGHT_SHOULDER);
+            } else {
+                room.put(LEFT_SHOULDER, left);
+                room.put(RIGHT_SHOULDER, right);
+            }
+            solver.update(image(i));
+        }
+        assertTrue(solver.calibrated());
+    }
+
     @Test public void calibrationRemovesFixedCameraRoll() {
         double c = 0.96, s = 0.28;
         TrackingFrame result = null;

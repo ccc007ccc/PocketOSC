@@ -10,6 +10,8 @@ import static io.pocketfbt.core.Joint.*;
 final class StandingCalibration {
     private static final long DURATION_NS = 1_000_000_000L;
     private static final long MAX_INTERRUPTION_NS = 150_000_000L;
+    private static final double MAX_DRIFT_METRES = 0.18;
+    private static final double MIN_ALIGNMENT = Math.cos(Math.toRadians(25));
     private static final int MIN_SAMPLES = 8;
 
     private final double height;
@@ -26,6 +28,7 @@ final class StandingCalibration {
     private CalibrationHint hint = CalibrationHint.FRAME;
     private Vec3 shoulders = Vec3.ZERO;
     private Vec3 lateral = Vec3.ZERO;
+    private Vec3 initialHips, initialLateral;
 
     private Vec3 right, up, forward, head;
     private double scale;
@@ -116,10 +119,19 @@ final class StandingCalibration {
             if (interrupted > MAX_INTERRUPTION_NS) reset();
             paused = false;
         }
-        boolean moved = count > 0 && (h.subtract(hips).length() > 0.18 || s.subtract(shoulders).length() > 0.18
-                || (a != null && fullSamples > 0 && a.subtract(ankles).length() > 0.18));
+        // Running means follow a slow sidestep. Turning in place barely changes any
+        // midpoint. Keep the initial hip position and direction for the whole hold.
+        boolean moved = count > 0 && (h.subtract(initialHips).length() > MAX_DRIFT_METRES
+                || initialLateral.dot(across.normalized()) < MIN_ALIGNMENT
+                || h.subtract(hips).length() > MAX_DRIFT_METRES
+                || s.subtract(shoulders).length() > MAX_DRIFT_METRES
+                || (a != null && fullSamples > 0 && a.subtract(ankles).length() > MAX_DRIFT_METRES));
         if (moved) reset();
-        if (count == 0) start = time;
+        if (count == 0) {
+            start = time;
+            initialHips = h;
+            initialLateral = across.normalized();
+        }
         lastValid = time;
         // A single-frame reset is too brief to read on the phone or the polling controller.
         hint = moved || (hint == CalibrationHint.MOTION && time - start < 400_000_000L)
