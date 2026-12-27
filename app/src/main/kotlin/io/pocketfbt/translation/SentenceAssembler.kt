@@ -26,7 +26,7 @@ internal class SentenceAssembler {
         for ((index, sentence) in sentences.withIndex()) {
             when {
                 // A joined sentence is final even if the second segment also trails off.
-                index == 0 && waiting != null -> stable.add(join(waiting.text, sentence))
+                index == 0 && waiting != null -> stable.add(joinSpeech(waiting.text, sentence))
                 index == sentences.lastIndex && isFragment(sentence) -> pending = Pending(sentence, nowMs)
                 else -> stable.add(sentence)
             }
@@ -108,7 +108,7 @@ private val initials = Regex("""(?:[a-z]\.)+[a-z]""")
 
 private fun String.hasSpeech() = indices.any { Character.isLetterOrDigit(codePointAt(it)) }
 
-private fun splitSentences(text: String): List<String> {
+internal fun splitSentences(text: String): List<String> {
     // A query can itself contain sentence punctuation. Trailing punctuation belongs to the sentence.
     val inAddress = BooleanArray(text.length)
     for (match in address.findAll(text)) {
@@ -182,7 +182,7 @@ private fun isFragment(text: String) = text.length <= 24 &&
 
 private fun Char.isHanOrKana() = this in '\u3400'..'\u9fff' || this in '\u3041'..'\u30ff'
 
-private fun join(left: String, right: String): String {
+internal fun joinSpeech(left: String, right: String): String {
     val tight = left.lastOrNull { it.isLetterOrDigit() }?.isHanOrKana() == true ||
         right.first().isHanOrKana() || right.first() in ",，、:："
     return if (tight) left + right else "$left $right"

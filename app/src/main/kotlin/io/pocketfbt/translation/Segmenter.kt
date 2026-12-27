@@ -16,10 +16,12 @@ internal class AudioSegment(
     enum class End { SILENCE, PAUSE, HARD_LIMIT, MUTED }
 }
 
-/** One open turn. Keep only the onset window and pre-roll, or at most 8s of active audio. */
+/** One open turn. Keep only the onset window and pre-roll, or at most one audio segment. */
 internal class Segmenter(
     private val generation: Long,
     private val turnId: Long,
+    private val streaming: Boolean = false,
+    private val onSilence: () -> Unit = {},
     private val vad: (ShortArray) -> Vad,
 ) {
     private class Frame(val startMs: Long, val pcm: ShortArray, val voice: Vad)
@@ -28,29 +30,56 @@ internal class Segmenter(
     private var speechStart = -1
     private var silentFrames = 0
     private var overlap = 0
+    private var silenceSinceSpeech = 0
+    private var blockHasSpeech = false
 
     fun push(pcm: ShortArray, startMs: Long): AudioSegment? {
         require(pcm.size == FRAME_SAMPLES)
         val voice = vad(pcm)
+        // Use the audio clock to recognize silence even if ASR or translation is still busy.
+        if (streaming && blockHasSpeech) {
+            silenceSinceSpeech = if (voice == Vad.SILENCE) silenceSinceSpeech + 1 else 0
+            if (silenceSinceSpeech >= STREAM_SILENCE_MS / FRAME_MS) {
+                blockHasSpeech = false
+                onSilence()
+            }
+        }
         frames.addLast(Frame(startMs, pcm.copyOf(), voice))
         if (speechStart < 0 && !detectOnset()) return null
 
         silentFrames = if (voice == Vad.SILENCE) silentFrames + 1 else 0
         val speechMs = (frames.size - speechStart - silentFrames) * FRAME_MS
         val silenceMs = silentFrames * FRAME_MS
-        return when {
+        val result = when {
+            streaming && silenceMs >= 320 -> split(AudioSegment.End.SILENCE)
+            streaming && frames.size * FRAME_MS >= STREAM_SEGMENT_MS -> split(AudioSegment.End.HARD_LIMIT)
+            streaming -> null
             speechMs >= 4_000 && silenceMs >= 250 -> split(AudioSegment.End.PAUSE)
             silenceMs >= 550 -> split(AudioSegment.End.SILENCE)
             frames.size * FRAME_MS >= 8_000 -> split(AudioSegment.End.HARD_LIMIT)
             else -> null
         }
+        if (streaming && result != null) {
+            blockHasSpeech = true
+            silenceSinceSpeech = silenceMs / FRAME_MS
+        }
+        return result
     }
 
     /** Normal mute only. Cancellation drops the entire Segmenter without flushing. */
     fun finish(): AudioSegment? {
         if (speechStart >= 0) return split(AudioSegment.End.MUTED)
-        frames.clear()
+        clear()
         return null
+    }
+
+    fun clear() {
+        while (frames.isNotEmpty()) frames.removeFirst().pcm.fill(0)
+        speechStart = -1
+        silentFrames = 0
+        overlap = 0
+        silenceSinceSpeech = 0
+        blockHasSpeech = false
     }
 
     private fun detectOnset(): Boolean {
@@ -64,7 +93,7 @@ internal class Segmenter(
         }
         // Preserve 200ms *before* the candidate, not including the 3-of-5 votes.
         while (first > PRE_ROLL) {
-            frames.removeFirst()
+            frames.removeFirst().pcm.fill(0)
             first--
         }
         if (votes < 3) return false
@@ -97,14 +126,14 @@ internal class Segmenter(
 
         if (hard) {
             // Keep the overlap AND everything already read after the selected cut.
-            repeat(end - OVERLAP) { frames.removeFirst() }
+            repeat(end - OVERLAP) { frames.removeFirst().pcm.fill(0) }
             overlap = OVERLAP
             speechStart = overlap
             silentFrames = minOf(silentFrames, frames.size - overlap)
         } else {
             // Only unreported silence may become pre-roll for a later sentence.
             val keep = if (reason == AudioSegment.End.MUTED) 0 else minOf(PRE_ROLL, frames.size - end)
-            repeat(frames.size - keep) { frames.removeFirst() }
+            repeat(frames.size - keep) { frames.removeFirst().pcm.fill(0) }
             overlap = 0
             speechStart = -1
             silentFrames = 0
@@ -121,6 +150,8 @@ internal class Segmenter(
     companion object {
         const val FRAME_MS = 20
         const val FRAME_SAMPLES = 16_000 * FRAME_MS / 1_000
+        const val STREAM_SEGMENT_MS = 3_000
+        const val STREAM_SILENCE_MS = 900
         private const val PRE_ROLL = 200 / FRAME_MS
         private const val TAIL = 120 / FRAME_MS
         private const val OVERLAP = 200 / FRAME_MS

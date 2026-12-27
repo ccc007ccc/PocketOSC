@@ -1,6 +1,6 @@
 package io.pocketfbt.translation
 
-/** A single reader pulls one 20ms mono PCM16 frame at a time. Null means capture was lost. */
+/** Each read transfers an owned 20ms mono PCM16 frame to the caller. Null means capture was lost. */
 internal fun interface AudioSource {
     fun open() {}
     fun read(): ShortArray?
@@ -24,6 +24,7 @@ internal class MicGate(
     private val cancelOnMute: Boolean = false,
     private val onTurnClosed: (Long, Long) -> Unit = { _, _ -> },
     private val ownsSource: Boolean = true,
+    private val onSpeechSilence: ((Long, Long) -> Unit)? = null,
 ) {
     enum class State { STOPPED, WAITING_FOR_MUTE, MUTED, OPEN }
     enum class Mode { CHANGES_ONLY, VERIFIED }
@@ -84,7 +85,9 @@ internal class MicGate(
             }
             MicSignal.OPEN -> {
                 if (state == State.MUTED) {
-                    segmenter = Segmenter(generation, ++turnId, vad)
+                    turnId++
+                    segmenter = Segmenter(generation, turnId, streaming = onSpeechSilence != null,
+                        onSilence = { onSpeechSilence?.invoke(generation, turnId) }, vad = vad)
                     // Network timestamps are truncated to milliseconds. Reject the ambiguous first millisecond.
                     openedMs = lastSignalMs + if (receivedMs == null) 0 else 1
                     deadlineMs = lastSignalMs + 12_000
@@ -124,17 +127,19 @@ internal class MicGate(
             }
             throw e
         }
-        synchronized(this) {
-            if (session != readSession || state == State.STOPPED) return
-            if (pcm == null || pcm.size != Segmenter.FRAME_SAMPLES) {
-                stop()
-                return
+        try {
+            synchronized(this) {
+                if (session != readSession || state == State.STOPPED) return
+                if (pcm == null || pcm.size != Segmenter.FRAME_SAMPLES) {
+                    stop()
+                    return
+                }
+                expire(nowMs())
+                if (state != State.OPEN || generation != readGeneration || turnId != readTurn) return
+                if (capture == null || capture.startMs < openedMs || capture.endMs > deadlineMs) return
+                segmenter?.push(pcm, capture.startMs)?.let(onSegment)
             }
-            expire(nowMs())
-            if (state != State.OPEN || generation != readGeneration || turnId != readTurn) return
-            if (capture == null || capture.startMs < openedMs || capture.endMs > deadlineMs) return
-            segmenter?.push(pcm, capture.startMs)?.let(onSegment)
-        }
+        } finally { pcm?.fill(0) }
     }
 
     /** Drive timeouts even if no signal arrives and the source is blocked. */
@@ -160,6 +165,7 @@ internal class MicGate(
     private fun cancel(next: State) {
         val cancelled = generation
         generation++
+        segmenter?.clear()
         segmenter = null
         lastSignalMs = nowMs()
         state = next

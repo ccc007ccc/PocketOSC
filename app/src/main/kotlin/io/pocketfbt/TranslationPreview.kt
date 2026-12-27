@@ -34,6 +34,7 @@ import io.pocketfbt.translation.PreviewSample
 import io.pocketfbt.translation.TranslationOptions
 import io.pocketfbt.translation.TranslationPage
 import io.pocketfbt.translation.VoiceTest
+import io.pocketfbt.translation.VoiceStreamPhase
 import io.pocketfbt.translation.pageDurationMs
 import java.net.Inet4Address
 import kotlinx.coroutines.CancellationException
@@ -89,9 +90,17 @@ internal fun TranslationPreview(tools: PocketSession, wide: Boolean, network: Ne
     val result: @Composable () -> Unit = {
         if (active) Panel {
             Text("联动译文", style = MaterialTheme.typography.titleMedium)
-            val pages = tools.voice?.pages.orEmpty()
-            if (pages.isEmpty()) Note("同步后在游戏里开麦说话，译文会出现在这里。")
-            else ResultPages(pages)
+            val stream = tools.voice?.stream
+            val phase = when (stream?.phase) {
+                VoiceStreamPhase.PARTIAL -> "分段译文 · 将按上下文复译"
+                VoiceStreamPhase.REFINING -> "正在按上下文复译…"
+                VoiceStreamPhase.FINAL -> "上下文已收口"
+                else -> "等待语音"
+            }
+            Note(phase)
+            if (stream?.text.isNullOrBlank()) Note("同步后在游戏里开麦说话，最近的译文会出现在这里。")
+            else SelectionContainer { Text(checkNotNull(stream).text, style = MaterialTheme.typography.bodyLarge) }
+            Note("仅在本机显示，长段落会保留最近的句子。")
         } else TestResult(tools.voiceTest, tools::cancelVoiceTest)
     }
     val gap = Arrangement.spacedBy(10.dp)

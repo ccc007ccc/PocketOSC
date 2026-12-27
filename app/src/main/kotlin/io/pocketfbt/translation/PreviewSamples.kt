@@ -10,7 +10,7 @@ internal enum class PreviewSample(val title: String, private vararg val markers:
         var time = 0L
         var frame = ShortArray(Segmenter.FRAME_SAMPLES)
         val captured = mutableListOf<AudioSegment>()
-        val gate = MicGate(AudioSource { frame }, { time },
+        val gate = MicGate(AudioSource { frame.copyOf() }, { time },
             { if (it[0].toInt() == 0) Vad.SILENCE else Vad.SPEECH }, captured::add)
         fun feed(marker: Int, count: Int) {
             frame = ShortArray(Segmenter.FRAME_SAMPLES) { marker.toShort() }

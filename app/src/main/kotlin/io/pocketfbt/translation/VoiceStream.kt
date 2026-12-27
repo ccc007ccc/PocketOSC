@@ -1,0 +1,105 @@
+package io.pocketfbt.translation
+
+import io.pocketfbt.CHAT_LIMIT
+import io.pocketfbt.LINE_LIMIT
+import io.pocketfbt.chatLines
+import java.util.regex.Pattern
+
+internal enum class VoiceStreamPhase { WAITING, PARTIAL, REFINING, FINAL }
+
+internal data class VoiceStreamView(
+    val text: String = "",
+    val phase: VoiceStreamPhase = VoiceStreamPhase.WAITING,
+)
+
+/** Time and text budgets are independent of how long the game leaves its microphone open. */
+internal class VoiceBlocks {
+    private var nextId = 0L
+    private var startedMs = 0L
+    private val lines = mutableListOf<TranslationLine>()
+
+    fun willExceed(line: TranslationLine, endMs: Long): Boolean = lines.isNotEmpty() &&
+        (endMs - startedMs > MAX_AUDIO_MS || lines.sumOf { it.text.length + 1 } + line.text.length > MAX_TEXT ||
+            lines.size >= MAX_LINES)
+
+    fun append(line: TranslationLine, startMs: Long): Block {
+        if (lines.isEmpty()) startedMs = startMs
+        lines += line.copy(text = prefix(line.text, MAX_TEXT))
+        return Block(nextId, lines.toList(), false)
+    }
+
+    fun close(): Block? {
+        if (lines.isEmpty()) return null
+        val result = Block(nextId++, lines.toList(), true)
+        lines.clear()
+        return result
+    }
+
+    data class Block(val id: Long, val source: List<TranslationLine>, val closed: Boolean) {
+        fun context(): TranslationLine = TranslationLine(
+            source.first().language.takeIf { candidate -> source.all { it.language.equals(candidate, true) } } ?: "und",
+            source.map { it.text }.reduce(::joinSpeech),
+        )
+    }
+
+    companion object {
+        const val MAX_AUDIO_MS = 10_000L
+        const val MAX_TEXT = 360
+        private const val MAX_LINES = 12
+    }
+}
+
+/** Evict whole old sentences. If one sentence exceeds the window, retain its latest graphemes. */
+internal class RollingVoiceCaption(private val options: TranslationOptions) {
+    private data class Text(val block: Long, val sentence: String)
+
+    private val lines = ArrayDeque<Text>()
+    val text: String get() = lines.joinToString("\n") { it.sentence }
+
+    fun update(block: Long, sentences: List<TranslatedSentence>) {
+        val rows = sentences.flatMap { sentence ->
+            val localized = buildList {
+                if (options.showOriginal) add(sentence.source)
+                addAll(sentence.translations)
+            }
+            // Keep each sentence and its language lines together when all lines fit.
+            val split = localized.map { (language, text) ->
+                val label = if (options.labels) language.uppercase() + " " else ""
+                splitSentences(text).ifEmpty { listOf(text) }.map { label + it }
+            }
+            if (split.size == 1) split.single()
+            else if (split.all { it.size == 1 }) listOf(split.joinToString("\n") { it.single() })
+            else split.flatten()
+        }.filter(String::isNotBlank)
+        if (rows.isEmpty()) return
+        val before = lines.filter { it.block < block }
+        val after = lines.filter { it.block > block }
+        lines.clear()
+        lines.addAll(before)
+        for (row in rows) lines.addLast(Text(block, tail(row)))
+        lines.addAll(after)
+        while (lines.size > 1 && (text.length > CHAT_LIMIT || chatLines(text) > LINE_LIMIT)) lines.removeFirst()
+    }
+
+    fun clear() { lines.clear() }
+
+    private fun tail(text: String): String {
+        if (text.length <= CHAT_LIMIT && chatLines(text) <= LINE_LIMIT) return text
+        val lines = text.lines().takeLast(LINE_LIMIT).joinToString("\n")
+        if (lines.length <= CHAT_LIMIT) return lines
+        val matcher = grapheme.matcher(lines)
+        val earliest = lines.length - (CHAT_LIMIT - 1)
+        while (matcher.find()) if (matcher.start() >= earliest) return "…" + lines.substring(matcher.start())
+        return "…"
+    }
+}
+
+private val grapheme = Pattern.compile("\\X")
+
+private fun prefix(text: String, units: Int): String {
+    if (text.length <= units) return text
+    val matcher = grapheme.matcher(text)
+    var end = 0
+    while (matcher.find() && matcher.end() <= units) end = matcher.end()
+    return if (end > 0) text.substring(0, end) else "…"
+}

@@ -23,7 +23,7 @@ class MicGateTest {
         override fun read(): ShortArray? {
             check(opens == closes + 1)
             reads++
-            val result = frame
+            val result = frame?.copyOf()
             val action = duringRead
             duringRead = null
             action?.invoke()

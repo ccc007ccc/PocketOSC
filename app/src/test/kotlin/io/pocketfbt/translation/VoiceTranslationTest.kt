@@ -41,7 +41,7 @@ class VoiceTranslationTest {
         val run = VoiceTranslation(owner, source, Recognizer { audio ->
             seen.complete(audio.pcm.map(Short::toInt).distinct())
             TranslationLine("zh", "等一下。")
-        }, Translator { _, _ -> "One moment." }, TranslationOptions(), { error(it) })
+        }, Translator { _, _ -> "One moment." }, TranslationOptions()) { error(it) }
         try {
             run.signal(listOf(MicSignal.MUTED, MicSignal.OPEN), time())
             assertEquals(0, source.opened.get())
@@ -77,7 +77,7 @@ class VoiceTranslationTest {
                 first.complete(Unit)
                 try { awaitCancellation() } finally { cancelled.complete(Unit) }
             } else TranslationLine("zh", "再试一次。")
-        }, Translator { _, _ -> "Try again." }, TranslationOptions(), { error(it) })
+        }, Translator { _, _ -> "Try again." }, TranslationOptions()) { error(it) }
         suspend fun speak() {
             run.signal(listOf(MicSignal.MUTED, MicSignal.OPEN), time())
             delay(6)
