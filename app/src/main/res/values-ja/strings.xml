@@ -3,7 +3,7 @@
     <string name="app_name">PocketOSC</string>
     <string name="locale_system">システムに合わせる</string>
     <string name="tracker_separator">、</string>
-    <string name="intro">スマホを腰の高さに縦置きし、最初は頭から足先まで全身を映してください。動くときも腰、膝、足先が隠れないようにします。</string>
+    <string name="intro">まず全身を映し、動くときも腰、膝、足先が見えるようにします。狭い場所では広角レンズを使うか、スマホを高めに置いて少し下に向けてみてください。</string>
     <string name="open">カメラを開く</string>
     <string name="close">カメラを閉じる</string>
     <string name="setup">カメラの映像は端末内で処理されます。MediaPipe は使用状況とパフォーマンスの統計を Google に送信します。</string>
@@ -26,7 +26,7 @@
     <string name="tracking">端末内でトラッキング中</string>
     <string name="lost">腰を検出できず、出力を一時停止しました。画面の中央に戻ってください。</string>
     <string name="detected">腰と両足を検出しました。キャリブレーションを開始できます。</string>
-    <string name="empty">カメラの前に立ってください。狭い場所では縦置きで背面の超広角レンズをお試しください。</string>
+    <string name="empty">全身を映してください。狭い場所では広角レンズを使うか、スマホを高めに置いて少し下に向けてみてください。</string>
     <string name="local_permission">ローカルネットワークへのアクセスが許可されていません。OSC 送信先にこの端末を選べます。</string>
     <string name="send_error">OSC の送信に失敗し、トラッキングを停止しました。%1$s</string>
     <string name="permission">プレビューにはカメラの許可が必要です。再度許可するか、アプリの設定で許可してください。</string>

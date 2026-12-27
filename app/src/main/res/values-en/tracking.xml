@@ -4,7 +4,7 @@
     <string name="tracking_headset">Use the phone camera to track your body while VRChat runs on the headset.</string>
     <string name="tracking_no_camera">This device has no camera suitable for tracking. Use a phone and control it from a web browser.</string>
     <string name="tracking_position">Get your whole body in frame</string>
-    <string name="tracking_phone_position">Install PocketOSC on the phone and choose a pose model. Mount the phone at waist height and open the camera.</string>
+    <string name="tracking_phone_position">Install PocketOSC on the phone, choose a pose model and open the camera. Adjust the angle until you can see yourself from head to toe.</string>
     <string name="tracking_enable_web">Enable web control on the phone</string>
     <string name="tracking_same_wifi">Connect both devices to the same trusted Wi-Fi. Tap the globe at the top of the phone app and turn on web control.</string>
     <string name="tracking_browser">Connect in the browser</string>

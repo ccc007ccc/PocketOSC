@@ -4,7 +4,7 @@
     <string name="tracking_headset">헤드셋에서 VRChat을 실행하고 휴대폰 카메라로 전신을 트래킹하세요.</string>
     <string name="tracking_no_camera">이 기기에는 트래킹에 쓸 카메라가 없어요. 휴대폰으로 촬영하고 이 기기에서 웹으로 제어하세요.</string>
     <string name="tracking_position">전신이 보이도록 조정</string>
-    <string name="tracking_phone_position">휴대폰에 PocketOSC를 설치하고 자세 모델을 선택하세요. 휴대폰을 허리 높이에 고정하고 카메라를 켜세요.</string>
+    <string name="tracking_phone_position">휴대폰에 PocketOSC를 설치하고 자세 모델을 선택한 뒤 카메라를 켜세요. 머리부터 발끝까지 보이도록 각도를 조절하세요.</string>
     <string name="tracking_enable_web">휴대폰에서 웹 제어 켜기</string>
     <string name="tracking_same_wifi">두 기기를 같은 신뢰할 수 있는 Wi-Fi에 연결하세요. 휴대폰 앱 상단의 지구본 아이콘을 눌러 웹 제어를 켜세요.</string>
     <string name="tracking_browser">브라우저에서 연결</string>

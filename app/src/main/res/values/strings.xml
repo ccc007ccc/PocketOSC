@@ -3,7 +3,7 @@
     <string name="app_name">PocketOSC</string>
     <string name="locale_system">跟随系统</string>
     <string name="tracker_separator">、</string>
-    <string name="intro">手机竖放在腰部高度。首次识别先让头到脚都入镜，追踪时注意别挡住髋、膝和脚。</string>
+    <string name="intro">先让全身入镜，移动时保持髋、膝和脚可见。空间不足时，可试试广角镜头，或把手机架高、稍向下拍。</string>
     <string name="open">打开相机</string>
     <string name="close">关闭相机</string>
     <string name="setup">相机画面在手机上处理。MediaPipe 会向 Google 发送使用和性能统计。</string>
@@ -26,7 +26,7 @@
     <string name="tracking">本机追踪中</string>
     <string name="lost">暂时无法定位腰部，已暂停输出。请回到画面中间。</string>
     <string name="detected">已看到腰和双脚，可开始校准。</string>
-    <string name="empty">等待人体入镜。小空间推荐竖放手机，用后置超广角。</string>
+    <string name="empty">请让全身入镜。空间不足时，可试试广角镜头或从高处稍向下拍。</string>
     <string name="local_permission">未获局域网权限。可在 OSC 目标中选择仅本机。</string>
     <string name="send_error">OSC 发送失败，已停止追踪。%1$s</string>
     <string name="permission">需要相机权限才能预览。请重新授权或在应用设置中允许。</string>

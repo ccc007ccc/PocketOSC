@@ -3,7 +3,7 @@
     <string name="app_name">PocketOSC</string>
     <string name="locale_system">System default</string>
     <string name="tracker_separator">", "</string>
-    <string name="intro">Stand the phone upright at waist height. Start with your head and feet in frame. Keep your hips, knees and feet visible as you move.</string>
+    <string name="intro">Start with your whole body in view. Keep your hips, knees and feet visible as you move. In tight spaces, try a wide-angle lens or raise the phone and tilt it down slightly.</string>
     <string name="open">Open camera</string>
     <string name="close">Close camera</string>
     <string name="setup">Your phone processes camera images locally. MediaPipe sends usage and performance statistics to Google.</string>
@@ -26,7 +26,7 @@
     <string name="tracking">Tracking locally</string>
     <string name="lost">Output paused because your hips are out of view. Move back to the center.</string>
     <string name="detected">Hips and both feet detected. Ready to calibrate.</string>
-    <string name="empty">Step into view. In a small space, try the rear ultrawide lens with the phone upright.</string>
+    <string name="empty">Step into full view. If space is tight, try a wide-angle lens or raise the phone and tilt it down slightly.</string>
     <string name="local_permission">Local network access is off. You can choose this phone as the OSC target.</string>
     <string name="send_error">Tracking stopped because OSC failed to send. %1$s</string>
     <string name="permission">Allow camera access to preview tracking. You can also grant it in app settings.</string>

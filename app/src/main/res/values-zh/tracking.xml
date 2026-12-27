@@ -4,7 +4,7 @@
     <string name="tracking_headset">手机负责拍摄全身，头显可以继续运行 VRChat。</string>
     <string name="tracking_no_camera">这台设备没有可用的追踪相机。你可以用手机拍摄，在这里用浏览器控制。</string>
     <string name="tracking_position">让全身入镜</string>
-    <string name="tracking_phone_position">在手机上安装 PocketOSC，选择姿态模型。把手机固定在腰部高度，打开相机。</string>
+    <string name="tracking_phone_position">在手机上安装 PocketOSC，选择姿态模型并打开相机。按空间调整机位，让头到脚都入镜。</string>
     <string name="tracking_enable_web">在手机开启网页控制</string>
     <string name="tracking_same_wifi">两台设备连接同一可信 Wi-Fi，在手机顶栏点地球图标，开启网页控制。</string>
     <string name="tracking_browser">在浏览器中连接</string>

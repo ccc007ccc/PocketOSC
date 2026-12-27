@@ -4,7 +4,7 @@
     <string name="tracking_headset">スマホのカメラで全身を捉え、ヘッドセットでは VRChat を続けられます。</string>
     <string name="tracking_no_camera">この端末にはトラッキング用のカメラがありません。スマホで撮影し、この端末のブラウザから操作できます。</string>
     <string name="tracking_position">全身を画面に収める</string>
-    <string name="tracking_phone_position">スマホに PocketOSC を入れて姿勢推定モデルを選び、腰の高さに固定してカメラを起動します。</string>
+    <string name="tracking_phone_position">スマホに PocketOSC を入れ、姿勢推定モデルを選んでカメラを起動します。頭から足先まで映るように角度を調整してください。</string>
     <string name="tracking_enable_web">スマホでウェブ操作を開始</string>
     <string name="tracking_same_wifi">両方の端末を同じ信頼できる Wi-Fi に接続し、スマホの上部にある地球のアイコンからウェブ操作を開始します。</string>
     <string name="tracking_browser">ブラウザで接続</string>
