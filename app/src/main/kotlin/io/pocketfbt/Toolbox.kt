@@ -28,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,7 +77,7 @@ private fun ToolboxWindow(activity: MainActivity) {
             val wide = maxWidth - (if (rail) 102.dp else 0.dp) >= (if (quest) 720.dp else 650.dp)
             val hideBars = maxHeight < 205.dp || (ime && maxHeight < 330.dp)
             val footer = if (hideBars || rail || ime) 0.dp else if (quest) 94.dp else 84.dp
-            val header = if (hideBars) 0.dp else if (quest) 76.dp else 66.dp
+            val header = if (hideBars) 0.dp else if (quest) 76.dp else 62.dp
             val margin = if (maxWidth < 360.dp) 12.dp else 16.dp
             val body: @Composable () -> Unit = {
                 Box(Modifier.fillMaxSize().background(colors.background)
@@ -133,15 +134,25 @@ private fun Header(tools: PocketSession, target: () -> Unit, web: () -> Unit, mo
     val downloading = tools.components.downloadProgress()
     BoxWithConstraints(modifier.background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = .86f), bg.copy(alpha = 0f))))
         .padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-        val compact = maxWidth / LocalDensity.current.fontScale < 410.dp
-        val tight = maxWidth < 350.dp
-        val showAddress = maxWidth / LocalDensity.current.fontScale >=
-            (if (quest || ui.page == Page.CAPTIONS) 352.dp else 310.dp)
+        val readableWidth = maxWidth / LocalDensity.current.fontScale
+        val compact = readableWidth < 410.dp
+        val tight = readableWidth < 350.dp
+        val showTargetText = when {
+            !hasTarget -> readableWidth >= if (quest) 310.dp else 282.dp
+            quest || ui.page == Page.CAPTIONS || ui.page == Page.SETTINGS -> readableWidth >= 352.dp
+            else -> readableWidth >= 317.dp
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (tight) 6.dp else 10.dp)) {
-            Text(stringResource(if (compact && ui.page != Page.CAPTIONS) ui.page.label else ui.page.heading),
-                Modifier.weight(1f).semantics { heading() }, fontSize = (if (tight) 22 else 27).sp,
-                lineHeight = 33.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val full = stringResource(ui.page.heading)
+                val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold,
+                    fontSize = (if (tight) 20 else 24).sp, lineHeight = 29.sp)
+                // Adjacent controls can change width independent of the page and language.
+                val fits = rememberTextMeasurer().measure(full, style, maxLines = 1).size.width <= constraints.maxWidth
+                Text(if (fits) full else stringResource(ui.page.label), Modifier.semantics { heading() },
+                    style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (captioning) {
                 RoundButton(Glyph.Mic, stringResource(R.string.voice_stop),
                     Modifier.background(colors.errorContainer, CircleShape), onClick = { tools.stopVoice() })
@@ -155,10 +166,11 @@ private fun Header(tools: PocketSession, target: () -> Unit, web: () -> Unit, mo
                     .padding(horizontal = if (tight) 11.dp else 14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Symbol(Glyph.Target, size = 19.dp, tint = colors.primary)
-                    if (showAddress || !hasTarget) Text(if (!hasTarget) stringResource(R.string.choose_target) else
+                    if (showTargetText) Text(if (!hasTarget) stringResource(
+                        if (compact) R.string.target_short else R.string.choose_target) else
                         if (compact) endpoint.host.ifBlank { notice(endpoint.label) } else notice(endpoint.label),
-                        Modifier.widthIn(max = if (tight && !hasTarget) 66.dp else if (compact) 106.dp else 186.dp),
-                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Modifier.widthIn(max = if (compact) 106.dp else 186.dp),
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!compact) Symbol(Glyph.Down, size = 12.dp, tint = colors.onSurfaceVariant)
                 }
             }
@@ -184,8 +196,8 @@ internal fun RowScope.Field(label: String, value: String, enabled: Boolean, ip: 
     OutlinedTextField(value, { input ->
         if (input.length <= limit && input.all { it in '0'..'9' || (ip && it == '.') }) change(input)
     }, modifier = Modifier.weight(if (ip) 2.1f else 1f), enabled = enabled, singleLine = true,
-        shape = RoundedCornerShape(13.dp), label = { Text(label, fontSize = 13.sp, maxLines = 1) },
-        placeholder = { Text(hint, fontSize = 13.sp) }, textStyle = MaterialTheme.typography.bodyMedium,
+        shape = RoundedCornerShape(13.dp), label = { Text(label, fontSize = 12.sp, maxLines = 1) },
+        placeholder = { Text(hint, fontSize = 12.sp) }, textStyle = MaterialTheme.typography.bodyMedium,
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = colors.surfaceContainerLow,
             unfocusedContainerColor = colors.surfaceContainerLow,

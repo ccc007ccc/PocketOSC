@@ -7,7 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.drawable.ColorDrawable
+import androidx.core.graphics.drawable.toDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -32,7 +32,7 @@ internal class ScreenProtectionDialog(context: Context, exit: () -> Unit) :
         setCancelable(false)
         setContentView(cover)
         val window = checkNotNull(window)
-        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        window.setBackgroundDrawable(Color.BLACK.toDrawable())
         window.clearFlags(LayoutParams.FLAG_DIM_BEHIND)
         window.addFlags(LayoutParams.FLAG_SECURE or LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setSoftInputMode(LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)

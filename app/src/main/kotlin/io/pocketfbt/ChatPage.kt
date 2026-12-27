@@ -267,14 +267,14 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (chat.live) StatusPill(stringResource(if (chat.liveWeb) R.string.chat_live_web else R.string.chat_live_on))
                 if (chat.livePreview.isNotEmpty()) Text(chat.livePreview, Modifier.weight(1f),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
                 else Spacer(Modifier.weight(1f))
                 if (chat.translate) Row(Modifier.clip(CircleShape).clickable(enabled = unlocked && !recording) {
                     languageSettings = true
                 }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Symbol(Glyph.Translate, size = 18.dp, tint = colors.primary)
                     Spacer(Modifier.width(4.dp))
-                    Text(notice(chat.translationLabel), color = colors.primary, fontSize = 14.sp)
+                    Text(notice(chat.translationLabel), color = colors.primary, fontSize = 13.sp)
                     Symbol(Glyph.Chevron, size = 13.dp, tint = colors.primary)
                 }
             }
@@ -301,7 +301,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
             if (status.isNotBlank() && !tight) Box(Modifier.padding(horizontal = 10.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text(status, color = if (issue.isNotBlank() || chat.output.contains("失败")) colors.error else colors.onSurfaceVariant,
-                    fontSize = 13.sp, lineHeight = 18.sp, maxLines = if (available < 355.dp) 1 else 3, overflow = TextOverflow.Ellipsis)
+                    fontSize = 12.sp, lineHeight = 16.sp, maxLines = if (available < 355.dp) 1 else 3, overflow = TextOverflow.Ellipsis)
             }
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(if (tight) 23.dp else 28.dp),
                 shadowElevation = if (tight) 0.dp else 2.dp, color = colors.surface) {
@@ -397,7 +397,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                     }
                     if (available > 148.dp) Row(Modifier.fillMaxWidth().heightIn(min = 29.dp)
                         .padding(start = 10.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (tight && status.isNotEmpty()) Text(status, Modifier.weight(1f), fontSize = 12.sp, maxLines = 1,
+                        if (tight && status.isNotEmpty()) Text(status, Modifier.weight(1f), fontSize = 11.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, color = if (issue.isNotEmpty()) colors.error else colors.onSurfaceVariant)
                         else if (tools.phrases.items.isEmpty() || tight) Row(Modifier.weight(1f)
                             .clip(CircleShape).clickable(role = Role.Button) { focus.clearFocus(); phrases() }.padding(vertical = 5.dp),
@@ -405,14 +405,14 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                             Symbol(Glyph.Phrases, size = 15.dp, tint = colors.primary)
                             Spacer(Modifier.width(5.dp))
                             Text(stringResource(if (tools.phrases.items.isEmpty()) R.string.chat_add_phrase else R.string.chat_phrase),
-                                fontSize = 12.sp, color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        } else Text(stringResource(R.string.chat_public), Modifier.weight(1f), fontSize = 12.sp, maxLines = 1,
+                                fontSize = 11.5.sp, color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else Text(stringResource(R.string.chat_public), Modifier.weight(1f), fontSize = 11.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
                         if (lines > 1 && !formatted) Text(stringResource(R.string.chat_lines, lines, LINE_LIMIT),
-                            Modifier.padding(horizontal = 7.dp), fontSize = 12.sp,
+                            Modifier.padding(horizontal = 7.dp), fontSize = 11.5.sp,
                             color = if (lines > LINE_LIMIT) colors.error else colors.onSurfaceVariant)
                         Text(if (formatted) stringResource(R.string.chat_pages, count, EDITOR_LIMIT, CHAT_LIMIT)
-                            else "$count / $CHAT_LIMIT", fontSize = 12.sp,
+                            else "$count / $CHAT_LIMIT", fontSize = 11.5.sp,
                             color = if (!formatted && count > CHAT_LIMIT) colors.error else colors.onSurfaceVariant)
                     }
                 }
@@ -432,7 +432,7 @@ private fun PhraseStrip(items: List<String>, enabled: Boolean, manage: () -> Uni
                     .clip(CircleShape).background(colors.surface)
                     .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.chat_send)) { send(value) }
                     .padding(horizontal = 13.dp, vertical = if (LocalQuestWindow.current) 13.dp else 9.dp),
-                    fontWeight = FontWeight.Medium, maxLines = 1, fontSize = 14.sp, overflow = TextOverflow.Ellipsis)
+                    fontWeight = FontWeight.Medium, maxLines = 1, fontSize = 13.sp, overflow = TextOverflow.Ellipsis)
             }
         }
     }

@@ -46,7 +46,7 @@ internal fun Group(modifier: Modifier = Modifier, content: @Composable ColumnSco
 @Composable
 internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
     Group {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp),
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
             content = content)
     }
 }
@@ -60,7 +60,7 @@ internal fun SectionTitle(title: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun Note(text: String, error: Boolean = false) {
-    Text(text, fontSize = 13.sp, lineHeight = 19.sp,
+    Text(text, fontSize = 12.sp, lineHeight = 17.sp,
         color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -88,17 +88,17 @@ internal fun ActionRow(title: String, modifier: Modifier = Modifier, subtitle: S
                        onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val tap = if (onClick == null) Modifier else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-    Row(modifier.fillMaxWidth().then(tap).heightIn(min = if (LocalQuestWindow.current) 64.dp else 55.dp)
-        .padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(modifier.fillMaxWidth().then(tap).heightIn(min = if (LocalQuestWindow.current) 64.dp else 52.dp)
+        .padding(horizontal = 15.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (icon != null) GlyphTile(icon, tint)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, color = if (enabled) colors.onSurface else colors.onSurfaceVariant,
-                fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+                fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
             if (subtitle.isNotBlank()) Note(subtitle)
         }
         if (value.isNotBlank()) Text(value, Modifier.widthIn(max = 126.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-            fontSize = 14.sp, lineHeight = 18.sp, color = colors.onSurfaceVariant)
+            fontSize = 13.sp, lineHeight = 16.sp, color = colors.onSurfaceVariant)
         if (trailing != null) trailing()
         else if (onClick != null) Symbol(Glyph.Chevron, size = 16.dp, tint = colors.outline)
     }

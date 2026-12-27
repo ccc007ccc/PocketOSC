@@ -70,8 +70,8 @@ private fun DevicePanel(m: QuestMonitor) {
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Symbol(Glyph.Quest, size = 28.dp, tint = colors.primary)
-                Text(device?.model ?: "Meta Quest", Modifier.weight(1f), fontSize = 20.sp,
-                    lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+                Text(device?.model ?: "Meta Quest", Modifier.weight(1f), fontSize = 18.sp,
+                    lineHeight = 22.sp, fontWeight = FontWeight.Bold)
                 StatusPill(stringResource(when {
                     m.retry > 0 -> R.string.quest_retry
                     device != null -> R.string.quest_live
@@ -106,8 +106,8 @@ private fun RowScope.Gauge(label: String, value: Int?, tint: Color) {
             if (progress > 0) drawArc(tint, 140f, 260f * progress, false, style = stroke)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 8.dp)) {
-            Text(usage(value), fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 22.sp)
-            Text(label, color = tint, fontSize = 12.sp, lineHeight = 16.sp)
+            Text(usage(value), fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 20.sp)
+            Text(label, color = tint, fontSize = 11.5.sp, lineHeight = 15.sp)
         }
     }
 }
@@ -179,7 +179,7 @@ internal fun BackgroundHelp(adb: Boolean = false) {
                 expanded -> R.string.bg_close
                 adb -> R.string.quest_help
                 else -> R.string.bg_help
-            }), Modifier.weight(1f), fontSize = 14.sp, color = colors.primary)
+            }), Modifier.weight(1f), fontSize = 13.sp, color = colors.primary)
             Symbol(Glyph.Down, Modifier.graphicsLayer { rotationZ = if (expanded) 180f else 0f },
                 size = 14.dp, tint = colors.onSurfaceVariant)
         }

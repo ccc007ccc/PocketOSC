@@ -90,17 +90,20 @@ internal object QuestWindowChecks {
                 activity.setContent { Box(Modifier.widthIn(max = 480.dp).heightIn(max = 440.dp)) { ToolboxContent(activity) } }
             }
             await("PocketOSC did not start in the text tool") { activity.ui.page == Page.TEXT && find("发送一次") != null }
-            for (page in listOf(Page.QUEST, Page.SETTINGS, Page.TRACKING, Page.TEXT)) {
+            for (page in listOf(Page.CAPTIONS, Page.QUEST, Page.SETTINGS, Page.TRACKING, Page.TEXT)) {
+                SystemClock.sleep(400)
                 mouseChoose(page.title)
                 await("Pointer did not open ${page.title}") {
                     activity.ui.page == page && find(when (page) {
+                        Page.CAPTIONS -> "头顶字幕"
                         Page.TEXT -> "发送一次"
-                        Page.QUEST -> "无线 ADB"
-                        Page.SETTINGS -> "添加常用语"
+                        Page.QUEST -> "设备监控"
+                        Page.SETTINGS -> "屏幕常亮防烧屏"
                         Page.TRACKING -> "使用手机进行身体追踪"
                     }) != null
                 }
             }
+            SystemClock.sleep(400)
             mouseChoose(Page.TRACKING.title)
             await("Missing phone tracking guidance") { find("使用手机进行身体追踪") != null }
             check(find("打开相机") == null && !activity.ui.cameraOpen)
@@ -116,7 +119,7 @@ internal object QuestWindowChecks {
                 root.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
                 root.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
             }
-            await("Focused settings tab could not be activated") { activity.ui.page == Page.SETTINGS && find("添加常用语") != null }
+            await("Focused settings tab could not be activated") { activity.ui.page == Page.SETTINGS && find("屏幕常亮防烧屏") != null }
             check(!activity.monitor.running && !activity.tools.micProbe.running && activity.tools.voice == null)
         } finally {
             test.runOnMainSync { activity.finish() }

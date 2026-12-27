@@ -34,11 +34,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun CompactSwitch(label: String, checked: Boolean, enabled: Boolean = true, toggle: () -> Unit) {
+internal fun CompactSwitch(label: String, checked: Boolean, enabled: Boolean = true, dense: Boolean = false,
+                           toggle: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     CompactControl(checked, enabled, Modifier, source, {
         toggleable(checked, source, indication = null, enabled = enabled, role = Role.Switch, onValueChange = { toggle() })
-    }) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }, dense = dense) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
@@ -79,7 +80,7 @@ private fun compactIdleFill(): Color = MaterialTheme.colorScheme.run {
 private fun CompactControl(active: Boolean, enabled: Boolean, modifier: Modifier,
                            source: MutableInteractionSource,
                            interaction: Modifier.() -> Modifier, alignment: Alignment = Alignment.Center,
-                           idleFill: Color = compactIdleFill(),
+                           idleFill: Color = compactIdleFill(), dense: Boolean = false,
                            content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val quest = LocalQuestWindow.current
@@ -98,10 +99,10 @@ private fun CompactControl(active: Boolean, enabled: Boolean, modifier: Modifier
     )
     val focusRing = if (focused && enabled) Modifier.border(2.dp, if (active) Color.White else colors.primary, shape)
                     else Modifier
-    Box(modifier.sizeIn(minWidth = 48.dp, minHeight = if (quest) 48.dp else 32.dp)
+    Box(modifier.sizeIn(minWidth = if (dense && !quest) 40.dp else 48.dp, minHeight = if (quest) 48.dp else 32.dp)
         .clip(shape).background(fill).then(focusRing).interaction()
         .hoverable(source, enabled)
-        .padding(horizontal = 10.dp, vertical = 5.dp), contentAlignment = alignment) {
+        .padding(horizontal = if (dense) 5.dp else 10.dp, vertical = 5.dp), contentAlignment = alignment) {
         CompositionLocalProvider(LocalContentColor provides foreground) {
             ProvideTextStyle(MaterialTheme.typography.labelMedium, content)
         }

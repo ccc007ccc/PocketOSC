@@ -10,6 +10,28 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
+// Keep the platform's font scale, including nonlinear large-text scaling.
+// Explicit role sizes keep the solid and glass paths in sync.
+internal fun pocketTypography(base: Typography): Typography = base.run {
+    copy(
+        displayLarge = displayLarge.copy(fontSize = 30.sp, lineHeight = 37.sp),
+        displayMedium = displayMedium.copy(fontSize = 25.sp, lineHeight = 32.sp),
+        displaySmall = displaySmall.copy(fontSize = 20.sp, lineHeight = 26.sp),
+        headlineLarge = headlineLarge.copy(fontSize = 28.sp, lineHeight = 35.sp),
+        headlineMedium = headlineMedium.copy(fontSize = 24.sp, lineHeight = 30.sp),
+        headlineSmall = headlineSmall.copy(fontSize = 19.sp, lineHeight = 25.sp),
+        titleLarge = titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp),
+        titleMedium = titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
+        titleSmall = titleSmall.copy(fontSize = 14.sp, lineHeight = 19.sp),
+        bodyLarge = bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.sp),
+        bodyMedium = bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
+        bodySmall = bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
+        labelLarge = labelLarge.copy(fontSize = 14.sp, lineHeight = 18.sp),
+        labelMedium = labelMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
+        labelSmall = labelSmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
+    )
+}
+
 private val light = lightColorScheme(
     primary = Color(0xff007963), onPrimary = Color.White,
     primaryContainer = Color(0xffd3f5e9), onPrimaryContainer = Color(0xff004f41),
@@ -71,6 +93,6 @@ internal fun ToolboxTheme(activity: MainActivity, content: @Composable () -> Uni
     CompositionLocalProvider(LocalLanguage provides language, LocalNight provides night,
         LocalGlass provides (Build.VERSION.SDK_INT >= 31), LocalReduced provides reduced) {
         if (Build.VERSION.SDK_INT >= 31) GlassKit.Theme(colors, night, reduced, content)
-        else MaterialTheme(colorScheme = colors, content = content)
+        else MaterialTheme(colorScheme = colors, typography = remember { pocketTypography(Typography()) }, content = content)
     }
 }

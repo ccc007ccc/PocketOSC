@@ -149,10 +149,10 @@ private fun Introduction(activity: MainActivity, stage: TrackingStage, models: (
     }
     Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 17.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(title), Modifier.semantics { heading() }, fontSize = 21.sp,
-            fontWeight = FontWeight.Bold, lineHeight = 27.sp, textAlign = TextAlign.Center)
+        Text(stringResource(title), Modifier.semantics { heading() }, fontSize = 19.sp,
+            fontWeight = FontWeight.Bold, lineHeight = 25.sp, textAlign = TextAlign.Center)
         Text(summary, Modifier.padding(top = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
+            fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
         if (checking) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp))
         if (!remote) Spacer(Modifier.height(16.dp))
         if (setup) {
@@ -166,7 +166,7 @@ private fun Introduction(activity: MainActivity, stage: TrackingStage, models: (
                 activity.requestPreview()
             }
             Text(stringResource(R.string.setup), Modifier.padding(top = 10.dp), textAlign = TextAlign.Center,
-                fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                fontSize = 11.5.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -240,10 +240,10 @@ private fun BoxScope.ViewfinderControls(activity: MainActivity) {
             .background(Color(0xb3142021), CircleShape).padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Spacer(Modifier.size(8.dp).background(Color(0xff67ffda), CircleShape))
-            Text(stringResource(R.string.tracking_left), color = Color.White, fontSize = 12.sp, lineHeight = 17.sp)
+            Text(stringResource(R.string.tracking_left), color = Color.White, fontSize = 11.5.sp, lineHeight = 16.sp)
             Spacer(Modifier.width(2.dp))
             Spacer(Modifier.size(8.dp).background(Color(0xffffbd87), CircleShape))
-            Text(stringResource(R.string.tracking_right), color = Color.White, fontSize = 12.sp, lineHeight = 17.sp)
+            Text(stringResource(R.string.tracking_right), color = Color.White, fontSize = 11.5.sp, lineHeight = 16.sp)
         }
     } else if (ui.status == stringResource(R.string.loading) || ui.status == stringResource(R.string.preparing_fit) ||
         ui.status in ui.lenses) {
@@ -254,7 +254,7 @@ private fun BoxScope.ViewfinderControls(activity: MainActivity) {
         .fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent,
             .34f to Color(0x98000000), 1f to Color(0xc0000000)))
         .padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 10.dp),
-        color = Color.White, fontSize = 12.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+        color = Color.White, fontSize = 11.5.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
     val focus = LocalFocusManager.current
     IconButton(onClick = { focus.clearFocus(); activity.closeCamera() },
         modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).background(Color(0xb3142021), CircleShape)) {
@@ -269,7 +269,7 @@ private fun Calibration(activity: MainActivity) {
     val active = ui.active
     val valid = (ui.height.toIntOrNull() ?: 0) in 50..300
     Panel {
-        Text(notice(ui.status), Modifier.fillMaxWidth(), fontWeight = FontWeight.Medium, lineHeight = 21.sp)
+        Text(notice(ui.status), Modifier.fillMaxWidth(), fontWeight = FontWeight.Medium, lineHeight = 19.sp)
         if (active && ui.progress < 100) {
             val progress by animateFloatAsState(ui.progress / 100f, label = "Standing calibration")
             LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
@@ -348,7 +348,7 @@ private fun TrackingSettings(activity: MainActivity, models: () -> Unit) {
                     icon = Glyph.Tune, tint = Color(0xff3973c2), onClick = { show(TrackingPicker.SMOOTHING) })
             } else Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.smooth_title), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.smooth_title), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Segments(profiles, ui.profile.ordinal) { activity.smooth(Smoothing.values()[it]) }
             }
         }

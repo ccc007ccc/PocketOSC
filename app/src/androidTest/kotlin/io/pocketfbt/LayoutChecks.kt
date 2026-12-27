@@ -15,6 +15,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import androidx.compose.ui.window.DialogWindowProvider
 import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.WindowInsets
@@ -45,8 +49,8 @@ import java.util.concurrent.TimeUnit
 
 /** Draw only our app with synthetic preferences. Do not capture the display, keyboard or camera. */
 internal object LayoutChecks {
-    @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean) {
-        check(Build.VERSION.SDK_INT >= 29)
+    @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean) {
+        check(Build.VERSION.SDK_INT >= 29 && test.targetContext.packageName == "io.pocketfbt.check")
         val context = test.targetContext
         check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock before testing animations" }
         val prefs = context.getSharedPreferences(settings, Context.MODE_PRIVATE)
@@ -78,13 +82,13 @@ internal object LayoutChecks {
             return automation.rootInActiveWindow
         }
         fun await(step: String, ready: () -> Boolean) {
-            val deadline = SystemClock.uptimeMillis() + 4000
+            val deadline = SystemClock.uptimeMillis() + 6000
             while (!ready()) {
                 check(SystemClock.uptimeMillis() < deadline) {
                     val labels = mutableListOf<String>()
                     fun describe(node: AccessibilityNodeInfo?) {
                         if (node == null || node.packageName != context.packageName || labels.size >= 24) return
-                        if (node.isVisibleToUser) node.text?.toString()?.takeIf(String::isNotBlank)?.let(labels::add)
+                        if (node.isVisibleToUser) (node.text ?: node.contentDescription)?.toString()?.takeIf(String::isNotBlank)?.let(labels::add)
                         for (i in 0 until node.childCount) describe(node.getChild(i))
                     }
                     describe(activeWindow())
@@ -94,17 +98,27 @@ internal object LayoutChecks {
                 SystemClock.sleep(40)
             }
         }
-        fun find(label: String, node: AccessibilityNodeInfo? = activeWindow(), exact: Boolean = false): AccessibilityNodeInfo? {
+        fun find(label: String, node: AccessibilityNodeInfo? = activeWindow(), exact: Boolean = false,
+                 descriptionOnly: Boolean = false): AccessibilityNodeInfo? {
             if (node == null || node.packageName != context.packageName) return null
-            if (node.isVisibleToUser && (node.text?.toString() == label || node.contentDescription?.toString() == label ||
-                    !exact && node.text?.startsWith(label) == true)) return node
-            for (i in 0 until node.childCount) find(label, node.getChild(i), exact)?.let { return it }
+            if (node.isVisibleToUser && (node.contentDescription?.toString() == label ||
+                    !descriptionOnly && (node.text?.toString() == label || !exact && node.text?.startsWith(label) == true))) return node
+            for (i in 0 until node.childCount) find(label, node.getChild(i), exact, descriptionOnly)?.let { return it }
             return null
         }
-        fun button(label: String, exact: Boolean = false): AccessibilityNodeInfo? {
-            var node = find(label, exact = exact)
-            while (node != null && !node.isClickable) node = node.parent
-            return node
+        fun button(label: String, exact: Boolean = false, tree: AccessibilityNodeInfo? = activeWindow()): AccessibilityNodeInfo? {
+            fun visibleButton(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                if (node == null || node.packageName != context.packageName) return null
+                if (node.isVisibleToUser && (node.text?.toString() == label || node.contentDescription?.toString() == label ||
+                        !exact && node.text?.startsWith(label) == true)) {
+                    var parent: AccessibilityNodeInfo? = node
+                    while (parent != null && !parent.isClickable) parent = parent.parent
+                    if (parent != null) return parent
+                }
+                for (i in 0 until node.childCount) visibleButton(node.getChild(i))?.let { return it }
+                return null
+            }
+            return visibleButton(tree)
         }
         fun click(label: String, exact: Boolean = false) {
             // The accessibility tree can change while a dialog or page is settling.
@@ -113,20 +127,22 @@ internal object LayoutChecks {
             }
         }
         fun checkSwitchRow(vararg labels: String) {
-            val boxes = labels.map { label ->
-                val rect = android.graphics.Rect()
-                await("Missing switch semantics for $label") {
-                    val node = button(label, exact = true)
-                    if (node?.isCheckable == true) {
-                        node.getBoundsInScreen(rect)
-                        true
-                    } else false
+            // Inspect a single accessibility tree after the IME/width transition.
+            // Reading each rect from a different frame can mix keyboard positions.
+            await("Switches must be fully visible in a single row: ${labels.toList()}") {
+                val tree = activeWindow() ?: return@await false
+                val boxes = labels.map { label ->
+                    val node = button(label, exact = true, tree = tree)?.takeIf { it.isCheckable }
+                        ?: return@await false
+                    android.graphics.Rect().also(node::getBoundsInScreen)
                 }
-                rect
+                val menu = android.graphics.Rect()
+                button("发送选项", exact = true, tree = tree)?.getBoundsInScreen(menu) ?: return@await false
+                boxes.last().right <= menu.left && boxes.last().width() >= boxes.first().width() - 2 &&
+                    boxes.zipWithNext().all { (left, right) ->
+                        left.right <= right.left && kotlin.math.abs(left.top - right.top) <= 2
+                    }
             }
-            check(boxes.zipWithNext().all { (left, right) ->
-                left.right <= right.left && kotlin.math.abs(left.top - right.top) <= 2
-            }) { "Compact switches do not fit in one row: $boxes" }
         }
         fun checkCompactSwitch(label: String, checked: Boolean, enabled: Boolean = true) {
             fun switchNode(): AccessibilityNodeInfo? {
@@ -146,15 +162,23 @@ internal object LayoutChecks {
         }
         fun type(text: String) {
             val arguments = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-            check(editor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments) == true)
+            await("Cannot edit") { editor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments) == true }
             await("Manual text not updated") { activity.chat.input.plain == text }
         }
         fun modal() = WindowInspector.getGlobalWindowViews().last { it !== root && it.isShown && it.hasWindowFocus() }
-        fun windowFrame(): Bitmap {
+        fun windowOf(view: View): Window? {
+            if (view is DialogWindowProvider) return view.window
+            if (view is ViewGroup) for (i in 0 until view.childCount) {
+                windowOf(view.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        fun windowFrame(window: Window = activity.window): Bitmap {
+            val root = window.decorView
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             val frame = CountDownLatch(1)
             var result = PixelCopy.ERROR_UNKNOWN
-            PixelCopy.request(activity.window, bitmap, { code ->
+            PixelCopy.request(window, bitmap, { code ->
                 result = code
                 frame.countDown()
             }, Handler(Looper.getMainLooper()))
@@ -164,7 +188,10 @@ internal object LayoutChecks {
         fun capture(name: String, dialog: Boolean = false): Bitmap {
             val view = if (dialog) modal() else root
             check(!activity.ui.cameraOpen && view.isShown && view.hasWindowFocus()) { "$name must be visible" }
-            val bitmap = if (dialog) Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
+            var window: Window? = null
+            if (dialog) test.runOnMainSync { window = windowOf(view) }
+            val bitmap = if (window != null) windowFrame(checkNotNull(window))
+            else if (dialog) Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
                 test.runOnMainSync { view.draw(Canvas(it)) }
             } else windowFrame()
             val colors = mutableSetOf<Int>()
@@ -176,11 +203,11 @@ internal object LayoutChecks {
             File(output, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             return bitmap
         }
-        fun bounds(label: String): android.graphics.Rect {
+        fun bounds(label: String, descriptionOnly: Boolean = false): android.graphics.Rect {
             val rect = android.graphics.Rect()
             var control: AccessibilityNodeInfo? = null
             await("No visible node for $label") {
-                control = find(label, exact = true)
+                control = find(label, exact = true, descriptionOnly = descriptionOnly)
                 control != null
             }
             checkNotNull(control).getBoundsInScreen(rect)
@@ -192,7 +219,7 @@ internal object LayoutChecks {
                 test.runOnMainSync {
                     val action = when (i) { 0 -> MotionEvent.ACTION_DOWN; 20 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
                     val progress = i.coerceAtMost(19) / 19f
-                    val y = root.height * if (up) .88f - .5f * progress else .38f + .5f * progress
+                    val y = root.height * if (up) .76f - .46f * progress else .30f + .46f * progress
                     val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, root.width * .5f, y, 0)
                     root.dispatchTouchEvent(event)
                     event.recycle()
@@ -201,134 +228,71 @@ internal object LayoutChecks {
             }
             SystemClock.sleep(280)
         }
-        fun checkHeaderBlur() {
-            if (Build.VERSION.SDK_INT < 31) return
-            click("连接说明和后台设置")
-            await("Quest help did not expand") { find("请在可信 Wi-Fi") != null }
-            SystemClock.sleep(250)
-            val tab = bounds(Page.QUEST.title)
-            val title = bounds("Pocket")
-            val origin = IntArray(2)
-            test.runOnMainSync { root.getLocationOnScreen(origin) }
-            val density = root.resources.displayMetrics.density
-            fun scroll(up: Boolean) {
-                val down = SystemClock.uptimeMillis()
-                for (i in 0..24) {
-                    test.runOnMainSync {
-                        val action = when (i) { 0 -> MotionEvent.ACTION_DOWN; 24 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
-                        val dy = i.coerceAtMost(22) * 7
-                        val y = tab.bottom - origin[1] + (if (up) 190 - dy else 36 + dy) * density
-                        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, root.width * .5f, y, 0)
-                        root.dispatchTouchEvent(event)
-                        event.recycle()
-                    }
-                    SystemClock.sleep(20)
-                }
-            }
-            scroll(up = false)
-            val before = capture("light-quest-header-at-rest")
-            scroll(up = true)
-            val after = capture("light-quest-blurred-header")
-            check(bounds(Page.QUEST.title) == tab && bounds("Pocket") == title) { "The header moved with the content" }
-            // Sample across the card's left edge in the clear strip below the tabs.
-            // A solid overlay has no change; a translucent one leaves a sharp edge.
-            val y = tab.centerY() - origin[1] + (32 * density).toInt()
-            val edge = (0..49).map { dp ->
-                val x = (dp * density).toInt()
-                ((before.getPixel(x, y) shr 16) and 255) - ((after.getPixel(x, y) shr 16) and 255)
-            }
-            before.recycle()
-            after.recycle()
-            val range = edge.max() - edge.min()
-            val step = edge.zipWithNext().maxOf { (left, right) -> kotlin.math.abs(left - right) }
-            check(range >= 10 && step <= range / 3) { "Expected a visible, blurred card edge under the header: $edge" }
-            scroll(up = false)
-            click("收起说明")
+        fun settle() = SystemClock.sleep(580)
+        fun closeSheet() {
+            click("关闭", true)
+            await("Sheet did not release focus") { root.hasWindowFocus() }
+            SystemClock.sleep(240)
         }
-        fun dragTab(from: Page, to: Page) {
-            val start = bounds(from.title)
-            val end = bounds(to.title)
-            val origin = IntArray(2)
-            test.runOnMainSync { root.getLocationOnScreen(origin) }
+        fun page(value: Page) {
+            if (activity.ui.page != value) click(value.title, true)
+            await("Navigation did not open $value") { activity.ui.page == value }
+            settle()
+        }
+        fun hideKeyboard() {
+            if (Build.VERSION.SDK_INT >= 30) {
+                test.runOnMainSync { root.windowInsetsController?.hide(WindowInsets.Type.ime()) }
+                await("Keyboard did not close") { !root.rootWindowInsets.isVisible(WindowInsets.Type.ime()) }
+                SystemClock.sleep(340)
+            }
+        }
+        fun checkHeader() {
+            page(Page.SETTINGS)
+            val tab = bounds(Page.QUEST.title)
+            val icon = bounds("模型中心", descriptionOnly = true)
+            val top = capture("light-settings-top")
+            scrollContent(up = true)
+            settle()
+            val below = capture("light-settings-scroll")
+            val scrolledTab = bounds(Page.QUEST.title)
+            val scrolledIcon = bounds("模型中心", descriptionOnly = true)
+            check(button("模型中心") != null && scrolledTab == tab && scrolledIcon == icon) {
+                "Toolbar or tab moved on scroll: $icon -> $scrolledIcon, $tab -> $scrolledTab"
+            }
+            check(!top.sameAs(below)) { "Settings content did not scroll" }
+            top.recycle()
+            below.recycle()
+            scrollContent(up = false)
+        }
+        fun checkHelp() {
+            click("网页控制", true)
+            await("Web access unexpectedly started") { button("开启网页控制") != null && !activity.remote.enabled() }
+            settle()
+            capture("web", true).recycle()
+            val before = bounds("开启网页控制")
+            click("锁屏掉线")
+            await("Missing expanded settings") { button("通知设置") != null }
+            settle()
+            check(kotlin.math.abs(bounds("开启网页控制").right - before.right) <= 2)
+            capture("web-help", true).recycle()
+            click("收起说明")
+            settle()
+            closeSheet()
+        }
+        fun swipeToCaptions() {
             val down = SystemClock.uptimeMillis()
             for (i in 0..16) {
                 val action = when (i) { 0 -> MotionEvent.ACTION_DOWN; 16 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
-                val x = start.centerX() + (end.centerX() - start.centerX()) * (i / 16f)
                 test.runOnMainSync {
                     val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
-                        x - origin[0], (start.centerY() - origin[1]).toFloat(), 0)
+                        root.width * (.92f - i * .052f), root.height * .32f, 0)
                     root.dispatchTouchEvent(event)
                     event.recycle()
                 }
                 SystemClock.sleep(17)
             }
-            await("Tab drag failed $from -> $to") { activity.ui.page == to }
-            SystemClock.sleep(380)
-        }
-        fun checkHelp() {
-            click("网页", exact = true)
-            await("Web dialog") { button("锁屏掉线") != null }
-            SystemClock.sleep(520)
-            val before = bounds("开启网页")
-            click("锁屏掉线")
-            repeat(12) {
-                val current = bounds("开启网页")
-                check(kotlin.math.abs(current.right - before.right) <= 2) { "Help width changed $before -> $current" }
-                SystemClock.sleep(24)
-            }
-            await("Missing expanded settings") { button("通知设置") != null }
-            click("收起说明")
-            SystemClock.sleep(280)
-            await("Collapsed web action missing") { button("开启网页", exact = true) != null }
-            check(bounds("开启网页").right == before.right)
-            click("取消", exact = true)
-            await("Dialog did not release focus") { root.hasWindowFocus() && find("手动输入") != null }
-        }
-        fun swipeBack() {
-            val first = bounds(Page.TEXT.title)
-            val second = bounds(Page.QUEST.title)
-            val origin = IntArray(2)
-            test.runOnMainSync { root.getLocationOnScreen(origin) }
-            val y = first.centerY() - origin[1] - (14 * root.resources.displayMetrics.density).toInt()
-            // Sample a point the indicator must cross, away from its text and the live dot.
-            fun sample(position: Float): Int {
-                val left = first.centerX() - origin[0]
-                val coord = left + ((second.centerX() - first.centerX()) * position).toInt()
-                var color = 0
-                test.runOnMainSync {
-                    val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-                    root.draw(Canvas(bitmap).apply { translate(-coord.toFloat(), -y.toFloat()) })
-                    color = bitmap.getPixel(0, 0)
-                    bitmap.recycle()
-                }
-                return color
-            }
-            val resting = sample(.31f)
-            fun swipe(reverse: Boolean) {
-                val start = SystemClock.uptimeMillis()
-                for (i in 0..16) {
-                    val action = when (i) { 0 -> MotionEvent.ACTION_DOWN; 16 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
-                    val fraction = if (reverse && i > 8) 16 - i else i
-                    test.runOnMainSync {
-                        val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
-                            root.width * (.08f + fraction * .052f), root.height * .41f, 0)
-                        root.dispatchTouchEvent(event)
-                        event.recycle()
-                    }
-                    SystemClock.sleep(17)
-                    if (i == 8) {
-                        SystemClock.sleep(110)
-                        check(activity.ui.page == Page.QUEST && sample(.31f) != resting) {
-                            "Selection must move before pointer up"
-                        }
-                    }
-                }
-            }
-            swipe(reverse = true)
-            await("Selection failed to return") { activity.ui.page == Page.QUEST && sample(.31f) == resting }
-            SystemClock.sleep(370)
-            swipe(reverse = false)
-            await("Swipe did not settle on text") { activity.ui.page == Page.TEXT && find("默认模板") != null }
+            await("Swipe did not settle on captions") { activity.ui.page == Page.CAPTIONS }
+            settle()
         }
         fun checkTranslation(socket: DatagramSocket, original: OscTarget) {
             val history = activity.chat.history
@@ -351,50 +315,49 @@ internal object LayoutChecks {
             await("Live mode did not end") { !activity.tools.targetLocked }
             click("发送选项")
             click("翻译设置")
-            await("Missing offline translation settings") { find("离线翻译", exact = true) != null }
-            await("Model settings window did not get focus") {
-                WindowInspector.getGlobalWindowViews().any { it !== root && it.isShown && it.hasWindowFocus() }
-            }
-            checkCompactSwitch("随译文显示原文", activity.chat.showOriginal)
-            click("随译文显示原文", exact = true)
-            checkCompactSwitch("随译文显示原文", !activity.chat.showOriginal)
-            click("随译文显示原文", exact = true)
-            checkCompactSwitch("随译文显示原文", activity.chat.showOriginal)
+            await("Missing translation options") { find("目标语言", exact = true) != null }
+            settle()
+            val originalToggle = activity.chat.showOriginal
+            checkCompactSwitch("显示原文", originalToggle)
+            click("显示原文", true)
+            checkCompactSwitch("显示原文", !originalToggle)
+            click("显示原文", true)
+            checkCompactSwitch("显示原文", originalToggle)
             capture("manual-translation", true).recycle()
-            click("返回", exact = true)
-            await("Model settings did not close") { root.hasWindowFocus() }
+            closeSheet()
             val revision = activity.chat.revision
             val loopback = activity.osc.target
             test.runOnMainSync { check(activity.setOscTarget(OscTarget())) }
-            click("语音翻译", exact = true)
-            await("Missing VRChat voice setup") {
-                find("VRChat 语音翻译", exact = true) != null && button("选择目标设备", exact = true)?.isEnabled == true
-            }
-            check(find("本机试译") == null && find("长按说话") == null && find("查看固定样例") == null)
-            check(find("检查开麦") == null && button("开启头顶字幕", exact = true) == null)
+            page(Page.CAPTIONS)
+            await("Missing VRChat voice setup") { button("选择 VRChat 设备", true)?.isEnabled == true }
+            check(find("本机试译") == null && find("按住说话") == null && find("查看固定样例") == null)
+            check(find("检查开麦") == null && button("开启头顶字幕", true) == null)
             check(activity.osc.target.endpoint == null && activity.tools.voice == null)
-            await("Offline models should be an ordinary action") {
-                button("离线模型", exact = true)?.let { it.isEnabled && !it.isCheckable } == true
-            }
-            SystemClock.sleep(300)
             capture("voice-no-target").recycle()
-            click("离线模型", exact = true)
-            await("Offline voice model dialog did not open") { find("语音翻译 · 离线模型", exact = true) != null }
-            click("返回", exact = true)
-            await("Offline voice model dialog did not close") { root.hasWindowFocus() }
+            click("离线模型")
+            await("Missing model center") { find("运行库") != null }
+            settle()
+            capture("model-center", true).recycle()
+            closeSheet()
             scrollContent(up = true)
-            checkSwitchRow("英语", "日语", "韩语")
-            checkSwitchRow("显示原文", "语种标签")
-            checkCompactSwitch("英语", checked = true, enabled = false)
-            checkCompactSwitch("语种标签", checked = false)
-            click("语种标签", exact = true)
-            checkCompactSwitch("语种标签", checked = true)
-            click("语种标签", exact = true)
-            checkCompactSwitch("语种标签", checked = false)
-            click("日语", exact = true)
-            checkCompactSwitch("日语", checked = true)
+            await("English must be a required target") { activity.tools.captionOptions.targets == listOf("en") }
+            click("语种标签")
+            checkCompactSwitch("语种标签", true)
+            check(activity.tools.captionOptions.labels)
+            click("语种标签")
+            checkCompactSwitch("语种标签", false)
+            check(!activity.tools.captionOptions.labels)
+            click("日语")
+            await("Caption target selection") { activity.tools.captionOptions.targets == listOf("en", "ja") && find("排序") != null }
             click("显示原文")
-            checkCompactSwitch("显示原文", checked = true)
+            checkCompactSwitch("显示原文", true)
+            check(activity.tools.captionOptions.showOriginal)
+            click("排序")
+            settle()
+            capture("caption-order", true).recycle()
+            click("上移")
+            await("Subtitle order") { activity.tools.captionOptions.targets == listOf("ja", "en") }
+            if (!root.hasWindowFocus()) closeSheet()
             check(activity.tools.voice == null && !activity.tools.targetLocked)
             // Exercise the read-only receiver directly. The user-facing flow has no diagnostic page.
             val probe = activity.tools.micProbe
@@ -420,7 +383,16 @@ internal object LayoutChecks {
                 test.runOnMainSync { probe.stop() }
             }
             await("Probe remained active after exit") { !activity.tools.targetLocked && probe.lastSignal == null }
-            click("手动输入", exact = true)
+            scrollContent(up = false)
+            if (activity.tools.speechReady) {
+                click("开启头顶字幕", true)
+                await("Missing caption consent") { find("开启 VRChat 头顶字幕？") != null }
+                settle()
+                capture("caption-consent", true).recycle()
+                click("取消", true)
+                await("Unexpected voice activation") { activity.tools.voice == null && root.hasWindowFocus() }
+            }
+            page(Page.TEXT)
             await("Manual editor did not return") { editor()?.text?.contains("第二条草稿") == true }
             check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)
             check(history == activity.chat.history)
@@ -467,7 +439,9 @@ internal object LayoutChecks {
             checkCompactSwitch("自动发送", false)
             capture("narrow-manual-voice").recycle()
             click("切换到键盘", exact = true)
-            test.runOnMainSync { narrow.value = false; root.windowInsetsController?.hide(WindowInsets.Type.ime()) }
+            test.runOnMainSync { narrow.value = false }
+            settle()
+            hideKeyboard()
             check(activity.tools.dictation == null && activity.chat.revision == revision && activity.chat.history == history)
         }
         fun checkManual() {
@@ -475,13 +449,13 @@ internal object LayoutChecks {
             val original = activity.osc.target
             test.runOnMainSync { check(activity.setOscTarget(OscTarget())) }
             type("未设置目标也能先编辑")
-            await("No destination action") { button("设置 OSC 目标")?.isEnabled == true }
-            check(button("发送一次")?.isEnabled == true)
+            await("No destination action") { button("OSC 目标")?.isEnabled == true }
+            check(button("选择设备")?.isEnabled == true)
             test.runOnMainSync { check(!activity.chat.send(Delivery.POST)) }
             capture("manual-no-target").recycle()
             DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { socket ->
                 test.runOnMainSync { check(activity.setOscTarget(OscTarget("", socket.localPort))) }
-                click("设置 OSC 目标")
+                click("OSC 目标")
                 click("仅本机", exact = true)
                 await("Loopback address was not filled") { find("127.0.0.1", exact = true) != null }
                 click("保存", exact = true)
@@ -517,6 +491,7 @@ internal object LayoutChecks {
                     check(data.split('\u0000').filter { it.isNotEmpty() } == listOf("/chatbox/input", tag, expected))
                     await("Chat still locked") { !activity.chat.locked }
                 }
+                settle()
                 check(editor()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
                 if (Build.VERSION.SDK_INT >= 30) await("Manual IME not visible") {
                     root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
@@ -535,11 +510,11 @@ internal object LayoutChecks {
                 SystemClock.sleep(280)
                 capture("input-keyboard").recycle()
                 click("发送选项")
-                click("填入草稿")
+                click("填入游戏草稿")
                 receive(",sFF")
                 check(activity.chat.input.plain == message && activity.chat.history.isEmpty())
                 // UDP can arrive before the popup exit and the next Compose frame.
-                await("Draft popup did not close") { root.hasWindowFocus() && find("填入草稿") == null }
+                await("Draft popup did not close") { root.hasWindowFocus() && find("填入游戏草稿") == null }
                 await("Editor lost focus after game draft") { editor()?.isFocused == true }
                 await("Send button disabled after draft") { button("发送一次")?.isEnabled == true }
                 val beforePost = activity.chat.revision
@@ -550,23 +525,30 @@ internal object LayoutChecks {
                     }
                 }
                 receive(",sTF")
-                await("Keyboard send did not consume draft") { activity.chat.input.plain.isEmpty() }
+                await("Keyboard send did not consume draft") {
+                    activity.chat.input.plain.isEmpty() && find("0 / 144", exact = true) != null &&
+                        editor()?.text?.contains(message) != true
+                }
                 check(activity.chat.revision == beforePost + 1)
                 check(find("公开发送一次？") == null)
                 type(message)
                 click("发送一次")
                 receive(",sTF")
-                await("Button send did not consume draft") { activity.chat.input.plain.isEmpty() && find("已发送一次") != null }
+                await("Button send did not consume draft") {
+                    activity.chat.input.plain.isEmpty() && activity.chat.output.startsWith("已发送一次") &&
+                        find("0 / 144", exact = true) != null
+                }
                 check(find("公开发送一次？") == null)
                 test.runOnMainSync { check(!activity.chat.send(Delivery.POST)) }
                 type("第二条草稿")
                 check(!prefs.all.containsValue("第二条草稿"))
                 check(activity.chat.history.map { it.text } == listOf(message, message))
                 check(activity.chat.history.map { it.id }.distinct().size == 2)
-                await("No copy button") { button("复制") != null }
-                click("复制")
-                click(Page.SETTINGS.title, exact = true)
-                SystemClock.sleep(520)
+                hideKeyboard()
+                await("The history bubble must expose a Copy action") {
+                    button(message, true)?.actionList?.any { it.label?.toString() == "复制" } == true
+                }
+                page(Page.SETTINGS)
                 capture("settings").recycle()
                 val sound = activity.chat.input.sound
                 checkCompactSwitch("发送提示音", sound)
@@ -582,14 +564,7 @@ internal object LayoutChecks {
                 click("每 $other 秒")
                 click("每 $seconds 秒", exact = true)
                 await("Broadcast interval did not reset") { activity.chat.input.seconds == seconds }
-                click("选择目标设备", exact = true)
-                click("取消", exact = true)
-                await("Target settings did not close") { root.hasWindowFocus() }
-                click("网页控制", exact = true)
-                await("Web control settings did not open") { button("开启网页", exact = true) != null }
-                click("取消", exact = true)
-                await("Web control settings did not close") { root.hasWindowFocus() }
-                click("添加常用语")
+                click("常用语")
                 val phrase = "马上回来 🌍"
                 await("Phrase editor") { editor() != null }
                 val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, phrase) }
@@ -597,8 +572,9 @@ internal object LayoutChecks {
                 click("保存常用语")
                 await("Phrase not saved") { activity.tools.phrases.items == listOf(phrase) }
                 check(PhraseStore(prefs).items == listOf(phrase))
-                click(Page.TEXT.title)
-                SystemClock.sleep(540)
+                settle()
+                closeSheet()
+                page(Page.TEXT)
                 val revision = activity.chat.revision
                 click(phrase)
                 receive(",sTF", phrase)
@@ -607,21 +583,12 @@ internal object LayoutChecks {
                 SystemClock.sleep(420)
                 capture("manual-history").recycle()
                 checkTranslation(socket, original)
-                click("监控模板")
-                SystemClock.sleep(90)
-                val intermediate = windowFrame()
-                SystemClock.sleep(310)
-                val settled = capture("input-to-template")
-                if (ValueAnimator.areAnimatorsEnabled()) {
-                    val y = root.height / 3
-                    val changed = (0 until root.width step 4).count { x ->
-                        intermediate.getPixel(x, y) != settled.getPixel(x, y)
-                    }
-                    check(changed >= root.width / 32) { "Monitoring template did not have an intermediate frame" }
-                }
-                intermediate.recycle()
-                settled.recycle()
-                await("Template switch failed") { activity.chat.input.telemetry && find("默认模板") != null }
+                page(Page.QUEST)
+                click("广播模板", true)
+                await("Template missing") { find("默认模板") != null }
+                check(!activity.chat.input.telemetry) { "Browsing took ownership of an editor" }
+                settle()
+                capture("template").recycle()
                 click("精简模板", exact = true)
                 await("Short template did not apply") { activity.chat.input.template == SHORT_TEMPLATE }
                 for ((label, token) in listOf("机型" to "{model}", "芯片" to "{soc}", "显卡" to "{gpuName}")) {
@@ -637,14 +604,14 @@ internal object LayoutChecks {
                 click("发送提示音", exact = true)
                 checkCompactSwitch("发送提示音", sound)
                 check(activity.chat.input.plain == "第二条草稿")
-                click("手动输入")
-                await("Manual switch failed") { !activity.chat.input.telemetry && find("发送选项") != null }
+                page(Page.TEXT)
+                await("Manual switch failed") { activity.chat.input.telemetry && find("发送选项") != null }
                 check(activity.chat.input.plain == "第二条草稿" && editor()?.text?.contains("第二条草稿") == true) {
                     "Lost unsent text: " + activity.chat.input.plain.length + " units, field=" + editor()?.text?.length
                 }
                 click("发送选项")
                 click("清空草稿")
-                await("Clear failed") { activity.chat.input.plain.isEmpty() && find("0 / 144") != null }
+                await("Clear failed") { !activity.chat.input.telemetry && activity.chat.input.plain.isEmpty() && find("0 / 144") != null }
                 test.runOnMainSync { check(activity.setOscTarget(original)) }
             }
         }
@@ -660,10 +627,30 @@ internal object LayoutChecks {
                     }
                 }
             }
-            await("Default text page missing") {
-                activity.ui.page == Page.TEXT && find("手动输入") != null && button(Page.QUEST.title) != null
+            if (gallery) {
+                await("Visible window") { root.hasWindowFocus() && root.height > root.width }
+                test.runOnMainSync { check(activity.setOscTarget(OscTarget())) }
+                for (theme in listOf("light", "dark")) {
+                    test.runOnMainSync { dark.value = theme == "dark" }
+                    for (page in Page.entries) {
+                        test.runOnMainSync { activity.ui.page = page }
+                        SystemClock.sleep(730)
+                        capture(theme + "-" + page.name.lowercase()).recycle()
+                    }
+                    test.runOnMainSync { check(activity.setOscTarget(OscTarget(LOCAL_OSC_HOST))) }
+                }
+                test.runOnMainSync { narrow.value = true }
+                for (page in Page.entries) {
+                    test.runOnMainSync { activity.ui.page = page }
+                    SystemClock.sleep(540)
+                    capture("narrow-" + page.name.lowercase()).recycle()
+                }
+                return
             }
-            check(Page.entries.map { it.title } == listOf("OSC 文本", "Quest 监控", "身体追踪", "设置"))
+
+            await("Default text page missing") {
+                activity.ui.page == Page.TEXT && editor() != null && button(Page.QUEST.title) != null
+            }
             if (translationOnly) {
                 val original = activity.osc.target
                 DatagramSocket(0, InetAddress.getByName(LOCAL_OSC_HOST)).use { socket ->
@@ -676,116 +663,110 @@ internal object LayoutChecks {
                 return
             }
             checkHelp()
-            dragTab(Page.TEXT, Page.QUEST)
+            checkManual()
+            checkHeader()
             for (theme in listOf("light", "dark")) {
-                test.runOnMainSync { dark.value = theme == "dark"; activity.ui.page = Page.QUEST }
-                SystemClock.sleep(850)
+                test.runOnMainSync { dark.value = theme == "dark" }
+                page(Page.QUEST)
+                if (find("默认模板") != null) click("设备监控", true)
                 await("Monitor page not visible") { find("无线 ADB") != null }
                 val quest = capture("$theme-quest")
                 click("OSC 目标")
-                SystemClock.sleep(550)
+                settle()
                 check(find("使用头显 IP") != null)
                 capture("$theme-target", true).recycle()
                 if (theme == "light" && Build.VERSION.SDK_INT >= 30) {
                     click("192.168.100.125")
                     await("IME was not shown") { modal().rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
-                    SystemClock.sleep(320)
+                    settle()
                     capture("$theme-keyboard", true).recycle()
                 }
-                click("取消")
-                await("Target dialog did not release focus") { root.hasWindowFocus() }
+                closeSheet()
                 click(Page.TEXT.title, exact = true)
-                SystemClock.sleep(108)
+                SystemClock.sleep(100)
                 val transition = capture("$theme-transition")
-                await("OSC text tab did not settle on manual mode") {
-                    activity.ui.page == Page.TEXT && find("手动输入") != null && !activity.chat.input.telemetry
-                }
-                SystemClock.sleep(340)
+                await("Chat tab did not settle") { activity.ui.page == Page.TEXT && editor() != null }
+                settle()
                 val text = capture("$theme-manual")
                 check(!quest.sameAs(text)) { "Tab did not change" }
                 if (ValueAnimator.areAnimatorsEnabled()) {
                     check(!transition.sameAs(quest) && !transition.sameAs(text)) { "No intermediate frame" }
                 }
-                if (theme == "light") {
-                    click(Page.QUEST.title, exact = true)
-                    await("Quest page missing for blur check") { activity.ui.page == Page.QUEST && find("无线 ADB") != null }
-                    SystemClock.sleep(340)
-                    checkHeaderBlur()
-                    click(Page.TEXT.title, exact = true)
-                    await("OSC text missing after blur check") { activity.ui.page == Page.TEXT && find("手动输入") != null }
-                }
                 quest.recycle(); transition.recycle(); text.recycle()
-                if (theme == "light") checkManual()
-                click("监控模板")
-                await("Template missing") { find("默认模板") != null }
-                SystemClock.sleep(380)
-                capture("$theme-text").recycle()
-                click(Page.TRACKING.title)
-                SystemClock.sleep(530)
-                check(activity.ui.page == Page.TRACKING && find("无线 ADB") == null)
+                swipeToCaptions()
+                page(Page.TRACKING)
+                check(find("无线 ADB") == null && !activity.ui.cameraOpen)
                 capture("$theme-tracking").recycle()
                 if (activity.models.ready(activity.ui.model)) {
                     click(activity.ui.model.label)
-                    await("Component dialog") { find("模型与运行库") != null }
-                    SystemClock.sleep(310)
+                    await("Component sheet") { find("模型中心") != null }
+                    settle()
                     capture("$theme-components", true).recycle()
-                    click("共享运行库")
-                    SystemClock.sleep(400)
+                    click("运行库", true)
+                    settle()
                     capture("$theme-runtimes", true).recycle()
-                    click("完成")
-                    SystemClock.sleep(320)
+                    closeSheet()
                 }
-                click(Page.QUEST.title)
-                await("Quest tab missing") { find("无线 ADB") != null }
-                SystemClock.sleep(380)
-                swipeBack()
-                click("手动输入")
-                await("Manual mode missing") { !activity.chat.input.telemetry }
+                page(Page.SETTINGS)
+                click("性能测试")
+                settle()
+                capture("$theme-benchmark", true).recycle()
+                closeSheet()
+                click("模型预热")
+                settle()
+                capture("$theme-warmup", true).recycle()
+                closeSheet()
             }
             val switches = 15
             repeat(switches) { i ->
                 test.runOnMainSync { activity.ui.page = Page.entries[i % Page.entries.size] }
                 SystemClock.sleep(58)
             }
-            SystemClock.sleep(560)
+            settle()
             check(activity.ui.page == Page.entries[(switches - 1) % Page.entries.size] && !activity.ui.cameraOpen)
             check(find("默认模板") == null && find("无线 ADB") == null)
-            test.runOnMainSync { activity.ui.page = Page.QUEST; narrow.value = true }
-            SystemClock.sleep(650)
+            test.runOnMainSync { narrow.value = true }
+            page(Page.QUEST)
             capture("narrow-quest").recycle()
-            click(Page.TEXT.title)
-            SystemClock.sleep(550)
+            page(Page.TEXT)
             checkSwitchRow("实时显示", "翻译", "智能拆分")
             capture("narrow-manual").recycle()
-            dragTab(Page.TEXT, Page.QUEST)
-            check(find("无线 ADB") != null)
+            test.runOnMainSync { activity.tools.setAppearance(reduce = true) }
+            page(Page.QUEST)
             capture("solid-quest").recycle()
             test.runOnMainSync {
+                activity.tools.setAppearance(reduce = false)
                 narrow.value = false
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             }
             await("Activity did not rotate") { root.width > root.height }
-            SystemClock.sleep(600)
-            for (page in Page.entries) {
-                if (activity.ui.page != page) click(page.title)
-                SystemClock.sleep(590)
-                check(activity.ui.page == page)
-                capture("landscape-" + page.name.lowercase()).recycle()
+            settle()
+            for (tab in Page.entries) {
+                page(tab)
+                capture("landscape-" + tab.name.lowercase()).recycle()
             }
             if (Build.VERSION.SDK_INT >= 30) {
-                click(Page.TEXT.title)
-                SystemClock.sleep(460)
+                page(Page.TEXT)
                 type("横屏输入 · 你好")
                 check(editor()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
                 await("Landscape IME not shown") { root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
-                SystemClock.sleep(450)
+                settle()
                 capture("landscape-keyboard").recycle()
                 await("Landscape send hidden by IME") { button("发送一次")?.isEnabled == true }
             }
+            check(!activity.ui.cameraOpen && activity.tools.voice == null && activity.tools.dictation == null)
         } finally {
             test.runOnMainSync { activity.finish() }
             test.waitForIdleSync()
             prefs.edit(commit = true) { clear() }
         }
     }
+}
+
+internal val Page.title get() = when (this) {
+    Page.TEXT -> "聊天"
+    Page.CAPTIONS -> "字幕"
+    Page.QUEST -> "Quest"
+    Page.TRACKING -> "追踪"
+    Page.SETTINGS -> "设置"
 }

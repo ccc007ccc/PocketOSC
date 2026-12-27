@@ -47,10 +47,7 @@ internal object GlassKit {
                 elevatedBackground = colors.surface, separator = colors.outlineVariant,
                 destructive = colors.error)
         }
-        val type = remember { glasmioTypography().let {
-            it.copy(labelMedium = it.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                labelLarge = it.labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp))
-        } }
+        val type = remember { pocketTypography(glasmioTypography()) }
         GlasmioTheme(isDark = dark, colorScheme = colors, colors = glassColors,
             appearance = GlassAppearance(reduceTransparency = reduce), typography = type, letterSpacing = 0.sp) {
             GlasmioIconProvider(resolver = resolver, content = content)
@@ -59,8 +56,12 @@ internal object GlassKit {
 
     @Composable
     fun Host(body: @Composable () -> Unit, overlay: @Composable BoxScope.() -> Unit) {
-        GlasmioBackdropHost(modifier = Modifier.fillMaxSize(), sampledContent = { body() },
-            overlayContent = { overlay() })
+        // Page controls must never sample the layer recording the page itself.
+        // The controls use the canvas color. Only the separate bars sample the page.
+        GlasmioBackdropHost(modifier = Modifier.fillMaxSize(), sampledContent = {
+            GlasmioBackdropHost(sampledColor = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxSize()) { body() }
+        }, overlayContent = { overlay() })
     }
 
     @Composable
@@ -92,7 +93,7 @@ internal object GlassKit {
     @Composable
     fun Bubble(text: String, modifier: Modifier) {
         GlasmioMessageBubble(outgoing = true, modifier = modifier, color = Color(0xff007963),
-            contentColor = Color.White) { Text(text) }
+            contentColor = Color.White) { Text(text, style = MaterialTheme.typography.bodyLarge) }
     }
 
     @Composable

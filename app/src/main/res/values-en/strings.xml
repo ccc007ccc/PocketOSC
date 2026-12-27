@@ -56,7 +56,6 @@
     <string name="remote_lost">Web control stopped because the Wi-Fi address changed.</string>
     <string name="remote_info">http://%1$s\nOpen in a headset or desktop browser. Refresh to reconnect.</string>
     <string name="remote_local">This phone http://%1$s</string>
-    <string name="remote_confirm">Use trusted Wi-Fi only. The first device to connect can read text, post public messages, change the target and control tracking. Unencrypted HTTP carries text, status and skeleton data. Camera images and microphone audio stay on this phone. Control stays active in the background. Turn it off when done.</string>
     <string name="output_mask">%1$s · %2$s%3$s</string>
     <string name="floor_note">" (estimated floor)"</string>
     <string name="rotation_note">Orientation changed. Stand in position and recalibrate.</string>

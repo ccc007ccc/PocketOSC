@@ -44,10 +44,10 @@ internal fun ChatTimeline(history: List<SentMessage>, configured: Boolean, modif
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
             if (art) ChatMark()
             if (roomy || configured) Text(stringResource(R.string.chat_start), textAlign = TextAlign.Center,
-                fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+                fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
             if (roomy) Text(stringResource(if (configured) R.string.chat_hint else R.string.chat_setup),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
-                lineHeight = 20.sp, textAlign = TextAlign.Center)
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                lineHeight = 18.sp, textAlign = TextAlign.Center)
             if (!configured) Button(onClick = openTarget, modifier = Modifier.padding(top = 5.dp)) {
                 Symbol(Glyph.Target, size = 17.dp)
                 Spacer(Modifier.width(6.dp))

@@ -7,7 +7,7 @@
     <string name="quest_retry">Reconnecting…</string>
     <string name="quest_live">Every second</string>
     <string name="quest_hw">Connect to see hardware and live usage.</string>
-    <string name="quest_cores">%1$d cores</string>
+    <string name="quest_cores">Cores · %1$d</string>
     <string name="quest_gpu">GPU usage unavailable</string>
     <string name="quest_adb">Wireless ADB</string>
     <string name="quest_hint">Enter the headset’s debug address. Choose the OSC target at the top.</string>

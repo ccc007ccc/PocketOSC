@@ -9,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,7 +50,7 @@ internal fun ModelCenter(activity: MainActivity, initial: ModelSection, close: (
         val progress = library.downloadProgress()
         Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.models_usage, storageSize(library.disk)), Modifier.weight(1f),
-                fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (progress != null) CompactAction(stringResource(R.string.models_pause_all)) { library.pauseAll() }
             else if (library.checking) StatusPill(stringResource(R.string.status_checking), active = false)
         }
@@ -157,7 +156,7 @@ private fun ModelItem(library: ComponentLibrary, id: String, description: String
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(spec.title, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
+                Text(spec.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp)
                 Note(description)
             }
             when {
@@ -194,7 +193,7 @@ private fun ModelItem(library: ComponentLibrary, id: String, description: String
                 contentPadding = PaddingValues(horizontal = 2.dp)) {
                 Text(if (details) stringResource(R.string.models_hide) else if (state.disk > 0)
                     stringResource(R.string.models_disk, storageSize(state.disk)) else stringResource(R.string.models_more),
-                    modifier = Modifier.weight(1f), fontSize = 13.sp)
+                    modifier = Modifier.weight(1f), fontSize = 12.sp)
                 if (!details) Symbol(Glyph.Down, size = 13.dp)
             }
             Spacer(Modifier.width(12.dp))

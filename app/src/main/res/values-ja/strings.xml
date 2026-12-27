@@ -56,7 +56,6 @@
     <string name="remote_lost">Wi-Fi アドレスが変わったため、Web 操作を停止しました。</string>
     <string name="remote_info">http://%1$s\nヘッドセットかパソコンのブラウザで開きます。再読み込みで再接続できます。</string>
     <string name="remote_local">この端末 http://%1$s</string>
-    <string name="remote_confirm">信頼できる Wi-Fi でのみ使用してください。最初に接続した端末は、テキストの閲覧、公開メッセージの送信、送信先の変更、トラッキングの操作ができます。テキスト、状態、骨格データを暗号化されていない HTTP で送信します。カメラ映像や音声は送信しません。バックグラウンドでも操作できるので、使用後は停止してください。</string>
     <string name="output_mask">%1$s · %2$s%3$s</string>
     <string name="floor_note">（床位置を推定）</string>
     <string name="rotation_note">向きが変わりました。立ち位置を整えて再調整してください。</string>

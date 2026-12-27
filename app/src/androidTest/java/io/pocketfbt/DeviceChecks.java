@@ -29,13 +29,14 @@ public final class DeviceChecks extends Instrumentation {
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, questWindow, qnnAsr;
-    private boolean screenProtection;
+    private boolean screenProtection, gallery;
     private final Bundle results = new Bundle();
     private MainActivity screen;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
+        gallery = arguments != null && "yes".equals(arguments.getString("gallery"));
         layout = arguments != null && "yes".equals(arguments.getString("layout"));
         translationOnly = arguments != null && "yes".equals(arguments.getString("translation"));
         manualMt = arguments != null && "yes".equals(arguments.getString("manualMt"));
@@ -80,6 +81,18 @@ public final class DeviceChecks extends Instrumentation {
                 return;
             }
             if (qnnAsr) {
+                if (foreground) {
+                    require("io.pocketfbt.check".equals(getTargetContext().getPackageName()), "Use the isolated check APK");
+                    MainActivity owner = (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    preview = owner;
+                    // Keep the cold integrity scan out of the measured recognition window.
+                    long deadline = SystemClock.elapsedRealtime() + 90_000;
+                    while (owner.tools.getComponents().getChecking()) {
+                        require(SystemClock.elapsedRealtime() < deadline, "Component scan timed out");
+                        SystemClock.sleep(50);
+                    }
+                }
                 QnnAsrCheck.run(this, results);
                 results.putString("result", "PASS");
                 return;
@@ -108,8 +121,8 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
-            if (layout || translationOnly) {
-                LayoutChecks.run(this, TEST_SETTINGS, translationOnly);
+            if (gallery || layout || translationOnly) {
+                LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery);
                 results.putString("result", "PASS");
                 return;
             }

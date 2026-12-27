@@ -3,8 +3,7 @@ package io.pocketfbt
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -57,15 +56,23 @@ internal fun ManualSwitches(chat: ChatSession, modifier: Modifier, canStartLive:
                             toggleLive: () -> Unit, voice: VoiceInputOptions? = null,
                             settings: () -> Unit) {
     val enabled = !chat.locked && !chat.busyManual && voice?.recording != true
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (voice == null) CompactSwitch(stringResource(R.string.chat_live), chat.live, chat.live || canStartLive, toggleLive)
-        else {
-            CompactSwitch(stringResource(R.string.chat_live), voice.live, voice.live || !voice.recording) { voice.toggle(VoiceSendOption.LIVE) }
-            CompactSwitch(stringResource(R.string.chat_auto), voice.auto, voice.auto || !voice.recording) { voice.toggle(VoiceSendOption.AUTO) }
+    BoxWithConstraints(modifier) {
+        val dense = maxWidth / LocalDensity.current.fontScale < (if (voice == null) 220.dp else 280.dp)
+        // Wrap when the user increases the system font scale or resizes the Quest panel.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(if (dense) 4.dp else 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val live = stringResource(R.string.chat_live)
+            if (voice == null) CompactSwitch(live, chat.live, chat.live || canStartLive, dense, toggleLive)
+            else {
+                CompactSwitch(live, voice.live, voice.live || !voice.recording, dense) { voice.toggle(VoiceSendOption.LIVE) }
+                CompactSwitch(stringResource(R.string.chat_auto), voice.auto, voice.auto || !voice.recording, dense) {
+                    voice.toggle(VoiceSendOption.AUTO)
+                }
+            }
+            CompactSwitch(stringResource(R.string.chat_translate), chat.translate, enabled, dense) {
+                if (!chat.translate && !chat.translationReady) settings() else chat.enableTranslation(!chat.translate)
+            }
+            CompactSwitch(stringResource(R.string.chat_split), chat.split, enabled, dense) { chat.enableSplit(!chat.split) }
         }
-        CompactSwitch(stringResource(R.string.chat_translate), chat.translate, enabled) {
-            if (!chat.translate && !chat.translationReady) settings() else chat.enableTranslation(!chat.translate)
-        }
-        CompactSwitch(stringResource(R.string.chat_split), chat.split, enabled) { chat.enableSplit(!chat.split) }
     }
 }

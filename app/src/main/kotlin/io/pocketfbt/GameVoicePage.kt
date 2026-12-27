@@ -175,8 +175,8 @@ internal fun GameVoicePage(tools: PocketSession, wide: Boolean, network: Network
     val settings: @Composable () -> Unit = {
         val options = tools.captionOptions
         CaptionOptions(options, active == null && tools.ui.page == Page.CAPTIONS) { next ->
-            // A web edit may have arrived between composition and the end of this tap.
-            if (tools.ui.page == Page.CAPTIONS && options == tools.captionOptions) tools.setCaptionOptions(next)
+            // A concurrent edit to another option must not be overwritten or block a local tap.
+            if (tools.ui.page == Page.CAPTIONS) tools.updateCaptionOptions(options, next)
         }
         if (active == null) Group { CaptionHelpRow(showHelp) }
     }
@@ -233,10 +233,10 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
             horizontalAlignment = Alignment.CenterHorizontally) {
             VoicePrint(active.takeIf { visible && listening }, standby = active == null)
             Text(stringResource(titleId), Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
-                color = colors.onSurface, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold,
+                color = colors.onSurface, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center)
             if (subline.isNotEmpty()) Text(subline, Modifier.padding(top = 5.dp),
-                color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
+                color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
             when {
                 active != null -> PrimaryAction(stringResource(R.string.cap_stop), enabled = visible, icon = Glyph.Stop, stop = true) {
@@ -456,12 +456,12 @@ private fun CaptionOptions(options: TranslationOptions, enabled: Boolean, update
                                 Box(Modifier.size(23.dp).background(if (selected) colors.primary else colors.surfaceVariant,
                                     CircleShape), contentAlignment = Alignment.Center) {
                                     if (selected) Text((position + 1).toString(), color = colors.onPrimary,
-                                        fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
+                                        fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
                                     else Symbol(Glyph.Add, tint = colors.onSurfaceVariant, size = 14.dp)
                                 }
                                 Text(notice(mtLanguages.getValue(code)), color = if (selected) colors.onPrimaryContainer
                                     else colors.onSurface, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    fontSize = 15.sp, lineHeight = 20.sp)
+                                    fontSize = 14.sp, lineHeight = 18.sp)
                             }
                         }
                     }

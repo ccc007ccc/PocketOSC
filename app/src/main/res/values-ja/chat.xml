@@ -22,7 +22,6 @@
     <string name="chat_live_web">ブラウザから公開中</string>
     <string name="chat_live_on">他のプレイヤーに公開中</string>
     <string name="chat_live_off">入力のライブ表示をオフにしました。</string>
-    <string name="chat_on_send">送信時に翻訳</string>
     <string name="chat_lines">%1$d / %2$d 行</string>
     <string name="chat_pages">%1$d / %2$d · 各 %3$d 文字</string>
     <string name="chat_sound">送信時に音を鳴らす</string>

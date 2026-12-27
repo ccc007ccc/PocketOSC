@@ -56,7 +56,6 @@
     <string name="remote_lost">Wi-Fi 주소가 변경되어 웹 제어를 중지했습니다.</string>
     <string name="remote_info">http://%1$s\n헤드셋 또는 PC 브라우저에서 열어 주세요. 새로고침하면 다시 연결됩니다.</string>
     <string name="remote_local">이 기기 http://%1$s</string>
-    <string name="remote_confirm">신뢰할 수 있는 Wi-Fi에서만 사용하세요. 먼저 연결한 기기에서 텍스트를 읽고 공개 메시지를 보내거나 대상을 변경하고 트래킹을 제어할 수 있습니다. 텍스트, 상태와 골격 데이터가 암호화되지 않은 HTTP로 전송됩니다. 카메라 영상과 마이크 음성은 전송되지 않습니다. 백그라운드에서도 제어할 수 있으니 사용 후 꺼 주세요.</string>
     <string name="output_mask">%1$s · %2$s%3$s</string>
     <string name="floor_note">" (바닥 추정)"</string>
     <string name="rotation_note">화면 방향이 변경되었습니다. 자세를 잡고 다시 보정해 주세요.</string>

@@ -21,6 +21,9 @@ android {
     // PocketOSC provides its own vectors through GlasmioIconProvider. Omit the
     // unused 72 MiB SFCompose catalog from the application and from test APKs.
     androidResources.ignoreAssetsPatterns.add('*.sfc')
+    // Bundle all supported locales for offline language changes. Filter unused
+    // translations from AndroidX and the UI toolkit before packaging.
+    androidResources.localeFilters.addAll(['zh', 'en', 'ja', 'ko'])
     bundle { language { enableSplit = false } }
 
     defaultConfig {

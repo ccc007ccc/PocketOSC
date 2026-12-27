@@ -22,7 +22,6 @@
     <string name="chat_live_web">网页实时显示</string>
     <string name="chat_live_on">正在公开更新</string>
     <string name="chat_live_off">已关闭键盘实时显示。</string>
-    <string name="chat_on_send">发送时翻译</string>
     <string name="chat_lines">%1$d / %2$d 行</string>
     <string name="chat_pages">%1$d / %2$d · 每页 %3$d</string>
     <string name="chat_sound">发送提示音</string>
