@@ -107,8 +107,10 @@ internal object LayoutChecks {
             return node
         }
         fun click(label: String, exact: Boolean = false) {
-            await("Missing control: $label") { button(label, exact)?.isEnabled == true }
-            check(button(label, exact)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) { "Cannot click $label" }
+            // The accessibility tree can change while a dialog or page is settling.
+            await("Cannot click: $label") {
+                button(label, exact)?.let { it.isEnabled && it.performAction(AccessibilityNodeInfo.ACTION_CLICK) } == true
+            }
         }
         fun checkSwitchRow(vararg labels: String) {
             val boxes = labels.map { label ->
