@@ -1,14 +1,174 @@
 package io.pocketfbt.translation
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.*
 import org.junit.Test
 
 class WarmupTest {
+    private class Engine(private val name: String, private val events: MutableList<String>) : OfflineRecognizer {
+        override val warmState = MutableStateFlow(WarmState.COLD)
+        var retained = false
+        var onUnload: () -> Unit = {}
+        override fun retainWarm(value: Boolean) { retained = value }
+        override suspend fun recognize(segment: AudioSegment): TranslationLine = error("No audio needed")
+        override suspend fun warm() {
+            if (warmState.value == WarmState.READY) return
+            warmState.value = WarmState.READY
+            events += "$name load"
+        }
+        override suspend fun unloadAndWait() {
+            onUnload()
+            yield() // A cancelled coroutine must still complete asynchronous teardown.
+            events += "$name unload"
+            warmState.value = WarmState.COLD
+        }
+        fun policy(scope: CoroutineScope) = Warmup(scope, ::retainWarm, ::warm)
+    }
+
+    @Test fun temporaryBenchmarkReleasesBothBeforeMeasuringAndRestoresManualWarmup() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val events = mutableListOf<String>()
+        val selected = Engine("CPU", events)
+        val other = Engine("QNN", events)
+        val policy = selected.policy(scope)
+        try {
+            policy.requestManual()
+            policy.reconcile(true, true, false, false)
+            policy.reconcile(true, true, false, true)
+            val result = policy.withBenchmarkRecognizer(selected, other) {
+                assertEquals(WarmState.COLD, selected.warmState.value)
+                assertEquals(WarmState.COLD, other.warmState.value)
+                other.warm()
+                policy.reconcile(true, true, false, true)
+                assertEquals(WarmState.COLD, selected.warmState.value)
+                "complete"
+            }
+            assertEquals("complete", result)
+            policy.reconcile(true, true, false, false)
+            assertTrue(selected.retained)
+            assertEquals(listOf("CPU load", "CPU unload", "QNN unload", "QNN load", "QNN unload", "CPU load"), events)
+        } finally { scope.cancel() }
+    }
+
+    @Test fun cancelWaitsForTheTemporaryLeaseBeforeRestoringAutoWarmup() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val events = mutableListOf<String>()
+        val selected = Engine("QNN", events)
+        val other = Engine("CPU", events)
+        val policy = selected.policy(scope)
+        val started = CompletableDeferred<Unit>()
+        try {
+            policy.reconcile(true, true, true, false)
+            val benchmark = launch {
+                policy.reconcile(true, true, true, true)
+                try {
+                    policy.withBenchmarkRecognizer(selected, other) {
+                        other.warm()
+                        started.complete(Unit)
+                        awaitCancellation()
+                    }
+                } finally {
+                    policy.reconcile(true, true, true, false)
+                }
+            }
+            withTimeout(3_000) { started.await(); benchmark.cancelAndJoin() }
+            assertTrue(benchmark.isCancelled)
+            assertEquals(WarmState.COLD, other.warmState.value)
+            assertEquals(WarmState.READY, selected.warmState.value)
+            assertEquals(listOf("QNN load", "QNN unload", "CPU unload", "CPU load", "CPU unload", "QNN load"), events)
+        } finally { scope.cancel() }
+    }
+
+    @Test fun leavingTheForegroundDuringAFailedBenchmarkDoesNotRestoreManualWarmup() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val events = mutableListOf<String>()
+        val selected = Engine("CPU", events)
+        val other = Engine("QNN", events)
+        val policy = selected.policy(scope)
+        try {
+            policy.requestManual()
+            policy.reconcile(true, true, false, false)
+            val error = runCatching {
+                policy.withBenchmarkRecognizer(selected, other) {
+                    other.warm()
+                    policy.reconcile(false, true, false, true)
+                    error("inference failed")
+                }
+            }.exceptionOrNull()
+            assertEquals("inference failed", error?.message)
+            policy.reconcile(false, true, false, false)
+            policy.reconcile(true, true, false, false)
+            assertFalse(selected.retained)
+            assertEquals(WarmState.COLD, selected.warmState.value)
+            assertEquals(WarmState.COLD, other.warmState.value)
+        } finally { scope.cancel() }
+    }
+
+    @Test fun cancellationDuringTeardownDoesNotPublishTheResult() = runBlocking {
+        val events = mutableListOf<String>()
+        val selected = Engine("CPU", events)
+        val other = Engine("QNN", events)
+        val policy = selected.policy(this)
+        var published = false
+        val benchmark = launch {
+            val job = coroutineContext.job
+            policy.withBenchmarkRecognizer(selected, other) {
+                other.warm()
+                other.onUnload = { job.cancel() }
+            }
+            published = true
+        }
+        benchmark.join()
+        assertTrue(benchmark.isCancelled)
+        assertEquals(WarmState.COLD, other.warmState.value)
+        assertFalse(published)
+    }
+
+    @Test fun benchmarkingTheSelectedBackendDoesNotUnloadItsSuccessfulResult() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val events = mutableListOf<String>()
+        val selected = Engine("CPU", events)
+        val policy = selected.policy(scope)
+        try {
+            policy.reconcile(true, true, true, false)
+            policy.reconcile(true, true, true, true)
+            policy.withBenchmarkRecognizer(selected, selected) { selected.warm() }
+            policy.reconcile(true, true, true, false)
+            assertEquals(listOf("CPU load", "CPU unload", "CPU load"), events)
+        } finally { scope.cancel() }
+    }
+
+    @Test fun translatorCanPrepareAgainWhenCancelledBeforeItsFirstRound() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val events = mutableListOf<String>()
+        val translator = Engine("MT", events)
+        val policy = translator.policy(scope)
+        val unloaded = CompletableDeferred<Unit>()
+        try {
+            policy.reconcile(true, true, true, false)
+            policy.reconcile(true, true, true, true)
+            val benchmark = launch {
+                policy.unloadForBenchmark(translator::unloadAndWait)
+                unloaded.complete(Unit)
+                awaitCancellation()
+            }
+            withTimeout(3_000) { unloaded.await(); benchmark.cancelAndJoin() }
+            policy.reconcile(true, true, true, false)
+            assertEquals(listOf("MT load", "MT unload", "MT load"), events)
+        } finally { scope.cancel() }
+    }
+
     @Test fun disablingAutoAfterManualPreparationReleasesThePreviousManualHold() = runBlocking {
         val scope = CoroutineScope(Dispatchers.Unconfined)
         var retained = false

@@ -92,6 +92,11 @@ internal class OfflineModels(
         SpeechBackend.QNN -> qnnRecognizer
     }
 
+    private fun speechWarmup(backend: SpeechBackend) = when (backend) {
+        SpeechBackend.CPU -> cpuWarmup
+        SpeechBackend.QNN -> qnnWarmup
+    }
+
     fun backendSupported(backend: SpeechBackend) = when (backend) {
         SpeechBackend.CPU -> CpuNative.available
         SpeechBackend.QNN -> components.catalog.plan(ASR_QNN_COMPONENT).all {
@@ -116,9 +121,12 @@ internal class OfflineModels(
             reconcileWarmup()
             val pcm = if (request.speech) loadOfflineBenchmarkAudio(app) else null
             val speech = recognizer(backend)
-            if (request.speech) speech.unloadAndWait()
-            if (request.translation) translator.unloadAndWait()
-            return runOfflineBenchmark(speech, translator, request, pcm, update)
+            val measure: suspend () -> BenchmarkResult = {
+                if (request.translation) mtWarmup.unloadForBenchmark(translator::unloadAndWait)
+                runOfflineBenchmark(speech, translator, request, pcm, update)
+            }
+            if (!request.speech) return measure()
+            return speechWarmup(speechBackend).withBenchmarkRecognizer(recognizer, speech, measure)
         } finally {
             benchmarkJob = null
             benchmarkRunning = false
@@ -145,7 +153,7 @@ internal class OfflineModels(
         switchingSpeechBackend = true
         speechBackend = backend
         prefs.edit { putString("speechBackend", backend.name) }
-        (if (previous == SpeechBackend.CPU) cpuWarmup else qnnWarmup).clear()
+        speechWarmup(previous).clear()
         scope.launch {
             try { previousModel.unloadAndWait() }
             finally {
@@ -172,7 +180,7 @@ internal class OfflineModels(
     fun warmManually(speech: Boolean) {
         if (!canWarm(speech) || autoWarm(speech) && warmState(speech).value != WarmState.FAILED) return
         suppressWarmup = false
-        (if (!speech) mtWarmup else if (speechBackend == SpeechBackend.CPU) cpuWarmup else qnnWarmup).requestManual()
+        (if (speech) speechWarmup(speechBackend) else mtWarmup).requestManual()
         reconcileWarmup()
     }
 
