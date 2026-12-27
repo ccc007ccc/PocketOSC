@@ -18,11 +18,22 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -31,17 +42,6 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import io.pocketfbt.components.Phase
@@ -57,8 +57,8 @@ import io.pocketfbt.translation.pageDurationMs
 import java.net.Inet4Address
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -174,16 +174,16 @@ private fun LocalVoiceTest(tools: PocketSession, options: TranslationOptions, vi
                 style = MaterialTheme.typography.labelMedium)
         }
         Text("自动识别 → " + options.targets.joinToString("、") { languages.getValue(it) })
-        Note("无需连接 Quest。等按钮显示「松开结束」后说话。录音只在本机处理，不保存也不发送。")
+        Note("无需连接 Quest。按住说话，松开就翻译。录音只在本机处理，不保存也不发送。")
         HoldToSpeak(ready && !requesting && visible, test, ::begin, tools::finishVoiceTest, tools::cancelVoiceTest)
         when {
             hint.isNotEmpty() -> Note(hint)
             !runtimeAvailable -> Note("当前设备或应用版本无法加载离线语音引擎。", error = true)
             checking -> Note("待模型安装并校验完成后，即可长按试译。")
             !ready -> Note("请先打开「离线模型」，安装语音识别和文字翻译模型。")
-            test?.stage == VoiceTest.Stage.STARTING -> Note("正在打开麦克风…")
+            test?.stage == VoiceTest.Stage.STARTING -> Note("请保持按住，等待录音开始。")
             test?.stage == VoiceTest.Stage.RECORDING -> Note("正在收音，滑出按钮可取消。")
-            else -> Note("每次最多 "+ VoiceTest.MAX_SECONDS + " 秒，建议一次说一句。")
+            else -> Note("每次最多 " + VoiceTest.MAX_SECONDS + " 秒，建议一次说一句。")
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FilledTonalButton(onClick = openModels, enabled = !busy) { Text("离线模型") }
@@ -213,17 +213,18 @@ private fun HoldToSpeak(enabled: Boolean, test: VoiceTest?, start: () -> Boolean
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(18.dp)
     val stage = test?.stage
-    val recording = stage == VoiceTest.Stage.STARTING || stage == VoiceTest.Stage.RECORDING
+    val recording = stage == VoiceTest.Stage.RECORDING
+    val pressing = !busy && (heldKey != null || heldPointer)
     val fill by animateColorAsState(when {
         recording -> colors.tertiaryContainer
         !enabled || busy -> colors.surfaceContainerHigh
-        focused || hovered -> colors.primaryContainer
+        pressing || focused || hovered -> colors.primaryContainer
         else -> colors.primary
     }, label = "Voice button fill")
     val foreground by animateColorAsState(when {
         recording -> colors.onTertiaryContainer
         !enabled || busy -> colors.onSurfaceVariant
-        focused || hovered -> colors.onPrimaryContainer
+        pressing || focused || hovered -> colors.onPrimaryContainer
         else -> colors.onPrimary
     }, label = "Voice button text")
     fun clearKey(): Boolean {
@@ -287,8 +288,10 @@ private fun HoldToSpeak(enabled: Boolean, test: VoiceTest?, start: () -> Boolean
         }.then(outline), shape = shape, color = fill, contentColor = foreground) {
         Box(Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
             Text(when {
-                recording -> "松开结束"
+                stage == VoiceTest.Stage.STARTING -> "正在打开麦克风"
+                recording -> "请说话，松开翻译"
                 stage == VoiceTest.Stage.PROCESSING -> "正在试译"
+                enabled && pressing -> "继续按住…"
                 else -> "长按说话"
             }, style = MaterialTheme.typography.titleMedium)
         }
