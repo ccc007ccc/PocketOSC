@@ -57,8 +57,8 @@ In **OSC 文本 → 手动输入**, tap the microphone icon beside the input fie
 ### Show translated speech above your VRChat avatar
 
 1. Open **OSC 文本 → 语音翻译 → 离线模型** and install the speech recognition and translation models. Enable OSC in VRChat and select the PC or Quest running the game on your trusted LAN.
-2. Choose the subtitle languages and confirm **开启头顶字幕** (start overhead captions). Mute in VRChat to synchronize, then unmute and speak near the phone. PocketOSC uses the phone's microphone and sends translated text to your avatar's chatbox without a notification sound. Other players can see it.
-3. Use **停止翻译** or the notification to stop. The microphone remains on during the session. New audio is discarded while the game is muted or its state is unknown. If the client only reports mute changes, the app asks you to mute and unmute again after 12 seconds of continuous open mic.
+2. Choose the subtitle languages and confirm **开启头顶字幕** (start overhead captions). Speak near the phone with the in-game mic open. The app reads the current state from a discovered OSCQuery device, so an already open mic works without toggling it. PocketOSC uses the phone's microphone and sends translated text to your avatar's chatbox without a notification sound. Other players can see it.
+3. Use **停止翻译** or the notification to stop. The microphone remains on during the session. Muting discards new audio and lets the app finish the last words it already captured. Losing game status, changing avatars, or reopening the mic discards unsent text from the previous turn. For targets with only mute-change events, speech intake pauses after 12 seconds of continuous open mic until another status update.
 
 Audio and model inference stay on the phone. The app can show the latest text sent, and VRChat controls its display. The [implementation plan](docs/translation-plan.zh-CN.md) tracks the remaining PC and Quest validation.
 

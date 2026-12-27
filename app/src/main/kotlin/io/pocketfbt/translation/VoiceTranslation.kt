@@ -68,6 +68,7 @@ internal class VoiceTranslation(
     private var process: Job? = null
     private var translate: Job? = null
     private var watchdog: Job? = null
+    private val captureReady = AtomicBoolean(false)
     private val gate = MicGate(source, ::nowMs, ::classify, { segment ->
         queuedSamples.addAndGet(segment.pcm.size)
         enqueue(Event.Segment(segment))
@@ -80,20 +81,25 @@ internal class VoiceTranslation(
             if (translationGeneration == cancelled) translationWork?.cancel()
             pending.values.removeAll { it.generation == cancelled }
             if (publishedGeneration == cancelled) clearCaption()
+            if (statusGeneration == cancelled) status = ""
             onCaptionInvalidated(cancelled)
             showResync()
         }
     }, mode = gateMode,
-        onTurnClosed = { generation, turn -> enqueue(Event.Boundary(generation, turn)) },
         ownsSource = false,
+        onTurnClosed = { generation, turn -> enqueue(Event.Boundary(generation, turn)) },
         onSpeechSilence = { generation, turn -> enqueue(Event.Boundary(generation, turn)) })
     private var recognitionGeneration = 0L
     private var translationGeneration = 0L
     private var publishedGeneration = 0L
+    private var statusGeneration = 0L
 
     /** On main after foreground service promotion; the blocking capture operations run on IO. */
     fun start() {
         check(accepting.compareAndSet(false, true))
+        // The game can reply as soon as the receiver is advertised, including during source.open().
+        gate.start()
+        state = gate.state
         status = STARTING
         process = scope.launch { recognize() }
         translate = scope.launch { translate() }
@@ -107,12 +113,13 @@ internal class VoiceTranslation(
                             source.open()
                             ensureActive()
                             if (!accepting.get()) return@withLock
-                            gate.start()
+                            captureReady.set(true)
                             while (accepting.get() && gate.state != MicGate.State.STOPPED) {
                                 ensureActive()
                                 gate.read()
                             }
                         } finally {
+                            captureReady.set(false)
                             gate.stop()
                             source.close()
                         }
@@ -126,7 +133,7 @@ internal class VoiceTranslation(
             while (accepting.get()) {
                 gate.tick()
                 val current = gate.state
-                if ((status == STARTING && current != MicGate.State.STOPPED) ||
+                if ((status == STARTING && captureReady.get()) ||
                     (status == RESYNC && (current == MicGate.State.MUTED || current == MicGate.State.OPEN))) status = ""
                 state = current
                 delay(75)
@@ -138,6 +145,10 @@ internal class VoiceTranslation(
     fun signal(signals: List<MicSignal>, receivedMs: Long) {
         if (!accepting.get()) return
         gate.signals(signals, receivedMs)
+    }
+
+    fun verifiedSignal(signals: List<MicSignal>, receivedMs: Long) {
+        if (accepting.get()) gate.verifiedSignals(signals, receivedMs)
     }
 
     /** Invoked on IO after encoding and binding the game packet. */
@@ -170,7 +181,13 @@ internal class VoiceTranslation(
     }
 
     private fun showResync() {
-        if (gate.state == MicGate.State.WAITING_FOR_MUTE) status = RESYNC
+        if (gate.state == MicGate.State.WAITING_FOR_STATUS && status != STARTING) status = RESYNC
+    }
+
+    private fun showWork(generation: Long, message: String) {
+        if (!current(generation)) return
+        statusGeneration = generation
+        status = message
     }
 
     private fun discard(event: Event) {
@@ -231,12 +248,12 @@ internal class VoiceTranslation(
                 when (event) {
                     is Event.Boundary -> finish()
                     is Event.Segment -> {
-                        if (stream.text.isEmpty() && translationWork == null) status = "正在离线识别…"
+                        if (stream.text.isEmpty() && translationWork == null) showWork(generation, "正在离线识别…")
                         val line = work(generation, recognition = true) {
                             withTimeoutOrNull(RECOGNIZE_MS) { recognizer.recognize(event.audio) }
                         }
                         if (line == null) {
-                            if (current(generation) && translationWork == null) status = "未识别出语音，或识别超时。"
+                            if (translationWork == null) showWork(generation, "未识别出语音，或识别超时。")
                             continue
                         }
                         if (line.language != language) submit(assembler.flush())
@@ -250,7 +267,7 @@ internal class VoiceTranslation(
         }
     }
 
-    private fun current(generation: Long) = accepting.get() && gate.generation == generation
+    private fun current(generation: Long) = accepting.get() && gate.mayFinish(generation)
 
     private fun offer(generation: Long, block: VoiceBlocks.Block) {
         if (!current(generation)) return
@@ -274,7 +291,7 @@ internal class VoiceTranslation(
             previous = update
             if (block.closed && block.source.size > 1) {
                 val source = block.context()
-                status = "正在按上下文复译…"
+                showWork(generation, "正在按上下文复译…")
                 if (publishedGeneration != generation) clearCaption()
                 stream = stream.copy(phase = VoiceStreamPhase.REFINING)
                 publishedGeneration = generation
@@ -291,7 +308,7 @@ internal class VoiceTranslation(
 
             for (source in block.source.drop(parts.size)) {
                 if (!current(generation) || pending[block.id]?.block?.closed == true) break
-                status = "正在离线翻译…"
+                showWork(generation, "正在离线翻译…")
                 val result = translateLine(generation, source) ?: break
                 parts += result
                 publish(generation, block.id, parts,
@@ -338,14 +355,14 @@ internal class VoiceTranslation(
         }
         publishedGeneration = generation
         stream = VoiceStreamView(caption.text, phase)
-        status = when {
+        showWork(generation, when {
             result.isNullOrEmpty() && sentences.all { it.source.language in options.targets } ->
                 "识别语种已是目标语种。开启显示原文后可查看。"
             result.isNullOrEmpty() -> "没有生成可显示的译文。"
             sentences.any { part -> options.targets.any { it != part.source.language && part.translations.none { line -> line.language == it } } } ->
                 "部分目标语种没有生成译文。"
             else -> ""
-        }
+        })
     }
 
     private suspend fun <T> work(generation: Long, recognition: Boolean, body: suspend () -> T): T? = supervisorScope {
@@ -373,7 +390,7 @@ internal class VoiceTranslation(
 
     companion object {
         private const val STARTING = "正在启动手机麦克风…"
-        private const val RESYNC = "开麦状态已失效，请先在游戏中关麦。"
+        private const val RESYNC = "游戏麦克风状态待确认，已暂停字幕。"
         private const val RECOGNIZE_MS = 15_000L
         private const val TRANSLATE_MS = 12_000L
         private const val MAX_BLOCKS_QUEUED = 3

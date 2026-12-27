@@ -58,7 +58,7 @@ internal object LayoutChecks {
         }
         fun oscPort(json: String): Int? {
             val response = "HTTP/1.1 200 OK\r\nContent-Length: " + json.toByteArray().size + "\r\n\r\n" + json
-            return readOscQuery(response.byteInputStream().buffered())
+            return readOscNode(response.byteInputStream().buffered())?.let(::vrchatOscPort)
         }
         check(oscPort("""{"OSC_TRANSPORT":"UDP","OSC_PORT":9081}""") == 9081)
         check(oscPort("""{"OSC_TRANSPORT":"TCP","OSC_PORT":9090}""") == null)

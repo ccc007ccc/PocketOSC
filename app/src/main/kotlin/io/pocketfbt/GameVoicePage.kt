@@ -150,7 +150,7 @@ private fun GameVoiceSession(tools: PocketSession, options: TranslationOptions, 
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("VRChat 设备  " + expected.label)
                     Text("开启后，PocketOSC 用手机麦克风收音。游戏开麦时，译文会自动发到 VRChat 聊天框，附近玩家可以看到。录音在手机上处理，不会上传。")
-                    Note("请在可信的局域网使用。启动后先在游戏里关麦再开麦。只有开关麦事件时，连续开启 12 秒后需重新关麦、开麦。")
+                    Note("请在可信的局域网使用。游戏开麦时处理语音。关麦后只补发关麦前的尾句。")
                 }
             }, confirmButton = {
                 Button(onClick = {
@@ -172,7 +172,7 @@ private fun GameVoiceSession(tools: PocketSession, options: TranslationOptions, 
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
         if (active == null) {
-            Note("在 VRChat 开启 OSC。启动后在游戏里关麦再开麦，靠近手机说话，译文会发到你角色头顶的聊天框。")
+            Note("在 VRChat 开启 OSC。游戏开麦时靠近手机说话，译文会显示在你角色头顶的聊天框。关麦后只补发关麦前的尾句。")
             val hasTarget = target.endpoint?.address is Inet4Address
             if (hasTarget) Note("VRChat 设备  " + target.label)
             else Note("请先选择运行 VRChat 的电脑或 Quest。")
@@ -192,12 +192,16 @@ private fun GameVoiceSession(tools: PocketSession, options: TranslationOptions, 
             Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text(when (active.state) {
                     MicGate.State.STOPPED -> "正在启动手机麦克风"
-                    MicGate.State.WAITING_FOR_MUTE -> "等待同步 · 请先在游戏里关麦"
-                    MicGate.State.MUTED -> "游戏已关麦 · 不处理新的声音"
+                    MicGate.State.WAITING_FOR_STATUS -> "等待 VRChat 麦克风状态"
+                    MicGate.State.MUTED -> "游戏已关麦 · 不再接收新语音"
                     MicGate.State.OPEN -> "游戏已开麦 · 正在收音"
                 })
             }
-            val status = active.status.ifEmpty { tools.voiceNotice }
+            val status = when (active.state) {
+                MicGate.State.WAITING_FOR_STATUS -> if (tools.micProbe.receivedGameStatus)
+                    "游戏麦克风状态暂不可用，已暂停字幕。" else tools.micProbe.info.ifEmpty { active.status }
+                else -> active.status.ifEmpty { tools.voiceNotice }
+            }
             if (status.isNotEmpty()) Note(status)
             Note("译文自动发送，无提示音。可在此处或通知里停止。")
             OutlinedButton(onClick = { tools.stopVoice() }) { Text("停止翻译") }

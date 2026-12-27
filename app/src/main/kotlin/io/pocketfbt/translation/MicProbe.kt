@@ -15,6 +15,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.pocketfbt.OscDevice
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 
 internal data class ProbeReading(val event: MicSignal, val ms: Long)
@@ -29,6 +36,23 @@ internal class MicProbe(context: Context) {
     private val registrations = mutableListOf<NsdManager.RegistrationListener>()
     private var receiver: MicOscReceiver? = null
     private var source: OscDevice? = null
+    private var query: Job? = null
+    private var queryScope: CoroutineScope? = null
+    private var selectedPeer: Inet4Address? = null
+    private var targetPort: Int? = null
+    private var queryTimeout: Runnable? = null
+    val receivedGameStatus get() = statusOrder?.hasStatus() == true
+    @Volatile private var statusQuery: LiveQuery? = null
+    private var statusOrder: MicStatusOrder? = null
+
+    private data class LiveQuery(val peer: Inet4Address, val port: Int, val network: Network?, val order: MicStatusOrder) {
+        @Synchronized fun read(): Boolean {
+            val revision = order.beginQuery()
+            val status = queryMicStatus(network, peer, port)
+            val applied = order.completeQuery(revision, status, System.nanoTime() / 1_000_000L)
+            return applied
+        }
+    }
     private var generation = 0
     private val batchLock = Any()
     private val batch = ArrayList<ProbeReading>()
@@ -49,12 +73,19 @@ internal class MicProbe(context: Context) {
         private set
 
     fun start(peer: Inet4Address, discovered: OscDevice? = null,
-              onSignal: ((List<MicSignal>, Long) -> Unit)? = null, onFailure: ((String) -> Unit)? = null) {
+              onSignal: ((List<MicSignal>, Long) -> Unit)? = null, queryScope: CoroutineScope? = null,
+              targetPort: Int? = null, onVerified: ((List<MicSignal>, Long) -> Unit)? = null,
+              onFailure: ((String) -> Unit)? = null) {
         stop()
         source = discovered
+        selectedPeer = peer
+        this.targetPort = targetPort
+        this.queryScope = queryScope
         this.onFailure = onFailure
         val started = System.nanoTime()
         val ticket = generation
+        val order = onSignal?.let { MicStatusOrder(it, onVerified ?: it) }
+        statusOrder = order
         var window = started
         var signalCount = 0
         var limited = false
@@ -74,41 +105,91 @@ internal class MicProbe(context: Context) {
                         window = time
                     }
                     signalCount += events.size
-                    if (signalCount <= 128) onSignal(events, time / 1_000_000L)
+                    if (signalCount <= 128) order?.receive(events, time / 1_000_000L)
                     else {
                         limited = true
                         // Invalidate before posting the failure so speech intake closes immediately.
-                        onSignal(listOf(MicSignal.AVATAR_CHANGED), time / 1_000_000L)
+                        order?.receive(listOf(MicSignal.AVATAR_CHANGED), time / 1_000_000L)
                         main.post { if (generation == ticket) fail("开麦回传过于频繁，已停止录音。") }
                     }
                 }
             }, {
-                onSignal?.invoke(listOf(MicSignal.AVATAR_CHANGED), System.nanoTime() / 1_000_000L)
+                order?.receive(listOf(MicSignal.AVATAR_CHANGED), System.nanoTime() / 1_000_000L)
                 main.post { if (generation == ticket) fail("监听中断，请重新检查。") }
             })
             receiver = opened
             ports = ProbePorts(address.hostAddress.orEmpty(), opened.udpPort, opened.queryPort)
-            if (link == null) {
-                info = "本机回环地址仅用于测试。"
-                return
+            info = "正在连接 VRChat 并读取麦克风状态…"
+            if (order != null) {
+                val waiting = Runnable {
+                    if (ticket == generation && !order.hasStatus()) {
+                        info = "未收到 VRChat 麦克风状态。请确认游戏已开启 OSC、目标设备正确，且两台设备在同一局域网。"
+                    }
+                }
+                queryTimeout = waiting
+                main.postDelayed(waiting, 4_000L)
             }
-            watch(link, ticket)
-            publish(link.network, "_oscjson._tcp.", opened.queryPort, ticket)
-            publish(link.network, "_osc._udp.", opened.udpPort, ticket)
-            info = "正在发布接收器，等待游戏回传。"
+            startQuery(discovered)
+            if (link != null) {
+                watch(link, ticket)
+                publish(link.network, "_oscjson._tcp.", opened.queryPort, ticket)
+                publish(link.network, "_osc._udp.", opened.udpPort, ticket)
+            } else if (order == null) info = "本机回环地址仅用于测试。"
         } catch (_: Exception) { fail("无法启动局域网监听，请检查权限和网络。") }
     }
 
+    /** Recheck immediately before a packet. MUTED can finish its bounded pre-mute tail. */
+    fun checkBeforeSend(): Boolean = statusQuery?.read() ?: true
+
+    private fun startQuery(discovered: OscDevice?) {
+        val port = discovered?.queryPort ?: return
+        val order = statusOrder ?: return
+        val peer = selectedPeer ?: return
+        val scope = queryScope ?: return
+        if (statusQuery != null) return
+        val client = LiveQuery(peer, port, network, order)
+        statusQuery = client
+        query = scope.launch {
+            while (isActive) {
+                withContext(Dispatchers.IO) { client.read() }
+                delay(500L)
+            }
+        }
+    }
+
     fun checkSource(devices: List<OscDevice>) {
-        val original = source ?: return
-        if (devices.none { it.name == original.name && it.target == original.target && it.network == original.network }) {
-            fail("已选游戏设备已离线或地址已变化，请重新检查。")
+        if (!running) return
+        val original = source
+        if (original != null) {
+            val current = devices.singleOrNull { it.name == original.name && it.target == original.target && it.network == original.network }
+            if (current == null || original.queryPort != null && current.queryPort != original.queryPort) {
+                fail("已选游戏设备已离线或地址已变化，请重新开启头顶字幕。")
+                return
+            }
+            source = current
+            startQuery(current)
+        } else {
+            val host = selectedPeer?.hostAddress ?: return
+            val match = devices.singleOrNull { it.target.host == host && it.target.port == targetPort &&
+                it.queryPort != null && (it.network == null || it.network == network) } ?: return
+            source = match
+            startQuery(match)
         }
     }
 
     fun stop() {
         generation++
         onFailure = null
+        statusOrder?.close()
+        statusOrder = null
+        statusQuery = null
+        selectedPeer = null
+        targetPort = null
+        queryScope = null
+        query?.cancel()
+        query = null
+        queryTimeout?.let(main::removeCallbacks)
+        queryTimeout = null
         synchronized(batchLock) {
             activeTicket = generation
             batch.clear()
@@ -221,7 +302,7 @@ internal class MicProbe(context: Context) {
             override fun onServiceRegistered(info: NsdServiceInfo) {
                 main.post {
                     if (ticket == generation && type == "_oscjson._tcp.") {
-                        this@MicProbe.info = "接收器已发布。请在游戏中关麦、开麦、再关麦。"
+                        if (statusOrder == null) this@MicProbe.info = "接收器已发布，等待游戏回传。"
                     }
                 }
             }

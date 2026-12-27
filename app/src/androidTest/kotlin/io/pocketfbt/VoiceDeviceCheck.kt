@@ -43,7 +43,9 @@ internal object VoiceDeviceCheck {
                     check(session.osc.target == target && session.voice == null)
                     session.startVoice(target, TranslationOptions())
                 }
-                await(reason = notice) { ui { session.voice?.state == MicGate.State.WAITING_FOR_MUTE } }
+                await(reason = notice) { ui {
+                    session.voice?.state == MicGate.State.WAITING_FOR_STATUS && session.micProbe.ports != null
+                } }
                 val port = ui {
                     check(session.targetLocked && !session.setTarget(OscTarget()))
                     checkNotNull(session.micProbe.ports).udp

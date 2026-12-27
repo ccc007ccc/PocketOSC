@@ -318,7 +318,7 @@ internal class PocketSession private constructor(private val app: Application, v
                 val network = micProbe.network
                 check(network != null || peer.isLoopbackAddress)
                 chat.sendVoice(address, page, { socket -> network?.bindSocket(socket) }) { send ->
-                    run.sendIfCurrent(generation, isLatest, send)
+                    isLatest() && micProbe.checkBeforeSend() && run.sendIfCurrent(generation, isLatest, send)
                 }
             }
         }, onSent = { lastVoiceCaption = it }, onFailure = {
@@ -328,10 +328,11 @@ internal class PocketSession private constructor(private val app: Application, v
         voiceTicket = ticket
         voice = run
         startVoiceCapture = {
-            micProbe.start(peer, detected, run::signal) { if (voiceTicket == ticket) stopVoice(it) }
+            run.start()
+            micProbe.start(peer, detected, run::signal, queryScope = scope, targetPort = expectedTarget.port,
+                onVerified = run::verifiedSignal) { if (voiceTicket == ticket) stopVoice(it) }
             if (voiceTicket == ticket) {
-                if (micProbe.running) { voiceNotice = ""; run.start() }
-                else stopVoice("无法启动游戏开麦监听。")
+                if (micProbe.running) voiceNotice = "" else stopVoice("无法启动游戏开麦监听。")
             }
         }
         try {

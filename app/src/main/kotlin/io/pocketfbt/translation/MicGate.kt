@@ -20,25 +20,27 @@ internal class MicGate(
     private val vad: (ShortArray) -> Vad,
     private val onSegment: (AudioSegment) -> Unit,
     private val onCancel: (Long) -> Unit = {},
-    private val mode: Mode = Mode.CHANGES_ONLY,
-    private val cancelOnMute: Boolean = false,
-    private val onTurnClosed: (Long, Long) -> Unit = { _, _ -> },
+    mode: Mode = Mode.CHANGES_ONLY,
     private val ownsSource: Boolean = true,
+    private val onTurnClosed: (Long, Long) -> Unit = { _, _ -> },
     private val onSpeechSilence: ((Long, Long) -> Unit)? = null,
 ) {
-    enum class State { STOPPED, WAITING_FOR_MUTE, MUTED, OPEN }
+    enum class State { STOPPED, WAITING_FOR_STATUS, MUTED, OPEN }
     enum class Mode { CHANGES_ONLY, VERIFIED }
 
     @Volatile var state = State.STOPPED
         private set
     @Volatile var generation = 0L
         private set
+    private var mode = mode
     private var session = 0L
     private var turnId = 0L
     private var segmenter: Segmenter? = null
+    private var startedMs = 0L
     private var lastSignalMs = 0L
     private var deadlineMs = 0L
     private var openedMs = 0L
+    private var tailUntilMs = 0L
 
     @Synchronized fun start() {
         if (state != State.STOPPED) return
@@ -50,8 +52,9 @@ internal class MicGate(
         }
         session++
         generation++
-        lastSignalMs = nowMs()
-        state = State.WAITING_FOR_MUTE
+        startedMs = nowMs()
+        lastSignalMs = Long.MIN_VALUE
+        state = State.WAITING_FOR_STATUS
     }
 
     /**
@@ -63,28 +66,27 @@ internal class MicGate(
         val now = nowMs()
         expire(now)
         if (state == State.STOPPED || expectedGeneration != null && expectedGeneration != generation) return
-        if (receivedMs != null && receivedMs !in lastSignalMs..now) return
+        val earliest = maxOf(startedMs, lastSignalMs)
+        if (receivedMs != null && receivedMs !in earliest..now) return
         if (observedMs != null) {
-            if (observedMs !in lastSignalMs..now) return
+            if (observedMs !in earliest..now) return
             // A millisecond tie is ambiguous: a delayed OPEN must never beat a mute.
             if (observedMs == lastSignalMs && event == MicSignal.OPEN) return
         }
         lastSignalMs = observedMs ?: receivedMs ?: now
         when (event) {
-            MicSignal.AVATAR_CHANGED -> invalidate()
+            MicSignal.AVATAR_CHANGED -> cancel(State.WAITING_FOR_STATUS)
             MicSignal.MUTED -> {
-                if (state == State.OPEN && cancelOnMute) {
-                    cancel(State.MUTED)
-                    return
-                }
                 val closing = segmenter
                 segmenter = null
+                if (state == State.OPEN) tailUntilMs = now + TAIL_MS
                 state = State.MUTED
                 closing?.finish()?.let(onSegment)
                 if (closing != null) onTurnClosed(generation, turnId)
             }
             MicSignal.OPEN -> {
-                if (state == State.MUTED) {
+                if (state != State.OPEN) {
+                    if (tailUntilMs != 0L) cancel(State.MUTED)
                     turnId++
                     segmenter = Segmenter(generation, turnId, streaming = onSpeechSilence != null,
                         onSilence = { onSpeechSilence?.invoke(generation, turnId) }, vad = vad)
@@ -145,19 +147,35 @@ internal class MicGate(
     /** Drive timeouts even if no signal arrives and the source is blocked. */
     @Synchronized fun tick() = expire(nowMs())
 
-    /** Serialize the final packet with a change of generation. Normal mute can finish its tail. */
-    @Synchronized fun deliver(expectedGeneration: Long, send: () -> Boolean): Boolean {
+    /** A successful live query enables refreshable state for the rest of the session. */
+    @Synchronized fun verifiedSignals(events: List<MicSignal>, receivedMs: Long) {
+        mode = Mode.VERIFIED
+        signals(events, receivedMs)
+    }
+
+    @Synchronized fun mayFinish(expectedGeneration: Long): Boolean {
         expire(nowMs())
-        if (expectedGeneration != generation || state != State.OPEN && state != State.MUTED) return false
-        return send()
+        return expectedGeneration == generation && (state == State.OPEN || state == State.MUTED && tailUntilMs != 0L)
+    }
+
+    /** Serialize sending with state changes. A tail contains only frames accepted while open. */
+    @Synchronized fun deliver(expectedGeneration: Long, send: () -> Boolean): Boolean {
+        return mayFinish(expectedGeneration) && send()
     }
 
     private fun expire(now: Long) {
         if (state == State.OPEN && now >= deadlineMs) invalidate()
+        if (state == State.MUTED && tailUntilMs != 0L) {
+            if (mode == Mode.VERIFIED && now >= lastSignalMs + 2_500) invalidate()
+            else if (now >= tailUntilMs) cancel(State.MUTED)
+        }
     }
 
     @Synchronized fun invalidate() {
-        if (state != State.STOPPED) cancel(State.WAITING_FOR_MUTE)
+        if (state != State.STOPPED) {
+            lastSignalMs = nowMs()
+            cancel(State.WAITING_FOR_STATUS)
+        }
     }
 
     @Synchronized fun stop() {
@@ -172,10 +190,12 @@ internal class MicGate(
     private fun cancel(next: State) {
         val cancelled = generation
         generation++
+        tailUntilMs = 0L
         segmenter?.clear()
         segmenter = null
-        lastSignalMs = nowMs()
         state = next
         onCancel(cancelled)
     }
+
+    private companion object { const val TAIL_MS = 20_000L }
 }
