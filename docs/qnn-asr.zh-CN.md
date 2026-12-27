@@ -1,29 +1,69 @@
-# 骁龙 8 Elite 离线语音识别
+# 骁龙 QNN 离线语音识别
 
-PocketOSC 可在骁龙 8 Elite（SM8750）使用 [Qwen3-ASR-1.7B QNN HTP](https://huggingface.co/Happenmasss/Qwen3-ASR-1.7B-QNN-HTP/tree/538f1c083fc6e00293e0864f74c4d5f842553dbe/sm8750-o3)。模型文件固定到该版本，安装时逐个校验 SHA-256。应用需要约 2.39 GB 的识别组件，并复用 Fit1 身体追踪的 QNN 2.53.0 组件。QNN 负责在 Hexagon V79 NPU 上运行声学模型和解码器，音频特征提取、部分张量操作和文本解析在 CPU 上完成。Hy-MT3 翻译仍在 CPU 上运行。
+在模型中心选择 **NPU · 0.6B** 或 **NPU · 1.7B**。首次使用建议先跑一次[内置样音测速](offline-benchmark.zh-CN.md)，确认当前手机能完成识别。若没有对应选项或识别失败，可改用 [SenseVoiceSmall 或 Qwen3-ASR 的 CPU 版](cpu-asr.zh-CN.md)。
 
-## 构建
+## 设备和下载量
 
-使用随 QAIRT 2.53.0 SDK 提供的头文件。手机上的真实 Ubuntu chroot 可执行以下构建命令。
+QNN 识别需要 Android 12 或更高版本、ARM64 应用、带 QNN 适配器的构建，以及下表中的精确芯片型号。应用读取 `Build.SOC_MODEL` 选择模型文件，原生运行时还会核对实际 HTP 架构。**表内列出可匹配的预编译包。** PocketOSC 已有的实测范围见下文。
+
+所有大小均以 MiB 计，1 MiB 为 1,048,576 字节。点击模型大小可打开对应的上游文件目录。
+
+| 芯片型号 | Hexagon | 0.6B 模型 | 1.7B 模型 | 首次另需下载运行库 | 运行库安装占用 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| SM8650 | V75 | [919.90](https://huggingface.co/Happenmasss/Qwen3-ASR-0.6B-QNN-HTP/tree/6968a5bdc14af87311f00682f1800619e0b64304/sm8650-o3) | [2281.89](https://huggingface.co/Happenmasss/Qwen3-ASR-1.7B-QNN-HTP/tree/538f1c083fc6e00293e0864f74c4d5f842553dbe/sm8650-o3) | 43.60 | 117.03 |
+| SM8750 | V79 | [919.91](https://huggingface.co/Happenmasss/Qwen3-ASR-0.6B-QNN-HTP/tree/6968a5bdc14af87311f00682f1800619e0b64304/sm8750-o3) | [2281.95](https://huggingface.co/Happenmasss/Qwen3-ASR-1.7B-QNN-HTP/tree/538f1c083fc6e00293e0864f74c4d5f842553dbe/sm8750-o3) | 57.29 | 153.16 |
+| SM8850 | V81 | [922.10](https://huggingface.co/Happenmasss/Qwen3-ASR-0.6B-QNN-HTP/tree/6968a5bdc14af87311f00682f1800619e0b64304/sm8850-o3) | [2286.26](https://huggingface.co/Happenmasss/Qwen3-ASR-1.7B-QNN-HTP/tree/538f1c083fc6e00293e0864f74c4d5f842553dbe/sm8850-o3) | 44.03 | 118.04 |
+| SM8950 | V85 | [922.20](https://huggingface.co/Happenmasss/Qwen3-ASR-0.6B-QNN-HTP/tree/6968a5bdc14af87311f00682f1800619e0b64304/sm8950-o3) | [2287.14](https://huggingface.co/Happenmasss/Qwen3-ASR-1.7B-QNN-HTP/tree/538f1c083fc6e00293e0864f74c4d5f842553dbe/sm8950-o3) | 44.02 | 118.00 |
+| SM8975 | V85 | [922.39](https://huggingface.co/Happenmasss/Qwen3-ASR-0.6B-QNN-HTP/tree/6968a5bdc14af87311f00682f1800619e0b64304/sm8975-o3) | [2287.31](https://huggingface.co/Happenmasss/Qwen3-ASR-1.7B-QNN-HTP/tree/538f1c083fc6e00293e0864f74c4d5f842553dbe/sm8975-o3) | 44.02 | 118.00 |
+
+- 以 SM8750 为例，首次安装 0.6B 共下载约 **977.20 MiB**，安装后约 **1,073.07 MiB**。首次安装 1.7B 共下载约 **2,339.24 MiB**，安装后约 **2,435.11 MiB**。运行库只需装一份。实际增量和临时空间以下载确认页为准。
+- SM8750 复用 Fit1 的 QNN HTP V79、ONNX Runtime 和 QNN 执行提供程序。其他目标只获取相应的 HTP 运行库。SM8950 和 SM8975 都使用 V85，两者的模型图仍需分别匹配。QNN 语音识别的芯片范围不代表 Fit1 的兼容范围。
+- 0.6B 和 1.7B 各自包含声学图、解码图、嵌入表、滤波器、提示和词表等文件。两档 QNN 模型与 [GGUF 版本](cpu-asr.zh-CN.md) 采用各自的文件格式，需要独立下载。
+
+以上数据来自 [0.6B 下载清单](../app/src/main/kotlin/io/pocketosc/translation/QnnLiteCatalog.kt)、[1.7B 下载清单及目标映射](../app/src/main/kotlin/io/pocketosc/translation/QnnAsrCatalog.kt)、[运行库清单](../app/src/main/assets/runtimes.txt) 与[按目标计算的测试数据](../app/src/test/kotlin/io/pocketosc/translation/QnnAsrCatalogTest.kt)。下载量和磁盘占用均不代表运行内存。
+
+## 模型来源和验证范围
+
+两档原始模型来自阿里巴巴 Qwen 团队。QNN 转换包由社区作者 **Happenmasss** 发布。PocketOSC 让用户按需从上游获取权重，安装时逐文件核对长度和 SHA-256，APK 和源码仓库均不分发权重。
+
+- **0.6B** 的 [QNN 导出记录](https://huggingface.co/Happenmasss/Qwen3-ASR-0.6B-QNN-HTP/tree/6968a5bdc14af87311f00682f1800619e0b64304) 指向官方 [Qwen3-ASR-0.6B-hf 检查点](https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf/tree/7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c)。
+- **1.7B** 的 [QNN 导出记录](https://huggingface.co/Happenmasss/Qwen3-ASR-1.7B-QNN-HTP/tree/538f1c083fc6e00293e0864f74c4d5f842553dbe) 指向 [Qwen3-ASR-1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B)。转换者从 [mlx-community 8 位版本](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit/tree/a8379a2e2f9e313c9292cdf1af4055ab56d50d55) 还原权重后重新量化。
+- 这两个仓库将本应用使用的 `sm…-o3` 目录标为已编译。上游另有 `sm8850-magic-v6-verified` 实测包，使用不同目录和测试配置。它的跑分不能作为本应用在 SM8850 上的实测结果。
+- 上游使用 QAIRT 2.50.0.260828 编译 V75、V79 和 V81 图，使用 2.52.0.261104 编译 V85 图。PocketOSC 的运行库固定为 [Qualcomm QNN Runtime 2.53.0](https://repo.maven.apache.org/maven2/com/qualcomm/qti/qnn-runtime/2.53.0/qnn-runtime-2.53.0.pom)。系统固件、驱动和运行库版本都会影响可用性，芯片命中清单只完成了第一步检查。
+
+模型和上游适配代码采用 [Apache License 2.0](../app/src/main/assets/QNN-ASR-LICENSE.txt)，每档组件均含对应的 `LICENSE` 和 `NOTICE`。[QNN Runtime 的发布许可](https://softwarecenter.qualcomm.com/api/download/software/licenses/ai_model_hub/v1/LICENSE.pdf)由高通单独提供。SDK 头文件和 DSP 文件按各自条款使用。
+
+QNN 在 Hexagon 上执行声学和解码图，CPU 负责音频预处理、部分张量处理与文字解析。翻译由单独选择的翻译模型完成。
+
+## OnePlus PJZ110 实测
+
+2026 年 12 月 27 日，在 OnePlus PJZ110（SM8750，Hexagon V79）上用隔离测试包对照两种 **1.7B** 识别后端。输入为同一段 2.955 秒的合成英文 PCM，两者均识别出 “Please wait for me next to the blue portal.”。同一款 Hy-MT3 CPU 翻译模型输出「请在蓝色传送门旁等我。」。
+
+| 指标 | 1.7B CPU 识别与 CPU 翻译 | 1.7B QNN HTP 识别与 CPU 翻译 |
+| --- | ---: | ---: |
+| 首轮识别 | 6,101 ms | 5,750 ms |
+| 后三轮识别中位数 | 1,580 ms | 793 ms |
+| 后三轮识别与翻译中位数 | 2,556 ms | 1,641 ms |
+| 独立识别预热 | — | 4,703 ms |
+| 预热后首条识别 | — | 833 ms |
+
+该次无界面测试在应用进程中计时，未启动麦克风、相机或 OSC 发送。分句、网络和游戏显示时间均在计时范围之外。另一轮复测见[离线模型测速](offline-benchmark.zh-CN.md)。单一英文样例无法代表多语种准确率、长期发热或与身体追踪并发时的表现。
+
+## 构建与复验
+
+先完成[通用构建准备](../README.zh-CN.md#从源码构建)，并将 `QAIRT_SDK_ROOT` 指向本机已获许可的 QAIRT 2.53.0 SDK 根目录。构建时使用其中的 `include/QNN` 头文件。未设置该变量时，应用省略 QNN 语音识别适配器，仍可使用 CPU 识别。
+
+手机开发环境在真实 Ubuntu chroot 内执行构建和 APK 校验。以下以未签名正式包为例。
 
 ```sh
-QAIRT_SDK_ROOT=/mnt/termux-home/code/vela-frame-sdk/external/qairt \
-  gradle --no-daemon :app:assembleRelease
+gradle --no-daemon :app:assembleRelease
 python3 tools/verify-apk.py --qnn-asr app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-未提供 `QAIRT_SDK_ROOT` 时生成仅支持 CPU 识别的版本。两种构建都通过组件管理器下载模型和 QNN 运行库，APK 内只包含适配器和相应的许可文件。
+在隔离包 `io.pocketosc.check` 中安装 1.7B 的 CPU 与 QNN 两档及 Hy-MT3 Q4_K_M。回到 Android 环境执行[设备检查](../app/src/androidTest/kotlin/io/pocketosc/QnnAsrCheck.kt)。若系统会挂起后台测试，可加 `-e foreground yes` 保持应用在前台。
 
-## 真机固定样音对照
+```sh
+su -c 'am instrument -w -e qnnAsr yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
 
-2026 年 12 月 27 日在 OnePlus PJZ110 上运行隔离包的无界面测试。测试输入为内置的 2.955 秒合成英文 PCM。两种后端均识别出 “Please wait for me next to the blue portal.”，CPU 翻译得到「请在蓝色传送门旁等我。」。
-
-| 指标 | CPU 识别与 CPU 翻译 | QNN HTP 识别与 CPU 翻译 |
-| --- | ---: | ---: |
-| 首轮识别 | 6101 ms | 5750 ms |
-| 后三轮识别中位数 | 1580 ms | 793 ms |
-| 后三轮识别与翻译中位数 | 2556 ms | 1641 ms |
-| 独立识别预热 | — | 4703 ms |
-| 预热后首条识别 | — | 833 ms |
-
-这组数据来自应用进程，不计录音、VAD 切句、VRChat 聊天框显示和 OSC 发送。两个后端共用同一翻译模型。单次运行中 CPU 与 QNN 阶段的翻译耗时会有波动。测试期间仅恢复过隔离包自身的系统冻结，未打开麦克风、相机或应用前台。实际 VRChat 长时间开麦、与身体追踪并发、Quest 设备和热降频场景仍需分别实测。
+[其他芯片的适配考察](cpu-asr.zh-CN.md#联发科及其他平台的加速可行性) · [模型选择与预热](../app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) · [原生架构检查](../app/src/main/cpp/qnn_asr/qnn_runtime.hpp)
