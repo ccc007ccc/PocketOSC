@@ -14,9 +14,11 @@ import io.pocketfbt.translation.*
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.solve.PoseSolver.Smoothing
 import kotlinx.coroutines.*
+import kotlinx.coroutines.future.future
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.net.Inet4Address
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicLong
 
 /** One main-thread session shared by the phone, notification and local Wi-Fi controller. */
@@ -44,8 +46,20 @@ internal class PocketSession private constructor(private val app: Application, v
         points = prefs.getString("trackingPoints", "5")?.toIntOrNull()?.takeIf { it in listOf(3, 5, 6) } ?: 5
         profile = Smoothing.values().find { it.name == prefs.getString("smoothing", "") } ?: Smoothing.STABLE
     }
-    val profiles = app.resources.getStringArray(R.array.profiles).toList()
-    val trackers = app.resources.getStringArray(R.array.tracker_names).toList()
+    var appearance by mutableStateOf(prefs.getString("appearance", "system").orEmpty())
+        private set
+    var reduceGlass by mutableStateOf(prefs.getBoolean("reduceGlass", false))
+        private set
+    fun setAppearance(mode: String = appearance, reduce: Boolean = reduceGlass) {
+        require(mode in listOf("system", "light", "dark"))
+        appearance = mode
+        reduceGlass = reduce
+        prefs.edit { putString("appearance", mode); putBoolean("reduceGlass", reduce) }
+    }
+
+    val profiles get() = LocalePreferences.localized(app).resources.getStringArray(R.array.profiles).toList()
+    val trackers get() = LocalePreferences.localized(app).resources.getStringArray(R.array.tracker_names).toList()
+    internal fun webResources(language: String) = LocalePreferences.forLanguage(app, language).resources
     val components = ComponentLibrary.get(app)
     val models = ModelLibrary(components)
     val osc = OscSettings(prefs)
@@ -53,34 +67,50 @@ internal class PocketSession private constructor(private val app: Application, v
     val phrases = PhraseStore(prefs)
     val micProbe = MicProbe(app)
     val monitor = QuestMonitor(app, prefs, scope, ::connectionChanged)
-    private val repository = AppComponents.get(app)
-    private val translator = HyTranslator(repository, scope)
-    private val cpuRecognizer = QwenRecognizer(repository, scope)
-    private val qnnRecognizer = QnnRecognizer(app, repository, scope)
-    private val cpuWarmup = Warmup(scope, cpuRecognizer::retainWarm, cpuRecognizer::warm)
-    private val qnnWarmup = Warmup(scope, qnnRecognizer::retainWarm, qnnRecognizer::warm)
-    var speechBackend by mutableStateOf(SpeechBackend.entries.firstOrNull {
-        prefs.getString("speechBackend", null) == it.name && backendSupported(it)
-    } ?: SpeechBackend.CPU)
-        private set
-    private val recognizer get() = recognizer(speechBackend)
-    private val mtWarmup = Warmup(scope, translator::retainWarm, translator::warm)
-    private var warmForeground by mutableStateOf(false)
-    private var asrAutoWarm by mutableStateOf(prefs.getBoolean("asrAutoWarm", false))
-    private var mtAutoWarm by mutableStateOf(prefs.getBoolean("mtAutoWarm", false))
-    private var suppressWarmup by mutableStateOf(false)
-    var benchmarkRunning by mutableStateOf(false)
-        private set
-    private var switchingSpeechBackend by mutableStateOf(false)
-    private var benchmarkJob: Job? = null
-    val chat = ChatSession(prefs, scope, monitor, osc, translator = translator,
-        installed = { components[MT_COMPONENT].ready }, allowed = { lanGranted },
+    val offline = OfflineModels(app, prefs, components, scope,
+        occupied = ::modelsOccupied, captioning = { voice != null }, translating = { chat.translate })
+    private fun modelsOccupied() = dictation?.busy == true || chat.live || chat.locked || chat.composing || ui.active
+    val dictationReady get() = offline.dictationReady
+    val translationModelReady get() = offline.translationModelReady
+    val speechReady get() = offline.speechReady
+    val speechBackend get() = offline.speechBackend
+    val benchmarkRunning get() = offline.benchmarkRunning
+    val offlineBenchmarkBlocked get() = offline.offlineBenchmarkBlocked
+    fun backendReady(backend: SpeechBackend) = offline.backendReady(backend)
+    fun backendSupported(backend: SpeechBackend) = offline.backendSupported(backend)
+    fun selectSpeechBackend(backend: SpeechBackend) = offline.selectSpeechBackend(backend)
+    fun warmState(speech: Boolean) = offline.warmState(speech)
+    fun autoWarm(speech: Boolean) = offline.autoWarm(speech)
+    fun canWarm(speech: Boolean) = offline.canWarm(speech)
+    fun warmManually(speech: Boolean) = offline.warmManually(speech)
+    val chat: ChatSession = ChatSession(prefs, scope, monitor, osc, translator = offline.translator,
+        installed = { offline.translationModelReady }, allowed = { lanGranted },
         inferenceReserved = { benchmarkRunning }, voiceActive = { voice != null }, dictationActive = { dictation?.busy == true },
         manualPriority = { captionDelivery?.yieldToManual(it) }, changed = ::updateService)
     var webInfo by mutableStateOf("")
         private set
     var peer by mutableStateOf("")
         private set
+    // One explicit phone grant per web session. It is never persisted.
+    var webModelControl by mutableStateOf(false)
+    var captionOptions by mutableStateOf(TranslationOptions(
+        prefs.getString("translationTargets", null).orEmpty().split(',')
+            .filter { it in mtLanguages }.distinct().ifEmpty { listOf("en") },
+        prefs.getBoolean("translationOriginal", false),
+        prefs.getBoolean("translationLabels", false)
+    ))
+        private set
+
+    fun setCaptionOptions(options: TranslationOptions): Boolean {
+        if (voice != null || options.targets.any { it !in mtLanguages }) return false
+        captionOptions = options
+        prefs.edit {
+            putString("translationTargets", options.targets.joinToString(","))
+            putBoolean("translationOriginal", options.showOriginal)
+            putBoolean("translationLabels", options.labels)
+        }
+        return true
+    }
     var serviceError by mutableStateOf("")
     var voice by mutableStateOf<VoiceTranslation?>(null)
         private set
@@ -99,7 +129,7 @@ internal class PocketSession private constructor(private val app: Application, v
     val screen get() = activity.get()
     private val foregroundVoiceObserver = LifecycleEventObserver { owner, event ->
         if (screen === owner && event == Lifecycle.Event.ON_PAUSE) {
-            benchmarkJob?.cancel()
+            offline.cancelBenchmark()
             cancelDictation()
         }
     }
@@ -112,26 +142,21 @@ internal class PocketSession private constructor(private val app: Application, v
         scope.launch {
             snapshotFlow { targetLocked }.collect { if (!it) applyDiscoveredTarget() }
         }
-        scope.launch {
-            snapshotFlow { listOf(warmForeground, asrAutoWarm, mtAutoWarm, speechBackend, dictationReady, translationModelReady,
-                modelWorkActive, suppressWarmup) }.collect { reconcileWarmup() }
-        }
+        offline.observe()
     }
 
     fun attach(owner: MainActivity) {
         screen?.lifecycle?.removeObserver(foregroundVoiceObserver)
         activity = WeakReference(owner)
         owner.lifecycle.addObserver(foregroundVoiceObserver)
-        suppressWarmup = false
-        warmForeground = true
+        offline.foreground(true)
         refreshDiscovery()
     }
 
     fun detach(owner: MainActivity) {
         owner.lifecycle.removeObserver(foregroundVoiceObserver)
         if (screen === owner) {
-            warmForeground = false
-            reconcileWarmup()
+            offline.foreground(false)
             cancelDictation()
             if (!chat.liveWeb) chat.setLive(false)
             if (voice == null) micProbe.stop()
@@ -163,119 +188,15 @@ internal class PocketSession private constructor(private val app: Application, v
         if (lanGranted && (screen != null || remote.enabled() || voice != null)) discovery.start() else discovery.stop()
     }
 
-    private fun recognizer(backend: SpeechBackend): OfflineRecognizer = when (backend) {
-        SpeechBackend.CPU -> cpuRecognizer
-        SpeechBackend.QNN -> qnnRecognizer
-    }
-
-    fun backendSupported(backend: SpeechBackend) = when (backend) {
-        SpeechBackend.CPU -> CpuNative.available
-        SpeechBackend.QNN -> components.catalog[ASR_QNN_COMPONENT].incompatibility.isEmpty()
-    }
-    fun backendReady(backend: SpeechBackend) = backendSupported(backend) && components[backend.component].ready
-    val dictationReady get() = !switchingSpeechBackend && backendReady(speechBackend)
-    val speechReady get() = dictationReady && translationModelReady
-    val translationModelReady get() = CpuNative.available && components[MT_COMPONENT].ready
-    val offlineBenchmarkBlocked get() = benchmarkRunning || switchingSpeechBackend || voice != null || dictation?.busy == true ||
-        chat.live || chat.locked || chat.composing || ui.active
-    private val modelWorkActive get() = offlineBenchmarkBlocked
-
-    suspend fun benchmarkOfflineModels(request: BenchmarkRequest, backend: SpeechBackend,
-                                       update: (BenchmarkProgress) -> Unit): BenchmarkResult {
-        check(!offlineBenchmarkBlocked)
-        check(!request.speech || backendReady(backend))
-        check(!request.translation || translationModelReady)
-        benchmarkJob = currentCoroutineContext().job
-        benchmarkRunning = true
-        try {
-            reconcileWarmup()
-            val pcm = if (request.speech) loadOfflineBenchmarkAudio(app) else null
-            val speech = recognizer(backend)
-            if (request.speech) speech.unloadAndWait()
-            if (request.translation) translator.unloadAndWait()
-            return runOfflineBenchmark(speech, translator, request, pcm, update)
-        } finally {
-            benchmarkJob = null
-            benchmarkRunning = false
-            reconcileWarmup()
-        }
-    }
-
-    private fun reconcileWarmup() {
-        val foreground = warmForeground && !suppressWarmup
-        cpuWarmup.reconcile(foreground, speechBackend == SpeechBackend.CPU && dictationReady, asrAutoWarm, modelWorkActive)
-        qnnWarmup.reconcile(foreground, speechBackend == SpeechBackend.QNN && dictationReady, asrAutoWarm, modelWorkActive)
-        mtWarmup.reconcile(foreground, translationModelReady, mtAutoWarm, modelWorkActive)
-    }
-
-    fun selectSpeechBackend(backend: SpeechBackend): Boolean {
-        if (backend == speechBackend) return true
-        if (modelWorkActive || !backendReady(backend)) return false
-        val previous = speechBackend
-        val previousModel = recognizer
-        switchingSpeechBackend = true
-        speechBackend = backend
-        prefs.edit { putString("speechBackend", backend.name) }
-        (if (previous == SpeechBackend.CPU) cpuWarmup else qnnWarmup).clear()
-        scope.launch {
-            try { previousModel.unloadAndWait() }
-            finally {
-                switchingSpeechBackend = false
-                reconcileWarmup()
-            }
-        }
-        reconcileWarmup()
-        return true
-    }
-
-    fun autoWarm(speech: Boolean) = if (speech) asrAutoWarm else mtAutoWarm
-    fun warmState(speech: Boolean) = if (speech) recognizer.warmState else translator.warmState
-    fun canWarm(speech: Boolean) = warmForeground && !modelWorkActive &&
-        if (speech) dictationReady else translationModelReady
-
-    fun setAutoWarm(speech: Boolean, enabled: Boolean) {
-        if (speech) asrAutoWarm = enabled else mtAutoWarm = enabled
-        prefs.edit { putBoolean(if (speech) "asrAutoWarm" else "mtAutoWarm", enabled) }
-        suppressWarmup = false
-        reconcileWarmup()
-    }
-
-    fun warmManually(speech: Boolean) {
-        if (autoWarm(speech) || !canWarm(speech)) return
-        suppressWarmup = false
-        (if (!speech) mtWarmup else if (speechBackend == SpeechBackend.CPU) cpuWarmup else qnnWarmup).requestManual()
-        reconcileWarmup()
-    }
-
-    suspend fun removeOfflineModel(id: String): Boolean {
-        if (modelWorkActive || id == MT_COMPONENT && chat.translate) return false
-        when (id) {
-            ASR_COMPONENT -> {
-                cpuWarmup.clear()
-                cpuRecognizer.unloadAndWait()
-            }
-            ASR_QNN_COMPONENT -> {
-                qnnWarmup.clear()
-                qnnRecognizer.unloadAndWait()
-            }
-            MT_COMPONENT -> {
-                mtWarmup.clear()
-                translator.unloadAndWait()
-            }
-            else -> return false
-        }
-        return (!modelWorkActive && (id != MT_COMPONENT || !chat.translate) && components.remove(id))
-            .also { if (!it) reconcileWarmup() }
-    }
-
     @JvmOverloads fun startDictation(live: Boolean = false): Boolean {
         val activity = screen ?: return false
         if (benchmarkRunning || voice != null || dictation?.busy == true || ui.page != Page.TEXT ||
-            chat.input.telemetry || chat.locked || chat.composing || chat.live || !dictationReady ||
+            chat.locked || chat.composing || chat.live || !dictationReady ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+        if (!chat.takeEditor(false)) return false
         dictation?.cancel()
-        dictation = VoiceDictation(AndroidAudioSource(timestamped = false), recognizer, live = live)
+        dictation = VoiceDictation(AndroidAudioSource(timestamped = false), offline.recognizer, live = live)
             .also { it.start(scope) }
         return true
     }
@@ -289,7 +210,8 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun startVoice(expectedTarget: OscTarget, choices: TranslationOptions) {
         val activity = screen ?: return
-        if (voice != null || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (voice != null || ui.page != Page.CAPTIONS || choices != captionOptions ||
+            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         if (benchmarkRunning || dictation?.busy == true || chat.locked || chat.live || osc.target != expectedTarget) {
             voiceNotice = "请结束当前发送、实时显示或测速，并确认 VRChat 目标后重试。"
             return
@@ -302,7 +224,7 @@ internal class PocketSession private constructor(private val app: Application, v
         }
         val detected = discovery.devices.singleOrNull { it.target == expectedTarget }
         val ticket = voiceTickets.incrementAndGet()
-        val run = VoiceTranslation(scope, AndroidAudioSource(), recognizer, translator, choices,
+        val run = VoiceTranslation(scope, AndroidAudioSource(), offline.recognizer, offline.translator, choices,
             onCaption = { generation, block, pages ->
                 if (voiceTicket == ticket && !chat.locked) captionDelivery?.offer(generation, block, pages)
             }, onCaptionInvalidated = { generation ->
@@ -413,6 +335,7 @@ internal class PocketSession private constructor(private val app: Application, v
     private fun onWebChanged(message: String) {
         webInfo = message
         if (!remote.enabled()) {
+            webModelControl = false
             peer = ""
             if (chat.liveWeb) chat.setLive(false)
         }
@@ -420,10 +343,11 @@ internal class PocketSession private constructor(private val app: Application, v
         updateService()
     }
 
-    private fun request(client: String, request: JSONObject): JSONObject {
+    private fun request(client: String, request: JSONObject): CompletableFuture<JSONObject> {
         // ControlServer only dispatches requests from the first browser's IP.
         peer = client
-        return webRequest(request)
+        return if (request.optString("action") == "estimate") scope.future { webEstimate(request) }
+        else CompletableFuture.completedFuture(webRequest(request))
     }
 
     private fun updateService() {
@@ -447,19 +371,12 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun stopAll() {
         stopping = true
-        benchmarkJob?.cancel()
-        suppressWarmup = true
-        cpuWarmup.clear()
-        qnnWarmup.clear()
-        mtWarmup.clear()
+        offline.stop()
         cancelDictation()
         stopVoice()
         micProbe.stop()
         components.pauseAll()
         chat.stop()
-        cpuRecognizer.unload()
-        qnnRecognizer.unload()
-        translator.unload()
         monitor.stop()
         remote.close()
         screen?.closeCamera()

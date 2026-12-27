@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import io.pocketfbt.translation.MicGate
 import io.pocketfbt.translation.MUTE_ADDRESS
-import io.pocketfbt.translation.TranslationOptions
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -41,7 +40,8 @@ internal object VoiceDeviceCheck {
                 await(45_000, { "Install and verify both pinned models in .check before this test" }) { ui { session.speechReady } }
                 ui {
                     check(session.osc.target == target && session.voice == null)
-                    session.startVoice(target, TranslationOptions())
+                    session.ui.page = Page.CAPTIONS
+                    session.startVoice(target, session.captionOptions)
                 }
                 await(reason = notice) { ui {
                     session.voice?.state == MicGate.State.WAITING_FOR_STATUS && session.micProbe.ports != null

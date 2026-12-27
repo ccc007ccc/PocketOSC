@@ -252,7 +252,7 @@ private fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, noti
                 ModelAction.REMOVE -> {
                     removing = true
                     scope.launch {
-                        if (inUse() || !tools.removeOfflineModel(id)) unavailable()
+                        if (inUse() || !tools.offline.removeOfflineModel(id)) unavailable()
                         dismiss()
                     }
                     return@TextButton

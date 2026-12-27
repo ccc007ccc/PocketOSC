@@ -61,7 +61,7 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
         progress = null
         job = scope.launch {
             try {
-                result = tools.benchmarkOfflineModels(mode, backend) { progress = it }
+                result = tools.offline.benchmarkOfflineModels(mode, backend) { progress = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
