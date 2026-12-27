@@ -340,13 +340,8 @@ internal object LayoutChecks {
             click("智能拆分", exact = true)
             await("Smart split did not disable") { !activity.chat.split && button("智能拆分", exact = true)?.isChecked == false }
             click("实时显示", exact = true)
-            await("Missing live consent") { find("开启实时显示？") != null }
-            check(!activity.chat.live)
-            click("取消", exact = true)
-            await("Cancelled live consent") { root.hasWindowFocus() && !activity.chat.live }
-            click("实时显示", exact = true)
-            click("开启实时显示", exact = true)
             await("Live mode did not start") { activity.chat.live }
+            check(find("开启实时显示？", exact = true) == null)
             socket.soTimeout = 5000
             val update = DatagramPacket(ByteArray(1024), 1024)
             socket.receive(update)
@@ -439,21 +434,20 @@ internal object LayoutChecks {
             checkCompactSwitch("实时显示", false)
             checkCompactSwitch("自动发送", false)
             click("实时显示", exact = true)
-            await("Missing voice live consent") { find("开启语音实时显示？", exact = true) != null }
-            click("取消", exact = true)
-            checkCompactSwitch("实时显示", false)
-            click("实时显示", exact = true)
-            click("开启实时显示", exact = true)
             checkCompactSwitch("实时显示", true)
             checkCompactSwitch("自动发送", false)
             check(!activity.chat.live)
             click("自动发送", exact = true)
-            await("Missing voice auto-send consent") { find("开启语音自动发送？", exact = true) != null }
-            click("开启自动发送", exact = true)
             checkCompactSwitch("自动发送", true)
+            check(find("开启语音实时显示？", exact = true) == null)
+            check(find("开启语音自动发送？", exact = true) == null)
             capture("manual-voice-switches-on").recycle()
             click("实时显示", exact = true)
             checkCompactSwitch("实时显示", false)
+            checkCompactSwitch("自动发送", true)
+            click("自动发送", exact = true)
+            checkCompactSwitch("自动发送", false)
+            click("自动发送", exact = true)
             checkCompactSwitch("自动发送", true)
             click("切换到键盘", exact = true)
             await("Voice input did not restore the keyboard editor") {

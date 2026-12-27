@@ -42,7 +42,7 @@ Choose **监控模板** for a saved template with live fields. Tap a field to in
 | **定时广播** | Confirm and post immediately, then repeat every 3, 5, 10, 15, 30 or 60 seconds (default 5) |
 | **停止广播** | Stop repeating from the app or notification while keeping monitoring and web control active |
 
-The editor has independent switches for **实时显示** (live display), **翻译** (translation) and **智能拆分** (smart splitting). Live display requires consent because edits can appear publicly in VRChat. With live display off, translation starts after you press send. Smart splitting keeps complete graphemes and follows sentence, punctuation and word boundaries where possible. Each page still fits within 144 UTF-16 code units and nine lines.
+The editor has independent switches for **实时显示** (live display), **翻译** (translation) and **智能拆分** (smart splitting). Tap live display to start or stop public updates in VRChat. With live display off, translation starts after you press send. Smart splitting keeps complete graphemes and follows sentence, punctuation and word boundaries where possible. Each page still fits within 144 UTF-16 code units and nine lines.
 
 Manual translation runs Hy-MT3 1.8B on your phone's CPU. Download the 1.26 GiB model from **发送选项 → 翻译设置** to enable translation into Chinese, English, Japanese or Korean. Manual translation needs no microphone permission or online translation service. If inference fails, the draft remains available to retry.
 
@@ -50,7 +50,7 @@ Manual translation runs Hy-MT3 1.8B on your phone's CPU. Download the 1.26 GiB m
 
 In **OSC 文本 → 手动输入**, tap the microphone icon beside the input field. Hold to speak for up to eight seconds and release to transcribe the full clip into your editable draft. Slide up before releasing to cancel. Tap the keyboard icon to switch back. Dictation into a draft only needs the offline speech recognition model and works without a VRChat device.
 
-- **实时显示** (Live display) asks you to confirm public delivery to the selected VRChat device. While you hold the button, provisional results update the chatbox over your avatar. With live display alone, the full transcript still goes into your draft on release.
+- **实时显示** (Live display) starts with one tap once you have chosen a VRChat destination. While you hold the button, provisional results update the chatbox over your avatar. With live display alone, the full transcript still goes into your draft on release.
 - **自动发送** (Auto-send) posts the final result for the current utterance when you release. It keeps your existing draft. Both switches can be used together and respect the translation and smart splitting settings.
 - Both switches start off. Leaving Manual Input, switching back to the keyboard, or changing the destination or translation settings resets them. Cancelling stops future updates. Other players may already have seen a published update, which cannot reliably be recalled.
 
