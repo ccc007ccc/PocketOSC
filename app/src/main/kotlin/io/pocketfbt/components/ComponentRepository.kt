@@ -3,7 +3,6 @@ package io.pocketfbt.components
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** File leases cover model initialization, async inference, and teardown, including lens changes. */
@@ -35,7 +34,7 @@ internal class ComponentRepository(val catalog: Catalog, root: File, legacyModel
         try {
             for (key in ids) {
                 val store = this[key]
-                check(store.spec.incompatibility.isEmpty() && store.verified()) { "Unavailable component: $key" }
+                check(store.spec.incompatibility.isEmpty() && store.verified(forLoad = true)) { "Unavailable component: $key" }
             }
             return lease
         } catch (failure: Throwable) {
@@ -54,13 +53,9 @@ internal class ComponentFiles(private val stores: Map<String, ComponentStore>, p
         return stores.getValue(id).installed
     }
     fun map(id: String, artifact: Artifact): ByteBuffer {
-        val spec = stores.getValue(id).spec
-        require(spec.kind == Kind.MODEL && artifact in spec.files)
+        check(!closed.get())
         try {
-            return File(directory(id), artifact.name).inputStream().use {
-                check(it.channel.size() == artifact.bytes)
-                it.channel.map(FileChannel.MapMode.READ_ONLY, 0, artifact.bytes)
-            }
+            return stores.getValue(id).map(artifact)
         } catch (e: IOException) { throw IllegalStateException("Model unavailable: ${artifact.name}", e) }
     }
     val runtimes get() = stores.values.map { it.spec }.filter { it.kind == Kind.RUNTIME }

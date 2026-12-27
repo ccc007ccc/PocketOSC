@@ -1,8 +1,11 @@
 package io.pocketfbt.components
 
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.security.MessageDigest
@@ -22,34 +25,83 @@ internal data class InstallCost(val download: Long, val growth: Long, val peak: 
 }
 
 /** One staging directory per immutable revision. Only a complete directory can be opened. */
-internal class ComponentStore(root: File, val spec: Component, private val legacy: File? = null) {
+internal class ComponentStore(
+    private val root: File, val spec: Component, private val legacy: File? = null,
+    private val identity: FileIdentityReader? = FileIdentityReader.platform,
+) {
     private val home = File(root, spec.id)
     val installed = File(home, spec.revision)
     private val stage = File(home, spec.revision + ".pending")
     private val files = spec.files
+    // One store per immutable component revision. Never shared with another
+    // repository, persisted, or populated by the download/staging path.
+    private val checked = mutableMapOf<Artifact, FileIdentity>()
     private fun Artifact.target() = File(stage, name)
     private fun Artifact.partial() = File(stage, "$name.part")
     private fun Artifact.temporary() = File(stage, "$name.tmp")
 
-    private fun valid(file: File, bytes: Long, digest: String, transfer: Transfer? = null): Boolean {
-        if (!file.isFile || Files.isSymbolicLink(file.toPath()) || file.length() != bytes) return false
+    private fun expectedFile(file: File, bytes: Long) =
+        file.isFile && !Files.isSymbolicLink(file.toPath()) && file.length() == bytes
+
+    private fun digestMatches(input: FileInputStream, digest: String, transfer: Transfer? = null): Boolean {
         val hash = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                transfer?.checkActive()
-                val n = input.read(buffer)
-                if (n < 0) break
-                hash.update(buffer, 0, n)
-            }
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            transfer?.checkActive()
+            val n = input.read(buffer)
+            if (n < 0) break
+            hash.update(buffer, 0, n)
         }
         return hash.digest().hex() == digest
     }
 
-    /** Check again before loading executable code, even after a successful cold scan. */
-    fun verified() = installed.isDirectory && !Files.isSymbolicLink(installed.toPath()) &&
-        installed.list()?.toSet() == files.map { it.name }.toSet() &&
-        files.all { valid(File(installed, it.name), it.bytes, it.digest) }
+    private fun valid(file: File, bytes: Long, digest: String, transfer: Transfer? = null): Boolean {
+        if (!expectedFile(file, bytes) || identity?.read(file, null)?.singleFile == false) return false
+        return file.inputStream().use { digestMatches(it, digest, transfer) }
+    }
+
+    private fun linkedHome() = Files.isSymbolicLink(root.toPath()) || Files.isSymbolicLink(home.toPath())
+
+    private fun exactLayout() = !linkedHome() && installed.isDirectory && !Files.isSymbolicLink(installed.toPath()) &&
+        installed.list()?.toSet() == files.map { it.name }.toSet()
+
+    /** Called with this store locked. A successful SHA binds to the opened inode,
+     *  not to a path or an (mtime, length) pair. A mismatch drops the old stamp. */
+    private fun <T : Any> readInstalled(artifact: Artifact, reuse: Boolean, read: (FileInputStream) -> T): T? {
+        val previous = checked.remove(artifact)
+        val path = File(installed, artifact.name)
+        if (!expectedFile(path, artifact.bytes)) return null
+        val before = identity?.read(path, null)
+        if (before != null && (!before.singleFile || before.bytes != artifact.bytes)) return null
+        val remember = spec.kind == Kind.MODEL && before != null && before.reusable(System.currentTimeMillis() / 1000)
+        return path.inputStream().use { stream ->
+            if (identity?.read(path, stream) != before) return null
+            val hit = reuse && remember && previous == before
+            if (!hit && !digestMatches(stream, artifact.digest)) return null
+            if (identity?.read(path, stream) != before || identity?.read(path, null) != before) return null
+            if (remember) checked[artifact] = checkNotNull(before)
+            read(stream)
+        }
+    }
+
+    /** Cold scans, recovery, and every runtime lease always verify every digest. */
+    @Synchronized fun verified(forLoad: Boolean = false): Boolean {
+        if (!forLoad) checked.clear()
+        if (!exactLayout()) {
+            checked.clear()
+            return false
+        }
+        return files.all { readInstalled(it, forLoad) { true } == true }
+    }
+
+    /** Recheck on the same descriptor used for mapping, even if a lease is long-lived. */
+    @Synchronized fun map(artifact: Artifact): ByteBuffer {
+        require(spec.kind == Kind.MODEL && artifact in files)
+        check(exactLayout())
+        return checkNotNull(readInstalled(artifact, reuse = true) {
+            it.channel.map(FileChannel.MapMode.READ_ONLY, 0, artifact.bytes)
+        }) { "Model unavailable: ${artifact.name}" }
+    }
 
     private fun ensureStage() {
         if (!stage.isDirectory && !stage.mkdirs() && !stage.isDirectory) throw DownloadError("无法创建组件目录。")
@@ -70,6 +122,7 @@ internal class ComponentStore(root: File, val spec: Component, private val legac
     }
 
     fun inspect(transfer: Transfer? = null): Stored {
+        if (linkedHome() || Files.isSymbolicLink(stage.toPath())) throw DownloadError("组件目录异常，请清除进度。")
         if (installed.exists()) {
             if (verified()) {
                 stage.erase()
@@ -129,7 +182,9 @@ internal class ComponentStore(root: File, val spec: Component, private val legac
     }
 
     fun discardPartial() = stage.erase()
-    fun remove() {
+    @Synchronized fun remove() {
+        checked.clear()
+        if (Files.isSymbolicLink(root.toPath())) throw DownloadError("组件目录异常，请清除进度。")
         home.erase()
         if (legacy != null) for (file in files) {
             Files.deleteIfExists(File(legacy, file.name).toPath())
@@ -176,7 +231,8 @@ internal class ComponentStore(root: File, val spec: Component, private val legac
         } finally { Files.deleteIfExists(file.temporary().toPath()) }
     }
 
-    private fun publish() {
+    @Synchronized private fun publish() {
+        checked.clear()
         if (stage.list()?.toSet() != files.map { it.name }.toSet()) throw DownloadError("组件目录异常，请清除进度。")
         Files.move(stage.toPath(), installed.toPath(), ATOMIC_MOVE)
     }
