@@ -389,7 +389,7 @@ internal fun ChatSoundSwitch(chat: ChatSession) {
 internal fun IntervalMenu(chat: ChatSession) {
     var show by remember { mutableStateOf(false) }
     Box {
-        CompactAction("每 " + chat.input.seconds + " 秒  ▾", enabled = !chat.locked) { show = true }
+        OutlinedButton(onClick = { show = true }, enabled = !chat.locked) { Text("每 " + chat.input.seconds + " 秒  ▾") }
         DropdownMenu(show, { show = false }) {
             for (n in intervals) DropdownMenuItem({ Text("每 " + n + " 秒") }, onClick = {
                 show = false

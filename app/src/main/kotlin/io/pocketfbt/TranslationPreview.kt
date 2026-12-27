@@ -186,8 +186,8 @@ private fun LocalVoiceTest(tools: PocketSession, options: TranslationOptions, vi
             else -> Note("每次最多 " + VoiceTest.MAX_SECONDS + " 秒，建议一次说一句。")
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            FilledTonalButton(onClick = openModels, enabled = !busy) { Text("离线模型") }
-            FilledTonalButton(onClick = openSample, enabled = !busy) { Text("查看固定样例") }
+            OutlinedButton(onClick = openModels, enabled = !busy) { Text("离线模型") }
+            OutlinedButton(onClick = openSample, enabled = !busy) { Text("查看固定样例") }
         }
     }
 }
@@ -408,7 +408,7 @@ private fun GameVoiceSession(tools: PocketSession, options: TranslationOptions, 
             Note("由游戏开麦信号决定何时处理本机麦克风的声音，译文只显示在本机。")
             val busy = tools.voiceTest?.busy == true
             if (target.endpoint?.address !is Inet4Address) {
-                FilledTonalButton(onClick = openTarget, enabled = !busy) { Text("设置 VRChat 设备") }
+                OutlinedButton(onClick = openTarget, enabled = !busy) { Text("设置 VRChat 设备") }
             } else {
                 Note("当前设备  " + target.label)
                 if (!tools.speechReady) Note("请先在上方安装两个离线模型。")

@@ -116,6 +116,7 @@ button[aria-pressed=true] { background:var(--card); color:var(--accent); box-sha
 .compact-action:enabled:active { background:var(--signal) }
 #tokens { margin:6px 0 }
 #settingsChooseTarget { justify-self:start }
+.setting-action,#seconds { border-radius:30px }
 #sendActions>button,#actions>button { flex:1; padding-inline:4px; min-height:52px }
 #outbox { display:grid; gap:10px; min-width:0 }
 #manualDelivery:empty,#panelDelivery:empty,#post svg { display:none }

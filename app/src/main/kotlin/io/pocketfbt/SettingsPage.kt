@@ -43,8 +43,8 @@ internal fun SettingsPage(tools: PocketSession, openTarget: () -> Unit, openWeb:
                 Text("连接与权限", fontWeight = FontWeight.SemiBold)
                 Note("当前 OSC 目标 · " + tools.osc.target.label)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    CompactAction("选择目标设备", onClick = openTarget)
-                    CompactAction("网页控制", onClick = openWeb)
+                    OutlinedButton(onClick = openTarget) { Text("选择目标设备") }
+                    OutlinedButton(onClick = openWeb) { Text("网页控制") }
                 }
                 BackgroundHelp()
             }
