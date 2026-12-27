@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class MicGateTest {
-    private class Frames : AudioSource {
+    private class Frames(private val fallback: AudioFrameClock? = null) : AudioSource {
         var now = 0L
         var stamp: CaptureTime? = null
         lateinit var frame: ShortArray
@@ -19,7 +19,9 @@ class MicGateTest {
             segments::add, boundaries::add, cancelled::add)
 
         override fun read() = frame
-        override fun captureTime(readStartedMs: Long) = stamp
+        override fun discardBufferedAudio(earliestMs: Long) { fallback?.discardBufferedAudio(earliestMs) }
+        override fun captureTime(readStartedMs: Long) = if (fallback == null) stamp
+            else fallback.time(stamp, readStartedMs, now + Segmenter.FRAME_MS)
 
         fun feed(value: Int, count: Int, ageMs: Long = 0, timed: Boolean = true) {
             repeat(count) {
@@ -76,6 +78,38 @@ class MicGateTest {
         assertEquals(listOf(segment.generation), boundaries)
         gate.stop()
     }
+
+    @Test fun repeatedInterruptionsRestartTheBufferDiscardWithoutLosingNewSpeech() =
+        Frames(AudioFrameClock(4 * Segmenter.FRAME_SAMPLES)).run {
+            gate.start()
+            feed(1111, 10, timed = false)
+            gate.reset()
+            feed(2222, 4, timed = false)
+            gate.reset()
+            feed(3333, 5, timed = false)
+            feed(4444, 6, timed = false)
+            feed(0, 16, timed = false)
+            val segment = segments.single()
+            assertEquals(2, cancelled.size)
+            assertEquals(listOf(4444, 0), segment.pcm.map(Short::toInt).distinct())
+            assertEquals(6 * Segmenter.FRAME_SAMPLES, segment.pcm.count { it.toInt() == 4444 })
+            assertTrue(gate.current(segment.generation))
+            gate.stop()
+        }
+
+    @Test fun aMeasuredFreshFrameCanPassImmediatelyButAnOldTimestampCannot() =
+        Frames(AudioFrameClock(8 * Segmenter.FRAME_SAMPLES)).run {
+            gate.start()
+            feed(1111, 6)
+            gate.reset()
+            feed(2222, 3, ageMs = 100)
+            feed(3333, 6)
+            feed(0, 16)
+            val segment = segments.single()
+            assertEquals(6 * Segmenter.FRAME_SAMPLES, segment.pcm.count { it.toInt() == 3333 })
+            assertEquals(listOf(3333, 0), segment.pcm.map(Short::toInt).distinct())
+            gate.stop()
+        }
 
     @Test fun blockedReadCannotHoldUpStopOrDeliverAcrossReset() {
         for (stop in listOf(true, false)) {

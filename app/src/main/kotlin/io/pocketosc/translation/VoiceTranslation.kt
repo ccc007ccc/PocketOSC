@@ -78,7 +78,11 @@ internal class VoiceTranslation(
     private var watchdog: Job? = null
     private val sourceReady = AtomicBoolean(false)
     private val meter = SpeechMeter()
-    private val gate: MicGate = MicGate(source, nowMs, meter::accept, onSegment = { segment ->
+    private val gate: MicGate = MicGate(source, nowMs, vad = { frame ->
+        // An opened AudioRecord may still be silenced, stalled or returning invalid frames.
+        sourceReady.set(true)
+        meter.accept(frame)
+    }, onSegment = { segment ->
         queuedSamples.addAndGet(segment.pcm.size)
         enqueue(Event.Segment(segment))
     }, onSilence = { enqueue(Event.Boundary(it)) }, onCancel = ::invalidate)
@@ -103,7 +107,6 @@ internal class VoiceTranslation(
                             source.open()
                             ensureActive()
                             if (!accepting.get()) return@withLock
-                            sourceReady.set(true)
                             while (accepting.get()) {
                                 ensureActive()
                                 if (!gate.read()) break

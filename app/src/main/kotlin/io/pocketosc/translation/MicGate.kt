@@ -5,6 +5,8 @@ internal fun interface AudioSource {
     fun open() {}
     fun read(): ShortArray?
     fun close() {}
+    /** Called on the capture worker before its first read after an interruption. */
+    fun discardBufferedAudio(earliestMs: Long) {}
     fun captureTime(readStartedMs: Long): CaptureTime? = CaptureTime(readStartedMs, readStartedMs + Segmenter.FRAME_MS)
 }
 
@@ -26,11 +28,13 @@ internal class MicGate(
     private var segmenter: Segmenter? = null
     private var earliestMs = 0L
     private var boundary = false
+    private var pendingBoundary: Long? = null
 
     @Synchronized fun start() {
         check(segmenter == null)
         generation++
         earliestMs = nowMs()
+        if (generation > 1) pendingBoundary = earliestMs
         segmenter = Segmenter(generation, generation, streaming = true,
             onSilence = { boundary = true }, vad = vad)
     }
@@ -57,10 +61,16 @@ internal class MicGate(
 
     /** False ends capture on a lost input. Frames owned by an earlier generation are discarded. */
     fun read(): Boolean {
+        val discardBefore: Long?
         val expected = synchronized(this) {
             if (segmenter == null) return false
+            discardBefore = pendingBoundary
+            pendingBoundary = null
             generation
         }
+        // A reset during either operation below invalidates this entire read and schedules
+        // another discard. Neither operation runs under the UI's stop/reset lock.
+        if (discardBefore != null) source.discardBufferedAudio(discardBefore)
         val started = nowMs()
         val pcm = source.read() ?: return false
         try {

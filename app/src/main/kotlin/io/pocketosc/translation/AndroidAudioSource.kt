@@ -17,19 +17,21 @@ internal class AndroidAudioSource(private val timestamped: Boolean = true) : Aud
     private var observedDevice: Int? = null
     private var lastStatusFrame = 0L
     private var lastCapture: CaptureTime? = null
-    private var lastValidTimestamp = 0L
+    private var clock: AudioFrameClock? = null
+    private var canQueryTimestamp = true
 
     @SuppressLint("MissingPermission")
     override fun open() {
         check(recorder.get() == null)
         val minBytes = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         check(minBytes > 0)
+        val bufferBytes = maxOf(minBytes, 4 * Segmenter.FRAME_SAMPLES * 2)
         val next = AudioRecord.Builder()
             .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
             .apply { if (Build.VERSION.SDK_INT >= 30) setPrivacySensitive(true) }
-            .setBufferSizeInBytes(maxOf(minBytes, 4 * Segmenter.FRAME_SAMPLES * 2)).build()
+            .setBufferSizeInBytes(bufferBytes).build()
         try {
             check(next.state == AudioRecord.STATE_INITIALIZED && next.sampleRate == RATE && next.channelCount == 1)
             next.startRecording()
@@ -38,7 +40,9 @@ internal class AndroidAudioSource(private val timestamped: Boolean = true) : Aud
             lastStatusFrame = 0
             observedDevice = null
             lastCapture = null
-            lastValidTimestamp = System.nanoTime()
+            canQueryTimestamp = true
+            // The platform can enlarge our requested buffer. One mono PCM16 frame is two bytes.
+            clock = if (timestamped) AudioFrameClock(maxOf(next.bufferSizeInFrames, bufferBytes / 2)) else null
             recorder.set(next)
         } catch (e: Exception) {
             next.release()
@@ -81,17 +85,25 @@ internal class AndroidAudioSource(private val timestamped: Boolean = true) : Aud
         }
         // Dictation has a fresh recorder per press. Captions also discard audio older than a reset.
         if (!timestamped) return true
-        val measured = current.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS
-        val now = System.nanoTime()
-        lastCapture = if (measured) audioFrameTime(start, timestamp.framePosition, timestamp.nanoTime, now) else null
-        if (lastCapture != null) lastValidTimestamp = now
-        else if (now - lastValidTimestamp > 1_000_000_000L) return false
+        val status = if (!canQueryTimestamp) AudioRecord.ERROR else try {
+            current.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC)
+        } catch (_: UnsupportedOperationException) {
+            canQueryTimestamp = false
+            AudioRecord.ERROR
+        }
+        if (status == AudioRecord.ERROR_DEAD_OBJECT) return false
+        lastCapture = if (status == AudioRecord.SUCCESS)
+            audioFrameTime(start, timestamp.framePosition, timestamp.nanoTime, System.nanoTime()) else null
         return true
     }
 
-    override fun captureTime(readStartedMs: Long) = lastCapture
+    override fun discardBufferedAudio(earliestMs: Long) { clock?.discardBufferedAudio(earliestMs) }
+
+    override fun captureTime(readStartedMs: Long) =
+        clock?.time(lastCapture, readStartedMs, System.nanoTime() / 1_000_000L)
 
     override fun close() {
+        clock = null
         recorder.getAndSet(null)?.let {
             runCatching { it.stop() }
             it.release()
@@ -99,6 +111,45 @@ internal class AndroidAudioSource(private val timestamped: Boolean = true) : Aud
     }
 
     companion object { const val RATE = 16_000 }
+}
+
+/**
+ * AudioRecord timestamps are optional on some input routes. Only the capture worker touches
+ * this clock. A fresh recording has no previous audio. After a reset we trust measured times
+ * immediately, but require a full recorder buffer plus one frame to pass before estimating.
+ */
+internal class AudioFrameClock(private val bufferSamples: Int) {
+    private val bufferMs = (bufferSamples * 1_000L + AndroidAudioSource.RATE - 1) / AndroidAudioSource.RATE
+    private var unverifiedSamples = 0L
+    private var earliestMs = Long.MIN_VALUE
+    private var nextStartMs: Long? = null
+
+    fun discardBufferedAudio(earliestMs: Long) {
+        this.earliestMs = earliestMs
+        unverifiedSamples = bufferSamples.toLong() + Segmenter.FRAME_SAMPLES
+        nextStartMs = null
+    }
+
+    fun time(measured: CaptureTime?, readStartedMs: Long, nowMs: Long): CaptureTime? {
+        val buffered = unverifiedSamples > 0
+        if (buffered) unverifiedSamples -= Segmenter.FRAME_SAMPLES
+        if (measured != null) {
+            // A fresh measured frame proves the FIFO has passed the boundary, even if the
+            // timestamp becomes unavailable again on the very next read.
+            if (measured.startMs >= earliestMs) {
+                unverifiedSamples = 0
+                nextStartMs = measured.startMs + Segmenter.FRAME_MS
+            }
+            return measured // MicGate still rejects old measured frames.
+        }
+        if (buffered) return null
+        // Keep cadence through scheduling jitter, bounded by what can still be in AudioRecord.
+        val latest = nowMs - Segmenter.FRAME_MS
+        val start = (nextStartMs ?: readStartedMs).coerceIn(latest - bufferMs, latest)
+        val end = start + Segmenter.FRAME_MS
+        nextStartMs = end
+        return CaptureTime(start, end)
+    }
 }
 
 /** Map the sequential read cursor to capture time. Reject missing, old and implausible timestamps. */

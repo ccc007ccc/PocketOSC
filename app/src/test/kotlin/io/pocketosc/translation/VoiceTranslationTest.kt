@@ -29,6 +29,7 @@ class VoiceTranslationTest {
         val requested = AtomicInteger()
         val clock = AtomicLong()
         val allowOpen = CountDownLatch(1)
+        var fallback: AudioFrameClock? = null
         private val frames = LinkedBlockingQueue<ShortArray>()
         private var last = CaptureTime(0, 0)
         override fun open() {
@@ -47,7 +48,11 @@ class VoiceTranslationTest {
             last = CaptureTime(end - Segmenter.FRAME_MS, end)
             return frame.takeIf { it.isNotEmpty() }
         }
-        override fun captureTime(readStartedMs: Long) = last
+        override fun discardBufferedAudio(earliestMs: Long) { fallback?.discardBufferedAudio(earliestMs) }
+        override fun captureTime(readStartedMs: Long): CaptureTime? {
+            val clock = fallback ?: return last
+            return clock.time(null, readStartedMs, last.endMs)
+        }
 
         suspend fun feed(marker: Int, count: Int) {
             val next = requested.get() + count
@@ -141,6 +146,37 @@ class VoiceTranslationTest {
         eventually { source.closed.get() == 1 }
         assertEquals(0, source.requested.get())
         assertTrue(captions.isEmpty())
+    }
+
+    @Test fun readyRequiresAnActualFrameEvenIfRecordingOpenedSuccessfully() = recording {
+        start()
+        delay(180) // Allow more than two UI meter ticks while read() is waiting.
+        assertFalse(voice.captureReady)
+        source.feed(0, 1)
+        eventually { voice.captureReady }
+        assertEquals(0f, voice.level)
+        assertTrue(captions.isEmpty())
+    }
+
+    @Test fun interruptionDropsTheInFlightReadAndBufferedUntimedAudioOnTheSameRecorder() = recording {
+        source.fallback = AudioFrameClock(4 * Segmenter.FRAME_SAMPLES)
+        val heard = mutableListOf<List<Int>>()
+        start(recognizer = Recognizer { audio ->
+            heard += audio.pcm.map(Short::toInt).distinct()
+            TranslationLine("zh", "新句。")
+        })
+        source.feed(0, 80)
+        eventually { voice.captureReady }
+        source.feed(1111, 10)
+        voice.manualPriority()
+        source.feed(2222, 6) // One read in progress, four buffered frames and one crossing the boundary.
+        source.sentence(3333)
+        eventually { captions.isNotEmpty() }
+        assertEquals(listOf(listOf(3333, 0)), heard)
+        assertEquals(1, invalidated.size)
+        assertEquals(1, source.opened.get())
+        assertEquals(0, source.closed.get())
+        assertTrue(voice.captureReady)
     }
 
     @Test fun stopNeverFlushesTheUnfinishedTail() = recording {
