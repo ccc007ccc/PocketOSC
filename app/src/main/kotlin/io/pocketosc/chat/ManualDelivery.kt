@@ -4,11 +4,17 @@ import io.pocketosc.translation.*
 import java.net.InetSocketAddress
 import kotlinx.coroutines.*
 
+internal val splitIntervals = listOf(3, 5, 7, 10, 15)
+internal val splitCycleRange = 1..5
+
 /** Everything able to affect the packet is frozen before inference starts. */
 internal data class ManualDraft(
     val revision: Long, val address: InetSocketAddress, val text: String, val sound: Boolean,
     val split: Boolean, val language: String?, val original: Boolean,
-)
+    val splitSeconds: Int = 5, val splitCycles: Int = 1,
+) {
+    init { require(splitSeconds in splitIntervals && splitCycles in splitCycleRange) }
+}
 
 internal class ManualProblem(val reason: String) : Exception()
 
@@ -68,7 +74,7 @@ internal class SpeechPreview(private val translator: Translator?) {
 internal class ManualDelivery(
     private val scope: CoroutineScope,
     private val prepare: suspend (ManualDraft) -> PlannedMessage,
-    private val emit: suspend (ManualDraft, String, Boolean) -> Unit,
+    private val emit: suspend (ManualDraft, String, Boolean, Long) -> Unit,
     private val preview: (String, String) -> Unit,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val pause: suspend (Long) -> Unit = { delay(it) },
@@ -111,7 +117,7 @@ internal class ManualDelivery(
                 if (wait > 0) pause(wait)
                 ensureActive()
                 if (!mayPublishLive()) return@launch
-                emit(draft, page, false)
+                emit(draft, page, false, pageDurationMs(page))
                 nextUpdate = now() + MANUAL_LIVE_INTERVAL_MS
                 lastLive = draft.address to page
             } catch (e: CancellationException) { throw e }
@@ -129,6 +135,7 @@ internal class ManualDelivery(
         draft: ManualDraft,
         beforeFirstPage: suspend (PlannedMessage) -> Boolean = { true },
         speech: SpeechPreview? = null,
+        onFirstPageSent: () -> Unit = {},
         progress: (Int, Int) -> Unit,
     ): PlannedMessage {
         val reused = candidate?.takeIf { speech == null && it.draft == draft }?.result
@@ -137,12 +144,20 @@ internal class ManualDelivery(
         lastLive = null
         val message = try { speech?.take(draft) ?: reused?.await() ?: prepare(draft) } finally { reused?.cancel() }
         if (!beforeFirstPage(message)) return message
-        for ((index, page) in message.pages.withIndex()) {
-            currentCoroutineContext().ensureActive()
-            progress(index, message.pages.size)
-            emit(draft, page, draft.sound && index == 0)
-            nextUpdate = now() + pageDurationMs(page)
-            if (index < message.pages.lastIndex) pause(pageDurationMs(page))
+        val pages = message.pages.toList()
+        val multiPage = pages.size > 1
+        val cycles = if (multiPage) draft.splitCycles else 1
+        repeat(cycles) { cycle ->
+            for ((index, page) in pages.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                progress(index, pages.size)
+                val duration = if (multiPage) draft.splitSeconds * 1_000L else pageDurationMs(page)
+                emit(draft, page, draft.sound && index == 0, duration)
+                currentCoroutineContext().ensureActive()
+                nextUpdate = now() + duration
+                if (multiPage && cycle == 0 && index == 0) onFirstPageSent()
+                if (index < pages.lastIndex || cycle < cycles - 1) pause(duration)
+            }
         }
         return message
     }

@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 
 /** Real CPU inference. No downloading, no microphone and no destination other than loopback. */
 internal object ManualChecks {
@@ -112,6 +113,33 @@ internal object ManualChecks {
                 }
                 check(receive(350) == null) { "Cancelled or stale content escaped" }
                 check(ui { chat.history.size == 3 && chat.input.plain == "网页的新草稿" })
+                // The final utterance uses the configured split schedule, never the editor's private draft.
+                val sentence = "按住说话。".repeat(35)
+                val spokenPages = PagePlanner.manual(sentence).map { it.text }
+                check(spokenPages.size == 2)
+                val snapshot = ui {
+                    chat.enableSplit(true)
+                    check(chat.configureSplit(3, 2))
+                    checkNotNull(chat.speechDraft(""))
+                }
+                ui { check(chat.postSpeech(snapshot, sentence, null) { error("Unexpected speech failure") }) }
+                expect(spokenPages.first(), sound = true)
+                val interruptDeadline = SystemClock.elapsedRealtime() + 1_500
+                while (!ui { chat.interruptible }) {
+                    check(SystemClock.elapsedRealtime() < interruptDeadline)
+                    SystemClock.sleep(10)
+                }
+                ui {
+                    check(!chat.blocksInput && chat.locked)
+                    check(chat.postSpeech(snapshot, "接下来的新消息", null) { error("Replacement failed") })
+                }
+                expect("接下来的新消息", sound = true)
+                idle()
+                check(receive(3_300) == null) { "An interrupted speech page escaped" }
+                check(ui {
+                    chat.input.plain == "网页的新草稿" && chat.history.size == 4 &&
+                        chat.history.last().text == "接下来的新消息"
+                })
                 results.putString("manualSpeech", "PASS")
             } finally {
                 ui { tools.stopAll(); owner?.finish() }
@@ -292,6 +320,111 @@ internal object ManualChecks {
                 check(receive(",sTF").startsWith("2/2 "))
                 idle()
                 check(ui { chat.history.size == 4 && chat.input.plain.isEmpty() })
+
+                fun configure(revision: Long, seconds: Int, cycles: Int): JSONObject = tools.webRequest(
+                    JSONObject().put("action", "configureSplit").put("revision", revision)
+                        .put("seconds", seconds).put("cycles", cycles)
+                )
+                fun webPost(text: String, revision: Long): JSONObject = tools.webRequest(
+                    JSONObject().put("action", "post").put("revision", revision)
+                        .put("address", LOCAL_OSC_HOST).put("port", udp.localPort)
+                        .put("telemetry", false).put("plain", text).put("template", chat.input.template)
+                        .put("seconds", chat.input.seconds).put("sound", chat.input.sound)
+                )
+                fun awaitPages() {
+                    val until = SystemClock.elapsedRealtime() + 1_500
+                    while (!ui { chat.interruptible }) {
+                        check(SystemClock.elapsedRealtime() < until) { "Sent group did not become interruptible" }
+                        SystemClock.sleep(10)
+                    }
+                }
+                val longText = "测试🌍".repeat(40)
+                ui {
+                    val revision = chat.revision
+                    check(chat.split && chat.splitSeconds == 5 && chat.splitCycles == 1)
+                    check(configure(revision, 1, 2).has("error") && configure(revision, 3, 6).has("error"))
+                    val updated = configure(revision, 3, 2)
+                    check(updated.getInt("splitSeconds") == 3 && updated.getInt("splitCycles") == 2)
+                    check(!updated.getBoolean("interruptible") && updated.getLong("revision") == revision + 1)
+                    check(configure(revision, 5, 1).has("error"))
+                    check(prefs.getInt("splitSeconds", -1) == 3 && prefs.getInt("splitCycles", -1) == 2)
+                    chat.editManual(longText, false)
+                    check(!chat.send(Delivery.DRAFT) && !chat.send(Delivery.REPEAT))
+                    check(chat.sendFrom(false, Delivery.POST))
+                    check(chat.busyManual && chat.locked && !chat.publishing)
+                }
+                val first = SystemClock.elapsedRealtime()
+                var previous = 0L
+                repeat(4) { index ->
+                    val packet = receive(if (index % 2 == 0) ",sTT" else ",sTF")
+                    check(packet == pages[index % 2])
+                    val at = SystemClock.elapsedRealtime()
+                    if (index > 0) check(at - previous >= 2_850) { "Next split page arrived early" }
+                    previous = at
+                    if (index == 0) {
+                        awaitPages()
+                        ui {
+                            check(chat.locked && !chat.blocksInput && tools.targetLocked)
+                            check(!tools.setTarget(OscTarget()) && !chat.send(Delivery.REPEAT))
+                            check(configure(chat.revision, 15, 5).has("error"))
+                            chat.editManual("保留我的下一条", false)
+                        }
+                    }
+                }
+                results.putLong("manualCycleMs", previous - first)
+                idle()
+                ui {
+                    check(!chat.interruptible && chat.history.size == 5 && chat.history.last().text == longText)
+                    check(chat.input.plain == "保留我的下一条")
+                    check(!webPost(longText, chat.revision).has("error"))
+                }
+                check(receive(",sTT") == pages.first())
+                awaitPages()
+                ui {
+                    check(webPost("过期的网页草稿", chat.revision - 1).has("error") && chat.interruptible)
+                    check(!webPost("网页打断", chat.revision).has("error"))
+                }
+                check(receive(",sTT", 2_000) == "网页打断")
+                idle()
+                ui {
+                    check(chat.history.size == 6 && chat.history.last().text == "网页打断")
+                    chat.editManual(longText, false)
+                    check(chat.send(Delivery.POST))
+                }
+                check(receive(",sTT") == pages.first())
+                awaitPages()
+                ui {
+                    chat.editManual("没有发出的草稿", false)
+                    check(chat.sendPhrase("常用语打断"))
+                }
+                check(receive(",sTT", 2_000) == "常用语打断")
+                idle()
+                ui {
+                    check(chat.input.plain == "没有发出的草稿" && chat.history.size == 7)
+                    chat.editManual(longText, false)
+                    chat.startWebLive(browser)
+                    check(chat.liveWeb && chat.send(Delivery.POST))
+                }
+                check(receive(",sTT") == pages.first())
+                awaitPages()
+                ui {
+                    fun cancel(ticket: String) = tools.webRequest(
+                        JSONObject().put("action", "cancelPages").put("ticket", ticket)
+                    )
+                    val ticket = chat.pageTicket
+                    check(ticket.isNotEmpty() && cancel(ticket + "0").has("error") && chat.interruptible)
+                    val reply = cancel(ticket)
+                    check(!reply.getBoolean("interruptible") && reply.getString("pageTicket").isEmpty())
+                    check(reply.getBoolean("live") && chat.liveWeb && !chat.locked)
+                    check(chat.input.plain == longText && chat.history.size == 7)
+                    chat.setLive(false)
+                }
+                udp.soTimeout = 3_300
+                try {
+                    udp.receive(DatagramPacket(ByteArray(1024), 1024))
+                    error("An interrupted group continued or a single page repeated")
+                } catch (_: SocketTimeoutException) { }
+                results.putString("manualPaging", "PASS")
             } finally {
                 ui { tools.stopAll() }
                 prefs.edit().clear().commit()

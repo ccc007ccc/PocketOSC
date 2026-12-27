@@ -69,6 +69,10 @@ internal class ChatSession(
         private set
     var split by mutableStateOf(prefs.getBoolean("splitManual", false))
         private set
+    var splitSeconds by mutableIntStateOf(prefs.getInt("splitSeconds", 5).takeIf { it in splitIntervals } ?: 5)
+        private set
+    var splitCycles by mutableIntStateOf(prefs.getInt("splitCycles", 1).takeIf { it in splitCycleRange } ?: 1)
+        private set
     var translationLanguage by mutableStateOf(prefs.getString("manualLanguage", null)?.takeIf { it in mtLanguages } ?: "en")
         private set
     var showOriginal by mutableStateOf(prefs.getBoolean("manualOriginal", false))
@@ -86,31 +90,41 @@ internal class ChatSession(
     private var webLiveUntil = 0L
     private var pendingLive = false
     private val wire = Mutex()
+    private val packetGate = Any()
     private suspend fun sendManualPage(
-        draft: ManualDraft, page: String, sound: Boolean,
+        address: InetSocketAddress, page: String, sound: Boolean, publish: Boolean = true,
+        readingMs: Long = pageDurationMs(page),
         current: () -> Boolean = { true }, sendIfCurrent: ((() -> Unit) -> Boolean) = { send -> send(); true },
     ) {
         wire.withLock {
             if (!current()) throw CancellationException("Manual publication ended")
-            check(allowed() && draft.address == osc.target.endpoint)
+            check(allowed() && address == osc.target.endpoint)
             val sent = withContext(Dispatchers.IO) {
-                Chatbox.send(draft.address, page, true, sound, {}) { send ->
-                    ensureActive()
-                    check(allowed() && draft.address == osc.target.endpoint)
-                    if (!current()) false else sendIfCurrent(send)
+                Chatbox.send(address, page, publish, sound, {}) { send ->
+                    // Stop and the last permission/target check share the actual socket boundary.
+                    synchronized(packetGate) {
+                        ensureActive()
+                        check(allowed() && address == osc.target.endpoint)
+                        if (!current()) false else sendIfCurrent(send)
+                    }
                 }
             }
             if (!sent) throw CancellationException("Manual publication ended")
-            recordReadingTime(page)
+            recordReadingTime(readingMs)
         }
     }
-    private val manual = ManualDelivery(scope, { draft -> planManual(draft, translator) }, { draft, page, sound ->
-        sendManualPage(draft, page, sound)
+    private val manual = ManualDelivery(scope, { draft -> planManual(draft, translator) }, { draft, page, sound, reading ->
+        sendManualPage(draft.address, page, sound, readingMs = reading)
     }, { text, status ->
         livePreview = text
         if (!locked) output = status
     }, mayPublishLive = { live && (!liveWeb || SystemClock.elapsedRealtime() < webLiveUntil) })
     val locked get() = publishing || sending
+    /** A sent first page can be superseded while the target, options and models remain locked. */
+    var pageTicket by mutableStateOf("")
+        private set
+    val interruptible get() = pageTicket.isNotEmpty()
+    val blocksInput get() = locked && !interruptible
     val automaticChatAvailable get() = !voiceActive()
     private var chatReadableUntil = 0L
     val singlePageOptions get() = !live && !translate && textProblem(input.plain).isEmpty()
@@ -128,15 +142,16 @@ internal class ChatSession(
 
     @JvmOverloads fun edit(value: ChatText, realtime: Boolean = false) {
         // A browser can start a broadcast between rendering a phone control and its click.
-        if (locked || input == value) return
+        if (input == value) return
         val previous = input
+        if (locked && (!interruptible || value.telemetry || previous.copy(plain = value.plain) != value)) return
         if (composing && !value.telemetry && value.plain != previous.plain) return
         if (value.telemetry) composing = false
         if (value.telemetry && live) setLive(false)
         input = value
         revision++
         if (value.plain != previous.plain) draftRevision++
-        output = ""
+        if (!locked) output = ""
         if (live) {
             // Editing a template, a preference or the active editor is never a new
             // public keystroke, even if a browser submits the entire input snapshot.
@@ -162,7 +177,8 @@ internal class ChatSession(
 
     fun sendFrom(telemetry: Boolean, mode: Delivery): Boolean {
         val chosen = input.copy(telemetry = telemetry)
-        if (problemFor(chosen).isNotEmpty() || locked || !takeEditor(telemetry)) return false
+        if (locked && (!interruptible || telemetry || mode != Delivery.POST)) return false
+        if (problemFor(chosen).isNotEmpty() || !takeEditor(telemetry)) return false
         return send(mode)
     }
 
@@ -195,12 +211,13 @@ internal class ChatSession(
     }
 
     fun speechDraft(text: String): ManualDraft? = osc.target.endpoint?.let {
-        ManualDraft(revision, it, text, input.sound, split, translationLanguage.takeIf { translate }, showOriginal)
+        ManualDraft(revision, it, text, input.sound, split, translationLanguage.takeIf { translate }, showOriginal,
+            splitSeconds, splitCycles)
     }
 
     private fun draft() = checkNotNull(speechDraft(input.plain))
 
-    fun maySendSpeech(snapshot: ManualDraft) = !locked && !live && !input.telemetry && !composing &&
+    fun maySendSpeech(snapshot: ManualDraft) = !blocksInput && !live && !input.telemetry && !composing &&
         automaticChatAvailable && !inferenceReserved() && allowed() &&
         speechDraft(snapshot.text) == snapshot && (snapshot.language == null || translationReady)
 
@@ -225,7 +242,7 @@ internal class ChatSession(
                     val wait = MANUAL_LIVE_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastSpeechUpdate)
                     if (wait > 0) delay(wait)
                     if (!publishing() || !maySendSpeech(draft)) continue
-                    sendManualPage(draft, page, false,
+                    sendManualPage(draft.address, page, false,
                         current = { publishing() && maySendSpeech(draft) },
                         sendIfCurrent = { send ->
                             synchronized(sendGate) {
@@ -352,6 +369,18 @@ internal class ChatSession(
         if (liveWeb) clearLiveUpdate() else if (live) refreshLive()
     }
 
+    fun configureSplit(seconds: Int, cycles: Int): Boolean {
+        if (locked || composing || dictationActive() || seconds !in splitIntervals || cycles !in splitCycleRange) return false
+        if (seconds == splitSeconds && cycles == splitCycles) return true
+        splitSeconds = seconds
+        splitCycles = cycles
+        revision++
+        prefs.edit { putInt("splitSeconds", seconds); putInt("splitCycles", cycles) }
+        // Changing the pace is not a public keystroke.
+        if (live) clearLiveUpdate()
+        return true
+    }
+
     fun enableTranslation(enabled: Boolean) {
         if (locked || enabled == translate || enabled && !translationReady) return
         // Turning off translation must never start publishing someone's original words.
@@ -380,7 +409,7 @@ internal class ChatSession(
     }
 
     private fun postManual(): Boolean {
-        if (locked || inferenceReserved() || problem.isNotEmpty() || osc.target.endpoint == null) return false
+        if (blocksInput || inferenceReserved() || problem.isNotEmpty() || osc.target.endpoint == null || !allowed()) return false
         return postPrepared(draft(), draftRevision)
     }
 
@@ -396,6 +425,7 @@ internal class ChatSession(
         frozen: ManualDraft, frozenDraftRevision: Long?, speech: LiveSpeech? = null,
         onFailure: (() -> Boolean)? = null,
     ): Boolean {
+        cancelPages()
         busyManual = true
         sending = true
         manualPriority(0)
@@ -403,6 +433,7 @@ internal class ChatSession(
         output = if (frozen.language != null) "正在本机翻译…" else "正在发送…"
         var at = 0
         var total = 0
+        var round = 0
         job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val result = manual.post(frozen, {
@@ -411,10 +442,13 @@ internal class ChatSession(
                         frozenDraftRevision == null -> { awaitRecentSpeechUpdate(); true }
                         else -> true
                     }
-                }, speech = speech?.preview) { index, count ->
+                }, speech = speech?.preview, onFirstPageSent = { pageTicket = System.nanoTime().toString() }) { index, count ->
+                    if (index == 0) round++
                     at = index + 1
                     total = count
-                    output = "正在发送第 $at/$count 页…"
+                    output = if (count > 1 && frozen.splitCycles > 1) {
+                        "正在发送第 $round/${frozen.splitCycles} 轮 · 第 $at/$count 页…"
+                    } else "正在发送第 $at/$count 页…"
                 }
                 ensureActive()
                 history = (history + SentMessage(System.nanoTime(), result.text)).takeLast(100)
@@ -430,15 +464,18 @@ internal class ChatSession(
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: ManualProblem) {
+                if (job !== coroutineContext.job) return@launch
                 output = e.reason + if (onFailure?.invoke() == true) " 已保留语音草稿。" else ""
             }
             catch (_: Exception) {
+                if (job !== coroutineContext.job) return@launch
                 val saved = if (onFailure?.invoke() == true) " 已保留语音草稿。" else ""
                 output = (if (at == 0) "离线翻译或排版失败，未发送。" else "第 $at/$total 页发送失败，已停止，不会自动重发。") + saved
             } finally {
                 if (job === coroutineContext.job) {
                     job = null
                     sending = false
+                    pageTicket = ""
                     busyManual = false
                     if (pendingLive) refreshLive()
                     changed()
@@ -456,8 +493,10 @@ internal class ChatSession(
 
     private fun send(source: ChatText, mode: Delivery, consumeDraft: Boolean): Boolean {
         if (mode == Delivery.REPEAT && !automaticChatAvailable) return false
-        if (locked || (if (consumeDraft) problemFor(source) else textProblem(source.plain)).isNotEmpty()) return false
+        if (locked && (!interruptible || source.telemetry || mode != Delivery.POST)) return false
+        if (!allowed() || (if (consumeDraft) problemFor(source) else textProblem(source.plain)).isNotEmpty()) return false
         val address = osc.target.endpoint ?: return false
+        cancelPages()
         manual.update(null)
         output = ""
         sendingTelemetry = source.telemetry
@@ -482,14 +521,7 @@ internal class ChatSession(
                             output = error
                             break
                         }
-                        wire.withLock {
-                            check(allowed() && address == osc.target.endpoint)
-                            withContext(Dispatchers.IO) {
-                                ensureActive()
-                                Chatbox.send(address, text, mode != Delivery.DRAFT, source.sound)
-                            }
-                            recordReadingTime(text)
-                        }
+                        sendManualPage(address, text, source.sound, publish = mode != Delivery.DRAFT)
                         if (mode == Delivery.POST && !source.telemetry) {
                             history = (history + SentMessage(System.nanoTime(), text)).takeLast(100)
                         }
@@ -512,7 +544,7 @@ internal class ChatSession(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                output = "文字处理或发送失败，请检查网络和 OSC 目标。"
+                if (job === coroutineContext.job) output = "文字处理或发送失败，请检查网络和 OSC 目标。"
             } finally {
                 if (job === coroutineContext.job) {
                     sending = false
@@ -535,8 +567,7 @@ internal class ChatSession(
             else "头显连接中断，请重新确认发送结果。"
     }
 
-    private fun recordReadingTime(text: String, manualMessage: Boolean = true) {
-        val reading = pageDurationMs(text)
+    private fun recordReadingTime(reading: Long, manualMessage: Boolean = true) {
         chatReadableUntil = SystemClock.elapsedRealtime() + reading
         if (manualMessage) manualPriority(reading)
     }
@@ -564,16 +595,27 @@ internal class ChatSession(
                 }
             }
         }
-        if (sent) recordReadingTime(text, manualMessage = false)
+        if (sent) recordReadingTime(pageDurationMs(text), manualMessage = false)
         sent
+    }
+
+    fun cancelPages() {
+        if (interruptible) cancelSend()
     }
 
     fun stop() {
         setLive(false)
+        cancelSend()
+    }
+
+    private fun cancelSend() {
         pendingLive = false
         manual.update(null)
-        job?.cancel()
+        // Detach first so a cancellation handler cannot clear a newer draft, status or job.
+        val previous = job
         job = null
+        synchronized(packetGate) { previous?.cancel() }
+        pageTicket = ""
         busyManual = false
         sending = false
         publishing = false

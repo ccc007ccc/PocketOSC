@@ -18,6 +18,8 @@ import io.pocketosc.chat.SHORT_TEMPLATE
 import io.pocketosc.chat.fieldValue
 import io.pocketosc.chat.fields
 import io.pocketosc.chat.intervals
+import io.pocketosc.chat.splitCycleRange
+import io.pocketosc.chat.splitIntervals
 import io.pocketosc.chat.textProblem
 import io.pocketosc.i18n.statusText
 import io.pocketosc.network.OscTarget
@@ -132,6 +134,13 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             monitor.start()
         }
         "disconnect" -> monitor.stop()
+        "configureSplit" -> {
+            if (q.getLong("revision") != chat.revision) return error("手机上的发送设置已变化，请重试。")
+            val seconds = q.getInt("seconds")
+            val cycles = q.getInt("cycles")
+            if (seconds !in splitIntervals || cycles !in splitCycleRange) return error("不支持的分页间隔或轮数。")
+            if (!chat.configureSplit(seconds, cycles)) return error("请先在手机上完成当前输入。")
+        }
         "configureTranslation" -> {
             if (q.getLong("revision") != chat.revision) return error("手动翻译设置已变化，请重新确认。")
             if (chat.locked || chat.live || chat.composing || dictation?.busy == true)
@@ -189,7 +198,8 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
         "edit", "draft", "post", "repeat" -> {
             if (dictation?.busy == true) return error("请先结束手机上的语音输入。")
             if (action == "repeat" && !chat.automaticChatAvailable) return error("请先在手机上停止 VRChat 头顶字幕。")
-            if (chat.locked) return error("正在发送，请先停止广播。")
+            if (chat.locked && (!chat.interruptible || action != "edit" && action != "post"))
+                return error("正在发送，请先停止广播。")
             if (chat.composing) return error("请先在手机上完成输入法组字。")
             if (q.getLong("revision") != chat.revision) return error("文字已在手机上修改，请重新载入后确认。")
             val realtime = action == "edit" && q.optBoolean("realtime")
@@ -198,6 +208,8 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
                 return error("OSC 目标已变化，请重新确认。")
             val updated = ChatText(telemetry = q.getBoolean("telemetry"), sound = q.getBoolean("sound"),
                 seconds = q.getInt("seconds"), plain = q.getString("plain"), template = q.getString("template"))
+            if (chat.locked && (updated.telemetry || chat.input.copy(plain = updated.plain) != updated))
+                return error("正在发送，请先停止广播。")
             if (action != "edit") {
                 if (target.endpoint == null) return error("请先设置 OSC 目标。")
                 if (!updated.telemetry && action != "post" &&
@@ -206,9 +218,16 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
                 chat.problemFor(updated).takeIf { it.isNotEmpty() }?.let { return error(it) }
             }
             chat.edit(updated, realtime)
+            // Never send a previous draft if a concurrent editor or an active page group refused this edit.
+            if (chat.input != updated) return error("文字已在手机上修改，请重新载入后确认。")
             if (realtime) chat.keepWebLive(liveTicket)
             if (action != "edit" && !chat.send(Delivery.valueOf(action.uppercase())))
                 return error(chat.problem.ifEmpty { "请先设置 OSC 目标。" })
+        }
+        "cancelPages" -> {
+            if (!chat.interruptible || q.optString("ticket") != chat.pageTicket)
+                return error("手机上的发送设置已变化，请重试。")
+            chat.cancelPages()
         }
         "mute" -> chat.stop()
         "preferences" -> {
@@ -364,6 +383,8 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
         .put("live", chat.live).put("liveWeb", chat.liveWeb).put("translate", chat.translate)
         .put("liveEpoch", chat.webLiveEpoch)
         .put("split", chat.split).put("translationReady", chat.translationReady)
+        .put("splitSeconds", chat.splitSeconds).put("splitCycles", chat.splitCycles)
+        .put("interruptible", chat.interruptible).put("pageTicket", chat.pageTicket)
         .put("translationLanguage", chat.translationLanguage).put("translationLabel", notice(chat.translationLabel))
         .put("showOriginal", chat.showOriginal).put("livePreview", chat.livePreview).put("busyManual", chat.busyManual)
         .put("values", JSONObject(fields.keys.associateWith { fieldValue(it, sample) }))
@@ -413,6 +434,7 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
             .put("chatLimit", CHAT_LIMIT).put("editorLimit", EDITOR_LIMIT).put("lineLimit", LINE_LIMIT)
             .put("templateLimit", EDITOR_LIMIT)
             .put("phraseLimit", PhraseStore.LIMIT).put("version", BuildConfig.VERSION_NAME)
+            .put("splitIntervals", JSONArray(splitIntervals)).put("splitCycleRange", JSONArray(splitCycleRange.toList()))
             .put("intervals", JSONArray(intervals)).put("standard", DEFAULT_TEMPLATE).put("shortText", SHORT_TEMPLATE)
     }
     return result
