@@ -9,8 +9,8 @@ import android.os.Build
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.LockSupport
 
-/** Opened only after the user has authorized the active microphone foreground service. */
-internal class AndroidAudioSource : AudioSource {
+/** Used by the authorized game session and the foreground press-to-talk test. */
+internal class AndroidAudioSource(private val timestamped: Boolean = true) : AudioSource {
     private val recorder = AtomicReference<AudioRecord?>()
     private val timestamp = AudioTimestamp()
     private var framesRead = 0L
@@ -68,6 +68,8 @@ internal class AndroidAudioSource : AudioSource {
             if (observedDevice != null && device != observedDevice) return null
             observedDevice = device
         }
+        // A fresh recorder strictly scoped to a single press needs no OSC time correlation.
+        if (!timestamped) return pcm
         val measured = current.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS
         val now = System.nanoTime()
         lastCapture = if (measured) audioFrameTime(start, timestamp.framePosition, timestamp.nanoTime, now) else null

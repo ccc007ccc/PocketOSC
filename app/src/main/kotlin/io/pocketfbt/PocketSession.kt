@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.compose.runtime.*
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import io.pocketfbt.translation.*
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.solve.PoseSolver.Smoothing
@@ -64,6 +65,8 @@ internal class PocketSession private constructor(private val app: Application, v
     var serviceError by mutableStateOf("")
     var voice by mutableStateOf<VoiceTranslation?>(null)
         private set
+    var voiceTest by mutableStateOf<VoiceTest?>(null)
+        private set
     var voiceNotice by mutableStateOf("")
         private set
     var voiceTicket = 0L
@@ -72,6 +75,9 @@ internal class PocketSession private constructor(private val app: Application, v
     private var voiceStartup: Job? = null
     private var activity = WeakReference<MainActivity>(null)
     val screen get() = activity.get()
+    private val foregroundVoiceObserver = LifecycleEventObserver { owner, event ->
+        if (screen === owner && event == Lifecycle.Event.ON_PAUSE) cancelVoiceTest()
+    }
     val remote = RemotePanel(app, ::onWebChanged, ::request)
     val ongoing get() = monitor.running || remote.enabled() || chat.publishing
     private var lastStatus = 0
@@ -84,12 +90,16 @@ internal class PocketSession private constructor(private val app: Application, v
     }
 
     fun attach(owner: MainActivity) {
+        screen?.lifecycle?.removeObserver(foregroundVoiceObserver)
         activity = WeakReference(owner)
+        owner.lifecycle.addObserver(foregroundVoiceObserver)
         refreshDiscovery()
     }
 
     fun detach(owner: MainActivity) {
+        owner.lifecycle.removeObserver(foregroundVoiceObserver)
         if (screen === owner) {
+            cancelVoiceTest()
             if (!chat.liveWeb) chat.setLive(false)
             if (voice == null) micProbe.stop()
             activity.clear()
@@ -121,9 +131,29 @@ internal class PocketSession private constructor(private val app: Application, v
 
     val speechReady get() = CpuNative.available && components[ASR_COMPONENT].ready && components[MT_COMPONENT].ready
 
+    fun startVoiceTest(options: TranslationOptions): Boolean {
+        val activity = screen ?: return false
+        if (voice != null || voiceTest?.busy == true || ui.page != Page.TEXT || !speechReady ||
+            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
+            app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+        cancelVoiceTest()
+        voiceTest = VoiceTest(AndroidAudioSource(timestamped = false), recognizer, translator, options).also { it.start(scope) }
+        return true
+    }
+
+    fun finishVoiceTest() { voiceTest?.finish() }
+
+    fun cancelVoiceTest() {
+        val test = voiceTest ?: return
+        voiceTest = null
+        test.cancel()
+        recognizer.unload()
+    }
+
     fun startVoice(expectedTarget: OscTarget, choices: TranslationOptions) {
         val activity = screen ?: return
-        if (voice != null || osc.target != expectedTarget || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (voice != null || voiceTest?.busy == true || osc.target != expectedTarget ||
+            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val peer = expectedTarget.endpoint?.address as? Inet4Address ?: return
         if (!speechReady || !lanGranted || app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             voiceNotice = "无法开始录音，请检查录音和局域网权限，并安装两个离线模型。"
@@ -254,6 +284,7 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun stopAll() {
         stopping = true
+        cancelVoiceTest()
         stopVoice()
         micProbe.stop()
         components.pauseAll()

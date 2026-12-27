@@ -15,7 +15,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -74,7 +73,7 @@ internal class VoiceTranslation(
         capture = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    captureLock.withLock {
+                    voiceCaptureLock.withLock {
                         ensureActive()
                         if (!accepting.get()) return@withLock
                         try {
@@ -248,7 +247,6 @@ internal class VoiceTranslation(
     }
 
     companion object {
-        private val captureLock = Mutex()
         private const val STARTING = "正在启动手机麦克风…"
         private const val RESYNC = "开麦状态已失效，请先在游戏中关麦。"
         private const val RECOGNIZE_MS = 15_000L
