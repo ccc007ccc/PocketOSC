@@ -29,24 +29,48 @@ def check(page, url, receiver, quest, screenshots):
     def capture(name):
         page.wait_for_timeout(360 if screenshots else 300)
         overflow = page.evaluate('''() => {
-            const roots = document.querySelectorAll('html, dialog[open], dialog[open] .sheetBody, nav, header, .segments');
-            return [...roots].filter(el => el.offsetWidth && el.scrollWidth > el.clientWidth + 1)
-                .map(el => [el.id || el.tagName, el.clientWidth, el.scrollWidth]);
+            // Pills, field groups and buttons can clip text even when the page fits.
+            // The quick-phrase strip and editable text explicitly allow scrolling.
+            const controls = 'nav button, .segments button, #captionLanguages button, .model button, ' +
+                '#modelWarmup button, #destination, .compact-switch span, .compact-action';
+            const roots = document.querySelectorAll('html, dialog[open], dialog[open] .sheetBody, nav, header, ' +
+                '.segments, .card, .line, .model, .voiceBanner, .readout, .pair, #manualCount, #composer, ' +
+                '#captionLanguages, #syncEditor, #sendActions, .editHeader, .dialogActions, ' + controls);
+            return [...roots].filter(el => el.offsetWidth && (el.scrollWidth > el.clientWidth + 1 ||
+                el.matches(controls) && el.scrollHeight > el.clientHeight + 1))
+                .map(el => [el.id || el.className || el.tagName, el.clientWidth, el.scrollWidth,
+                    el.clientHeight, el.scrollHeight]);
         }''')
         assert not overflow, f'overflow at {name} {overflow}'
         if screenshots:
             page.screenshot(path=screenshots / (name + '.png'))
 
-    def can_reach(selector):
-        # A control below the fold must scroll clear of the fixed bottom bar.
-        assert element(selector).evaluate('''el => {
-            el.scrollIntoView({block:'center'});
+    def can_reach(selector, *, scroll=True):
+        # A control must clear the fixed bars, or the title and footer of a modal sheet.
+        issue = element(selector).evaluate('''(el, scroll) => {
+            if (scroll) el.scrollIntoView({block:'center'});
             const r = el.getBoundingClientRect();
+            const sheet = el.closest('.sheetBody, dialog')?.getBoundingClientRect();
+            const top = Math.max(0, sheet?.top ?? document.querySelector('header').getBoundingClientRect().bottom);
+            const bottom = Math.min(innerHeight, sheet?.bottom ?? document.querySelector('nav').getBoundingClientRect().top);
             const target = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
-            return r.top >= document.querySelector("header").getBoundingClientRect().bottom - 1 &&
-                r.bottom <= document.querySelector("nav").getBoundingClientRect().top + 1 &&
-                target && el.contains(target);
-        }'''), f'Unreachable control {selector}'
+            return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= innerWidth + 1 &&
+                r.top >= top - 1 && r.bottom <= bottom + 1 && target && el.contains(target)
+                ? null : [top, bottom, r.toJSON(), target?.id || target?.tagName];
+        }''', scroll)
+        assert not issue, f'Unreachable control {selector} {issue}'
+
+    def type_and_touch_sizes():
+        sizes = page.evaluate('''() => {
+            const size = selector => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize);
+            const height = selector => document.querySelector(selector).getBoundingClientRect().height;
+            return [size('html'), size('#pageTitle'), size('#editor'), size('#manualCount'), size('nav button'),
+                height('#sendManual'), height('nav button'), height('#live')];
+        }''')
+        base, title, editor_size, counter, label, send, nav, switch = sizes
+        assert 14.5 <= base < 16 and base < title <= 30, sizes
+        assert 14 <= editor_size <= 16 and counter >= 12 and label >= 11, sizes
+        assert send >= 44 and nav >= 44 and switch >= 40, sizes
 
     def compact_style(selector, active, scheme):
         control = element(selector)
@@ -270,6 +294,7 @@ def check(page, url, receiver, quest, screenshots):
         page.set_viewport_size({'width':width,'height':height})
         page.emulate_media(color_scheme=scheme)
         capture(f'manual-{width}-{scheme}')
+        type_and_touch_sizes()
         expect(element('#sendManual')).to_be_in_viewport(ratio=1)
         assert element('#text').evaluate('card => card.scrollWidth <= card.clientWidth')
         assert page.evaluate('''() => {
@@ -283,7 +308,7 @@ def check(page, url, receiver, quest, screenshots):
     page.emulate_media(color_scheme='dark')
     editor.fill(text)
     tab('settings')
-    expect(element('#settingsChooseTarget')).to_have_css('min-height', '54px')
+    assert element('#settingsChooseTarget').bounding_box()['height'] >= 44
     expect(element('#seconds')).to_have_css('border-radius', '24px')
     element('#seconds').select_option('3')
     expect(element('#sound')).to_be_enabled()
@@ -531,6 +556,25 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#history .message').last).to_be_visible()
     can_reach('#sendManual')
     capture('short-landscape')
+    # A resize with the live input focused simulates a resizes-content software keyboard.
+    page.set_viewport_size({'width':390,'height':844})
+    page.evaluate('window.scrollTo(0,0)')
+    editor.focus()
+    page.set_viewport_size({'width':390,'height':332})
+    capture('keyboard-390')
+    expect(editor).to_be_focused()
+    can_reach('#editor', scroll=False)
+    can_reach('#sendManual', scroll=False)
+    editor.blur()
+    # Both sides of the Quest and settings single / double column breakpoint.
+    for width in (760,761):
+        page.set_viewport_size({'width':width,'height':520})
+        for name, root in (('quest','.layout'),('settings','#settings')):
+            tab(name)
+            columns = element(root).evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length")
+            assert columns == (1 if width == 760 else 2), (name, width, columns)
+            capture(f'{name}-breakpoint-{width}')
+            can_reach(reach[name])
     page.set_viewport_size({'width':320,'height':650})
     tab('quest')
     if quest:
@@ -558,9 +602,22 @@ def check(page, url, receiver, quest, screenshots):
         assert element('#destination').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
         expect(element('#savedPhrases')).to_contain_text(phrase)
         capture(f'settings-{language}')
+        can_reach('#shutdown')
+        capture(f'settings-bottom-{language}')
         click('#modelHub')
         capture(f'models-{language}')
+        can_reach('#translationModels .model:last-child .between:first-child button')
+        capture(f'models-bottom-{language}')
+        click('[data-kind=pose]')
+        capture(f'models-pose-{language}')
         click('#modelsDialog [data-cancel]')
+        tab('captions')
+        capture(f'captions-{language}')
+        can_reach('#captionLabels')
+        capture(f'caption-preferences-{language}')
+        tab('text')
+        capture(f'chat-{language}')
+        can_reach('#sendManual')
         tab('quest')
         capture(f'quest-{language}')
         tab('tracking')
@@ -572,10 +629,8 @@ def check(page, url, receiver, quest, screenshots):
     expect(editor).to_have_value(change['plain'])
     expect(element('#history')).to_contain_text(phrase)
     expect(element('#editor')).to_have_attribute('placeholder', 'Write a message…')
-    capture('chat-en')
     tab('captions')
     expect(element('#captionLanguages')).to_contain_text('English')
-    capture('captions-en')
     page.reload()
     expect(element('#console')).to_be_visible()
     expect(element('html')).to_have_attribute('lang', 'en')

@@ -1186,7 +1186,30 @@ function draw(s) {
   ctx.fillStyle = '#fff';
   for (const point of points) if (point) { ctx.beginPath(); ctx.arc(...point,4*ratio,0,Math.PI*2); ctx.fill() }
 }
-window.addEventListener('resize', () => { if (online && page === 'tracking') draw(snapshot) });
+// Android usually shrinks the layout viewport for the IME. Some browsers resize
+// only the visual viewport. Keep both the input and its send button in the gap
+// between the top bar and whichever comes first, navigation or the keyboard.
+let fittingComposer;
+function fitComposer() {
+  if (!online || page !== 'text' || document.activeElement !== $('editor') || fittingComposer) return;
+  fittingComposer = requestAnimationFrame(() => {
+    fittingComposer = null;
+    if (document.activeElement !== $('editor') || page !== 'text') return;
+    const viewport = window.visualViewport;
+    if (viewport && viewport.scale !== 1) return;
+    const box = $('composer').getBoundingClientRect();
+    const top = Math.max(document.querySelector('header').getBoundingClientRect().bottom, viewport?.offsetTop || 0) + 6;
+    const bottom = Math.min(nav.getBoundingClientRect().top, viewport ? viewport.offsetTop + viewport.height : innerHeight) - 8;
+    if (bottom - top < box.height) return;
+    if (box.bottom > bottom) window.scrollBy(0,Math.ceil(box.bottom - bottom));
+    else if (box.top < top) window.scrollBy(0,Math.floor(box.top - top));
+  });
+}
+window.addEventListener('resize', () => {
+  if (online && page === 'tracking') draw(snapshot);
+  else fitComposer();
+});
+window.visualViewport?.addEventListener('resize',fitComposer);
 pocketLocale.onChange(() => {
   if (!snapshot) return;
   lastPhrases = lastDevices = null;
