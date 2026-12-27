@@ -24,8 +24,14 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
         q.getString("address") == target.host && q.getInt("port") == target.port
     fun targetUnchanged() = !q.has("previousAddress") || q.getString("previousAddress") == target.host &&
         q.getInt("previousPort") == target.port && q.optBoolean("previousAutomatic", osc.automatic) == osc.automatic
+    val liveTicket = q.optString("liveTicket").takeIf { it.length == 32 && it.all { c -> c in 'a'..'f' || c in '0'..'9' } }
+    chat.expireWebLive()
     when (action) {
-        "state" -> Unit
+        "state" -> chat.keepWebLive(liveTicket)
+        "stopWebLive" -> {
+            if (liveTicket != null) chat.stopWebLive(liveTicket, q.optLong("liveEpoch", -1))
+            return JSONObject().put("stopped", true)
+        }
         "closeWeb" -> {
             remote.close()
             return JSONObject().put("closed", true)
@@ -63,23 +69,26 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             val translate = q.getBoolean("translate")
             val split = q.getBoolean("split")
             if (chat.locked || chat.input.telemetry) return error("请先结束发送并切回手动输入。")
+            if (chat.composing) return error("请先在手机上完成输入法组字。")
             if (translate && !chat.translationReady) return error("请先在手机上安装离线翻译模型。")
             if (live) {
                 if (!lanGranted || target.endpoint == null) return error("请先设置 OSC 目标并允许局域网访问。")
-                if (chat.live && !chat.liveWeb) return error("手机正在实时显示，请先关闭。")
+                if (liveTicket == null || !chat.mayStartWebLive(liveTicket, q.optLong("liveEpoch", -1)))
+                    return error("实时显示会话已变化，请重新确认。")
                 if ((!chat.live || chat.translate && !translate) && !q.optBoolean("confirmed"))
                     return error("请先确认实时公开发送。")
             } else chat.setLive(false)
             chat.enableTranslation(translate)
             chat.enableSplit(split)
-            chat.setLive(live, web = true)
+            if (live) chat.startWebLive(checkNotNull(liveTicket))
             if (chat.live != live) return error("请先在手机上完成当前输入。")
         }
         "edit", "draft", "post", "repeat" -> {
             if (chat.locked) return error("正在发送，请先停止广播。")
+            if (chat.composing) return error("请先在手机上完成输入法组字。")
             if (q.getLong("revision") != chat.revision) return error("文字已在手机上修改，请重新载入后确认。")
             val realtime = action == "edit" && q.optBoolean("realtime")
-            if (realtime && !chat.liveWeb) return error("网页实时显示已停止。")
+            if (realtime && !chat.ownsWebLive(liveTicket)) return error("网页实时显示已停止。")
             if ((action != "edit" || realtime) && !sameTarget())
                 return error("OSC 目标已变化，请重新确认。")
             val updated = ChatText(telemetry = q.getBoolean("telemetry"), sound = q.getBoolean("sound"),
@@ -92,6 +101,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
                 chat.problemFor(updated).takeIf { it.isNotEmpty() }?.let { return error(it) }
             }
             chat.edit(updated, realtime)
+            if (realtime) chat.keepWebLive(liveTicket)
             if (action != "edit" && !chat.send(Delivery.valueOf(action.uppercase())))
                 return error(chat.problem.ifEmpty { "请先设置 OSC 目标。" })
         }
@@ -211,7 +221,9 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
         .put("ram", sample?.ram ?: JSONObject.NULL).put("memory", sample?.memory.orEmpty())
     val input = chat.input
     result.put("revision", chat.revision).put("telemetry", input.telemetry).put("plain", input.plain)
+        .put("draftRevision", chat.draftRevision).put("phoneComposing", chat.composing)
         .put("live", chat.live).put("liveWeb", chat.liveWeb).put("translate", chat.translate)
+        .put("liveEpoch", chat.webLiveEpoch)
         .put("split", chat.split).put("translationReady", chat.translationReady)
         .put("translationLanguage", chat.translationLanguage).put("translationLabel", chat.translationLabel)
         .put("showOriginal", chat.showOriginal).put("livePreview", chat.livePreview).put("busyManual", chat.busyManual)

@@ -48,6 +48,7 @@ internal class ManualDelivery(
     private val preview: (String, String) -> Unit,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val pause: suspend (Long) -> Unit = { delay(it) },
+    private val mayPublishLive: () -> Boolean = { true },
 ) {
     private data class Candidate(val draft: ManualDraft, val result: Deferred<PlannedMessage>)
     private var candidate: Candidate? = null
@@ -85,6 +86,7 @@ internal class ManualDelivery(
                 val wait = nextUpdate - now()
                 if (wait > 0) pause(wait)
                 ensureActive()
+                if (!mayPublishLive()) return@launch
                 emit(draft, page, false)
                 nextUpdate = now() + 1_500L
                 lastLive = draft.address to page

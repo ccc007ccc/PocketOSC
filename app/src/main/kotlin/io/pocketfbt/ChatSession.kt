@@ -1,6 +1,7 @@
 package io.pocketfbt
 
 import android.content.SharedPreferences
+import android.os.SystemClock
 import androidx.compose.runtime.*
 import androidx.core.content.edit
 import io.pocketfbt.translation.*
@@ -32,6 +33,8 @@ internal class ChatSession(
         private set
     var revision by mutableLongStateOf(0L)
         private set
+    var draftRevision by mutableLongStateOf(0L)
+        private set
     var publishing by mutableStateOf(false)
         private set
     var sending by mutableStateOf(false)
@@ -40,8 +43,8 @@ internal class ChatSession(
         private set
     var history by mutableStateOf<List<SentMessage>>(emptyList())
         private set
-    var live by mutableStateOf(false)
-        private set
+    private var liveEnabled by mutableStateOf(false)
+    val live get() = liveEnabled
     var liveWeb by mutableStateOf(false)
         private set
     var livePreview by mutableStateOf("")
@@ -58,7 +61,13 @@ internal class ChatSession(
     val translationReady get() = translator != null && installed() && CpuNative.available
     var busyManual by mutableStateOf(false)
         private set
-    private var composing = false
+    var composing by mutableStateOf(false)
+        private set
+    var webLiveEpoch by mutableLongStateOf(0L)
+        private set
+    private var webLiveTicket: String? = null
+    private var webLiveTimeout: Job? = null
+    private var webLiveUntil = 0L
     private var pendingLive = false
     private val wire = Mutex()
     private val manual = ManualDelivery(scope, { draft -> planManual(draft, translator) }, { draft, page, sound ->
@@ -72,7 +81,7 @@ internal class ChatSession(
     }, { text, status ->
         livePreview = text
         if (!locked) output = status
-    })
+    }, mayPublishLive = { live && (!liveWeb || SystemClock.elapsedRealtime() < webLiveUntil) })
     val locked get() = publishing || sending
     val singlePageOptions get() = input.telemetry || !live && !translate && textProblem(input.plain).isEmpty()
     val preview get() = input.render(monitor.reading)
@@ -91,11 +100,13 @@ internal class ChatSession(
         // A browser can start a broadcast between rendering a phone control and its click.
         if (locked || input == value) return
         val previous = input
+        if (composing && !value.telemetry && value.plain != previous.plain) return
+        if (value.telemetry) composing = false
         if (value.telemetry && live) setLive(false)
         input = value
         revision++
+        if (value.plain != previous.plain) draftRevision++
         output = ""
-        composing = false
         if (live) {
             if (liveWeb && realtime) refreshLive() else manual.update(null)
         }
@@ -108,15 +119,31 @@ internal class ChatSession(
     }
 
     fun editManual(text: String, composing: Boolean) {
-        if (locked && !busyManual || input.telemetry || editProblem(text).isNotEmpty()) return
-        if (input.plain == text && this.composing == composing) return
-        this.composing = composing
-        if (input.plain != text) {
+        if (locked && !busyManual || input.telemetry) return
+        if (composing) {
+            this.composing = true
+            pendingLive = false
+            manual.update(null)
+            return
+        }
+        if (editProblem(text).isNotEmpty()) return
+        val changed = input.plain != text
+        if (!changed && !this.composing) return
+        this.composing = false
+        if (changed) {
             input = input.copy(plain = text)
             revision++
+            draftRevision++
         }
         if (!locked) output = ""
-        if (live && !liveWeb) refreshLive() else if (live) manual.update(null)
+        if (live && !liveWeb && changed) refreshLive() else if (live) manual.update(null)
+    }
+
+    fun cancelManualComposition() {
+        if (!composing) return
+        composing = false
+        pendingLive = false
+        manual.update(null)
     }
 
     private fun draft() = ManualDraft(revision, checkNotNull(osc.target.endpoint), input.plain, input.sound,
@@ -130,14 +157,61 @@ internal class ChatSession(
         else manual.update(draft())
     }
 
-    fun setLive(enabled: Boolean, web: Boolean = false) {
+    fun setLive(enabled: Boolean) {
+        setLive(enabled, null)
+    }
+
+    private fun setLive(enabled: Boolean, ticket: String?) {
         if (enabled == live) return
         if (enabled && (locked || input.telemetry || osc.target.endpoint == null || !allowed() ||
                 translate && !translationReady || composing)) return
-        live = enabled
-        liveWeb = enabled && web
+        liveEnabled = enabled
+        liveWeb = enabled && ticket != null
+        if (!enabled && webLiveTicket != null) {
+            webLiveEpoch++
+            webLiveTicket = null
+            webLiveTimeout?.cancel()
+            webLiveTimeout = null
+            webLiveUntil = 0L
+        }
         revision++
-        if (liveWeb) manual.update(null) else refreshLive()
+        if (liveWeb) {
+            webLiveTicket = ticket
+            keepWebLive(ticket)
+            manual.update(null)
+        } else refreshLive()
+    }
+
+    fun ownsWebLive(ticket: String?) = ticket != null && webLiveTicket == ticket
+
+    fun expireWebLive() {
+        if (liveWeb && SystemClock.elapsedRealtime() >= webLiveUntil) setLive(false)
+    }
+
+    fun keepWebLive(ticket: String?) {
+        if (!ownsWebLive(ticket)) return
+        webLiveTimeout?.cancel()
+        webLiveUntil = SystemClock.elapsedRealtime() + WEB_LIVE_TIMEOUT
+        webLiveTimeout = scope.launch {
+            delay(WEB_LIVE_TIMEOUT)
+            setLive(false)
+        }
+    }
+
+    fun mayStartWebLive(ticket: String, epoch: Long) =
+        ownsWebLive(ticket) || !live && epoch == webLiveEpoch
+
+    fun startWebLive(ticket: String) {
+        if (ownsWebLive(ticket)) keepWebLive(ticket) else setLive(true, ticket)
+    }
+
+    fun stopWebLive(ticket: String, epoch: Long) {
+        if (ownsWebLive(ticket)) setLive(false)
+        else if (!live && epoch == webLiveEpoch) {
+            // A keepalive revoke can overtake its own initial enable. Invalidate that epoch
+            // while idle so a late consent cannot resume automatic publication.
+            webLiveEpoch++
+        }
     }
 
     fun enableSplit(enabled: Boolean) {
@@ -178,6 +252,7 @@ internal class ChatSession(
     private fun postManual(): Boolean {
         if (locked || problem.isNotEmpty() || osc.target.endpoint == null) return false
         val frozen = draft()
+        val frozenDraftRevision = draftRevision
         busyManual = true
         sending = true
         pendingLive = false
@@ -193,9 +268,10 @@ internal class ChatSession(
                 }
                 ensureActive()
                 history = (history + SentMessage(System.nanoTime(), result.text)).takeLast(100)
-                if (revision == frozen.revision && !composing) {
+                if (draftRevision == frozenDraftRevision && !composing) {
                     input = input.copy(plain = "")
                     revision++
+                    draftRevision++
                 }
                 output = if (total > 1) "已发出全部 $total 页。" else "已发送一次，请在游戏里查看。"
             } catch (e: CancellationException) { throw e }
@@ -261,6 +337,7 @@ internal class ChatSession(
                         if (consumeDraft && mode == Delivery.POST && !source.telemetry && input == source) {
                             input = source.copy(plain = "")
                             revision++
+                            draftRevision++
                         }
                         sending = false
                         output = when (mode) {
@@ -310,4 +387,6 @@ internal class ChatSession(
         output = ""
         changed()
     }
+
+    private companion object { const val WEB_LIVE_TIMEOUT = 4_500L }
 }

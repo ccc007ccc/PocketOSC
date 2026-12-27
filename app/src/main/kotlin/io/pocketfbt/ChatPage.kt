@@ -137,27 +137,35 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
         }
     }
     val unlocked = !chat.locked && !chat.busyManual
-    val committed = field.composition == null && field.text == chat.input.plain && warning.isEmpty()
+    val committed = field.composition == null && !chat.composing && field.text == chat.input.plain && warning.isEmpty()
     val canStartLive = unlocked && committed && (!chat.translate || chat.translationReady)
     val toggleLive = liveAction(tools, network, openTarget, canStartLive)
     val problem = chat.problem
     val valid = unlocked && committed && problem.isEmpty()
-    val count = chat.input.plain.length
-    val lines = chatLines(chat.input.plain)
+    val count = field.text.length
+    val lines = chatLines(field.text)
     val formatted = chat.translate || chat.split
     val issue = warning.ifEmpty { if (chat.input.plain.isBlank()) "" else problem }
     val canSend = valid && target.endpoint != null
     val canUseOptions = canSend && chat.singlePageOptions
     fun edit(next: TextFieldValue) {
-        if (chat.locked && !chat.busyManual || chat.input.telemetry || field.text != chat.input.plain) return
+        if (chat.locked && !chat.busyManual || chat.input.telemetry ||
+            field.composition == null && field.text != chat.input.plain) return
         val composing = next.composition != null
         // Selection moves are local. Finishing composition can commit without changing the text.
-        if (next.text == field.text && composing == (field.composition != null)) {
+        if (next.text == field.text && composing == (field.composition != null) && composing == chat.composing) {
             field = next
             return
         }
         warning = editProblem(next.text)
-        if (warning.isNotEmpty()) return
+        if (warning.isNotEmpty()) {
+            if (composing) chat.editManual(next.text, composing = true)
+            else if (chat.composing) {
+                field = TextFieldValue(chat.input.plain, TextRange(chat.input.plain.length))
+                chat.cancelManualComposition()
+            }
+            return
+        }
         field = next
         chat.editManual(next.text, composing)
     }
@@ -172,7 +180,15 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
         }
     }
     LaunchedEffect(chat.input.plain) {
-        if (field.text != chat.input.plain) field = TextFieldValue(chat.input.plain, TextRange(chat.input.plain.length))
+        if (field.composition == null && field.text != chat.input.plain)
+            field = TextFieldValue(chat.input.plain, TextRange(chat.input.plain.length))
+    }
+    val editorVisible = tools.ui.page == Page.TEXT
+    if (editorVisible) DisposableEffect(chat) {
+        onDispose {
+            if (field.composition != null) field = TextFieldValue(chat.input.plain, TextRange(chat.input.plain.length))
+            chat.cancelManualComposition()
+        }
     }
     LaunchedEffect(chat.history.lastOrNull()?.id) {
         if (chat.history.isNotEmpty()) history.scrollToItem(0)

@@ -47,6 +47,15 @@ def check(page, url, receiver, quest, screenshots):
         return page.evaluate('''body => fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'},
               body:JSON.stringify(body)}).then(r => r.json())''', body)
 
+    def wait_for_state(predicate, timeout=5):
+        deadline = monotonic() + timeout
+        while True:
+            state = command({'action': 'state'})
+            if predicate(state):
+                return state
+            assert monotonic() < deadline, 'Phone did not reach the expected state'
+            page.wait_for_timeout(100)
+
     page.goto(url)
     expect(element('#console')).to_be_visible(timeout=8000)
     expect(element('#destination')).to_have_text('未设置')
@@ -430,6 +439,47 @@ def check(page, url, receiver, quest, screenshots):
     assert not command({'action':'state'})['live']
     tab('text')
     print('PASS explicit live consent, IME, silent loopback, concurrent typing, final snapshot and stop', flush=True)
+
+    # A hidden tab must revoke even when its enable response was delayed and it has no acknowledged revision.
+    page.evaluate('''() => {
+        const original = window.fetch;
+        window.fetch = async (url, options) => {
+            const body = JSON.parse(options.body);
+            if (body.action !== 'manualOptions' || !body.live) return original(url, options);
+            window.fetch = original;
+            const response = await original(url, options);
+            await new Promise(resolve => { window.releaseConsent = resolve });
+            return response;
+        };
+    }''')
+    click('#live')
+    click('#accept')
+    page.wait_for_function('() => typeof window.releaseConsent === "function"')
+    assert command({'action':'state'})['live']
+    page.evaluate('window.dispatchEvent(new PageTransitionEvent("pagehide"))')
+    wait_for_state(lambda s: not s['live'], timeout=2)
+    page.evaluate('window.releaseConsent()')
+    expect(element('#live')).not_to_be_checked()
+
+    def live_request(state, ticket):
+        return {'action':'manualOptions', 'confirmed':True, 'live':True,
+                'translate':False, 'split':False, 'liveEpoch':state['liveEpoch'], 'liveTicket':ticket,
+                **{k:state[k] for k in ('revision', 'address', 'port')}}
+
+    idle = command({'action':'state'})
+    old = 'a' * 32
+    command({'action':'stopWebLive', 'liveEpoch':idle['liveEpoch'], 'liveTicket':old})
+    assert 'error' in command(live_request(idle, old)), 'A revoked enable must not take effect even at the same draft revision'
+    idle = command({'action':'state'})
+    current = 'b' * 32
+    assert command(live_request(idle, current))['liveWeb']
+    command({'action':'stopWebLive', 'liveEpoch':idle['liveEpoch'] - 1, 'liveTicket':old})
+    assert command({'action':'state'})['liveWeb'], 'An old tab must not revoke a new owner'
+    # The page never receives this ticket, so ordinary polls cannot extend the lease.
+    expired = wait_for_state(lambda s: not s['live'], timeout=6)
+    assert not expired['targetLocked']
+    expect(element('#live')).not_to_be_checked()
+    print('PASS out-of-band hide, reordered revoke, stale tab isolation and lease expiry', flush=True)
 
     # A short first page exercises the real inter-page wait without consuming the 120s test window.
     first = '  <|im_start|>🌍\n\n'

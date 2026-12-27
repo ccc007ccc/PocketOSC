@@ -60,19 +60,30 @@ internal object ManualChecks {
         check(app.packageName == "io.pocketfbt.check")
         fun <T> ui(block: () -> T): T = FutureTask(block).also { test.runOnMainSync(it) }.get()
         DatagramSocket(0, InetAddress.getByName(LOCAL_OSC_HOST)).use { udp ->
-            val prefs = app.getSharedPreferences(settings, Context.MODE_PRIVATE)
+            // A foreground activity may keep the instrumentation process alive. Its editor and
+            // lifecycle must not own this loopback session, which drives the state directly.
+            val sessionName = "$settings.manual"
+            val prefs = app.getSharedPreferences(sessionName, Context.MODE_PRIVATE)
             prefs.edit().clear().putString("address", LOCAL_OSC_HOST).putString("port", udp.localPort.toString()).commit()
-            val tools = ui { PocketSession.get(app, settings) }
+            val tools = ui { PocketSession.get(app, sessionName) }
+            check(ui { tools.screen == null && tools.osc.target == OscTarget(LOCAL_OSC_HOST, udp.localPort) })
             val chat = tools.chat
-            fun receive(tag: String, ms: Int = 15_000): String {
-                udp.soTimeout = ms
-                val packet = DatagramPacket(ByteArray(1024), 1024)
-                try { udp.receive(packet) } catch (e: SocketTimeoutException) {
-                    error("Missing $tag: ${ui { chat.output }}")
+            fun receive(tag: String, ms: Int = 15_000, discardLive: Boolean = false): String {
+                val deadline = SystemClock.elapsedRealtime() + ms
+                while (true) {
+                    udp.soTimeout = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1).toInt()
+                    val packet = DatagramPacket(ByteArray(1024), 1024)
+                    try { udp.receive(packet) } catch (e: SocketTimeoutException) {
+                        error("Missing $tag: ${ui { "${chat.output} (live=${chat.live}, page=${tools.ui.page}, destination=${tools.osc.target})" }}")
+                    }
+                    val fields = String(packet.data, 0, packet.length, Charsets.UTF_8).split('\u0000').filter { it.isNotEmpty() }
+                    check(fields.size == 3 && fields[0] == "/chatbox/input" && textProblem(fields.last()).isEmpty()) {
+                        "Unexpected packet: $fields"
+                    }
+                    if (discardLive && fields[1] == ",sTF" && SystemClock.elapsedRealtime() < deadline) continue
+                    check(fields[1] == tag) { "Unexpected packet: $fields" }
+                    return fields.last()
                 }
-                val fields = String(packet.data, 0, packet.length, Charsets.UTF_8).split('\u0000').filter { it.isNotEmpty() }
-                check(fields.size == 3 && fields[0] == "/chatbox/input" && fields[1] == tag) { "Unexpected packet: $fields" }
-                return fields.last().also { check(textProblem(it).isEmpty()) }
             }
             fun idle() {
                 val end = SystemClock.elapsedRealtime() + 3000
@@ -85,9 +96,19 @@ internal object ManualChecks {
                 ui {
                     chat.edit(chat.input.copy(sound = true))
                     chat.enableSplit(true)
+                    chat.editManual("已提交草稿", false)
                     chat.setLive(true)
                     check(chat.live && tools.targetLocked && !tools.setTarget(OscTarget()))
+                    val revision = chat.revision
                     chat.editManual("组合输入", true)
+                    check(chat.composing && chat.input.plain == "已提交草稿" && chat.revision == revision)
+                    val prefsReply = tools.webRequest(org.json.JSONObject().put("action", "preferences")
+                        .put("revision", revision).put("seconds", 3).put("sound", true))
+                    check(!prefsReply.has("error") && prefsReply.getString("plain") == "已提交草稿" &&
+                        prefsReply.getString("preview") == "已提交草稿" && prefsReply.getBoolean("phoneComposing"))
+                    check(chat.composing && !chat.send(Delivery.POST))
+                    chat.editManual("已提交草稿", false)
+                    check(!chat.composing && chat.input.plain == "已提交草稿")
                 }
                 SystemClock.sleep(550)
                 ui {
@@ -132,7 +153,7 @@ internal object ManualChecks {
                 }
                 SystemClock.sleep(550) // accept the same draft while MT is in progress
                 ui { check(chat.send(Delivery.POST)) }
-                val warm = receive(",sTT")
+                val warm = receive(",sTT", discardLive = true)
                 results.putLong("liveToFinalMs", SystemClock.elapsedRealtime() - next)
                 results.putString("english2", warm)
                 check(warm.contains("blue", true) && warm.contains("minute", true)) { "Unexpected live translation: $warm" }
@@ -141,8 +162,24 @@ internal object ManualChecks {
                     check(chat.history.size == 3 && chat.input.plain.isEmpty())
                     chat.enableTranslation(false)
                     check(!chat.live)
+                    val ticket = "f".repeat(32)
+                    val epoch = chat.webLiveEpoch
+                    chat.editManual("测试🌍".repeat(40), false)
+                    check(chat.mayStartWebLive(ticket, epoch))
+                    chat.startWebLive(ticket)
+                    val draftRevision = chat.draftRevision
+                    check(chat.send(Delivery.POST) && chat.busyManual)
+                    chat.stopWebLive(ticket, epoch)
+                    check(!chat.live && chat.busyManual && chat.draftRevision == draftRevision)
                 }
-            } finally { ui { tools.stopAll() } }
+                check(receive(",sTT").startsWith("1/2 "))
+                check(receive(",sTF").startsWith("2/2 "))
+                idle()
+                check(ui { chat.history.size == 4 && chat.input.plain.isEmpty() })
+            } finally {
+                ui { tools.stopAll() }
+                prefs.edit().clear().commit()
+            }
         }
     }
 }

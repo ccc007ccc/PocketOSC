@@ -71,6 +71,13 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
+            if (speechCpu || manualMt) {
+                require("io.pocketfbt.check".equals(getTargetContext().getPackageName()), "Use the isolated check APK");
+                getTargetContext().getSharedPreferences(TEST_SETTINGS, Context.MODE_PRIVATE).edit()
+                        .clear().putString("address", "").commit();
+                preview = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
             if (speechCpu) {
                 ManualChecks.speech(this, results);
                 results.putString("result", "PASS");

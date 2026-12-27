@@ -37,7 +37,7 @@ let adbDirty = false, validateAdb = false, heightDirty = false, edit, originalTa
 let editorError = '', refocusAfterPost = false;
 let targetDirty = false, chosenDevice, originalPhrase;
 let lastPhrases, lastDevices;
-let composing = false, liveConsent, liveTimer, pendingLive = false, stoppingLive = false, postedDraft;
+let composing = false, liveConsent, liveTimer, pendingLive = false, postedDraft, liveVisit = 0;
 
 // Only state requests are retried. A timed-out public send may already have arrived.
 function schedule(delay) {
@@ -47,9 +47,9 @@ function schedule(delay) {
 function waiting(title, message, stop = false) {
   paused = stop;
   online = false;
-  cancelLiveEdit();
-  composing = stoppingLive = false;
-  liveConsent = postedDraft = null;
+  leaveLive();
+  composing = false;
+  postedDraft = null;
   snapshot = edit = null;
   editorError = '';
   refocusAfterPost = false;
@@ -78,8 +78,7 @@ function api(body, signal, keepalive = false) {
     headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
 }
 async function request(action, extra = {}, background = false) {
-  const closing = action === 'manualOptions' && !extra.live && snapshot?.live;
-  if (paused || (document.hidden && !closing) || (action !== 'state' && !online)) return;
+  if (paused || document.hidden || (action !== 'state' && !online)) return;
   if (activeRequest) {
     if (action === 'state') return;
     // Freeze a click (especially Post) behind an in-flight edit, not behind the next keystroke.
@@ -95,14 +94,14 @@ async function request(action, extra = {}, background = false) {
   const ticket = activeRequest = new AbortController();
   ticket.action = action;
   ticket.background = background;
-  if (action === 'manualOptions' && extra.live) liveConsent = liveKey({...snapshot, ...extra});
   const timeout = setTimeout(() => ticket.abort(), 4000);
   if (action !== 'state' && !background) {
     warn('');
     lockControls(true);
   }
   try {
-    const response = await api({action, ...extra, full:!snapshot}, ticket.signal, closing);
+    const heartbeat = action === 'state' && snapshot && webLive(snapshot) ? {liveTicket:liveConsent.ticket} : {};
+    const response = await api({action, ...extra, ...heartbeat, full:!snapshot}, ticket.signal);
     if (activeRequest !== ticket) return;
     if (response.status === 409) return waiting('已有其他设备连接', '请在手机上关闭网页控制并重新开启。', true);
     if (response.status === 403) return waiting('地址无效', '请打开手机显示的完整 HTTP 地址。', true);
@@ -112,8 +111,7 @@ async function request(action, extra = {}, background = false) {
     if (result.closed) return waiting('网页控制已关闭', '其他任务仍在手机上运行。再次连接前，请在手机上开启网页。', true);
     if (result.error) {
       if (background) cancelLiveEdit();
-      if (action === 'manualOptions' && extra.live) liveConsent = null;
-      if (closing && snapshot.liveWeb && snapshot.busyManual) stoppingLive = true;
+      if (action === 'manualOptions' && extra.liveTicket === liveConsent?.ticket && !snapshot.live) leaveLive();
       if ($('phraseDialog').open) { set('phraseIssue', result.error); $('phraseIssue').classList.add('warn') }
       else warn(result.error);
       return;
@@ -137,7 +135,6 @@ async function request(action, extra = {}, background = false) {
     set('net', '手机已连接');
     if (!snapshot.live || !snapshot.liveWeb) {
       liveConsent = null;
-      stoppingLive = false;
       cancelLiveEdit();
     } else if (liveConsent && !webLive(snapshot)) leaveLive();
     render(snapshot);
@@ -145,11 +142,7 @@ async function request(action, extra = {}, background = false) {
     return true;
   } catch (error) {
     if (activeRequest !== ticket) return;
-    if (liveConsent) {
-      cancelLiveEdit();
-      liveConsent = null;
-      stoppingLive = true;
-    }
+    leaveLive();
     online = false;
     document.querySelectorAll('dialog[open]').forEach(d => d.close());
     $('net').className = '';
@@ -174,10 +167,10 @@ async function request(action, extra = {}, background = false) {
       const sendingOnce = online && (snapshot.sending || snapshot.busyManual) && !snapshot.publishing;
       schedule(!online ? 1300 : !ticket.ok || sendingOnce ? 100 : page === 'tracking' && snapshot.cameraOpen ? 180 : 850);
       const next = ticket.next;
-      if (next && ticket.ok && !document.hidden && !(next.action === 'manualOptions' && next.extra.live && !liveConsent)) {
+      if (next && ticket.ok && !document.hidden && !(next.action === 'manualOptions' && next.extra.live &&
+          liveConsent?.ticket !== next.extra.liveTicket)) {
         request(next.action, next.extra);
-      } else if (online && stoppingLive && ticket.ok) stopWebLive();
-      else if (ticket.ok) flushLiveEdit();
+      } else if (ticket.ok) flushLiveEdit();
     }
   }
 }
@@ -427,7 +420,7 @@ function acceptInput(action, sent, result, background) {
     }
   } else if (['edit','post','draft','repeat'].includes(action)) {
     edit = null;
-    if (action === 'post' && !sent.telemetry && result.busyManual) postedDraft = inputFrom(result);
+    if (action === 'post' && !sent.telemetry && result.busyManual) postedDraft = {...inputFrom(result), draftRevision:result.draftRevision};
   } else if (['preferences','manualOptions'].includes(action) && edit && edit.revision === sent.revision) {
     edit.revision = result.revision;
     edit.seconds = result.seconds;
@@ -438,7 +431,7 @@ function acceptInput(action, sent, result, background) {
   // The phone consumes our frozen post on completion. Don't discard the next draft or treat
   // that specific clear as a concurrent phone edit. All other revision changes still conflict.
   if (postedDraft && !result.busyManual) {
-    if (edit?.revision === postedDraft.revision && result.revision === postedDraft.revision + 1 &&
+    if (edit?.revision === postedDraft.revision && result.draftRevision === postedDraft.draftRevision + 1 &&
         sameInput(result, {...postedDraft, plain:''}) && result.history.at(-1)?.id !== snapshot.history.at(-1)?.id) {
       edit.revision = result.revision;
       if (!composing && sameInput(edit, result)) { edit = null; cancelLiveEdit() }
@@ -454,7 +447,7 @@ function liveKey(s) {
   return JSON.stringify([s.address, s.port, s.split, s.translate, s.translate && s.translationLanguage, s.translate && s.showOriginal]);
 }
 function webLive(s) {
-  return s.live && s.liveWeb && liveConsent === liveKey(s) && page === 'text' && !document.hidden &&
+  return s.live && s.liveWeb && liveConsent?.key === liveKey(s) && page === 'text' && !document.hidden &&
     !(edit || s).telemetry && (!s.translate || s.translationReady);
 }
 function cancelLiveEdit() {
@@ -474,38 +467,37 @@ function flushLiveEdit() {
   const s = snapshot;
   if (s.busyManual || s.sending) return; // Final pages have priority over subsequent typing.
   cancelLiveEdit();
-  if (!edit || edit.revision !== s.revision || !webLive(s) || s.publishing || editorError) return;
-  const body = {...inputFrom(edit), ...destination(s)};
-  if (edit.plain) body.realtime = true; // Clearing only cancels the previous update.
+  if (!edit || edit.revision !== s.revision || !webLive(s) || s.publishing || s.phoneComposing || editorError) return;
+  const body = {...inputFrom(edit), ...destination(s), realtime:true, liveTicket:liveConsent.ticket};
   request('edit', body, true);
 }
-function stopWebLive(unloading = document.hidden) {
-  if (snapshot?.busyManual && !unloading) { stoppingLive = true; return }
-  stoppingLive = false;
-  if (snapshot?.live && snapshot.liveWeb) request('manualOptions', {...manualOptions(snapshot), live:false});
-}
-function leaveLive(event) {
+function leaveLive() {
+  liveVisit++;
   cancelLiveEdit();
-  if (!liveConsent && !stoppingLive) return; // Never turn off the phone's own session on navigation.
-  const unloading = document.hidden || event?.type === 'pagehide';
+  if (!liveConsent) return;
+  const {ticket, epoch} = liveConsent;
   liveConsent = null;
-  if (!activeRequest || activeRequest.action === 'state') return stopWebLive(unloading);
-  stoppingLive = true; // Wait for the new revision if an edit or confirmation is in flight.
-  if (unloading) {
-    // The document may be destroyed before that acknowledgement. Send a best-effort close now too.
-    api({action:'manualOptions', ...manualOptions(snapshot), live:false}, undefined, true).catch(() => {});
-  }
+  // Do not wait for outstanding edits or final sends. A failed keepalive still loses its lease.
+  api({action:'stopWebLive', liveTicket:ticket, liveEpoch:epoch}, undefined, true).catch(() => {});
+  if (online && !activeRequest) schedule(100);
 }
 function translationName(s) {
   return (s.translationLabel || s.translationLanguage) + (s.showOriginal ? '（含原文）' : '（仅译文）');
 }
 async function applyManualOptions(next) {
+  const visit = liveVisit;
   // A local switch from a monitoring template must reach the phone before manualOptions.
   // Saving an existing draft never marks it as a live keystroke.
   if (edit && (snapshot.telemetry || (next.live && !snapshot.live))) {
     if (!await request('edit', inputFrom(edit))) return;
-    if (page !== 'text' || document.hidden || (edit || snapshot).telemetry) return;
+    if (visit !== liveVisit || page !== 'text' || document.hidden || (edit || snapshot).telemetry) return;
     next.revision = snapshot.revision;
+  }
+  if (next.live) {
+    const ticket = liveConsent?.ticket || Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      value => value.toString(16).padStart(2, '0')).join('');
+    liveConsent = {ticket, epoch:snapshot.liveEpoch, key:liveKey({...snapshot, ...next})};
+    next = {...next, liveTicket:ticket, liveEpoch:liveConsent.epoch};
   }
   request('manualOptions', next);
 }
@@ -654,11 +646,11 @@ $('phraseDialog').onclose = () => { originalPhrase = null; $('phraseText').value
 function renderManualOptions(s, locked) {
   const owns = webLive(s);
   for (const key of ['live','translate','split']) $(key).checked = s[key];
-  $('live').disabled = stoppingLive || (!s.live && (locked || !!editorError || (s.translate && !s.translationReady)));
+  $('live').disabled = !s.live && (locked || !!editorError || (s.translate && !s.translationReady));
   $('split').disabled = locked || (s.live && !owns);
   $('translate').disabled = $('split').disabled || (!s.translate && !s.translationReady);
   $('liveNote').classList.toggle('warn', s.live);
-  set('liveNote', !s.live ? '' : stoppingLive ? '正在关闭实时显示…' : owns ? '网页输入实时公开至 '+addressOf(s)+' · 其他玩家可见' :
+  set('liveNote', !s.live ? '' : owns ? '网页输入实时公开至 '+addressOf(s)+' · 其他玩家可见' :
     (s.liveWeb ? '其他网页' : '手机')+'正在实时显示。本页不会自动公开输入，可关闭实时显示。');
   set('translationInfo', s.translationReady ? '目标语言：'+translationName(s)+' · 手机设置' :
     '离线翻译未就绪，请在手机上设置。');
@@ -668,7 +660,7 @@ function renderManualOptions(s, locked) {
   $('manualPreview').hidden = !text;
 }
 function renderChat(s) {
-  const input = edit || s, locked = s.publishing || s.sending || s.busyManual;
+  const input = edit || s, locked = s.publishing || s.sending || s.busyManual || s.phoneComposing;
   const manual = page === 'text' && !input.telemetry;
   const entering = manual && $('history').hidden;
   placeDelivery(manual);
