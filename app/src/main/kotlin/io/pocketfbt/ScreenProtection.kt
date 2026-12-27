@@ -1,5 +1,6 @@
 package io.pocketfbt
 
+import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Canvas
@@ -89,6 +90,8 @@ internal class ScreenProtectionGesture {
     }
 }
 
+// Only ScreenProtectionDialog creates this view. It needs an exit callback and is never inflated from XML.
+@SuppressLint("ViewConstructor")
 private class ScreenProtectionView(context: Context, private val exit: () -> Unit) : View(context) {
     private val gesture = ScreenProtectionGesture()
     private val lock = checkNotNull(context.getDrawable(R.drawable.ic_screen_lock))
@@ -162,7 +165,7 @@ private class ScreenProtectionView(context: Context, private val exit: () -> Uni
                 if (index < 0 || moved(event.getX(index), event.getY(index))) cancelHold()
                 else if (event.actionMasked == MotionEvent.ACTION_UP) {
                     pointer = MotionEvent.INVALID_POINTER_ID
-                    releaseHold(event.eventTime)
+                    if (!releaseHold(event.eventTime)) performClick()
                 }
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancelHold()
@@ -196,7 +199,7 @@ private class ScreenProtectionView(context: Context, private val exit: () -> Uni
         if (!isConfirmKey(keyCode)) return super.onKeyUp(keyCode, event)
         if (!complete && holdKey == keyCode) {
             holdKey = KeyEvent.KEYCODE_UNKNOWN
-            if (event.isCanceled) cancelHold() else releaseHold(event.eventTime)
+            if (event.isCanceled) cancelHold() else if (!releaseHold(event.eventTime)) performClick()
         }
         return true
     }
@@ -210,9 +213,9 @@ private class ScreenProtectionView(context: Context, private val exit: () -> Uni
         invalidate()
     }
 
-    private fun releaseHold(time: Long) {
+    private fun releaseHold(time: Long): Boolean {
         removeCallbacks(frame)
-        if (gesture.release(time)) finishHold() else performClick()
+        return gesture.release(time).also { held -> if (held) finishHold() }
     }
 
     private fun finishHold() {
