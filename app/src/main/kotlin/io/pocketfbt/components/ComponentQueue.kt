@@ -17,6 +17,7 @@ internal data class ComponentState(
         else -> false
     }
     val ready get() = phase == Phase.READY
+    val canDownload get() = phase == Phase.MISSING || phase == Phase.FAILED
     val remaining get() = (total - bytes).coerceAtLeast(0)
     val canPause get() = requested && busy && phase != Phase.PAUSING
     val removable get() = !busy && phase != Phase.CHECKING && phase != Phase.REMOVING && requiredBy.isEmpty() && disk > 0
@@ -36,7 +37,7 @@ internal class ComponentQueue(
     private val errors = mutableMapOf<String, String>()
     private val removing = mutableSetOf<String>()
     private val canceling = mutableSetOf<String>()
-    private var checking = true
+    private val checking = ids.toMutableSet()
     private class Writer(val transfer: Transfer, var bytes: Long) {
         var phase = Phase.DOWNLOADING
         var speed = 0L
@@ -46,31 +47,49 @@ internal class ComponentQueue(
     var states = snapshot()
         private set
 
-    init { require(parallelism > 0) }
-
     init {
-        scope.launch {
-            val scanned = withContext(Dispatchers.IO) {
-                ids.associateWith { id -> runCatching { repository[id].inspect() } }
+        require(parallelism > 0)
+        // A multi-GiB speech model must not block a small, unrelated tracking model.
+        // Only mutate the queue on its owner dispatcher. Limit cold scan I/O independently.
+        val scan = Dispatchers.IO.limitedParallelism(2)
+        for (id in ids) scope.launch {
+            try {
+                saved[id] = withContext(scan) { repository[id].inspect() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors[id] = explain(e)
             }
-            scanned.forEach { (id, result) ->
-                result.onSuccess { saved[id] = it }.onFailure { errors[id] = explain(it) }
-            }
-            checking = false
+            checking.remove(id)
             reconcile()
         }
     }
 
-    fun pauseAll() = requests.toList().forEach { pause(it) }
+    fun pauseAll() {
+        // Do not start queued jobs in between individual pauses.
+        requests.clear()
+        writers.values.forEach(::stop)
+        publish()
+    }
 
-    fun download(id: String): Boolean {
-        val state = states.getValue(id)
-        if (checking || state.ready || state.phase == Phase.UNSUPPORTED || id in requests ||
-            catalog.plan(id).any { it in removing || it in canceling || writers[it]?.stopping == true }) return false
-        errors.remove(id)
-        requests.add(id)
+    fun download(id: String) = downloadAll(listOf(id))
+
+    /** Admit a set of roots together. Never start half of a rejected batch. */
+    fun downloadAll(roots: Collection<String>): Boolean {
+        val ids = roots.distinct()
+        if (ids.isEmpty() || ids.any { states[it]?.canDownload != true }) return false
+        if (ids.flatMap(catalog::plan).any { it in checking || it in removing || it in canceling ||
+            writers[it]?.stopping == true }) return false
+        errors.keys.removeAll(ids.toSet())
+        requests.addAll(ids)
         reconcile()
         return true
+    }
+
+    private fun stop(writer: Writer) {
+        if (writer.stopping) return
+        writer.stopping = true
+        writer.transfer.stop()?.let { socket -> scope.launch(Dispatchers.IO) { socket.disconnect() } }
     }
 
     fun pause(id: String, discard: Boolean = false): Boolean {
@@ -78,10 +97,7 @@ internal class ComponentQueue(
         for (key in catalog.plan(id)) {
             if (needed(key)) continue
             val writer = writers[key]
-            if (writer != null) {
-                writer.stopping = true
-                writer.transfer.stop()?.let { socket -> scope.launch(Dispatchers.IO) { socket.disconnect() } }
-            }
+            if (writer != null) stop(writer)
             if (discard && !saved.getValue(key).ready && (writer != null || saved.getValue(key).bytes > 0)) {
                 canceling.add(key)
                 if (writer == null) erase(key, partialOnly = true)
@@ -92,7 +108,8 @@ internal class ComponentQueue(
     }
 
     fun remove(id: String): Boolean {
-        if (!states.getValue(id).removable || needed(id) || id in writers || !repository.reserveRemoval(id)) return false
+        if (!states.getValue(id).removable || needed(id) || id in writers ||
+            catalog.consumers(id).any { it in checking } || !repository.reserveRemoval(id)) return false
         erase(id, partialOnly = false)
         return true
     }
@@ -208,8 +225,8 @@ internal class ComponentQueue(
         val usedBy = catalog.consumers(id).filter { it in requests || saved.getValue(it).ready }
             .joinToString("、") { catalog[it].title }
         val phase = when {
-            checking -> Phase.CHECKING
-            id in removing -> Phase.REMOVING
+            plan.any { it in checking } -> Phase.CHECKING
+            plan.any { it in removing } -> Phase.REMOVING
             blocked != null -> Phase.UNSUPPORTED
             plan.any { writers[it]?.stopping == true } -> Phase.PAUSING
             writer != null -> writer.phase
@@ -226,7 +243,9 @@ internal class ComponentQueue(
         }
         val bytes = plan.sumOf { writers[it]?.bytes ?: saved.getValue(it).bytes }
         val resumable = plan.any { !saved.getValue(it).ready && saved.getValue(it).bytes > 0 }
-        ComponentState(phase, bytes, plan.sumOf { catalog[it].transferBytes }, own.disk,
+        // Include bytes currently being streamed without polling the filesystem on main.
+        val disk = (own.disk + ((writers[id]?.bytes ?: own.bytes) - own.bytes)).coerceAtLeast(0)
+        ComponentState(phase, bytes, plan.sumOf { catalog[it].transferBytes }, disk,
             writers[id]?.bytes ?: own.bytes, writer?.speed ?: 0, detail,
             blocked ?: if (phase == Phase.FAILED) errors[id].orEmpty() else "", usedBy, isRoot, own.ready, resumable)
     }

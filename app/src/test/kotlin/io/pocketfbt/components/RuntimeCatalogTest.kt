@@ -71,6 +71,8 @@ class RuntimeCatalogTest {
         val partial = File(store.installed.path + ".pending", "libTest.so.part")
         partial.parentFile!!.mkdirs()
         partial.writeBytes(packed.copyOf(117))
+        assertEquals(InstallCost(range.length - 117, file.bytes - 117,
+            range.length - 117 + file.bytes), store.cost())
         val reply = response(117)
         install(store, reply)
         assertEquals("bytes=630-$end", reply.getRequestProperty("Range"))

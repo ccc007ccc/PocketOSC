@@ -168,4 +168,22 @@ class ComponentStoreTest {
         group.remove()
         assertEquals(listOf(other), temp.root.listFiles()!!.toList())
     }
+
+    @Test fun repairDownloadsOnlyDamagedPartsOfAModel() = runBlocking {
+        val other = file.copy(name = "small.task", url = file.url + "/small")
+        val group = ComponentStore(temp.root, spec.copy(files = listOf(file, other)))
+        group.install(Transfer { Reply(data) }) { _, _ -> }
+        assertTrue(File(group.installed, other.name).delete())
+        assertFalse(group.verified())
+        assertEquals(Stored(file.bytes, false), group.inspect())
+        assertEquals(InstallCost(other.bytes, other.bytes, other.bytes), group.cost())
+        val repaired = group.install(Transfer { url -> assertEquals(other.url, url); Reply(data) }) { _, _ -> }
+        assertTrue(repaired.ready && group.verified())
+    }
+
+    @Test fun directCostOnlyCountsMissingBytes() {
+        partial(data.copyOf(512))
+        val remaining = file.bytes - 512
+        assertEquals(InstallCost(remaining, remaining, remaining), store.cost())
+    }
 }

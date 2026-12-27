@@ -12,6 +12,11 @@ internal class ComponentRepository(val catalog: Catalog, root: File, legacyModel
         component.id to ComponentStore(root, component, legacyModels.takeIf { component.kind == Kind.MODEL })
     }
     operator fun get(id: String) = stores.getValue(id)
+
+    /** Includes dependency expansion once per file set, regardless of the number of roots. */
+    fun estimate(roots: Collection<String>, installed: Set<String>) =
+        roots.flatMap(catalog::plan).distinct().filterNot(installed::contains)
+            .fold(InstallCost.NONE) { total, id -> total + this[id].cost() }
     private val users = mutableMapOf<String, Int>()
     private val removing = mutableSetOf<String>()
 

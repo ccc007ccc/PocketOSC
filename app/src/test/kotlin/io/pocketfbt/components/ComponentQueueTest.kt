@@ -183,6 +183,41 @@ class ComponentQueueTest {
         assertTrue(queue.states.values.none { it.busy })
     }
 
+    @Test fun bundlesAreAtomicAndShareDownloadAndSpaceEstimates() = runBlocking {
+        val repository = repo
+        val calls = Collections.synchronizedList(mutableListOf<String>())
+        val queue = queue(this, repository) { url -> calls += url; Reply(data) }
+        queue.start()
+        val roots = listOf("first", "second", "first")
+        val bytes = shared.transferBytes
+        assertEquals(InstallCost(3 * bytes, 3 * bytes, 3 * bytes), repository.estimate(roots, emptySet()))
+        assertEquals(2 * bytes, repository.estimate(roots, setOf("shared")).download)
+        assertFalse(queue.downloadAll(emptyList()))
+        assertFalse(queue.downloadAll(roots + "unsupported"))
+        assertFalse(queue.downloadAll(roots + "unknown"))
+        assertTrue(queue.states.values.none { it.requested })
+        assertTrue(queue.downloadAll(roots))
+        until { roots.all { queue.states.getValue(it).ready } }
+        assertEquals(3, calls.size)
+        assertEquals(InstallCost.NONE, repository.estimate(roots, setOf("first", "second", "shared")))
+    }
+
+    @Test fun pauseAllDoesNotStartWaitingWriters() = runBlocking {
+        val gate = CountDownLatch(1)
+        val writers = AtomicInteger()
+        val queue = ComponentQueue(repo, this, parallelism = 1, newTransfer = {
+            writers.incrementAndGet()
+            Transfer { check(gate.await(5, TimeUnit.SECONDS)); Reply(data) }
+        })
+        queue.start()
+        assertTrue(queue.downloadAll(listOf("first", "second", "third", "fourth")))
+        queue.pauseAll()
+        gate.countDown()
+        until { queue.states.values.none { it.busy } }
+        assertEquals(1, writers.get())
+        assertTrue(queue.states.values.none { it.requested })
+    }
+
     @Test fun activeLeaseBlocksDeletionAndTamperingIsDetectedBeforeOpening() = runBlocking {
         val repository = repo
         val queue = queue(this, repository) { Reply(data) }

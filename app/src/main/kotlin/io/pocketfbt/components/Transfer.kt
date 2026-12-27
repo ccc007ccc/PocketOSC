@@ -75,6 +75,7 @@ internal class Transfer(private val connect: (String) -> HttpURLConnection = {
                     while (true) {
                         checkActive()
                         val n = input.read(buffer)
+                        checkActive()
                         if (n == -1) break
                         if (n > length - received) throw DownloadError("文件超出预期大小，已停止下载。")
                         output.write(buffer, 0, n)

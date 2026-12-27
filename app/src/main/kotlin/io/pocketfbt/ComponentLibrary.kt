@@ -9,7 +9,7 @@ import io.pocketfbt.components.*
 import kotlinx.coroutines.*
 
 /** Compose and web projections of the same application-wide queue. */
-internal class ComponentLibrary private constructor(private val app: Application, repository: ComponentRepository) {
+internal class ComponentLibrary private constructor(private val app: Application, private val repository: ComponentRepository) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val catalog = repository.catalog
     val runtimes = catalog.components.filter { it.kind == Kind.RUNTIME }
@@ -36,17 +36,33 @@ internal class ComponentLibrary private constructor(private val app: Application
     operator fun get(id: String) = states.getValue(id)
     val checking get() = states.values.any { it.phase == Phase.CHECKING }
     val disk get() = states.values.sumOf { it.disk }
+    val requested get() = states.filterValues { it.requested }.keys
+    suspend fun estimate(roots: Collection<String>): DownloadEstimate {
+        val installed = states.filterValues { it.installed }.keys
+        val active = requested
+        return withContext(Dispatchers.IO) {
+            val cost = repository.estimate(roots, installed)
+            val reserved = if (active.isEmpty()) cost else repository.estimate(roots + active, installed)
+            DownloadEstimate(cost, maxOf(cost.peak, reserved.peak), app.noBackupFilesDir.usableSpace)
+        }
+    }
+
     fun downloadProgress(): DownloadProgress? {
-        val requested = states.filterValues { it.requested }.keys
-        if (requested.isEmpty()) return null
-        val plan = requested.flatMap(catalog::plan).distinct()
+        val roots = requested
+        if (roots.isEmpty()) return null
+        val plan = roots.flatMap(catalog::plan).distinct()
         val percent = (plan.sumOf { this[it].ownBytes } * 100 / plan.sumOf { catalog[it].transferBytes }).toInt()
-        return DownloadProgress(requested.joinToString("、") { catalog[it].title }, percent.coerceIn(0, 100))
+        return DownloadProgress(roots.joinToString("、") { catalog[it].title }, percent.coerceIn(0, 100))
     }
     fun pauseAll() = queue.pauseAll()
     fun dependencies(id: String) = catalog.plan(id).dropLast(1).joinToString(" · ") { catalog[it].title }
     fun download(id: String) = queue.download(id)
+    fun downloadAll(ids: Collection<String>) = queue.downloadAll(ids)
     fun pause(id: String) = queue.pause(id)
     fun cancel(id: String) = queue.pause(id, discard = true)
     fun remove(id: String) = queue.remove(id)
+}
+
+internal data class DownloadEstimate(val cost: InstallCost, val required: Long, val free: Long) {
+    val sufficient get() = free >= required
 }
