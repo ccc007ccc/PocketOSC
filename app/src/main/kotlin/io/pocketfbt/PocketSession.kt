@@ -9,6 +9,8 @@ import android.os.Build
 import androidx.compose.runtime.*
 import androidx.core.content.edit
 import io.pocketfbt.translation.MicProbe
+import io.pocketfbt.translation.HyTranslator
+import io.pocketfbt.translation.MT_COMPONENT
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.solve.PoseSolver.Smoothing
 import kotlinx.coroutines.*
@@ -48,7 +50,9 @@ internal class PocketSession private constructor(private val app: Application, v
     val phrases = PhraseStore(prefs)
     val micProbe = MicProbe(app)
     val monitor = QuestMonitor(app, prefs, scope, ::connectionChanged)
-    val chat = ChatSession(prefs, scope, monitor, osc, changed = ::updateService)
+    private val translator = HyTranslator(AppComponents.get(app), scope)
+    val chat = ChatSession(prefs, scope, monitor, osc, translator = translator,
+        installed = { components[MT_COMPONENT].ready }, allowed = { lanGranted }, changed = ::updateService)
     var webInfo by mutableStateOf("")
         private set
     var peer by mutableStateOf("")
@@ -74,6 +78,7 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun detach(owner: MainActivity) {
         if (screen === owner) {
+            if (!chat.liveWeb) chat.setLive(false)
             micProbe.stop()
             activity.clear()
         }
@@ -82,13 +87,21 @@ internal class PocketSession private constructor(private val app: Application, v
         saveTracking()
     }
 
-    val targetLocked get() = ui.active || chat.locked || micProbe.running
-    val targetLockHint get() = if (micProbe.running) "请先在手机上停止检查开麦，再修改目标。" else "请先停止追踪和广播，再修改目标。"
+    val targetLocked get() = ui.active || chat.locked || chat.live || micProbe.running
+    val targetLockHint get() = when {
+        micProbe.running -> "请先在手机上停止检查开麦，再修改目标。"
+        chat.live -> "请先关闭实时显示，再修改目标。"
+        chat.sending -> "请先结束当前发送，再修改目标。"
+        else -> "请先停止追踪和广播，再修改目标。"
+    }
     val lanGranted get() = Build.VERSION.SDK_INT < 37 ||
         app.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
 
     fun refreshDiscovery() {
-        if (!lanGranted) micProbe.stop()
+        if (!lanGranted) {
+            micProbe.stop()
+            chat.setLive(false)
+        }
         if (lanGranted && (screen != null || remote.enabled())) discovery.start() else discovery.stop()
     }
 
@@ -134,7 +147,10 @@ internal class PocketSession private constructor(private val app: Application, v
 
     private fun onWebChanged(message: String) {
         webInfo = message
-        if (!remote.enabled()) peer = ""
+        if (!remote.enabled()) {
+            peer = ""
+            if (chat.liveWeb) chat.setLive(false)
+        }
         refreshDiscovery()
         updateService()
     }
@@ -169,6 +185,7 @@ internal class PocketSession private constructor(private val app: Application, v
         micProbe.stop()
         components.pauseAll()
         chat.stop()
+        translator.unload()
         monitor.stop()
         remote.close()
         screen?.closeCamera()

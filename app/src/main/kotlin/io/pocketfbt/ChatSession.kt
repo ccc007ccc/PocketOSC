@@ -3,7 +3,10 @@ package io.pocketfbt
 import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import androidx.core.content.edit
+import io.pocketfbt.translation.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal enum class Delivery { DRAFT, POST, REPEAT }
 internal data class SentMessage(val id: Long, val text: String)
@@ -15,6 +18,9 @@ internal class ChatSession(
     private val monitor: QuestMonitor,
     private val osc: OscSettings,
     private val processor: TextProcessor = TextProcessor { it },
+    private val translator: HyTranslator? = null,
+    private val installed: () -> Boolean = { false },
+    private val allowed: () -> Boolean = { true },
     private val changed: () -> Unit
 ) {
     var input by mutableStateOf(ChatText(
@@ -34,24 +40,65 @@ internal class ChatSession(
         private set
     var history by mutableStateOf<List<SentMessage>>(emptyList())
         private set
+    var live by mutableStateOf(false)
+        private set
+    var liveWeb by mutableStateOf(false)
+        private set
+    var livePreview by mutableStateOf("")
+        private set
+    var translate by mutableStateOf(false)
+        private set
+    var split by mutableStateOf(prefs.getBoolean("splitManual", false))
+        private set
+    var translationLanguage by mutableStateOf(prefs.getString("manualLanguage", null)?.takeIf { it in mtLanguages } ?: "en")
+        private set
+    var showOriginal by mutableStateOf(prefs.getBoolean("manualOriginal", false))
+        private set
+    val translationLabel get() = mtLanguages.getValue(translationLanguage)
+    val translationReady get() = translator != null && installed() && HyNative.available
+    var busyManual by mutableStateOf(false)
+        private set
+    private var composing = false
+    private var pendingLive = false
+    private val wire = Mutex()
+    private val manual = ManualDelivery(scope, { draft -> planManual(draft, translator) }, { draft, page, sound ->
+        wire.withLock {
+            check(allowed() && draft.address == osc.target.endpoint)
+            withContext(Dispatchers.IO) {
+                ensureActive()
+                Chatbox.send(draft.address, page, true, sound)
+            }
+        }
+    }, { text, status ->
+        livePreview = text
+        if (!locked) output = status
+    })
     val locked get() = publishing || sending
+    val singlePageOptions get() = input.telemetry || !live && !translate && textProblem(input.plain).isEmpty()
     val preview get() = input.render(monitor.reading)
     val problem get() = problemFor(input)
     fun problemFor(value: ChatText) = when {
         value.telemetry && !monitor.ready -> "连接 Quest 后即可发送监控数据。"
         value.telemetry && !monitor.fresh -> "等待新的头显数据。"
+        !value.telemetry && translate && !translationReady -> "离线翻译不可用，请检查模型。"
+        !value.telemetry && (split || translate) && value.plain.isNotBlank() && !malformedText(value.plain) -> ""
         else -> textProblem(value.render(monitor.reading))
     }
     private var job: Job? = null
     private var sendingTelemetry = false
 
-    fun edit(value: ChatText) {
+    @JvmOverloads fun edit(value: ChatText, realtime: Boolean = false) {
         // A browser can start a broadcast between rendering a phone control and its click.
         if (locked || input == value) return
         val previous = input
+        if (value.telemetry && live) setLive(false)
         input = value
         revision++
         output = ""
+        composing = false
+        if (live) {
+            if (liveWeb && realtime) refreshLive() else manual.update(null)
+        }
         if (previous.copy(plain = value.plain) != value) prefs.edit {
             putBoolean("useTelemetry", value.telemetry)
             putString("template", value.template)
@@ -60,8 +107,113 @@ internal class ChatSession(
         }
     }
 
+    fun editManual(text: String, composing: Boolean) {
+        if (locked && !busyManual || input.telemetry || editProblem(text).isNotEmpty()) return
+        if (input.plain == text && this.composing == composing) return
+        this.composing = composing
+        if (input.plain != text) {
+            input = input.copy(plain = text)
+            revision++
+        }
+        if (!locked) output = ""
+        if (live && !liveWeb) refreshLive() else if (live) manual.update(null)
+    }
+
+    private fun draft() = ManualDraft(revision, checkNotNull(osc.target.endpoint), input.plain, input.sound,
+        split, translationLanguage.takeIf { translate }, showOriginal)
+
+    private fun refreshLive() {
+        pendingLive = false
+        if (!live || composing || input.telemetry || problem.isNotEmpty() || osc.target.endpoint == null) {
+            manual.update(null)
+        } else if (busyManual) pendingLive = true
+        else manual.update(draft())
+    }
+
+    fun setLive(enabled: Boolean, web: Boolean = false) {
+        if (enabled == live) return
+        if (enabled && (locked || input.telemetry || osc.target.endpoint == null || !allowed() ||
+                translate && !translationReady || composing)) return
+        live = enabled
+        liveWeb = enabled && web
+        revision++
+        if (liveWeb) manual.update(null) else refreshLive()
+    }
+
+    fun enableSplit(enabled: Boolean) {
+        if (locked || enabled == split) return
+        split = enabled
+        prefs.edit { putBoolean("splitManual", split) }
+        revision++
+        if (liveWeb) manual.update(null) else if (live) refreshLive()
+    }
+
+    fun enableTranslation(enabled: Boolean) {
+        if (locked || enabled == translate || enabled && !translationReady) return
+        // Turning off translation must never start publishing someone's original words.
+        if (live && !enabled) setLive(false)
+        translate = enabled
+        revision++
+        if (liveWeb) manual.update(null) else if (live) refreshLive()
+        if (!enabled) translator?.unload()
+    }
+
+    fun configureTranslation(language: String, original: Boolean) {
+        if (locked || language !in mtLanguages) return
+        if (live) setLive(false)
+        translationLanguage = language
+        showOriginal = original
+        revision++
+        prefs.edit { putString("manualLanguage", language); putBoolean("manualOriginal", original) }
+    }
+
     fun send(mode: Delivery): Boolean {
+        if (!input.telemetry) {
+            if (composing || mode != Delivery.POST && !singlePageOptions) return false
+            if (mode == Delivery.POST && (translate || split || live)) return postManual()
+        }
         return send(input, mode, consumeDraft = true)
+    }
+
+    private fun postManual(): Boolean {
+        if (locked || problem.isNotEmpty() || osc.target.endpoint == null) return false
+        val frozen = draft()
+        busyManual = true
+        sending = true
+        pendingLive = false
+        output = if (translate) "正在本机翻译…" else "正在发送…"
+        var at = 0
+        var total = 0
+        job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val result = manual.post(frozen) { index, count ->
+                    at = index + 1
+                    total = count
+                    output = "正在发送第 $at/$count 页…"
+                }
+                ensureActive()
+                history = (history + SentMessage(System.nanoTime(), result.text)).takeLast(100)
+                if (revision == frozen.revision && !composing) {
+                    input = input.copy(plain = "")
+                    revision++
+                }
+                output = if (total > 1) "已发出全部 $total 页。" else "已发送一次，请在游戏里查看。"
+            } catch (e: CancellationException) { throw e }
+            catch (e: ManualProblem) { output = e.reason }
+            catch (_: Exception) {
+                output = if (at == 0) "离线翻译或排版失败，未发送。" else "第 $at/$total 页发送失败，已停止，不会自动重发。"
+            } finally {
+                if (job === coroutineContext.job) {
+                    job = null
+                    sending = false
+                    busyManual = false
+                    if (pendingLive) refreshLive()
+                    changed()
+                }
+            }
+        }
+        job?.start()
+        return true
     }
 
     fun sendPhrase(phrase: String): Boolean {
@@ -69,8 +221,9 @@ internal class ChatSession(
     }
 
     private fun send(source: ChatText, mode: Delivery, consumeDraft: Boolean): Boolean {
-        if (locked || problemFor(source).isNotEmpty()) return false
+        if (locked || (if (consumeDraft) problemFor(source) else textProblem(source.plain)).isNotEmpty()) return false
         val address = osc.target.endpoint ?: return false
+        manual.update(null)
         output = ""
         sendingTelemetry = source.telemetry
         publishing = mode == Delivery.REPEAT
@@ -93,9 +246,12 @@ internal class ChatSession(
                             output = error
                             break
                         }
-                        withContext(Dispatchers.IO) {
-                            ensureActive()
-                            Chatbox.send(address, text, mode != Delivery.DRAFT, source.sound)
+                        wire.withLock {
+                            check(allowed() && address == osc.target.endpoint)
+                            withContext(Dispatchers.IO) {
+                                ensureActive()
+                                Chatbox.send(address, text, mode != Delivery.DRAFT, source.sound)
+                            }
                         }
                         if (mode == Delivery.POST && !source.telemetry) {
                             history = (history + SentMessage(System.nanoTime(), text)).takeLast(100)
@@ -142,8 +298,12 @@ internal class ChatSession(
     }
 
     fun stop() {
+        setLive(false)
+        pendingLive = false
+        manual.update(null)
         job?.cancel()
         job = null
+        busyManual = false
         sending = false
         publishing = false
         sendingTelemetry = false

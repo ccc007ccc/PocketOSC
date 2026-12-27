@@ -221,8 +221,33 @@ internal object LayoutChecks {
             await("Swipe did not settle on text") { activity.ui.page == Page.TEXT && find("默认模板") != null }
         }
         fun checkTranslation(socket: DatagramSocket, original: OscTarget) {
-            val revision = activity.chat.revision
             val history = activity.chat.history
+            click("智能拆分", exact = true)
+            await("Smart split did not enable") { activity.chat.split }
+            click("智能拆分", exact = true)
+            await("Smart split did not disable") { !activity.chat.split }
+            click("实时显示", exact = true)
+            await("Missing live consent") { find("开启实时显示？") != null }
+            check(!activity.chat.live)
+            click("取消", exact = true)
+            await("Cancelled live consent") { root.hasWindowFocus() && !activity.chat.live }
+            click("实时显示", exact = true)
+            click("开启实时显示", exact = true)
+            await("Live mode did not start") { activity.chat.live }
+            socket.soTimeout = 5000
+            val update = DatagramPacket(ByteArray(1024), 1024)
+            socket.receive(update)
+            check(String(update.data, 0, update.length, Charsets.UTF_8).split('\u0000').filter { it.isNotEmpty() } ==
+                listOf("/chatbox/input", ",sTF", "第二条草稿"))
+            click("实时显示", exact = true)
+            await("Live mode did not end") { !activity.tools.targetLocked }
+            click("发送选项")
+            click("翻译设置")
+            await("Missing offline translation settings") { find("离线翻译", exact = true) != null }
+            capture("manual-translation", true).recycle()
+            click("返回", exact = true)
+            await("Model settings did not close") { root.hasWindowFocus() }
+            val revision = activity.chat.revision
             click("语音翻译", exact = true)
             await("Default English preview") { find("35 / 144") != null }
             click("日语", exact = true)

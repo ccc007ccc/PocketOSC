@@ -4,6 +4,7 @@ import android.content.ClipData
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -80,6 +81,7 @@ private fun ModeSwitch(chat: ChatSession, modifier: Modifier, translation: Boole
     val selected = if (translation) 2 else if (chat.input.telemetry) 1 else 0
     fun choose(index: Int) {
         if (index == selected || chat.locked) return
+        if (!chat.liveWeb) chat.setLive(false)
         focus.clearFocus()
         if (index != 2) chat.edit(chat.input.copy(telemetry = index == 1))
         switch(index == 2)
@@ -123,7 +125,9 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
     val history = rememberLazyListState()
     var field by remember { mutableStateOf(TextFieldValue(chat.input.plain, TextRange(chat.input.plain.length))) }
     var warning by remember(chat.revision) { mutableStateOf("") }
-    var options by remember { mutableStateOf(false) }
+    var options by remember(tools.ui.page) { mutableStateOf(false) }
+    var languageSettings by remember(tools.ui.page) { mutableStateOf(false) }
+    if (languageSettings) TranslationDialog(tools) { languageSettings = false }
     val editorFocus = remember { FocusRequester() }
     var resumeEditing by remember { mutableStateOf(false) }
     LaunchedEffect(options, chat.locked, resumeEditing) {
@@ -132,17 +136,30 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
             editorFocus.requestFocus()
         }
     }
-    val valid = chat.problem.isEmpty() && warning.isEmpty() && !chat.locked
+    val unlocked = !chat.locked && !chat.busyManual
+    val committed = field.composition == null && field.text == chat.input.plain && warning.isEmpty()
+    val canStartLive = unlocked && committed && (!chat.translate || chat.translationReady)
+    val toggleLive = liveAction(tools, network, openTarget, canStartLive)
+    val problem = chat.problem
+    val valid = unlocked && committed && problem.isEmpty()
     val count = chat.input.plain.length
     val lines = chatLines(chat.input.plain)
+    val formatted = chat.translate || chat.split
+    val issue = warning.ifEmpty { if (chat.input.plain.isBlank()) "" else problem }
     val canSend = valid && target.endpoint != null
+    val canUseOptions = canSend && chat.singlePageOptions
     fun edit(next: TextFieldValue) {
-        if (chat.locked || chat.input.telemetry || field.text != chat.input.plain) return
-        val issue = editProblem(next.text)
-        warning = issue
-        if (issue.isNotEmpty()) return
+        if (chat.locked && !chat.busyManual || chat.input.telemetry || field.text != chat.input.plain) return
+        val composing = next.composition != null
+        // Selection moves are local. Finishing composition can commit without changing the text.
+        if (next.text == field.text && composing == (field.composition != null)) {
+            field = next
+            return
+        }
+        warning = editProblem(next.text)
+        if (warning.isNotEmpty()) return
         field = next
-        chat.edit(chat.input.copy(plain = next.text))
+        chat.editManual(next.text, composing)
     }
     fun send() {
         if (canSend) request(Delivery.POST) else if (valid && target.endpoint == null) openTarget()
@@ -151,7 +168,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
         options = false
         if (target.endpoint == null) { openTarget(); return }
         network.request(notifications = false) {
-            if (tools.osc.target == target && value in tools.phrases.items) chat.sendPhrase(value)
+            if (tools.osc.target == target && value in tools.phrases.items && !chat.busyManual) chat.sendPhrase(value)
         }
     }
     LaunchedEffect(chat.input.plain) {
@@ -161,22 +178,31 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
         if (chat.history.isNotEmpty()) history.scrollToItem(0)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val available = maxHeight
-        val tight = available < 205.dp
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val available = maxHeight / scale
+        val tight = available < 300.dp
+        val inline = available < 126.dp
+        val stacked = maxWidth / scale < 346.dp
+        val switches: @Composable (Modifier, Boolean) -> Unit = { modifier, stack ->
+            ManualSwitches(chat, modifier, stack, canStartLive, toggleLive) { languageSettings = true }
+        }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 6.dp)) {
-            if (available >= 140.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (available >= 190.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 ModeSwitch(chat, Modifier.weight(1f), false, switch)
                 if (chat.publishing) TextButton(onClick = chat::stop) { Text("停止广播") }
                 else Box {
-                    TextButton(onClick = { options = true }, enabled = !chat.locked,
+                    TextButton(onClick = { options = true }, enabled = unlocked,
                         contentPadding = PaddingValues(horizontal = 4.dp)) { Text("发送选项") }
                     DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
-                        DropdownMenuItem(text = { Text("填入草稿") }, enabled = canSend,
+                        DropdownMenuItem(text = { Text("填入草稿") }, enabled = canUseOptions,
                             onClick = { options = false; resumeEditing = true; request(Delivery.DRAFT) })
-                        DropdownMenuItem(text = { Text("定时广播") }, enabled = canSend,
+                        DropdownMenuItem(text = { Text("定时广播") }, enabled = canUseOptions,
                             onClick = { options = false; request(Delivery.REPEAT) })
                         DropdownMenuItem(text = { Text("清空草稿") }, enabled = count > 0 || warning.isNotEmpty(),
-                            onClick = { options = false; edit(TextFieldValue()) })
+                            onClick = { options = false; warning = ""; edit(TextFieldValue()) })
+                        DropdownMenuItem(text = {
+                            Text("翻译设置 · ${chat.translationLabel}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }, onClick = { options = false; languageSettings = true })
                         DropdownMenuItem(text = { Text("发送偏好与常用语设置") }, onClick = {
                             options = false; focus.clearFocus(); tools.ui.page = Page.SETTINGS
                         })
@@ -190,7 +216,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                if (!tight && chat.history.isNotEmpty()) {
+                if (available >= 205.dp && chat.history.isNotEmpty()) {
                     LazyColumn(Modifier.fillMaxSize(), state = history, reverseLayout = true,
                         contentPadding = PaddingValues(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         items(chat.history.asReversed(), key = { it.id }) { message ->
@@ -227,40 +253,50 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
                     Note("常用语")
                     LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(tools.phrases.items, key = { it }) { value ->
-                            SuggestionChip(onClick = { phrase(value) }, enabled = !chat.locked,
+                            SuggestionChip(onClick = { phrase(value) }, enabled = unlocked,
                                 modifier = Modifier.widthIn(max = 220.dp),
                                 label = { Text(value.lineSequence().first(), maxLines = 1, overflow = TextOverflow.Ellipsis) })
                         }
                     }
                 }
             }
+            if (!inline) switches(Modifier.fillMaxWidth(), stacked && !tight)
+            if (!tight && (chat.translate || chat.live || chat.livePreview.isNotEmpty())) {
+                val hint = if (chat.liveWeb) "网页实时显示" else if (chat.live) "正在公开更新" else "发送时翻译"
+                Text(hint + (if (chat.translate) " · ${chat.translationLabel} ›" else "") +
+                    (if (chat.livePreview.isEmpty()) "" else "  ${chat.livePreview}"),
+                    Modifier.fillMaxWidth().clickable(enabled = unlocked && chat.translate) { languageSettings = true },
+                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (inline) switches(Modifier.weight(1f), true)
                 OutlinedTextField(field, ::edit, modifier = Modifier.weight(1f).focusRequester(editorFocus).onPreviewKeyEvent { event ->
                     val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
                     if (!enter || !(event.isCtrlPressed || event.isMetaPressed)) return@onPreviewKeyEvent false
                     if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0 && field.composition == null) send()
                     true
-                }, enabled = !chat.publishing, readOnly = chat.sending,
+                }, enabled = !chat.publishing, readOnly = chat.sending && !chat.busyManual,
                     placeholder = { Text("输入消息…") }, shape = RoundedCornerShape(18.dp), minLines = 1,
                     maxLines = if (tight) 1 else if (available < 350.dp) 2 else 4,
-                    isError = warning.isNotEmpty() || count > CHAT_LIMIT || lines > LINE_LIMIT,
+                    isError = issue.isNotEmpty(),
                     textStyle = MaterialTheme.typography.bodyLarge)
-                Button(onClick = ::send, enabled = valid, modifier = Modifier.heightIn(min = 54.dp),
+                if (chat.busyManual) OutlinedButton(onClick = chat::stop) { Text("取消发送") }
+                else Button(onClick = ::send, enabled = valid, modifier = Modifier.heightIn(min = 54.dp),
                     shape = RoundedCornerShape(18.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
                     Icon(painterResource(R.drawable.ic_send), "发送一次", Modifier.size(20.dp))
                 }
             }
-            if (available >= 118.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            if (available >= 155.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 if (target.endpoint == null && !tight) TextButton(onClick = openTarget,
                     contentPadding = PaddingValues(horizontal = 2.dp)) { Text("设置 OSC 目标") }
-                else Note(lines.toString() + " / " + LINE_LIMIT + " 行", lines > LINE_LIMIT)
-                Note(count.toString() + " / " + CHAT_LIMIT, count > CHAT_LIMIT)
+                else Note(if (formatted) "原文 $lines 行" else "$lines / $LINE_LIMIT 行", !formatted && lines > LINE_LIMIT)
+                Note(if (formatted) "$count / $EDITOR_LIMIT · 每页 $CHAT_LIMIT" else "$count / $CHAT_LIMIT", !formatted && count > CHAT_LIMIT)
             }
             if (!tight) {
-                val status = warning.ifEmpty { if (chat.sending) "正在发送…" else chat.output }
+                val status = warning.ifEmpty { if (chat.sending && !chat.busyManual) "正在发送…" else chat.output.ifEmpty { issue } }
                 if (status.isNotEmpty()) Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                    Note(status, error = warning.isNotEmpty() || status.contains("失败"))
+                    Note(status, error = issue.isNotEmpty() || status.contains("失败"))
                 }
                 Spacer(Modifier.height(3.dp))
             }
@@ -356,11 +392,11 @@ private fun PreviewPanel(tools: PocketSession, openTarget: () -> Unit, request: 
         } else if (chat.publishing) StopBroadcast(chat)
         else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val padding = PaddingValues(horizontal = 4.dp)
-            OutlinedButton(onClick = { request(Delivery.DRAFT) }, enabled = valid,
+            OutlinedButton(onClick = { request(Delivery.DRAFT) }, enabled = valid && chat.singlePageOptions,
                 modifier = Modifier.weight(1f), contentPadding = padding) { Text("填入草稿") }
             OutlinedButton(onClick = { request(Delivery.POST) }, enabled = valid,
                 modifier = Modifier.weight(1f), contentPadding = padding) { Text("发送一次") }
-            Button(onClick = { request(Delivery.REPEAT) }, enabled = valid,
+            Button(onClick = { request(Delivery.REPEAT) }, enabled = valid && chat.singlePageOptions,
                 modifier = Modifier.weight(1f), contentPadding = padding) { Text("定时广播") }
         }
         val status = chat.output.ifEmpty { chat.problem }

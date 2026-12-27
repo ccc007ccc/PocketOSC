@@ -61,16 +61,18 @@ internal fun editProblem(value: String) = when {
 
 internal fun chatLines(value: String) = value.lineSequence().count()
 
+internal fun malformedText(value: String) = value.indices.any { i ->
+    val c = value[i]
+    c.isHighSurrogate() && value.getOrNull(i + 1)?.isLowSurrogate() != true ||
+        c.isLowSurrogate() && value.getOrNull(i - 1)?.isHighSurrogate() != true
+}
+
 internal fun textProblem(value: String) = when {
     value.isBlank() -> "请输入要发送的文字。"
     '\u0000' in value -> "文字中含无效字符。"
     value.length > CHAT_LIMIT -> "超出 ${value.length - CHAT_LIMIT} 个字符，请缩短内容。"
     chatLines(value) > LINE_LIMIT -> "聊天框最多显示 $LINE_LIMIT 行，请减少换行。"
-    value.indices.any { i ->
-        val c = value[i]
-        c.isHighSurrogate() && value.getOrNull(i + 1)?.isLowSurrogate() != true ||
-            c.isLowSurrogate() && value.getOrNull(i - 1)?.isHighSurrogate() != true
-    } -> "文字中含不完整的字符，请重新输入。"
+    malformedText(value) -> "文字中含不完整的字符，请重新输入。"
     else -> ""
 }
 

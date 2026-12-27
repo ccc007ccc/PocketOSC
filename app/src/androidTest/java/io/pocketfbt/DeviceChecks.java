@@ -28,7 +28,7 @@ public final class DeviceChecks extends Instrumentation {
     private String review, quest, downloads;
     private int stance = -1;
     private int stride = 1;
-    private boolean headless, translationOnly;
+    private boolean headless, translationOnly, manualMt;
     private final Bundle results = new Bundle();
     private MainActivity screen;
 
@@ -37,6 +37,7 @@ public final class DeviceChecks extends Instrumentation {
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
         layout = arguments != null && "yes".equals(arguments.getString("layout"));
         translationOnly = arguments != null && "yes".equals(arguments.getString("translation"));
+        manualMt = arguments != null && "yes".equals(arguments.getString("manualMt"));
         controller = arguments != null && "yes".equals(arguments.getString("controller"));
         components = arguments != null && "yes".equals(arguments.getString("components"));
         screenOff = arguments != null && "yes".equals(arguments.getString("screenOff"));
@@ -63,6 +64,11 @@ public final class DeviceChecks extends Instrumentation {
         try {
             // Some phones suspend long-running instrumentation without a visible activity.
             // The setup screen alone needs neither camera access nor a tracking session.
+            if (manualMt) {
+                ManualChecks.run(this, TEST_SETTINGS, results);
+                results.putString("result", "PASS");
+                return;
+            }
             if (layout || translationOnly) {
                 LayoutChecks.run(this, TEST_SETTINGS, translationOnly);
                 results.putString("result", "PASS");
