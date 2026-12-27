@@ -2,120 +2,121 @@
 
 English · [简体中文](README.zh-CN.md)
 
-PocketOSC is an Android toolbox for VRChat. Monitor a Quest headset, edit OSC chatbox messages and track your body with one phone camera. The app and web controller open on **OSC 文本** (OSC text), followed by **Quest 监控** (monitoring), **身体追踪** (tracking) and **设置** (settings). Select a tab to switch tools. You can also swipe between pages on the phone. Orientation and colors follow the system settings, and wider windows support a two-column layout. The interface uses Simplified Chinese.
+Use your Android phone to post in VRChat, translate your speech into captions above your avatar, monitor a Quest or track your body with the camera. Once your headset is on, you can control the phone from a browser.
 
-**[Download PocketOSC v0.3.0](https://github.com/ccc007ccc/PocketOSC/releases/download/v0.3.0/PocketOSC.apk)** · [Release notes and checksums](https://github.com/ccc007ccc/PocketOSC/releases/tag/v0.3.0) · Android 9 or later, ARM64.
+**[Download the latest release](https://github.com/ccc007ccc/PocketOSC/releases/latest)** · Android 9 or later · ARM64 · [Caption guide (Chinese)](docs/translation.zh-CN.md) · [Validation notes (Chinese)](docs/validation.zh-CN.md)
 
-This guide covers the current branch. The download above is the last published version. On supported systems, only the toolbar and dialog backgrounds use blur.
+This guide covers the v0.5.0 source tree. Check the release page for the version and features available to download. Android treats `io.pocketosc` and the old `io.pocketfbt` package as separate apps. You can keep both installed. Stop sending from the old app before trying the new one. Grant permissions again, set your target, download the models you need and approve the new ADB connection on your Quest. Preferences, phrases, drafts and downloads stay with the old installation. Check the new app before removing the old one.
 
-One APK includes all three tools. Quest monitoring and OSC text work without downloading any AI components. The signed release updates either edition of PocketFBT v0.2.1 in place. Its bundled models are replaced by optional downloads, so install a model before going offline. Build the single release APK with the official package name and signing identity.
+## Send your first message
 
-## Set one OSC destination
+1. Connect your phone and the device running VRChat to the same trusted local network. Enable OSC in the VRChat Quick Menu. On Android 17 and later, allow local network access when prompted.
+2. Tap **Choose device** at the top and use **Discover**. Select the Quest for standalone play or the computer running VRChat for PC VR. **Select automatically** prefers the last device you used. If discovery fails, choose **Manual** and enter the local IPv4 address and UDP port. VRChat listens on 9000 by default.
+3. In **Chat**, type a short message and tap **Send once**. Other players may see it. To review the message on the [in-game keyboard](https://docs.vrchat.com/docs/osc-as-input-controller) first, open the extra actions and use **Fill in-game draft**. Plain text works without models, microphone access or an ADB connection.
 
-1. Enable OSC in VRChat and put your phone and the device running the game on the same trusted network. Grant local network access if prompted.
-2. Tap **OSC 目标** in the header. Use the headset IPv4 address for standalone VRChat or your computer's LAN IPv4 for PC VRChat. **使用头显 IP** copies the Quest address. Automatic selection discovers VRChat over mDNS. A single result is filled in automatically. With multiple results, the last device is preferred and you can switch in the list. The OSC UDP advertisement takes priority over the OSCQuery `HOST_INFO` port. The default is UDP 9000.
-3. **保存** saves a manual destination for both chat and tracking. **使用自动选择** follows a discovered VRChat device and remembers the last choice. **仅本机** sends to the phone, while **不发送 OSC** enables local tracking without UDP output. Stop active tracking and broadcasting before changing the destination. UDP gives no delivery confirmation.
+Chat, captions and tracking share the **OSC target**. **This device** sends to `127.0.0.1` on the phone. Choose **Disable OSC** for calibration and preview without sending packets. Stop tasks that use the target before switching devices. OSC uses UDP, so the app cannot confirm delivery or visibility. Check [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) in VRChat.
 
-## Quest monitoring
+Both the app and the browser offer **Chat**, **Captions**, **Quest**, **Body**, **Settings** and a shared model manager. The interface is available in Simplified Chinese, English, Japanese and Korean. Navigation fits at the bottom of narrow screens. Wide layouts make room for side navigation and multiple columns. The app uses [Glasmio](https://github.com/NEORUAA/Glasmio) on Android 12 and later, with simpler visuals on older versions. **Settings** lets you choose a light or dark theme and reduce transparency. Opening the camera also reduces effects.
 
-Enable developer mode and network ADB on the headset. If you need to switch from USB to TCP, run `adb -s <serial> tcpip 5555` on a computer already authorized by the headset. PocketOSC uses classic ADB over TCP. Wireless debugging pairing-code ports are unsupported. Turn off network debugging after use.
+## Chat
 
-Under **Quest 监控**, enter the headset's private IPv4 and ADB port (default TCP 5555). **填入 OSC IP** copies only the address, preserving the ADB port. Tap **连接头显** and approve the new key inside the headset. PocketOSC stores its ADB key in private non-backup storage. The Quest connection is independent of the OSC destination. Monitoring needs no camera permission.
+- Enter adds a line. Ctrl+Enter or ⌘+Enter sends. Drafts hold up to 512 UTF-16 units. Each page fits 144 units and 9 lines including page numbers. Some emoji use several units. Turn on **Split** to post multiple pages about 3–7 seconds apart. Only the first page plays the optional sound.
+- Turn on **Translate** and choose Chinese, English, Japanese or Korean in **Settings → Translation settings**. You can include the original text. If translation fails, the app keeps the draft and skips the post. A successful send clears the draft only if you haven't edited it again.
+- **Live makes your typing or its translation public.** It waits for your input method to commit the text. Long drafts show only the last page while you type. Send the message to post all pages in order. Stopping cannot recall text already shown.
+- Save up to 30 phrases in **Settings → Phrases**. Tapping a phrase in Chat sends it as written and keeps your draft. The app and browser share the last 100 sent chat messages in this session, including phrases and auto-sent dictation. Live updates, in-game drafts, templates, broadcasts and automatic captions stay out of this history.
+- When the original fits on one page and live typing and translation are off, the extra actions include **Fill in-game draft** and **Repeat**. A broadcast posts immediately after confirmation, then every 3, 5, 10, 15, 30 or 60 seconds. The default is 5 seconds. Stop it from the page or notification.
 
-Allow two samples for the first CPU reading. The dashboard shows model, chipset, GPU, core count, Android version and whole-device load. CPU uses successive `/proc/stat` samples with iowait counted as idle. RAM is total minus available. GPU uses the KGSL busy percentage when available. A dash indicates missing data.
+### Hold to talk
 
-## OSC text and chatbox
+Install a speech recognition model. In **Chat** on the phone, tap the mic icon. Hold to speak for up to 8 seconds and release to transcribe into an editable draft. After granting mic access for the first time, hold again to talk. Slide up and release to cancel. Dictating a draft works without VRChat.
 
-Open **OSC 文本 → 手动输入** to compose a message before setting an OSC destination. You can type without a headset connection or model download. Text such as `{cpu}` is sent literally. Manual input and telemetry templates can be switched at any time while keeping their contents.
+**Live** posts partial results while you speak. **Auto-send** posts the final result for this recording when you release and preserves the existing draft. With only Live enabled, the final text goes into your draft. Both switches start off. You can combine them with each other, **Translate** and **Split**. Switching back to the keyboard, leaving Chat or changing the target or translation settings resets both switches.
 
-- The phone and browser show line and UTF-16 counts. Messages can contain up to nine lines and 144 UTF-16 code units. Some emoji take two units. You can edit longer drafts. A paste that would exceed the editor’s 512-unit limit leaves the previous text intact and shows a warning.
-- Enter adds a line. Once a destination is set, **Ctrl + Enter** or **⌘ + Enter** sends the manual message immediately.
-- Manual drafts stay in memory. **发送一次** clears the draft when the UDP send succeeds. Canceling, a failed send, filling a game draft, broadcasting and switching modes all preserve it. Use **同步到手机** to keep unsent browser edits on the phone before reloading the page.
-- **设置** stores up to 30 quick phrases and the broadcast interval or sound preference. Tap a phrase to send it immediately while keeping your draft. The phone and web controller share the last 100 manual posts in memory, including quick phrases. Each has a copy button. Drafts, templates and broadcasts stay out of the history.
+## Captions that follow the game mic
 
-Choose **监控模板** for a saved template with live fields. Tap a field to insert it at the cursor, or try `{model} · CPU {cpu} · GPU {gpu} · RAM {ram}`. The same message limits apply to the rendered preview.
+1. Open **Models → Speech** and tap **Get missing models**. In **Captions**, pick one or more languages. You can reorder them and add language labels or the original text. Enable **Show original** for captions in the language you're speaking.
+2. Tap **Start captions** on the phone, confirm the device and languages, and grant mic access. **The phone mic stays on throughout the session, even in the background.** Unmute in VRChat and speak near your phone. Translations post automatically to your avatar's chatbox where nearby players can see them.
+3. Tap **Stop captions** on the phone, use the notification or stop from the connected browser. After you mute, only speech captured before muting can finish posting. Unmuting again, changing avatars or losing a valid mic signal discards pending text from the previous turn.
 
-| Control | Effect |
+Prefer a discovered device with OSCQuery. If captions keep waiting for a signal, mute and unmute once in the game. When only mic change events are available, processing pauses after the mic has been open for 12 seconds. Finish dictation, live typing or broadcasting before starting captions. See the [caption guide (Chinese)](docs/translation.zh-CN.md) for timing, privacy and the limits of device testing.
+
+## Web control
+
+Tap **Web control → Start web control** on the phone. In a headset or computer browser on the same trusted Wi-Fi, open the complete HTTP address shown. If port 8765 is busy, the app picks a free port. On the phone itself use the loopback address shown, which may have a different port.
+
+| Access | Available actions |
 | --- | --- |
-| **填入草稿** | Request a [chatbox draft](https://docs.vrchat.com/docs/osc-as-input-controller) for manual confirmation in VRChat |
-| **发送一次** | Post once, visible to other players |
-| **定时广播** | Confirm and post immediately, then repeat every 3, 5, 10, 15, 30 or 60 seconds (default 5) |
-| **停止广播** | Stop repeating from the app or notification while keeping monitoring and web control active |
+| First connected controller | Set the OSC target, edit and post messages, manage phrases, use live typing, translation and splitting, connect to Quest, edit broadcast templates, change caption languages and formatting, see the mic state and latest sent caption, stop captions, manage tracking models and unused runtimes |
+| Camera permission granted on the phone with PocketOSC in the foreground | Open the camera, choose lenses, view the skeleton, calibrate and control tracking |
+| **Allow offline model controls** enabled on the phone | For this session, manage speech and translation downloads, switch installed recognizers and warm up models |
+| Phone only | Start recording, start captions, remove speech or translation models, configure automatic warm-up and run performance tests |
 
-The editor has independent switches for **实时显示** (live display), **翻译** (translation) and **智能拆分** (smart splitting). Tap live display to start or stop public updates in VRChat. With live display off, translation starts after you press send. Smart splitting keeps complete graphemes and follows sentence, punctuation and word boundaries where possible. Each page still fits within 144 UTF-16 code units and nine lines.
+Use **Sync to phone** before refreshing an edited draft. Sending also syncs it. If both devices edit the text, choose which version to keep. The first controller's IP address can reconnect after a refresh. To switch devices, stop and restart web control. Closing the tab leaves the service running. Use **End web control** in the browser or **Stop web control** on the phone. A Wi-Fi address change also closes the service. Stop monitoring, captions, broadcasts and tracking separately.
 
-Manual translation runs Hy-MT3 1.8B on your phone's CPU. Download the 1.26 GiB model from **发送选项 → 翻译设置** to enable translation into Chinese, English, Japanese or Korean. Manual translation needs no microphone permission or online translation service. If inference fails, the draft remains available to retry.
+**HTTP and OSC are unencrypted.** The controller can read drafts, sent text and skeleton data and post publicly on your behalf. Use a trusted network and turn off web control when done. Raw audio, camera frames and unpublished caption transcripts stay on the phone. Once dictation enters a shared draft, the browser can read it. MediaPipe Tasks sends usage and performance metrics to Google. See the [MediaPipe privacy notice](https://github.com/google-ai-edge/mediapipe#privacy-notice).
 
-### Voice input in Manual Input
+## Quest monitoring and broadcasts
 
-In **OSC 文本 → 手动输入**, tap the microphone icon beside the input field. Hold to speak for up to eight seconds and release to transcribe the full clip into your editable draft. Slide up before releasing to cancel. Tap the keyboard icon to switch back. Dictation into a draft only needs the offline speech recognition model and works without a VRChat device.
+1. Enable developer mode and network ADB on the headset. To switch from USB to TCP, an authorized computer can run `adb -s <serial> tcpip 5555`. PocketOSC uses traditional ADB over TCP. Wireless debugging pairing ports are incompatible. Turn off network debugging when done.
+2. In **Quest → Monitor**, enter the headset's IPv4 address and TCP port, usually 5555. Tap **Connect headset** and approve the first connection inside the headset. The app stores the ADB address separately from the OSC target and keeps its own ADB key in private storage excluded from backups.
+3. Allow two samples for CPU usage. PocketOSC compares consecutive `/proc/stat` readings and counts iowait as idle. GPU usage comes from KGSL's `gpu_busy_percentage`, and used RAM is total minus available. These are headset-wide readings. Firmware support varies.
+4. In **Quest → Broadcast**, try `{model} · CPU {cpu} · GPU {gpu} · RAM {ram}`. Limits apply to the expanded preview. Templates are saved separately. The same `{cpu}` typed in Chat goes out literally.
 
-- **实时显示** (Live display) starts with one tap once you have chosen a VRChat destination. While you hold the button, provisional results update the chatbox over your avatar. With live display alone, the full transcript still goes into your draft on release.
-- **自动发送** (Auto-send) posts the final result for the current utterance when you release. It keeps your existing draft. Both switches can be used together and respect the translation and smart splitting settings.
-- Both switches start off. Leaving Manual Input, switching back to the keyboard, or changing the destination or translation settings resets them. Cancelling stops future updates. Other players may already have seen a published update, which cannot reliably be recalled.
+A disconnect clears readings, stops the telemetry broadcast and triggers up to three reconnect attempts. Restart the broadcast manually after reconnecting. Plain text broadcasts run independently. Monitoring, broadcasts, captions and web control can continue in the background. Allow notifications for quick controls. If locking the phone interrupts monitoring, check **Quest → Connection and background help**. Allowing more background activity can increase battery use. Broadcasts do not restart after Android kills the app.
 
-### Show translated speech above your VRChat avatar
+## Models
 
-1. Open **OSC 文本 → 语音翻译 → 离线模型** and install the speech recognition and translation models. Enable OSC in VRChat and select the PC or Quest running the game on your trusted LAN.
-2. Choose the subtitle languages and confirm **开启头顶字幕** (start overhead captions). Speak near the phone with the in-game mic open. The app reads the current state from a discovered OSCQuery device, so an already open mic works without toggling it. PocketOSC uses the phone's microphone and sends translated text to your avatar's chatbox without a notification sound. Other players can see it.
-3. Use **停止翻译** or the notification to stop. The microphone remains on during the session. Muting discards new audio and lets the app finish the last words it already captured. Losing game status, changing avatars, or reopening the mic discards unsent text from the previous turn. For targets with only mute-change events, speech intake pauses after 12 seconds of continuous open mic until another status update.
+Plain chat, Quest monitoring and web control work immediately. Download models for other tools as needed. Inference runs on the phone without an online model API. Speech and translation sizes below cover model files. Tracking sizes are first downloads including dependencies.
 
-Audio and model inference stay on the phone. The app can show the latest text sent, and VRChat controls its display. The [implementation plan](docs/translation-plan.zh-CN.md) tracks the remaining PC and Quest validation.
+| Use | Model | Approximate size | Choosing a model |
+| --- | --- | ---: | --- |
+| Translation | Hy-MT3-1.8B Q4_K_M | 1.26 GiB | CPU translation shared by Chat and Captions |
+| Speech | Qwen3-ASR-1.7B Q8_0 | 2.35 GiB | General CPU recognition including the audio projector |
+| Speech | Qwen3-ASR-1.7B QNN HTP | 2.23 GiB | Requires SM8750, a build with QNN speech support and additional shared runtimes. See [QNN notes (Chinese)](docs/qnn-asr.zh-CN.md) |
+| Tracking | MediaPipe Full | 18.4 MiB | Start here to check framing and calibration |
+| Tracking | MediaPipe Lite | 15.0 MiB | Lower load. Compare frame rate and foot tracking on your phone |
+| Tracking | Fit1 · NPU | 165.1 MiB | Requires Qualcomm HTP V79. **Noncommercial use only**. See [license and notices](app/src/main/assets/FIT1-NOTICES.md) |
 
-## Background and lock screen
+Before downloading, review missing dependencies, transfer size, added storage and space needed for temporary files. The app uses HTTPS and verifies the runtime catalog signature, file sizes and SHA-256 digests. Some runtimes need servers with byte-range support. Pausing keeps progress. Cancelling discards unfinished files used only by that download. Interrupted downloads can resume, though a server without resume support requires restarting the affected file. Removing a model keeps its shared dependencies. Clean up unused ones in **Runtimes**.
 
-Quest monitoring, repeated posts and the web controller use a foreground service. Allow notifications to access **停止广播** (mute) or **全部停止** (stop all). Switching tool tabs keeps active tracking running. Leaving the app or locking the screen closes the camera and stops tracking. Preview may resume when you return. Recalibrate before sending poses again.
-
-If ADB drops, the app clears the readings and stops telemetry broadcasts. It tries to restore a previously live connection up to three times. Restart the broadcast manually after reconnecting. Literal text broadcasts work independently. A killed process never resumes public posts on its own.
-
-If monitoring stalls with the screen off, expand the help in **Quest 监控** and open **应用设置**. Allow background use under battery management. On the tested OnePlus phone the relevant ColorOS option was **耗电管理 → 完全允许后台行为**. Settings vary by device. Keeping sessions alive can use more battery.
-
-## Control from a headset or computer
-
-The Quest Android window supports tab selection by pointer and reflows as the window narrows. For body tracking, run PocketOSC on a phone positioned to see your full body and open its web controller in the headset browser. The native app window still needs verification on a physical Quest.
-
-Tap **网页 → 开启网页** on the phone. Open the full HTTP address on the same trusted Wi-Fi. The first device connects automatically and keeps control until the panel closes. On the phone itself, use the address marked **本机**. If port 8765 is busy, the app chooses a free port. The loopback and Wi-Fi ports can differ. The controller can change the global address, monitor Quest, edit and send chat, manage tracking models, view the skeleton and control tracking. You can start the panel with the camera closed. Grant camera access on the phone first and keep PocketOSC in the foreground to use the camera.
-
-**同步到手机** saves web edits to the phone. Sending also syncs changes. Concurrent edits trigger a conflict prompt. The current controller IP can reconnect by refreshing. Closing a browser tab leaves phone sessions running. Use **关闭网页** on the phone or **断开** in the browser to revoke access. A Wi-Fi address change also closes the controller.
-
-**Use only your own device on a trusted network.** HTTP and OSC are unencrypted. The connected controller can read messages, post publicly, operate the camera and remove downloaded components. The phone sends skeleton data and status to the browser. It does not record or upload raw camera frames. MediaPipe Tasks sends usage and performance metrics to Google. See the [MediaPipe privacy notice](https://github.com/google-ai-edge/mediapipe#privacy-notice).
+Use **Settings → Warm-up** to load speech or translation models early. **Performance test** uses a built-in synthetic English recording or fixed phrase. It runs without the mic, network or OSC. See [benchmark details](docs/offline-benchmark.zh-CN.md) and [component management](docs/components.zh-CN.md) in Chinese.
 
 ## Body tracking
 
-Under **身体追踪**, choose one model. The app downloads only missing components. Tap the model name to return to **模型与运行库**. The phone and browser show remaining bytes, speed, progress and installed size. You can pause, resume, cancel or retry. Downloads can continue in the background. If Android stops the process, reopen the app and tap **继续**.
+1. In **Body**, select a pose model. Mount the phone at waist height, upright in a small room. Tap **Open camera** and grant access. Frame both hips, knees and feet. The app prefers a rear ultrawide camera. Try 1× or more light if your feet look too small.
+2. Choose **Disable OSC** to preview locally. Enter your height in centimeters and choose the tracker count. Tap **Calibrate** and face the camera. Stand still for about a second with feet slightly apart and flat. Lift each foot and squat to check the skeleton and active trackers.
+3. Stop tracking, select your VRChat target and tap **Calibrate and send OSC**. Complete [full-body calibration in VRChat](https://docs.vrchat.com/docs/full-body-tracking). Repeat in-game calibration after changing the tracker count. Recalibrate after changing the lens, model or phone orientation, moving the mount or resetting your headset space.
+4. Keep PocketOSC in the foreground on the phone. Locking the screen or switching apps closes the camera and stops tracking. For a dark display, use **Settings → Keep screen black and awake**. Hold for one second to exit. You can view the skeleton in the headset browser.
 
-| Model | First download | Installed files | When to use it |
-| --- | ---: | ---: | --- |
-| MediaPipe Full | 18.4 MiB | 30.3 MiB | Start here with a full-body view |
-| MediaPipe Lite | 15.0 MiB | 26.8 MiB | Smaller and lighter, test distant feet and occlusion |
-| Fit1 · NPU | 165.1 MiB | 272.8 MiB | Best pose quality. Requires Qualcomm HTP V79, found on Snapdragon 8 Elite and similar flagship platforms. Older Snapdragon devices are generally incompatible. Tested on Snapdragon 8 Elite. **Non-commercial use only.** [Terms and notices](app/src/main/assets/FIT1-NOTICES.md) |
-
-Each row assumes a fresh installation. All three share LiteRT and MediaPipe. Adding Lite after Full needs only 5.5 MiB. Fit1 also installs ONNX Runtime and QNN. Removing a model keeps its runtimes. Expand **共享运行库** to remove unused ones. Active or required components are protected.
-
-The phone retrieves model files from Google and Hugging Face, and ARM64 library ranges from Google Maven and Maven Central. It verifies a signed runtime catalog, file lengths and SHA-256 digests before use. Allow HTTPS byte ranges on your network and extra space for temporary files. Installed models can run offline.
-
-1. **Frame your body.** Fix the phone at waist height and keep both hips, knees and feet in view. Try portrait in a small room or landscape for side steps. Tap **打开相机** and grant access. The app prefers the rear ultrawide lens and remembers a working manual selection. Try 1× if your feet look too small.
-2. **Test locally.** Select **仅本机** in the target dialog. Enter your height in centimeters under **身高**, choose the tracker count and tap **开始校准**. Stand facing the camera with both feet flat and a little apart. Hold still for at least one second.
-3. **Check the result.** Lift each foot in turn, squat and turn. The lines show detected joints. The status lists output trackers. Changing lenses, models or phone orientation stops tracking. Recalibrate after moving the phone or resetting the headset space.
-4. **Connect to VRChat.** Stop tracking, set the global OSC destination and tap **校准并发送 OSC**. Check messages in [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) and complete [full-body calibration in VRChat](https://docs.vrchat.com/docs/full-body-tracking). Repeat in-game calibration after changing tracker count.
-
-The headset and controllers still track your head and hands. Three trackers cover the waist and feet, five add the knees (default), and six include the chest. [OSC tracker](https://docs.vrchat.com/docs/osc-trackers) IDs 1–6 stay fixed in that order, left before right. The first valid output after calibration includes head position and yaw alignment. A missing tracker pauses its own messages. Losing the waist pauses the entire frame. Change **防抖** (smoothing) during tracking to choose 稳定 (steady), 均衡 (balanced) or 灵敏 (responsive).
-
-Visible shoulders and hips can keep the waist active using an estimated floor when feet are missing. A single camera can lose depth or swap legs during turns and occlusion. Fit1 runs person detection on the GPU with a CPU fallback, the main graph on the NPU and the body decoder on six CPU threads by default. Allow a few seconds for the first load. Switch to Full or Lite if the NPU is unavailable.
+Three trackers cover the waist and feet. The default five add knees. Six add the chest. The headset and controllers track your head and hands. [OSC tracker](https://docs.vrchat.com/docs/osc-trackers) IDs 1–6 correspond to waist, left foot, right foot, left knee, right knee and chest. The first valid output after calibration includes a one-time head position and yaw alignment. Missing points pause individually. Losing the waist pauses the entire frame. If the solver uses the shoulders and hips to estimate the floor, recalibrate when your feet return to view. Monocular depth, occlusion, foot rotation and multiple people in frame can affect results.
 
 ## Build from source
 
-Use JDK 21, Android SDK 37.2, Build-Tools 37.0.0, NDK r30, CMake 3.22 or later, and Ninja. Set `ANDROID_HOME` to the SDK and `ANDROID_NDK_HOME` to the NDK if it lives outside the default SDK path. Run from the repository root with Bash, curl, unzip, sha256sum, Python 3 and OpenSSL available.
+Use JDK 21, Android SDK 37.2, Build-Tools 37.0.0, NDK r30, CMake 3.22 or later, Ninja, Bash, curl, unzip, sha256sum, Python 3 and OpenSSL. Set `ANDROID_HOME` to the SDK and `ANDROID_NDK_HOME` if the NDK is outside the default location. Run from the repository root.
 
-    bash tools/qnn-probe/fetch.sh
-    bash tools/fetch-translation.sh
-    export POCKETOSC_RELEASE_KEYSTORE=/path/to/release.p12
-    export POCKETOSC_RELEASE_PASSWORD='keystore password'
-    ./gradlew :app:assembleRelease
-    python3 tools/verify-apk.py app/build/outputs/apk/release/app-release.apk
+```sh
+bash tools/qnn-probe/fetch.sh
+bash tools/fetch-translation.sh
+./gradlew :app:assembleDebug
+```
 
-The QNN fetch script verifies [pinned](tools/qnn-probe/inputs.sha256) archives and notices in the ignored `.local/qnn/` directory. The catalog check recreates the signed byte ranges from those archives and the Gradle cache. The translation fetch script verifies the pinned llama.cpp source archive. The build compiles the arm64 offline engine from that source. No model weights are needed to build the app. The APK includes SAM, Qualcomm and ONNX Runtime terms under `assets/licenses/`. Release builds use the official signing identity. Set `POCKETOSC_RELEASE_KEYSTORE` and `POCKETOSC_RELEASE_PASSWORD` before building. Use a keystore with alias `pocketfbt`. Only the original certificate can upgrade the published app. Without signing credentials, Release produces an unsigned file. Use `-PdetectorGpu=false` for CPU person detection or `-PbodyThreads=6` to set the body decoder thread count. The optional [native probe](tools/qnn-probe/README.md) has its own setup.
+The scripts verify [pinned AARs and licenses](tools/qnn-probe/inputs.sha256) and the llama.cpp source archive. Building requires no model weights. To include the QNN speech adapter, set `QAIRT_SDK_ROOT` to the QAIRT 2.53.0 SDK before building and pass `--qnn-asr` to the APK verifier. Debug builds use `io.pocketosc.debug` by default or `io.pocketosc.check` with `-PcomponentCheck`.
 
-[Component architecture (Chinese)](docs/components.zh-CN.md) · [Tracking research (Chinese)](PocketFBT-research.zh-CN.md) · [Validation and replay (Chinese)](docs/validation.zh-CN.md) · [Third-party notices](app/src/main/assets/THIRD_PARTY_NOTICES.txt)
+For a signed release, configure `POCKETOSC_RELEASE_KEYSTORE` and `POCKETOSC_RELEASE_PASSWORD` locally. `POCKETOSC_RELEASE_ALIAS` defaults to `pocketosc`. Upgrades of the same package require a matching signature. Without signing credentials, use `app-release-unsigned.apk` as the file name in the verification command.
 
-PocketOSC is an independent project with no affiliation with VRChat.
+```sh
+./gradlew :app:assembleRelease
+python3 tools/verify-apk.py app/build/outputs/apk/release/app-release.apk
+```
+
+On the project's Termux development phone, dependency installation, compilation and verification run inside a real Ubuntu chroot. Reuse an existing session. Android binaries run on Android. See the [validation steps (Chinese)](docs/validation.zh-CN.md#复验) and [native probe](tools/qnn-probe/README.md).
+
+## Code map
+
+- [Toolbox](app/src/main/kotlin/io/pocketosc/Toolbox.kt) hosts the screens and dialogs. [PocketSession](app/src/main/kotlin/io/pocketosc/PocketSession.kt) shares state between the phone, notifications and [web controls](app/src/main/kotlin/io/pocketosc/WebControls.kt). The phone serves the [browser interface](app/src/main/assets/controller.html).
+- [ChatSession](app/src/main/kotlin/io/pocketosc/ChatSession.kt) schedules messages. [OfflineModels](app/src/main/kotlin/io/pocketosc/OfflineModels.kt) manages model selection, warm-up and release. [VoiceTranslation](app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) follows the game mic and processes captions.
+- [QuestMonitor](app/src/main/kotlin/io/pocketosc/QuestMonitor.kt) handles sampling and reconnection. [MainActivity](app/src/main/java/io/pocketosc/MainActivity.java) owns the camera and permissions. [PoseEngine](app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt), [PoseSolver](core/src/main/java/io/pocketosc/solve/PoseSolver.java) and [TrackerOutput](core/src/main/java/io/pocketosc/osc/TrackerOutput.java) handle inference, pose solving and output.
+
+[Tracking research (Chinese)](docs/tracking-research.zh-CN.md) · [Third-party notices](app/src/main/assets/THIRD_PARTY_NOTICES.txt)
+
+PocketOSC is an independent project unaffiliated with VRChat.
