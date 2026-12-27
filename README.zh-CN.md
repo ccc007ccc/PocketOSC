@@ -94,17 +94,18 @@ Fit1 使用 EfficientDet Lite0 FP16 检测人体，可与当前帧姿态推理�
 
 ## 从源码构建
 
-使用 JDK 21、SDK 37.2、Build-Tools 37.0.0 及仓库自带的 Gradle wrapper，将 `ANDROID_HOME` 指向 SDK。准备 Bash、curl、unzip、sha256sum、Python 3 和 OpenSSL。在仓库根目录执行以下命令。
+使用 JDK 21、SDK 37.2、Build-Tools 37.0.0、NDK r30、CMake 3.22 或更高版本、Ninja，以及仓库自带的 Gradle wrapper。将 `ANDROID_HOME` 指向 SDK，若 NDK 不在 SDK 的默认目录，则设置 `ANDROID_NDK_HOME`。准备 Bash、curl、unzip、sha256sum、Python 3 和 OpenSSL。在仓库根目录执行以下命令。
 
     bash tools/qnn-probe/fetch.sh
+    bash tools/fetch-translation.sh
     export POCKETOSC_RELEASE_KEYSTORE=/密钥路径/release.p12
     export POCKETOSC_RELEASE_PASSWORD='密钥库密码'
     ./gradlew :app:assembleRelease
     python3 tools/verify-apk.py app/build/outputs/apk/release/app-release.apk
 
-`fetch.sh` 将构建用 AAR 和许可放入忽略目录 `.local/qnn/`，按[固定摘要](tools/qnn-probe/inputs.sha256)校验。运行库清单检查会从这些 AAR 和 Gradle 缓存还原下载区间并验签。应用构建无需下载权重。`assets/licenses/` 随 APK 提供 SAM、高通及 ONNX Runtime 相关许可和声明。签名构建需要设置 `POCKETOSC_RELEASE_KEYSTORE` 和 `POCKETOSC_RELEASE_PASSWORD`。请使用自己的签名文件（别名 `pocketfbt`），只有原发布证书可以覆盖已安装的正式版。未配置签名时 Release 只会输出未签名包。`-PdetectorGpu=false` 可切换 Fit1 人体检测到 CPU，`-PbodyThreads=6` 设置身体解码线程数。
+QNN 准备脚本将构建用 AAR 和许可放入忽略目录 `.local/qnn/`，按[固定摘要](tools/qnn-probe/inputs.sha256)校验。运行库清单检查会从这些 AAR 和 Gradle 缓存还原下载区间并验签。翻译准备脚本校验固定的 llama.cpp 源码压缩包，用于构建 ARM64 离线引擎。应用构建无需下载权重。`assets/licenses/` 随 APK 提供 SAM、高通及 ONNX Runtime 相关许可和声明。签名构建需要设置 `POCKETOSC_RELEASE_KEYSTORE` 和 `POCKETOSC_RELEASE_PASSWORD`。请使用自己的签名文件（别名 `pocketfbt`），只有原发布证书可以覆盖已安装的正式版。未配置签名时 Release 只会输出未签名包。`-PdetectorGpu=false` 可切换 Fit1 人体检测到 CPU，`-PbodyThreads=6` 设置身体解码线程数。
 
-手机 Termux 环境下，依赖安装、构建与校验均在真实 Ubuntu chroot 执行。输入 `ubuntu` 进入，已有会话请继续使用。共享 SDK 的 ARM64 AAPT2 和 JDK 21 由本机工具链配置。Android 仪器测试从 Termux 发起，见[复验步骤](docs/validation.zh-CN.md#复验)。另做[原生探针](tools/qnn-probe/README.md)才需要 NDK 和 `prepare.sh`。
+手机 Termux 环境下，依赖安装、构建与校验均在真实 Ubuntu chroot 执行。输入 `ubuntu` 进入，已有会话请继续使用。共享 SDK 的 ARM64 AAPT2 和 JDK 21 由本机工具链配置。Android 仪器测试从 Termux 发起，见[复验步骤](docs/validation.zh-CN.md#复验)。[原生探针](tools/qnn-probe/README.md)另有单独的准备步骤。
 
 ## 代码入口
 

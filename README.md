@@ -95,15 +95,16 @@ Visible shoulders and hips can keep the waist active using an estimated floor wh
 
 ## Build from source
 
-Use JDK 21, Android SDK 37.2 and Build-Tools 37.0.0. Set `ANDROID_HOME` to the SDK. Run from the repository root with Bash, curl, unzip, sha256sum, Python 3 and OpenSSL available.
+Use JDK 21, Android SDK 37.2, Build-Tools 37.0.0, NDK r30, CMake 3.22 or later, and Ninja. Set `ANDROID_HOME` to the SDK and `ANDROID_NDK_HOME` to the NDK if it lives outside the default SDK path. Run from the repository root with Bash, curl, unzip, sha256sum, Python 3 and OpenSSL available.
 
     bash tools/qnn-probe/fetch.sh
+    bash tools/fetch-translation.sh
     export POCKETOSC_RELEASE_KEYSTORE=/path/to/release.p12
     export POCKETOSC_RELEASE_PASSWORD='keystore password'
     ./gradlew :app:assembleRelease
     python3 tools/verify-apk.py app/build/outputs/apk/release/app-release.apk
 
-The fetch script verifies [pinned](tools/qnn-probe/inputs.sha256) archives and notices in the ignored `.local/qnn/` directory. The catalog check recreates the signed byte ranges from those archives and the Gradle cache. No model weights are needed to build the app. The APK includes SAM, Qualcomm and ONNX Runtime terms under `assets/licenses/`. Release builds use the official signing identity. Set `POCKETOSC_RELEASE_KEYSTORE` and `POCKETOSC_RELEASE_PASSWORD` before building. Use a keystore with alias `pocketfbt`. Only the original certificate can upgrade the published app. Without signing credentials, Release produces an unsigned file. Use `-PdetectorGpu=false` for CPU person detection or `-PbodyThreads=6` to set the body decoder thread count. The optional [native probe](tools/qnn-probe/README.md) has its own setup.
+The QNN fetch script verifies [pinned](tools/qnn-probe/inputs.sha256) archives and notices in the ignored `.local/qnn/` directory. The catalog check recreates the signed byte ranges from those archives and the Gradle cache. The translation fetch script verifies the pinned llama.cpp source archive. The build compiles the arm64 offline engine from that source. No model weights are needed to build the app. The APK includes SAM, Qualcomm and ONNX Runtime terms under `assets/licenses/`. Release builds use the official signing identity. Set `POCKETOSC_RELEASE_KEYSTORE` and `POCKETOSC_RELEASE_PASSWORD` before building. Use a keystore with alias `pocketfbt`. Only the original certificate can upgrade the published app. Without signing credentials, Release produces an unsigned file. Use `-PdetectorGpu=false` for CPU person detection or `-PbodyThreads=6` to set the body decoder thread count. The optional [native probe](tools/qnn-probe/README.md) has its own setup.
 
 [Component architecture (Chinese)](docs/components.zh-CN.md) · [Tracking research (Chinese)](PocketFBT-research.zh-CN.md) · [Validation and replay (Chinese)](docs/validation.zh-CN.md) · [Third-party notices](app/src/main/assets/THIRD_PARTY_NOTICES.txt)
 

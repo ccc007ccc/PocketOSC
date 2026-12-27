@@ -150,7 +150,7 @@ LiteRT 日志确认检测图 516/516 个节点交给 OpenCL。主网络仍用 QN
 
 ## 复验
 
-按照[构建说明](../README.zh-CN.md#从源码构建)准备 AAR 与许可。在构建环境中执行 `./gradlew -PcomponentCheck :app:assembleDebug :app:assembleDebugAndroidTest`，使用独立的 `io.pocketfbt.check` 和 `io.pocketfbt.check.test` 做仪器测试。只分发正式签名的 Release APK。以下 Android 命令从项目根目录的 Termux 发起。每次检查应返回 `result=PASS` 和 `INSTRUMENTATION_CODE: -1`。回放通过后还需要核对输出数量、校准方式和耗时。
+按照[构建说明](../README.zh-CN.md#从源码构建)准备 AAR、许可和离线引擎源码。在构建环境中执行 `./gradlew -PcomponentCheck :app:assembleDebug :app:assembleDebugAndroidTest`，使用独立的 `io.pocketfbt.check` 和 `io.pocketfbt.check.test` 做仪器测试。只分发正式签名的 Release APK。以下 Android 命令从项目根目录的 Termux 发起。每次检查应返回 `result=PASS` 和 `INSTRUMENTATION_CODE: -1`。回放通过后还需要核对输出数量、校准方式和耗时。
 
 先在手机上下载 Full 和 Lite，或用下面第一条命令获取。第二条检查四向旋转和两种模型的空图输出。回放和裁剪检查还需要在支持 HTP V79 的设备上下载 Fit1，可将第一条命令中的列表改为 `FULL,LITE,FIT1`。
 
@@ -165,6 +165,12 @@ LiteRT 日志确认检测图 516/516 个节点交给 OpenCL。主网络仍用 QN
 
     su -c 'am instrument -w -e layout yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
 
+Quest 窗口模拟同样使用隔离包。它在手机上缩窄应用内容，注入指针与方向键事件，无需连接头显。语音页专项检查使用固定样例，不开麦。手动翻译回环需在隔离包内先安装 Hy-MT3，且只向回环地址发包。
+
+    su -c 'am instrument -w -e questWindow yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e translation yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e manualMt yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+
 网页检查在手机上运行下面的命令，获得临时的本机地址。保持该测试运行，在同一台手机的 Ubuntu chroot 内使用已安装 Playwright 和 Chromium 的 Python 环境执行 `python3 tools/check-controller.py http://127.0.0.1:<端口>`。用输出的实际端口替换占位符。测试使用独立偏好和本机 UDP 接收器。
 
     su -c 'am instrument -w -e controller yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
@@ -176,9 +182,9 @@ LiteRT 日志确认检测图 516/516 个节点交给 OpenCL。主网络仍用 QN
 公开样片在真实 Ubuntu chroot 中下载和校验，之后放进调试应用的私有文件夹。仅用于有权限的本机设备。需要防止系统回收长时间后台测试时可加 `-e foreground yes`，临时显示设置页。此选项本身不会开启相机。
 
     ubuntu bash tools/prepare-replay.sh
-    su -c 'run-as io.pocketfbt.dev sh -c "mkdir -p files && cat >files/pose_squats.mp4"' < .local/pose_squats.mp4
+    su -c 'run-as io.pocketfbt.check sh -c "mkdir -p files && cat >files/pose_squats.mp4"' < .local/pose_squats.mp4
     su -c 'am instrument -w -e foreground yes -e replay yes -e partial yes -e headless yes -e stability yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
-    su -c 'run-as io.pocketfbt.dev rm -f files/pose_squats.mp4'
+    su -c 'run-as io.pocketfbt.check rm -f files/pose_squats.mp4'
 
 如需用自己的素材，先在调试包私有目录准备 `files/review.bin`。逐帧写入大端有符号 64 位相对时间戳（纳秒，首帧为零）、大端 32 位 JPEG 字节数、正向无镜像 JPEG，末尾写 64 位 -1。输出 `files/review.tsv` 包含逐帧关节坐标，应作为私人数据处理。以下命令取自本次测试。换素材时调整站姿编号或去掉 `-e stance 242` 只测自然时间线。站姿编号须被步长整除。
 
