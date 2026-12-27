@@ -1,210 +1,499 @@
 package io.pocketfbt
 
 import android.Manifest
-import android.content.Context
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
-import androidx.activity.compose.BackHandler
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
-import io.pocketfbt.translation.MicGate
-import io.pocketfbt.translation.TranslationOptions
-import io.pocketfbt.translation.VoiceStreamPhase
-import java.net.Inet4Address
+import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import io.pocketfbt.components.Phase
+import io.pocketfbt.translation.*
+import kotlinx.coroutines.delay
+import kotlin.math.sin
 
-private val languages = mapOf("zh" to "中文", "en" to "英语", "ja" to "日语", "ko" to "韩语")
+/** Bind consent to what the user saw, even if the web controller is editing the same session. */
+private data class CaptionRequest(val target: OscTarget, val choices: TranslationOptions, val backend: SpeechBackend)
+
+private fun PocketSession.captionRequest() = CaptionRequest(osc.target, captionOptions, speechBackend)
+private val PocketSession.captionBusy get() = chat.locked || chat.live || benchmarkRunning || dictation?.busy == true
+private val OscTarget.hasGame get() = endpoint?.address is java.net.Inet4Address
+
+private fun PocketSession.startProblem(request: CaptionRequest): Int = when {
+    captionBusy -> R.string.cap_busy
+    voice != null || !speechReady || !request.target.hasGame || captionRequest() != request -> R.string.cap_changed
+    else -> 0
+}
+
+private class CaptionVisit {
+    var foreground by mutableStateOf(false)
+    var confirmation by mutableStateOf<CaptionRequest?>(null)
+    var micRequest by mutableStateOf<CaptionRequest?>(null)
+    var approved: CaptionRequest? = null
+    var warning by mutableIntStateOf(0)
+
+    fun current(tools: PocketSession) = foreground && tools.ui.page == Page.CAPTIONS && tools.voice == null &&
+        tools.screen?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
+
+    fun leave() {
+        foreground = false
+        confirmation = null
+        micRequest = null
+        approved = null
+    }
+
+    fun validate(tools: PocketSession, request: CaptionRequest): Boolean {
+        if (!current(tools)) return false
+        warning = tools.startProblem(request)
+        return warning == 0
+    }
+}
 
 @Composable
-internal fun GameVoicePage(tools: PocketSession, wide: Boolean, network: NetworkAccess,
-                           openTarget: () -> Unit, back: () -> Unit,
-                           modes: @Composable RowScope.() -> Unit) {
-    BackHandler(enabled = tools.ui.page == Page.TEXT, onBack = back)
-    val prefs = LocalContext.current.getSharedPreferences(tools.name, Context.MODE_PRIVATE)
-    var options by remember(prefs) {
-        val selected = prefs.getString("translationTargets", null).orEmpty().split(',')
-            .filter { it in languages }.distinct().ifEmpty { listOf("en") }
-        mutableStateOf(TranslationOptions(selected, prefs.getBoolean("translationOriginal", false),
-            prefs.getBoolean("translationLabels", false)))
-    }
-    fun update(next: TranslationOptions) {
-        options = next
-        prefs.edit {
-            putString("translationTargets", next.targets.joinToString(","))
-            putBoolean("translationOriginal", next.showOriginal)
-            putBoolean("translationLabels", next.labels)
-        }
-    }
-    var showModels by remember { mutableStateOf(false) }
-    if (tools.ui.page == Page.TEXT && showModels) SpeechModelsDialog(tools) { showModels = false }
-    val active = tools.voice
-    val controls: @Composable () -> Unit = {
-        GameVoiceSession(tools, options, network, openTarget) { showModels = true }
-    }
-    val settings: @Composable () -> Unit = { VoiceSettings(options, active == null, ::update) }
-    val result: @Composable () -> Unit = {
-        if (active != null) Panel {
-            Text("头顶字幕", style = MaterialTheme.typography.titleMedium)
-            val last = tools.lastVoiceCaption
-            if (last.isNotEmpty()) {
-                Note("最近发往 VRChat · 由游戏决定显示")
-                SelectionContainer { Text(last, style = MaterialTheme.typography.bodyLarge) }
-            } else Note("译文发出后，会在这里显示最近一次发送的内容。")
-            when (active.stream.phase) {
-                VoiceStreamPhase.REFINING -> Note("正在按上下文复译…")
-                VoiceStreamPhase.PARTIAL -> Note("分段翻译中 · 停顿后会按上下文复译")
+private fun rememberCaptionVisit(tools: PocketSession, network: NetworkAccess): CaptionVisit {
+    val context = LocalContext.current
+    val lifecycle = (LocalActivity.current as MainActivity).lifecycle
+    val visible = tools.ui.page == Page.CAPTIONS
+    val visit = remember(tools, visible) { CaptionVisit() }
+    if (visible) DisposableEffect(visit, lifecycle) {
+        // Leaving discards unfinished consent, never a session already started by the user.
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> visit.foreground = true
+                Lifecycle.Event.ON_STOP -> visit.leave()
                 else -> Unit
             }
         }
-    }
-    val gap = Arrangement.spacedBy(10.dp)
-    val scroll = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 14.dp)
-    Column(Modifier.fillMaxSize().padding(top = LocalToolHeaderInset.current), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { modes() }
-        if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = gap) {
-            Column(Modifier.weight(1f).then(scroll), verticalArrangement = gap) { controls(); result() }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 14.dp)) { settings() }
-        } else Column(Modifier.fillMaxSize().then(scroll), verticalArrangement = gap) {
-            controls()
-            result()
-            settings()
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            visit.leave()
         }
     }
-}
-
-@Composable
-private fun VoiceSettings(options: TranslationOptions, enabled: Boolean, update: (TranslationOptions) -> Unit) {
-    val targets = options.targets
-    Panel {
-        Text("翻译设置", style = MaterialTheme.typography.titleMedium)
-        Note(if (enabled) "语音语言自动识别。选择头顶字幕要显示的语言。" else "停止翻译后可修改语种和排版。")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for ((code, label) in languages) {
-                val active = code in targets
-                CompactSwitch(label, active, enabled = enabled && (!active || targets.size > 1)) {
-                    update(options.copy(targets = if (active) targets - code else targets + code))
-                }
-            }
-        }
-        if (targets.size > 1) {
-            Note(languages.getValue(targets.first()) + "译文排在首位。")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (code in targets.drop(1)) TextButton(enabled = enabled, onClick = {
-                    update(options.copy(targets = listOf(code) + (targets - code)))
-                }) { Text("置顶" + languages.getValue(code)) }
-            }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            CompactSwitch("显示原文", options.showOriginal, enabled) { update(options.copy(showOriginal = !options.showOriginal)) }
-            CompactSwitch("语种标签", options.labels, enabled) { update(options.copy(labels = !options.labels)) }
-        }
-    }
-}
-
-@Composable
-private fun GameVoiceSession(tools: PocketSession, options: TranslationOptions, network: NetworkAccess,
-                             openTarget: () -> Unit, openModels: () -> Unit) {
-    val active = tools.voice
-    val context = LocalContext.current
-    var confirm by remember { mutableStateOf<OscTarget?>(null) }
-    var pending by remember { mutableStateOf<Pair<OscTarget, TranslationOptions>?>(null) }
-    var error by remember { mutableStateOf("") }
-    // A permission result may return after this page was closed or after the target changed.
-    val visible = tools.ui.page == Page.TEXT
-    val visit = remember(visible) { Any() }
-    var visibleVisit by remember { mutableStateOf<Any?>(null) }
-    DisposableEffect(visible, visit) {
-        visibleVisit = if (visible) visit else null
-        onDispose { visibleVisit = null }
-    }
-    fun start(target: OscTarget, choices: TranslationOptions) {
-        if (visibleVisit !== visit || tools.ui.page != Page.TEXT) return
+    fun hasMic() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    fun requestNetwork(request: CaptionRequest) {
+        if (!visit.validate(tools, request)) return
+        visit.approved = request
         network.request(notifications = true) {
-            if (visibleVisit === visit && tools.ui.page == Page.TEXT) tools.startVoice(target, choices)
+            if (visit.approved !== request) return@request
+            visit.approved = null
+            if (!visit.validate(tools, request)) return@request
+            if (!hasMic()) visit.warning = R.string.cap_blocked
+            else if (!tools.lanGranted) visit.warning = R.string.local_permission
+            else tools.startVoice(request.target, request.choices)
         }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        val request = pending
-        pending = null
-        if (allowed && request != null) start(request.first, request.second)
-        else if (!allowed) error = "未授予录音权限。"
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val request = visit.micRequest
+        visit.micRequest = null
+        if (request != null && visit.current(tools)) {
+            if (granted && hasMic()) requestNetwork(request) else visit.warning = R.string.cap_blocked
+        }
     }
+    visit.confirmation?.let { request ->
+        ConfirmCaptions(request, tools.startProblem(request), dismiss = { visit.confirmation = null }) {
+            visit.confirmation = null
+            if (visit.validate(tools, request)) {
+                if (hasMic()) requestNetwork(request)
+                else {
+                    visit.micRequest = request
+                    mic.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        }
+    }
+    return visit
+}
+
+@Composable
+private fun ConfirmCaptions(request: CaptionRequest, reason: Int, dismiss: () -> Unit, confirm: () -> Unit) {
+    val languages = request.choices.targets.map { notice(mtLanguages.getValue(it)) }.joinToString(" → ")
+    val output = if (request.choices.showOriginal) stringResource(R.string.cap_with_original, languages) else languages
+    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.cap_ask)) },
+        text = {
+            BlurDialogBackground()
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp))
+                    .padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(request.target.label, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                    Text(output, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                Text(stringResource(R.string.cap_consent))
+                Note(stringResource(R.string.cap_consent_tail))
+                if (reason != 0) Note(stringResource(reason), error = true)
+            }
+        }, confirmButton = {
+            Button(onClick = confirm, enabled = reason == 0) { Text(stringResource(R.string.cap_start)) }
+        }, dismissButton = {
+            TextButton(onClick = dismiss) { Text(stringResource(R.string.action_cancel)) }
+        })
+}
+
+@Composable
+internal fun GameVoicePage(tools: PocketSession, wide: Boolean, network: NetworkAccess, openTarget: () -> Unit) {
+    val visit = rememberCaptionVisit(tools, network)
+    val openModels = LocalOpenModels.current
+    val active = tools.voice
+    var help by remember(visit) { mutableStateOf(false) }
+    val showHelp = { help = true }
+    if (help) CaptionHelp(tools) { help = false }
+    val controls: @Composable () -> Unit = {
+        CaptionHero(tools, visit, openTarget) { openModels(ModelSection.VOICE) }
+        if (active != null) CaptionResults(active, tools.lastVoiceCaption)
+        CaptionSetup(tools, openTarget, { openModels(ModelSection.VOICE) }, if (active != null) showHelp else null)
+    }
+    val settings: @Composable () -> Unit = {
+        val options = tools.captionOptions
+        CaptionOptions(options, active == null && tools.ui.page == Page.CAPTIONS) { next ->
+            // A web edit may have arrived between composition and the end of this tap.
+            if (tools.ui.page == Page.CAPTIONS && options == tools.captionOptions) tools.setCaptionOptions(next)
+        }
+        if (active == null) Group { CaptionHelpRow(showHelp) }
+    }
+    if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        ToolColumn(Modifier.weight(1f)) { controls() }
+        ToolColumn(Modifier.weight(1f)) { settings() }
+    } else ToolColumn(Modifier.fillMaxWidth()) {
+        controls()
+        settings()
+    }
+}
+
+@Composable
+private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: () -> Unit, openModels: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val active = tools.voice
     val target = tools.osc.target
-    val busy = tools.chat.locked || tools.chat.live || tools.benchmarkRunning || tools.dictation?.busy == true
-    confirm?.takeIf { visible }?.let { expected ->
-        AlertDialog(onDismissRequest = { confirm = null }, title = { Text("开启 VRChat 头顶字幕？") },
-            text = {
-                BlurDialogBackground()
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("VRChat 设备  " + expected.label)
-                    Text("开启后，PocketOSC 用手机麦克风收音。游戏开麦时，译文会自动发到 VRChat 聊天框，附近玩家可以看到。录音在手机上处理，不会上传。")
-                    Note("请在可信的局域网使用。游戏开麦时处理语音。关麦后只补发关麦前的尾句。")
-                }
-            }, confirmButton = {
-                Button(onClick = {
-                    confirm = null
-                    error = ""
-                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        start(expected, options)
-                    } else {
-                        pending = expected to options
-                        permission.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                }, enabled = expected == target && !busy) { Text("开启头顶字幕") }
-            }, dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } })
+    val visible = tools.ui.page == Page.CAPTIONS && visit.foreground
+    val state = active?.state
+    val waiting = state == MicGate.State.WAITING_FOR_STATUS
+    val starting = active != null && (!active.captureReady || state == MicGate.State.STOPPED)
+    val listening = state == MicGate.State.OPEN && !starting
+    val finishing = active?.finishing == true
+    val titleId = when {
+        active == null -> R.string.cap_idle
+        starting -> R.string.cap_starting
+        waiting && tools.micProbe.receivedGameStatus -> R.string.cap_paused
+        waiting -> R.string.cap_waiting
+        listening -> R.string.cap_mic_open
+        finishing -> R.string.cap_finishing
+        else -> R.string.cap_mic_off
     }
-    Panel {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("VRChat 语音翻译", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (active == null) Text(if (tools.speechReady) "离线就绪" else "模型未就绪",
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        }
-        if (active == null) {
-            Note("在 VRChat 开启 OSC。游戏开麦时靠近手机说话，译文会显示在你角色头顶的聊天框。关麦后只补发关麦前的尾句。")
-            val hasTarget = target.endpoint?.address is Inet4Address
-            if (hasTarget) Note("VRChat 设备  " + target.label)
-            else Note("请先选择运行 VRChat 的电脑或 Quest。")
-            if (!tools.speechReady) Note("请安装语音识别和文字翻译模型。")
-            if (busy) Note("请先结束发送、监控广播、实时显示或测速。")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (hasTarget && tools.speechReady) {
-                    Button(onClick = { confirm = target }, enabled = visible && !busy && pending == null) { Text("开启头顶字幕") }
+    val subline = when {
+        active == null -> stringResource(R.string.cap_idle_hint)
+        starting -> notice(tools.voiceNotice.ifBlank { active.status })
+        waiting -> notice(tools.micProbe.info.ifBlank { active.status }).ifBlank { stringResource(R.string.cap_waiting_hint) }
+        active.status.isNotBlank() -> notice(active.status)
+        listening && active.stream.phase == VoiceStreamPhase.PARTIAL -> stringResource(R.string.cap_partial)
+        listening -> stringResource(R.string.cap_mic_open_hint)
+        finishing -> stringResource(R.string.cap_finishing_hint)
+        else -> stringResource(R.string.cap_mic_off_hint)
+    }
+    val warning = when {
+        active != null -> ""
+        visit.warning != 0 && visit.warning != R.string.cap_busy -> stringResource(visit.warning)
+        !target.hasGame && tools.targetLocked -> notice(tools.targetLockHint)
+        tools.captionBusy -> stringResource(R.string.cap_busy)
+        else -> notice(tools.voiceNotice)
+    }
+    Group {
+        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
+            colors.primaryContainer.copy(alpha = .54f), colors.surface, colors.surface
+        ))).padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 17.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            VoicePrint(active.takeIf { visible && listening }, standby = active == null)
+            Text(stringResource(titleId), Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
+                color = colors.onSurface, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center)
+            if (subline.isNotEmpty()) Text(subline, Modifier.padding(top = 5.dp),
+                color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            when {
+                active != null -> PrimaryAction(stringResource(R.string.cap_stop), enabled = visible, icon = Glyph.Stop, stop = true) {
+                    if (tools.voice === active) tools.stopVoice()
                 }
-                OutlinedButton(onClick = openTarget, enabled = visible && !tools.targetLocked) { Text("选择目标设备") }
-                OutlinedButton(onClick = openModels, enabled = visible) { Text("离线模型") }
+                !target.hasGame -> PrimaryAction(stringResource(R.string.cap_select_device),
+                    enabled = visible && !tools.targetLocked, icon = Glyph.Target, action = openTarget)
+                !tools.speechReady -> PrimaryAction(stringResource(R.string.cap_setup_models),
+                    enabled = visible, icon = Glyph.Models, action = openModels)
+                else -> PrimaryAction(stringResource(R.string.cap_start), enabled = visible &&
+                    !tools.captionBusy && visit.micRequest == null, icon = Glyph.Mic) {
+                    if (visit.current(tools)) {
+                        visit.approved = null
+                        visit.warning = 0
+                        visit.confirmation = tools.captionRequest()
+                    }
+                }
             }
-            val notice = error.ifEmpty { tools.voiceNotice }
-            if (notice.isNotEmpty()) Note(notice, error = true)
-        } else {
-            Note("VRChat 设备  " + target.label)
-            Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                Text(when (active.state) {
-                    MicGate.State.STOPPED -> "正在启动手机麦克风"
-                    MicGate.State.WAITING_FOR_STATUS -> "等待 VRChat 麦克风状态"
-                    MicGate.State.MUTED -> "游戏已关麦 · 不再接收新语音"
-                    MicGate.State.OPEN -> "游戏已开麦 · 正在收音"
-                })
+            if (warning.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Note(warning, error = true)
+                if (visit.warning == R.string.cap_blocked) MicSettings { visit.warning = 0 }
             }
-            val status = when (active.state) {
-                MicGate.State.WAITING_FOR_STATUS -> if (tools.micProbe.receivedGameStatus)
-                    "游戏麦克风状态暂不可用，已暂停字幕。" else tools.micProbe.info.ifEmpty { active.status }
-                else -> active.status.ifEmpty { tools.voiceNotice }
+        }
+    }
+}
+
+/**
+ * A still illustration in standby, then a rolling history of admitted signal levels.
+ * Only the drawing phase reads the history. No PCM or level trace survives a mute.
+ */
+@Composable
+private fun VoicePrint(listening: VoiceTranslation?, standby: Boolean) {
+    val dark = LocalNight.current
+    val primary = MaterialTheme.colorScheme.primary
+    val mint = if (dark) Color(0xff56ecc0) else Color(0xff08a782)
+    val aqua = if (dark) Color(0xff84e3e4) else Color(0xff34c8b8)
+    val halo = if (dark) Color(0xff0f6f5c) else Color(0xff72e5c3)
+    val history = remember(listening) { mutableStateOf(FloatArray(42)) }
+    if (listening != null) LaunchedEffect(listening) {
+        while (true) {
+            val sample = listening.level
+            val last = history.value
+            if (sample > 0f || last.any { it > 0f }) {
+                val next = FloatArray(last.size)
+                last.copyInto(next, destinationOffset = 1, endIndex = last.lastIndex)
+                next[0] = sample
+                history.value = next
             }
-            if (status.isNotEmpty()) Note(status)
-            Note("译文自动发送，无提示音。可在此处或通知里停止。")
-            OutlinedButton(onClick = { tools.stopVoice() }) { Text("停止翻译") }
+            delay(75)
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val trace = history.value
+            val extent = center.x - 33.dp.toPx()
+            val count = (extent / 5.4.dp.toPx()).toInt().coerceIn(1, trace.size)
+            val pitch = extent / count
+            val weight = (pitch * .55f).coerceIn(1.7.dp.toPx(), 3.8.dp.toPx())
+            val radius = 24.dp.toPx()
+            val signal = trace.first().coerceIn(0f, 1f)
+            val brush = Brush.horizontalGradient(listOf(aqua, mint, primary, mint, aqua))
+            drawCircle(brush = Brush.radialGradient(listOf(halo.copy(.27f), Color.Transparent),
+                center, radius * 2.15f), radius = radius * 2.15f)
+            for (side in intArrayOf(-1, 1)) for (index in 0 until count) {
+                val t = (index + .5f) / count
+                val x = center.x + side * (32.dp.toPx() + extent * t)
+                val envelope = (1f - t * t) * (1f - t * .36f)
+                val amplitude = if (standby) {
+                    val shape = .49f + .29f * sin(19f * t + side * .7f) + .17f * sin(index * 2.31f)
+                    shape * envelope
+                } else trace[index] * envelope
+                val half = size.height * .38f * amplitude.coerceIn(0f, 1f)
+                val alpha = if (standby || listening != null) 1f - .66f * t else .32f
+                drawLine(brush, Offset(x, center.y - half), Offset(x, center.y + half + .1f),
+                    strokeWidth = weight, cap = StrokeCap.Round, alpha = alpha)
+            }
+            drawCircle(halo.copy(.14f), radius * (1.24f + signal * .47f))
+            drawCircle(halo.copy(.24f), radius * (1.09f + signal * .26f))
+            drawCircle(Brush.linearGradient(listOf(primary, mint), center - Offset(radius, radius),
+                center + Offset(radius, radius)), radius)
+        }
+        Symbol(Glyph.Mic, size = 25.dp, tint = if (dark) Color(0xff063e34) else Color.White)
+    }
+}
+
+@Composable
+private fun CaptionSetup(tools: PocketSession, openTarget: () -> Unit, openModels: () -> Unit, help: (() -> Unit)?) {
+    val target = tools.osc.target
+    val name = tools.discovery.devices.singleOrNull { it.target == target }?.name
+    val status = if (tools.speechReady) tools.speechBackend.title + " · " + stringResource(R.string.status_ready)
+        else modelStatus(tools)
+    Group {
+        ActionRow(name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.cap_device), icon = Glyph.Target,
+            subtitle = if (target.hasGame) target.label else stringResource(R.string.cap_no_device),
+            tint = Color(0xff3576c6), onClick = openTarget)
+        RowDivider(icon = true)
+        ActionRow(stringResource(R.string.cap_models), subtitle = status, icon = Glyph.Models, onClick = openModels)
+        if (help != null) {
+            RowDivider(icon = true)
+            CaptionHelpRow(help)
+        }
+    }
+}
+
+@Composable
+private fun CaptionHelpRow(help: () -> Unit) {
+    ActionRow(stringResource(R.string.cap_help), icon = Glyph.Info, tint = Color(0xff65778d), onClick = help)
+}
+
+@Composable
+private fun modelStatus(tools: PocketSession): String {
+    val states = listOf(tools.components[tools.speechBackend.component], tools.components[MT_COMPONENT])
+    return when {
+        states.any { it.phase == Phase.CHECKING || it.phase == Phase.VERIFYING } ->
+            stringResource(R.string.status_checking)
+        states.any { it.phase == Phase.FAILED || it.phase == Phase.UNSUPPORTED } ->
+            stringResource(R.string.cap_check_models)
+        states.any { it.busy } -> {
+            val percent = states.sumOf { it.bytes } * 100 / states.sumOf { it.total }.coerceAtLeast(1)
+            stringResource(R.string.cap_loading, percent.coerceIn(0, 100).toInt())
+        }
+        states.all { it.ready } -> stringResource(R.string.cap_check_models)
+        tools.dictationReady -> stringResource(R.string.cap_need_mt)
+        tools.translationModelReady -> stringResource(R.string.cap_need_asr)
+        else -> stringResource(R.string.cap_need_both)
+    }
+}
+
+@Composable
+private fun CaptionResults(active: VoiceTranslation, sent: String) {
+    val colors = MaterialTheme.colorScheme
+    Panel {
+        Text(stringResource(R.string.cap_transcript), color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+        if (active.transcript.isBlank()) Note(stringResource(R.string.cap_empty_transcript))
+        else SelectionContainer { Text(active.transcript, style = MaterialTheme.typography.bodyLarge) }
+        HorizontalDivider(color = colors.outlineVariant)
+        Text(stringResource(R.string.cap_last_caption), color = colors.primary,
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        if (sent.isBlank()) Note(stringResource(R.string.cap_empty_caption))
+        else SelectionContainer { Text(sent, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium) }
+    }
+}
+
+@Composable
+private fun MicSettings(onGranted: () -> Unit = {}) {
+    val context = LocalContext.current
+    var unavailable by remember { mutableStateOf(false) }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        // Returning from system settings never grants consent to start captioning.
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) onGranted()
+    }
+    if (unavailable) Note(stringResource(R.string.cap_settings_hint))
+    else TextButton(onClick = {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + context.packageName).toUri())
+        try { settings.launch(intent) }
+        catch (_: ActivityNotFoundException) { unavailable = true }
+        catch (_: SecurityException) { unavailable = true }
+    }) { Text(stringResource(R.string.open_settings)) }
+}
+
+@Composable
+private fun CaptionHelp(tools: PocketSession, close: () -> Unit) {
+    PocketSheet(stringResource(R.string.cap_help), close) {
+        if (tools.voice != null) Group {
+            ActionRow(stringResource(R.string.cap_source), subtitle = notice(tools.micProbe.statusSource),
+                icon = Glyph.Radio)
+        }
+        Group {
+            ActionRow(stringResource(R.string.cap_device), subtitle = stringResource(R.string.cap_tip_lan),
+                icon = Glyph.Target, tint = Color(0xff3576c6))
+            RowDivider(icon = true)
+            ActionRow(stringResource(R.string.cap_source), subtitle = stringResource(R.string.cap_tip_signal), icon = Glyph.Radio)
+            RowDivider(icon = true)
+            ActionRow(stringResource(R.string.cap_transcript), subtitle = stringResource(R.string.cap_tip_speech), icon = Glyph.Mic)
+            RowDivider(icon = true)
+            ActionRow(stringResource(R.string.cap_last_caption), subtitle = stringResource(R.string.cap_tip_chat),
+                icon = Glyph.Chat, tint = Color(0xff3576c6))
+        }
+        MicSettings()
+    }
+}
+
+@Composable
+private fun CaptionOptions(options: TranslationOptions, enabled: Boolean, update: (TranslationOptions) -> Unit) {
+    val targets = options.targets
+    var reorder by remember(enabled, targets.size > 1) { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Group {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 38.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.cap_languages), Modifier.weight(1f).semantics { heading() },
+                    fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                if (enabled && targets.size > 1) {
+                    TextButton(onClick = { reorder = true }) { Text(stringResource(R.string.cap_order)) }
+                } else Symbol(Glyph.Translate, tint = colors.primary)
+            }
+            Note(stringResource(if (enabled) R.string.cap_lang_hint else R.string.cap_lang_lock))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val count = if (maxWidth / LocalDensity.current.fontScale >= 238.dp) 2 else 1
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (group in mtLanguages.keys.chunked(count)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (code in group) {
+                            val position = targets.indexOf(code)
+                            val selected = position >= 0
+                            val canToggle = enabled && (!selected || targets.size > 1)
+                            val shape = RoundedCornerShape(15.dp)
+                            Row(Modifier.weight(1f).heightIn(min = if (LocalQuestWindow.current) 56.dp else 48.dp)
+                                .clip(shape).background(if (selected) colors.primaryContainer else colors.surfaceContainerLow)
+                                .toggleable(selected, enabled = canToggle, role = Role.Checkbox) {
+                                    update(options.copy(targets = if (selected) targets - code else targets + code))
+                                }.padding(horizontal = 12.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(23.dp).background(if (selected) colors.primary else colors.surfaceVariant,
+                                    CircleShape), contentAlignment = Alignment.Center) {
+                                    if (selected) Text((position + 1).toString(), color = colors.onPrimary,
+                                        fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    else Symbol(Glyph.Add, tint = colors.onSurfaceVariant, size = 14.dp)
+                                }
+                                Text(notice(mtLanguages.getValue(code)), color = if (selected) colors.onPrimaryContainer
+                                    else colors.onSurface, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontSize = 15.sp, lineHeight = 20.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        RowDivider()
+        ToggleRow(stringResource(R.string.cap_show_original), options.showOriginal, enabled = enabled) {
+            update(options.copy(showOriginal = it))
+        }
+        RowDivider()
+        ToggleRow(stringResource(R.string.cap_show_labels), options.labels, enabled = enabled) {
+            update(options.copy(labels = it))
+        }
+    }
+    if (reorder) PocketSheet(stringResource(R.string.cap_order_title), { reorder = false }) {
+        Group {
+            targets.forEachIndexed { index, code ->
+                if (index > 0) RowDivider()
+                val label = notice(mtLanguages.getValue(code))
+                ActionRow("${index + 1}   $label") {
+                    if (index > 0) TextButton(onClick = {
+                        val next = targets.toMutableList()
+                        next.add(index - 1, next.removeAt(index))
+                        update(options.copy(targets = next))
+                    }) {
+                        Symbol(Glyph.Send, size = 16.dp)
+                        Spacer(Modifier.width(5.dp))
+                        Text(stringResource(R.string.cap_move_up))
+                    }
+                }
+            }
         }
     }
 }
