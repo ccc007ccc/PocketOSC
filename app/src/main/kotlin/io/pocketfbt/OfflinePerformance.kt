@@ -2,20 +2,16 @@ package io.pocketfbt
 
 import android.content.Context
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.pocketfbt.translation.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -45,7 +41,7 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
     var canceling by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<BenchmarkProgress?>(null) }
     var result by remember { mutableStateOf<BenchmarkResult?>(null) }
-    var error by remember { mutableStateOf("") }
+    var failed by remember { mutableStateOf(false) }
     val ready = (!mode.speech || tools.backendReady(backend)) &&
         (!mode.translation || tools.translationModelReady)
     val busy = tools.offlineBenchmarkBlocked
@@ -57,7 +53,7 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
         if (running || !ready || busy) return
         running = true
         result = null
-        error = ""
+        failed = false
         progress = null
         job = scope.launch {
             try {
@@ -65,7 +61,7 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = "测速未完成。请确认所需模型已校验，且其他语音或发送任务已结束。"
+                failed = true
             } finally {
                 running = false
                 canceling = false
@@ -73,91 +69,89 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
             }
         }
     }
-    Dialog(::dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BlurDialogBackground()
-        val colors = MaterialTheme.colorScheme
-        Surface(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(12.dp), shape = RoundedCornerShape(24.dp),
-            color = colors.background, contentColor = colors.onSurface) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("离线模型性能", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = ::dismiss) { Text("返回") }
+    PocketSheet(stringResource(R.string.bench_title), ::dismiss) {
+        Panel {
+            Text(stringResource(R.string.bench_backend), style = MaterialTheme.typography.titleMedium)
+            if (modes.size > 1) FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (choice in modes) CompactChoice(notice(choice.label), mode == choice, enabled = !running) {
+                    mode = choice
+                    result = null
+                    failed = false
                 }
-                Panel {
-                    Text("测试后端", style = MaterialTheme.typography.titleMedium)
-                    if (mode.translation) Note("文字翻译 · CPU")
-                    if (mode.speech) {
-                        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (choice in SpeechBackend.entries.filter(tools::backendSupported)) {
-                                CompactChoice(choice.title, backend == choice, enabled = !running) {
-                                    backend = choice
-                                    result = null
-                                    error = ""
-                                }
-                            }
-                        }
-                    }
-                    Note(if (mode.speech) "使用应用内置的合成英文样音。测试不开麦、不联网，也不向 VRChat 发消息。"
-                        else "将固定英文样句翻译成中文。测试不开麦、不联网，也不向 VRChat 发消息。")
-                    if (modes.size > 1) FlowRow(Modifier.selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (choice in modes) CompactChoice(choice.label, mode == choice, enabled = !running) {
-                            mode = choice
-                            result = null
-                            error = ""
-                        }
-                    }
-                    when {
-                        !ready -> Note("请先在离线模型中安装并校验所选测试需要的模型。")
-                        busy && !running -> Note("请先结束其他测速、语音、追踪或发送任务，并关闭实时显示。")
-                    }
-                    if (running) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                            val step = progress
-                            Note(when {
-                                canceling -> "正在结束当前推理…"
-                                step != null -> "第 ${step.round} / ${step.rounds} 轮 · ${step.step.label}"
-                                else -> "正在准备固定样例…"
-                            })
-                        }
-                        OutlinedButton(onClick = ::cancel, enabled = !canceling) { Text("取消测试") }
-                    } else Button(onClick = ::start, enabled = ready && !busy) { Text("开始测试") }
-                    if (error.isNotEmpty()) Note(error, error = true)
-                }
-                result?.let { OfflinePerformanceResult(it, backend) }
             }
+            if (mode.speech) {
+                val choices = SpeechBackend.entries.filter(tools::backendSupported)
+                if (choices.size > 1) Segments(choices.map { it.title }, choices.indexOf(backend), enabled = !running) {
+                    backend = choices[it]
+                    result = null
+                    failed = false
+                }
+                else Note(stringResource(R.string.warm_asr) + " · " + backend.title)
+            }
+            if (mode.translation) Note(stringResource(R.string.warm_mt) + " · CPU")
+            Note(stringResource(if (mode.speech) R.string.bench_speech else R.string.bench_mt))
+            when {
+                !ready -> Note(stringResource(R.string.bench_missing))
+                busy && !running -> Note(stringResource(R.string.bench_busy))
+            }
+            if (running) {
+                val step = progress
+                if (step == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else LinearProgressIndicator({ (step.round - 1f) / step.rounds }, Modifier.fillMaxWidth())
+                Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    Note(when {
+                        canceling -> stringResource(R.string.bench_stopping)
+                        step != null -> stringResource(R.string.bench_round, step.round, step.rounds, notice(step.step.label))
+                        else -> stringResource(R.string.bench_loading)
+                    })
+                }
+                PrimaryAction(stringResource(R.string.bench_cancel), enabled = !canceling, icon = Glyph.Stop,
+                    stop = true, action = ::cancel)
+            } else PrimaryAction(stringResource(R.string.bench_start), enabled = ready && !busy,
+                icon = Glyph.Chart, action = ::start)
+            if (failed) Note(stringResource(R.string.bench_error), error = true)
         }
+        result?.let { OfflinePerformanceResult(it, backend) }
     }
 }
 
-private fun seconds(ms: Long): String = String.format(Locale.ROOT, "%.2f 秒", ms / 1_000.0)
+private fun seconds(ms: Long) = String.format(Locale.ROOT, "%.2f s", ms / 1_000.0)
 
 @Composable
 private fun OfflinePerformanceResult(result: BenchmarkResult, backend: SpeechBackend) {
     Panel {
-        Text("测试结果", style = MaterialTheme.typography.titleMedium)
-        result.audioMs?.let { Note("样音时长 ${seconds(it)}") }
+        Text(stringResource(R.string.bench_results), style = MaterialTheme.typography.titleMedium)
+        result.audioMs?.let { Note(stringResource(R.string.bench_duration, seconds(it))) }
         val asr = result.recognition
         if (asr != null) {
-            OfflineTiming("语音识别 · " + backend.title, asr)
+            OfflineTiming(stringResource(R.string.warm_asr) + " · " + backend.title, asr)
             result.audioMs?.takeIf { it > 0 }?.let {
                 val ratio = String.format(Locale.ROOT, "%.2f", asr.repeatMedianMs.toDouble() / it)
-                Note("识别耗时 / 样音时长 = $ratio。1.00 代表处理时间等于音频时长。")
+                Note(stringResource(R.string.bench_ratio, ratio))
             }
         }
-        result.translation?.let { OfflineTiming("文字翻译 · CPU", it) }
-        if (result.request.speech && result.request.translation) OfflineTiming("识别到译文", result.total)
-        Note("首轮含模型装载，第 2–4 轮复用推理上下文。系统文件缓存可能还在。计时不含收音、分句等待和游戏显示。")
-        Note("固定样句：$OFFLINE_BENCHMARK_REFERENCE")
-        result.transcript?.let { Note("识别：${it.text}") }
-        result.translated?.let { Note("翻译：$it") }
+        result.translation?.let { OfflineTiming(stringResource(R.string.warm_mt) + " · CPU", it) }
+        if (result.request.speech && result.request.translation) OfflineTiming(stringResource(R.string.bench_total), result.total)
+        Note(stringResource(R.string.bench_detail))
+    }
+    Panel {
+        Text(stringResource(R.string.bench_sample), fontWeight = FontWeight.SemiBold)
+        Note(OFFLINE_BENCHMARK_REFERENCE)
+        result.transcript?.let {
+            Text(stringResource(R.string.warm_asr), fontWeight = FontWeight.SemiBold)
+            Note(it.text)
+        }
+        result.translated?.let {
+            Text(stringResource(R.string.warm_mt), fontWeight = FontWeight.SemiBold)
+            Note(it)
+        }
     }
 }
 
 @Composable
 private fun OfflineTiming(label: String, timing: BenchmarkTimings) {
     Text(label, style = MaterialTheme.typography.labelLarge)
-    Note("首轮 ${seconds(timing.firstMs)} · 后三轮中位 ${seconds(timing.repeatMedianMs)} · 最慢 ${seconds(timing.repeatMaxMs)}")
+    Note(stringResource(R.string.bench_time, seconds(timing.firstMs), seconds(timing.repeatMedianMs),
+        seconds(timing.repeatMaxMs)))
 }

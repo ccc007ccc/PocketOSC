@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="target_help">Chat, captions and tracking share this target. Enable OSC in VRChat.</string>
+    <string name="target_auto">Discover</string>
+    <string name="target_manual">Manual</string>
+    <string name="target_prefer">Select automatically</string>
+    <string name="target_pref_detail">Prefer the last device used.</string>
+    <string name="target_scanning">Looking for VRChat on this network…</string>
+    <string name="target_failure">Discovery unavailable. Enter an address manually.</string>
+    <string name="target_none">No devices found. Check that both devices share a network and OSC is on in the game.</string>
+    <string name="target_permission">Allow local network access</string>
+    <string name="target_quest">Use headset IP</string>
+    <string name="target_local">This device</string>
+    <string name="target_disable">Disable OSC</string>
+    <string name="target_bad_port">Use a UDP port from 1 to 65535.</string>
+    <string name="target_bad_host">Enter a valid local IPv4 address.</string>
+    <string name="target_blank">Calibrate and preview with OSC output off.</string>
+    <string name="target_loop">Send OSC to this device only.</string>
+    <string name="target_port">VRChat receives on port 9000 by default.</string>
+    <string name="target_changed">The target changed. Select it again.</string>
+</resources>

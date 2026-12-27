@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="warm_help">Load models early to cut the first wait. This uses memory. Models normally load on demand. Warm-up uses neither the microphone nor the network.</string>
+    <string name="warm_auto">Automatic warm-up</string>
+    <string name="warm_button">Warm up now</string>
+    <string name="warm_running">Warming up…</string>
+    <string name="warm_ready">Ready for inference</string>
+    <string name="warm_failed">Warm-up failed. Try again.</string>
+    <string name="warm_pending">Runs when idle in the foreground</string>
+    <string name="warm_cold">Load on demand</string>
+    <string name="warm_asr">Speech recognition</string>
+    <string name="warm_mt">Text translation</string>
+    <string name="bench_backend">Test backend</string>
+    <string name="bench_speech">Uses a built-in synthesized English clip. No mic, network or in-game posts.</string>
+    <string name="bench_mt">Translates a fixed English phrase into Chinese. No mic, network or in-game posts.</string>
+    <string name="bench_missing">Install and verify the selected models first.</string>
+    <string name="bench_busy">Stop other tests, voice, tracking, sending and live display first.</string>
+    <string name="bench_stopping">Finishing inference…</string>
+    <string name="bench_round">Round %1$d of %2$d · %3$s</string>
+    <string name="bench_loading">Preparing sample…</string>
+    <string name="bench_cancel">Cancel test</string>
+    <string name="bench_start">Start test</string>
+    <string name="bench_error">Test incomplete. Check the models and stop voice and sending tasks before retrying.</string>
+    <string name="bench_results">Results</string>
+    <string name="bench_duration">Audio length %1$s</string>
+    <string name="bench_ratio">Recognition time ÷ audio length is %1$s. Below 1 is faster than real time.</string>
+    <string name="bench_total">Speech to translation</string>
+    <string name="bench_detail">The first run includes loading. The next three reuse the models. Files may be cached. Timing excludes capture, segmentation waits and game display.</string>
+    <string name="bench_sample">Reference</string>
+    <string name="bench_time">First %1$s · Last three median %2$s · Slowest %3$s</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="warm_help">预热在本机加载模型来缩短首次等待，会占用内存。默认按需加载。预热不会录音或联网。</string>
+    <string name="warm_auto">自动预热</string>
+    <string name="warm_button">立即预热</string>
+    <string name="warm_running">正在运行预热推理…</string>
+    <string name="warm_ready">推理已就绪</string>
+    <string name="warm_failed">预热未完成，请重试。</string>
+    <string name="warm_pending">将在前台空闲时预热</string>
+    <string name="warm_cold">按需加载</string>
+    <string name="warm_asr">语音识别</string>
+    <string name="warm_mt">文字翻译</string>
+    <string name="bench_backend">测试后端</string>
+    <string name="bench_speech">使用内置合成英文样音。测试不开麦、不联网，也不发送到游戏。</string>
+    <string name="bench_mt">将固定英文样句翻译成中文。测试不开麦、不联网，也不发送到游戏。</string>
+    <string name="bench_missing">请先安装并校验所需模型。</string>
+    <string name="bench_busy">请先结束其他测速、语音、追踪或发送任务，并关闭实时显示。</string>
+    <string name="bench_stopping">正在结束当前推理…</string>
+    <string name="bench_round">第 %1$d / %2$d 轮 · %3$s</string>
+    <string name="bench_loading">正在准备样例…</string>
+    <string name="bench_cancel">取消测试</string>
+    <string name="bench_start">开始测试</string>
+    <string name="bench_error">测试未完成。请检查模型，结束语音和发送任务后重试。</string>
+    <string name="bench_results">测试结果</string>
+    <string name="bench_duration">样音时长 %1$s</string>
+    <string name="bench_ratio">识别耗时 ÷ 音频时长为 %1$s。小于 1 表示快于实时。</string>
+    <string name="bench_total">识别到译文</string>
+    <string name="bench_detail">首轮含模型装载，后 3 轮复用推理上下文。系统可能保留文件缓存。计时不含收音、分句等待和游戏显示。</string>
+    <string name="bench_sample">固定样句</string>
+    <string name="bench_time">首轮 %1$s · 后三轮中位 %2$s · 最慢 %3$s</string>
+</resources>

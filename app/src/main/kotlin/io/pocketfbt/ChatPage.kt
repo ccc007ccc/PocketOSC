@@ -36,7 +36,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     val keyboard = LocalSoftwareKeyboardController.current
     val focused = LocalWindowInfo.current.isWindowFocused
     val editorVisible = tools.ui.page == Page.TEXT
-    val context = LocalContext.current
+    val strings = LocalResources.current
     val request = deliveryAction(tools, network, telemetry = false)
     val phrases = LocalOpenPhrases.current
     var field by remember { mutableStateOf(TextFieldValue(chat.input.plain, TextRange(chat.input.plain.length))) }
@@ -126,7 +126,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
             chat.cancelManualComposition()
             if (chat.live && !chat.liveWeb) {
                 chat.setLive(false)
-                voiceNotice = context.getString(R.string.chat_live_off)
+                voiceNotice = strings.getString(R.string.chat_live_off)
             }
             voiceInput = true
         }
@@ -178,7 +178,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                         chat.editManual(fallback.text, composing = false)
                         if (editorVisible && voiceInput) {
                             field = TextFieldValue(fallback.text, TextRange(fallback.cursor))
-                            voiceNotice = context.getString(R.string.dictation_saved)
+                            voiceNotice = strings.getString(R.string.dictation_saved)
                         }
                         true
                     } else false
@@ -186,14 +186,14 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                 showSpeechSendStatus = submitted
                 voiceNotice = when {
                     submitted -> dictation.notice
-                    chat.live -> context.getString(R.string.dictation_live)
-                    !unlocked || chat.composing || next == null -> context.getString(R.string.dictation_conflict)
-                    malformedText(next.text) -> context.getString(R.string.dictation_invalid)
+                    chat.live -> strings.getString(R.string.dictation_live)
+                    !unlocked || chat.composing || next == null -> strings.getString(R.string.dictation_conflict)
+                    malformedText(next.text) -> strings.getString(R.string.dictation_invalid)
                     editProblem(next.text).isNotEmpty() -> editProblem(next.text)
                     else -> {
                         edit(TextFieldValue(next.text, TextRange(next.cursor)))
-                        if (auto) context.getString(R.string.dictation_saved)
-                        else dictation.notice.ifEmpty { context.getString(R.string.dictation_ready) }
+                        if (auto) strings.getString(R.string.dictation_saved)
+                        else dictation.notice.ifEmpty { strings.getString(R.string.dictation_ready) }
                     }
                 }
                 cancelVoice()
@@ -218,10 +218,10 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
 
     fun beginVoice(): Boolean {
         return if (chat.live) {
-            voiceNotice = context.getString(R.string.chat_end_live)
+            voiceNotice = strings.getString(R.string.chat_end_live)
             false
         } else if (chat.composing || field.text != chat.input.plain) {
-            voiceNotice = context.getString(R.string.chat_updating)
+            voiceNotice = strings.getString(R.string.chat_updating)
             false
         } else if (tools.startDictation(live = voiceLive)) {
             val run = checkNotNull(tools.dictation)
@@ -240,7 +240,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
             showSpeechSendStatus = false
             true
         } else {
-            voiceNotice = context.getString(R.string.chat_mic_error)
+            voiceNotice = strings.getString(R.string.chat_mic_error)
             false
         }
     }
@@ -352,7 +352,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                                 tools.finishDictation()
                                 pendingVoice?.live?.close()
                             }, cancel = {
-                                if (pendingVoice != null) voiceNotice = context.getString(R.string.chat_cancel_voice)
+                                if (pendingVoice != null) voiceNotice = strings.getString(R.string.chat_cancel_voice)
                                 cancelVoice()
                             }, start = ::beginVoice)
                         else {

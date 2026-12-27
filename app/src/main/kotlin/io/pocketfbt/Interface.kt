@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -105,10 +107,13 @@ internal fun ActionRow(title: String, modifier: Modifier = Modifier, subtitle: S
 @Composable
 internal fun ToggleRow(title: String, checked: Boolean, subtitle: String = "", icon: Glyph? = null,
                        enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    ActionRow(title, subtitle = subtitle, icon = icon, enabled = enabled,
-        onClick = { onChange(!checked) }) {
-        if (Build.VERSION.SDK_INT >= 31 && !LocalQuestWindow.current) GlassKit.Toggle(checked, enabled, onChange)
-        else Switch(checked, onCheckedChange = onChange, enabled = enabled)
+    ActionRow(title, Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+        subtitle = subtitle, icon = icon, enabled = enabled) {
+        Box(Modifier.clearAndSetSemantics { }) {
+            if (Build.VERSION.SDK_INT >= 31 && !LocalQuestWindow.current && !LocalReduced.current)
+                GlassKit.Toggle(checked, enabled, onChange)
+            else Switch(checked, onCheckedChange = null, enabled = enabled)
+        }
     }
 }
 

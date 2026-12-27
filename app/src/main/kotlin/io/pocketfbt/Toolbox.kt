@@ -92,12 +92,11 @@ private fun ToolboxWindow(activity: MainActivity) {
                     }
                     if (!ime) ToolNavigation(tools, rail, Modifier.align(if (rail) Alignment.CenterStart else Alignment.BottomCenter))
                 }
-                TargetDialog(activity, overlay == Overlay.TARGET, network, close)
                 when (overlay) {
+                    Overlay.TARGET -> TargetDialog(tools, network, close)
                     Overlay.WEB -> WebDialog(tools, network, close)
-                    Overlay.MODELS -> if (section == ModelSection.BODY) ModelDialog(activity, close)
-                        else SpeechModelsDialog(tools, close)
-                    Overlay.PHRASES -> PocketSheet(stringResource(R.string.nav_settings), close) { PhraseSettings(tools.phrases) }
+                    Overlay.MODELS -> ModelCenter(activity, section, close)
+                    Overlay.PHRASES -> PhrasesDialog(tools.phrases, close)
                     else -> Unit
                 }
                 if (tools.serviceError.isNotEmpty()) AlertDialog(onDismissRequest = { tools.serviceError = "" },

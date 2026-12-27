@@ -74,6 +74,12 @@ internal class PocketSession private constructor(private val app: Application, v
     val translationModelReady get() = offline.translationModelReady
     val speechReady get() = offline.speechReady
     val speechBackend get() = offline.speechBackend
+    /** Install only the selected recognizer and translator, skipping already verified files. */
+    fun captionPack(): List<String> {
+        val ids = listOf(speechBackend.component, MT_COMPONENT)
+        if (ids.any { !components[it].ready && !components[it].canDownload }) return emptyList()
+        return ids.filter { components[it].canDownload }
+    }
     val benchmarkRunning get() = offline.benchmarkRunning
     val offlineBenchmarkBlocked get() = offline.offlineBenchmarkBlocked
     fun backendReady(backend: SpeechBackend) = offline.backendReady(backend)

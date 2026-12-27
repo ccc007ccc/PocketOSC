@@ -97,7 +97,9 @@ internal object GlassKit {
 
     @Composable
     fun Sheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-        GlasmioBottomSheet(onDismissRequest = close, fitContent = true, title = title,
-            topBar = { SheetHeader(title, close) }, content = content)
+        GlasmioBottomSheet(onDismissRequest = close, fitContent = true, title = title) {
+            SheetHeader(title, close)
+            content()
+        }
     }
 }

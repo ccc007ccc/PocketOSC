@@ -20,14 +20,6 @@ private val offlineModelIds = listOf(ASR_COMPONENT, ASR_QNN_COMPONENT, MT_COMPON
 private const val COMPONENT_CHANGED = "组件正在使用或状态已变化，请刷新后重试。"
 private const val MODEL_PERMISSION = "请在手机的网页控制中允许管理离线模型。"
 
-// The pack always refers to the selected speech engine. A browser cannot silently
-// switch engines, enqueue arbitrary file paths, or fetch both speech models at once.
-private fun PocketSession.captionPack(): List<String> {
-    val models = listOf(speechBackend.component, MT_COMPONENT)
-    if (models.any { !components[it].ready && !components[it].canDownload }) return emptyList()
-    return models.filter { components[it].canDownload }
-}
-
 private fun PocketSession.webComponents(q: JSONObject): List<String> {
     if (q.has("captionPack")) {
         val selected = q.optJSONArray("captionPack") ?: return emptyList()

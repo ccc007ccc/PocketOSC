@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="preferences">送信設定</string>
+    <string name="preferences_locked">送信または配信の終了後に変更できます。</string>
+    <string name="repeat_interval">配信間隔</string>
+    <string name="devices">接続と権限</string>
+    <string name="offline_settings">オフライン機能</string>
+    <string name="theme_section">画面と表示</string>
+    <string name="glass_hint">ガラスのぼかしと透明度を抑えます。カメラ使用中は自動で有効になります。</string>
+    <string name="app_info">PocketOSC について</string>
+    <string name="project">プロジェクトのホーム</string>
+    <string name="releases">リリース</string>
+    <string name="issues">問題を報告</string>
+    <string name="source_credits">ライセンスとモデルの出典</string>
+    <string name="no_browser">ブラウザが見つかりません。</string>
+    <string name="phrase_detail">チャットで定型文をタップすると原文を送信します。下書きは残ります。</string>
+    <string name="phrase_content">定型文の内容</string>
+    <string name="phrase_edit">定型文を編集</string>
+    <string name="phrase_delete">定型文を削除</string>
+    <string name="phrase_gone">他の端末で定型文が変更されました。戻ってやり直してください。</string>
+    <string name="phrase_save">定型文を保存</string>
+    <string name="translation_target">翻訳先の言語</string>
+    <string name="translation_original">原文を表示</string>
+    <string name="translation_explain">入力言語を端末で判定し、送信時に翻訳します。失敗したときは下書きに残します。</string>
+    <string name="translation_live">入力を終え、ライブ表示をオフにしてから設定を変更してください。</string>
+    <string name="translation_needed">翻訳モデルを入手</string>
+    <string name="translation_on">送信時に翻訳</string>
+    <string name="bench_title">性能テスト</string>
+    <string name="warmup_title">モデルの準備</string>
+</resources>

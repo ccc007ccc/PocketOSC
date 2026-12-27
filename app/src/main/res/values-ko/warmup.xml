@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="warm_help">첫 대기 시간을 줄이기 위해 모델을 미리 메모리에 불러옵니다. 기본값은 필요할 때 로드입니다. 녹음하거나 네트워크를 사용하지 않아요.</string>
+    <string name="warm_auto">자동 예열</string>
+    <string name="warm_button">지금 예열</string>
+    <string name="warm_running">예열 추론 중…</string>
+    <string name="warm_ready">추론 준비 완료</string>
+    <string name="warm_failed">예열에 실패했어요. 다시 시도하세요.</string>
+    <string name="warm_pending">앱이 전면에서 유휴 상태일 때 실행</string>
+    <string name="warm_cold">필요할 때 로드</string>
+    <string name="warm_asr">음성 인식</string>
+    <string name="warm_mt">텍스트 번역</string>
+    <string name="bench_backend">테스트 백엔드</string>
+    <string name="bench_speech">내장 합성 영어 음성을 사용합니다. 녹음, 네트워크 사용, 게임 전송은 없어요.</string>
+    <string name="bench_mt">고정 영어 문장을 중국어로 번역합니다. 녹음, 네트워크 사용, 게임 전송은 없어요.</string>
+    <string name="bench_missing">필요한 모델을 먼저 설치하고 검증하세요.</string>
+    <string name="bench_busy">다른 테스트, 음성, 추적, 전송, 실시간 표시를 먼저 종료하세요.</string>
+    <string name="bench_stopping">추론 종료 중…</string>
+    <string name="bench_round">%1$d / %2$d회 · %3$s</string>
+    <string name="bench_loading">샘플 준비 중…</string>
+    <string name="bench_cancel">테스트 취소</string>
+    <string name="bench_start">테스트 시작</string>
+    <string name="bench_error">테스트를 완료하지 못했어요. 모델을 확인하고 음성과 전송을 중지한 후 다시 시도하세요.</string>
+    <string name="bench_results">테스트 결과</string>
+    <string name="bench_duration">음성 길이 %1$s</string>
+    <string name="bench_ratio">인식 시간 ÷ 음성 길이는 %1$s입니다. 1 미만이면 실시간보다 빠릅니다.</string>
+    <string name="bench_total">인식부터 번역까지</string>
+    <string name="bench_detail">첫 회는 로드 시간을 포함하고 이후 3회는 모델을 재사용합니다. 파일 캐시가 남아 있을 수 있어요. 녹음, 문장 분리 대기, 게임 표시는 제외합니다.</string>
+    <string name="bench_sample">예문</string>
+    <string name="bench_time">첫 회 %1$s · 이후 3회 중앙값 %2$s · 최장 %3$s</string>
+</resources>

@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,11 +48,12 @@ internal fun ManualDictationField(modifier: Modifier, tools: PocketSession, enab
                                   notice: (String) -> Unit, finish: () -> Unit, cancel: () -> Unit,
                                   start: () -> Boolean) {
     val context = LocalContext.current
+    val strings = LocalResources.current
     var requesting by remember { mutableStateOf(false) }
     val models = LocalOpenModels.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         requesting = false
-        notice(context.getString(if (allowed) R.string.chat_mic_ok else R.string.chat_mic_denied))
+        notice(strings.getString(if (allowed) R.string.chat_mic_ok else R.string.chat_mic_denied))
     }
     if (!tools.dictationReady && test == null) {
         OutlinedButton(onClick = { models(ModelSection.VOICE) }, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),

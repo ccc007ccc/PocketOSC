@@ -140,7 +140,7 @@ internal fun ToolPages(activity: MainActivity, pager: PagerState, wide: Boolean,
                 Page.CAPTIONS -> GameVoicePage(tools, wide, network, openTarget)
                 Page.QUEST -> MonitorPage(tools, wide, openTarget, network)
                 Page.TRACKING -> TrackingPage(activity, wide)
-                Page.SETTINGS -> SettingsPage(tools, openTarget, openWeb, protectScreen)
+                Page.SETTINGS -> SettingsPage(tools, wide, openTarget, openWeb, protectScreen)
             }
         }
     }

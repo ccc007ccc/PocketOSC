@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="preferences">Sending</string>
+    <string name="preferences_locked">Available when sending stops.</string>
+    <string name="repeat_interval">Broadcast interval</string>
+    <string name="devices">Connections</string>
+    <string name="offline_settings">On-device tools</string>
+    <string name="theme_section">Display</string>
+    <string name="glass_hint">Reduce glass effects. This also happens while the camera is open.</string>
+    <string name="app_info">About PocketOSC</string>
+    <string name="project">Project on GitHub</string>
+    <string name="releases">Releases</string>
+    <string name="issues">Report an issue</string>
+    <string name="source_credits">Licenses and model sources</string>
+    <string name="no_browser">No browser available.</string>
+    <string name="phrase_detail">Tap a phrase in Chat to send it as written and keep your draft.</string>
+    <string name="phrase_content">Phrase text</string>
+    <string name="phrase_edit">Edit phrase</string>
+    <string name="phrase_delete">Delete phrase</string>
+    <string name="phrase_gone">This phrase changed on another device. Go back and try again.</string>
+    <string name="phrase_save">Save phrase</string>
+    <string name="translation_target">Translate into</string>
+    <string name="translation_original">Show original</string>
+    <string name="translation_explain">Detect the source language on this device and translate on send. Failed translations stay in drafts.</string>
+    <string name="translation_live">Finish typing and turn off live display before changing these settings.</string>
+    <string name="translation_needed">Get translation model</string>
+    <string name="translation_on">Translate on send</string>
+    <string name="bench_title">Performance test</string>
+    <string name="warmup_title">Warm-up</string>
+</resources>

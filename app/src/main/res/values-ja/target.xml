@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="target_help">チャット、字幕、トラッキングの共通送信先です。VRChat で OSC をオンにしてください。</string>
+    <string name="target_auto">自動検出</string>
+    <string name="target_manual">手動入力</string>
+    <string name="target_prefer">自動選択</string>
+    <string name="target_pref_detail">前回の端末を優先します。</string>
+    <string name="target_scanning">このネットワークで VRChat を検索中…</string>
+    <string name="target_failure">検索できません。手動で入力してください。</string>
+    <string name="target_none">端末が見つかりません。同じネットワークに接続し、ゲームで OSC をオンにしてください。</string>
+    <string name="target_permission">ローカルネットワークを許可</string>
+    <string name="target_quest">ヘッドセットの IP</string>
+    <string name="target_local">この端末</string>
+    <string name="target_disable">OSC 送信なし</string>
+    <string name="target_bad_port">UDP ポートは 1～65535 です。</string>
+    <string name="target_bad_host">有効な LAN 内の IPv4 アドレスを入力してください。</string>
+    <string name="target_blank">調整とプレビューのみ。OSC は送信しません。</string>
+    <string name="target_loop">この端末だけに OSC を送信します。</string>
+    <string name="target_port">VRChat の受信ポートは既定で 9000 です。</string>
+    <string name="target_changed">送信先が変更されました。もう一度選んでください。</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="warm_help">初回の待ち時間を短くするため、端末のメモリにモデルを読み込みます。通常は必要時に読み込みます。録音や通信は行いません。</string>
+    <string name="warm_auto">自動で準備</string>
+    <string name="warm_button">今すぐ準備</string>
+    <string name="warm_running">準備処理中…</string>
+    <string name="warm_ready">推論の準備完了</string>
+    <string name="warm_failed">準備できませんでした。再試行してください。</string>
+    <string name="warm_pending">フォアグラウンドでの待機時に実行</string>
+    <string name="warm_cold">必要なときに読み込む</string>
+    <string name="warm_asr">音声認識</string>
+    <string name="warm_mt">テキスト翻訳</string>
+    <string name="bench_backend">テストするバックエンド</string>
+    <string name="bench_speech">合成した英語の音声を使用します。録音、通信、ゲームへの送信は行いません。</string>
+    <string name="bench_mt">英語の例文を中国語に翻訳します。録音、通信、ゲームへの送信は行いません。</string>
+    <string name="bench_missing">必要なモデルをインストールし、検証してください。</string>
+    <string name="bench_busy">他のテスト、音声、トラッキング、送信、ライブ表示を終了してください。</string>
+    <string name="bench_stopping">推論を終了中…</string>
+    <string name="bench_round">%1$d / %2$d 回目 · %3$s</string>
+    <string name="bench_loading">サンプルを準備中…</string>
+    <string name="bench_cancel">テストを中止</string>
+    <string name="bench_start">テストを開始</string>
+    <string name="bench_error">テストを完了できません。モデルを確認し、音声と送信を停止して再試行してください。</string>
+    <string name="bench_results">テスト結果</string>
+    <string name="bench_duration">音声の長さ %1$s</string>
+    <string name="bench_ratio">認識時間 ÷ 音声の長さは %1$s です。1 未満なら実時間より高速です。</string>
+    <string name="bench_total">認識から翻訳まで</string>
+    <string name="bench_detail">初回は読み込みを含み、次の 3 回はモデルを再利用します。ファイルキャッシュが残る場合があります。録音、区切り待ち、ゲーム表示は含みません。</string>
+    <string name="bench_sample">例文</string>
+    <string name="bench_time">初回 %1$s · 後 3 回の中央値 %2$s · 最長 %3$s</string>
+</resources>

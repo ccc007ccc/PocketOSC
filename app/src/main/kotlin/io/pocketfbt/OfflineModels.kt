@@ -170,7 +170,7 @@ internal class OfflineModels(
     }
 
     fun warmManually(speech: Boolean) {
-        if (autoWarm(speech) || !canWarm(speech)) return
+        if (!canWarm(speech) || autoWarm(speech) && warmState(speech).value != WarmState.FAILED) return
         suppressWarmup = false
         (if (!speech) mtWarmup else if (speechBackend == SpeechBackend.CPU) cpuWarmup else qnnWarmup).requestManual()
         reconcileWarmup()

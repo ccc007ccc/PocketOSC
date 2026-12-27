@@ -1,157 +1,159 @@
 package io.pocketfbt
 
 import android.widget.Toast
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.pocketfbt.translation.WarmState
 
 private const val REPOSITORY = "https://github.com/ccc007ccc/PocketOSC"
+private enum class SettingsCard { LANGUAGE, TRANSLATION, WARMUP, PERFORMANCE, ABOUT, CREDITS }
 
 @Composable
-internal fun SettingsPage(tools: PocketSession, openTarget: () -> Unit, openWeb: () -> Unit,
-                          protectScreen: () -> Unit) {
+internal fun rememberOpenLink(): (String) -> Unit {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
-    fun link(url: String) {
+    return { url ->
         try { uri.openUri(url) }
-        catch (_: IllegalArgumentException) { Toast.makeText(context, "没有可打开链接的浏览器。", Toast.LENGTH_SHORT).show() }
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 660.dp).fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(top = LocalToolHeaderInset.current, bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Panel {
-                CompactSwitch(stringResource(R.string.screen_protection), checked = false, toggle = protectScreen)
-                Note(stringResource(R.string.screen_protection_help))
-            }
-            PhraseSettings(tools.phrases)
-            Panel {
-                Text("发送偏好", fontWeight = FontWeight.SemiBold)
-                ChatSoundSwitch(tools.chat)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("定时广播间隔", Modifier.weight(1f))
-                    IntervalMenu(tools.chat)
-                }
-                if (tools.chat.locked) Note("发送或广播结束后可以修改偏好。")
-            }
-            Panel {
-                Text("连接与权限", fontWeight = FontWeight.SemiBold)
-                Note("当前 OSC 目标 · " + tools.osc.target.label)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton(onClick = openTarget) { Text("选择目标设备") }
-                    OutlinedButton(onClick = openWeb) { Text("网页控制") }
-                }
-                BackgroundHelp()
-            }
-            OfflineWarmupSettings(tools)
-            Panel {
-                Text("关于 PocketOSC", fontWeight = FontWeight.SemiBold)
-                Note("版本 " + BuildConfig.VERSION_NAME)
-                TextButton(onClick = { link(REPOSITORY) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Column {
-                        Text("GitHub 仓库")
-                        Note(REPOSITORY)
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { link(REPOSITORY + "/releases") }) { Text("版本发布") }
-                    TextButton(onClick = { link(REPOSITORY + "/issues") }) { Text("问题反馈") }
-                }
-            }
-        }
+        catch (_: IllegalArgumentException) { Toast.makeText(context, R.string.no_browser, Toast.LENGTH_SHORT).show() }
+        catch (_: SecurityException) { Toast.makeText(context, R.string.no_browser, Toast.LENGTH_SHORT).show() }
     }
 }
 
 @Composable
-private fun OfflineWarmupSettings(tools: PocketSession) {
-    Panel {
-        Text("离线模型预热", fontWeight = FontWeight.SemiBold)
-        Note("自动预热默认关闭。第一次使用时按需装载，也可以提前手动预热。预热不会录音或联网，会占用内存。")
-        WarmupControls(tools, speech = true)
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        WarmupControls(tools, speech = false)
-    }
-}
+internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, openWeb: () -> Unit,
+                          protectScreen: () -> Unit) {
+    val activity = LocalActivity.current as MainActivity
+    val chat = tools.chat
+    val models = LocalOpenModels.current
+    val phrases = LocalOpenPhrases.current
+    val enabled = tools.ui.page == Page.SETTINGS
+    var card by rememberSaveable(enabled) { mutableStateOf<SettingsCard?>(null) }
+    val close = { card = null }
+    val blue = Color(0xff3375cb)
+    val lilac = Color(0xff7963ce)
+    val orange = Color(0xffc56a20)
+    val language = LocalePreferences.selected(activity)
+    val choices = LocalePreferences.options(activity)
+    val link = rememberOpenLink()
 
-@Composable
-private fun WarmupControls(tools: PocketSession, speech: Boolean) {
-    val automatic = tools.autoWarm(speech)
-    val state by tools.warmState(speech).collectAsState()
-    val installed = if (speech) tools.dictationReady else tools.translationModelReady
-    val busy = state == WarmState.LOADING || state == WarmState.WARMING
-    val label = if (speech) "语音识别" else "文字翻译"
-    CompactSwitch("自动预热$label", automatic) { tools.setAutoWarm(speech, !automatic) }
-    Note(if (speech) "后端 · " + tools.speechBackend.title else "后端 · CPU")
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        Note(when {
-            !installed -> "请先安装并校验模型"
-            state == WarmState.LOADING -> "正在装载模型…"
-            state == WarmState.WARMING -> "正在运行预热推理…"
-            state == WarmState.READY -> "推理已就绪"
-            state == WarmState.FAILED -> if (automatic) "预热未完成，可关闭自动预热后重试" else "预热未完成，可重试"
-            automatic -> "将在应用前台空闲时预热"
-            else -> "尚未预热"
-        }, error = state == WarmState.FAILED)
-        if (!automatic) OutlinedButton(onClick = { tools.warmManually(speech) },
-            enabled = tools.canWarm(speech) && !busy) { Text("预热$label") }
-    }
-    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-}
-
-@Composable
-private fun PhraseSettings(phrases: PhraseStore) {
-    var editing by rememberSaveable { mutableStateOf(false) }
-    var original by rememberSaveable { mutableStateOf<String?>(null) }
-    var draft by rememberSaveable { mutableStateOf("") }
-    fun edit(value: String?) {
-        original = value
-        draft = value.orEmpty()
-        editing = true
-    }
-    Panel {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("常用语", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            FilledTonalButton(onClick = { edit(null) }, enabled = phrases.items.size < PhraseStore.LIMIT) { Text("添加常用语") }
+    val services: @Composable () -> Unit = {
+        Group {
+            ActionRow(stringResource(R.string.screen_protection), subtitle = stringResource(R.string.screen_protection_help),
+                icon = Glyph.Screen, tint = Color(0xff313b49), onClick = protectScreen)
         }
-        Note("手动输入页可以一键发送常用语。已保存 " + phrases.items.size + " / " + PhraseStore.LIMIT + " 条。")
-        for (phrase in phrases.items) key(phrase) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(phrase, Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = { edit(phrase) }) { Text("编辑") }
+        SectionTitle(stringResource(R.string.preferences))
+        Group {
+            ActionRow(stringResource(R.string.chat_phrase), value = tools.phrases.items.size.toString(),
+                icon = Glyph.Phrases, tint = orange, onClick = phrases)
+            RowDivider(true)
+            ActionRow(stringResource(R.string.chat_language), value = notice(chat.translationLabel),
+                icon = Glyph.Translate, tint = blue, onClick = { card = SettingsCard.TRANSLATION })
+            RowDivider(true)
+            ToggleRow(stringResource(R.string.chat_sound), chat.input.sound, icon = Glyph.Sound, enabled = !chat.locked) {
+                chat.edit(chat.input.copy(sound = it))
+            }
+            RowDivider(true)
+            ActionRow(stringResource(R.string.repeat_interval), icon = Glyph.Clock, tint = lilac,
+                enabled = !chat.locked) { IntervalMenu(chat) }
+        }
+        if (chat.locked) Note(stringResource(R.string.preferences_locked))
+        SectionTitle(stringResource(R.string.offline_settings))
+        Group {
+            ActionRow(stringResource(R.string.models_center), icon = Glyph.Models, value = tools.speechBackend.title,
+                onClick = { models(ModelSection.VOICE) })
+            RowDivider(true)
+            ActionRow(stringResource(R.string.warmup_title), icon = Glyph.Bolt, tint = orange,
+                onClick = { card = SettingsCard.WARMUP })
+            RowDivider(true)
+            ActionRow(stringResource(R.string.bench_title), icon = Glyph.Chart, tint = lilac,
+                onClick = { card = SettingsCard.PERFORMANCE })
+        }
+    }
+    val app: @Composable () -> Unit = {
+        SectionTitle(stringResource(R.string.theme_section))
+        Group {
+            ActionRow(stringResource(R.string.system_language), icon = Glyph.Web, value = choices[language].orEmpty(),
+                tint = blue, onClick = { card = SettingsCard.LANGUAGE })
+            RowDivider(true)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                Text(stringResource(R.string.system_theme), fontWeight = FontWeight.Medium)
+                val modes = listOf("system", "light", "dark")
+                Segments(listOf(stringResource(R.string.theme_follow), stringResource(R.string.theme_light),
+                    stringResource(R.string.theme_dark)), modes.indexOf(tools.appearance).coerceAtLeast(0)) {
+                    tools.setAppearance(modes[it])
+                }
+            }
+            RowDivider()
+            ToggleRow(stringResource(R.string.reduce_glass), tools.reduceGlass,
+                stringResource(R.string.glass_hint)) { tools.setAppearance(reduce = it) }
+        }
+        SectionTitle(stringResource(R.string.devices))
+        Group {
+            ActionRow(stringResource(R.string.osc_target), icon = Glyph.Target,
+                subtitle = notice(tools.osc.target.label), onClick = openTarget)
+            RowDivider(true)
+            ActionRow(stringResource(R.string.web_control), icon = Glyph.Web, tint = blue,
+                value = stringResource(if (tools.webInfo.isNotBlank() && tools.remote.enabled()) R.string.status_enabled
+                    else R.string.status_disabled), onClick = openWeb)
+        }
+        BackgroundHelp()
+        Group {
+            ActionRow(stringResource(R.string.app_info), icon = Glyph.Info, tint = Color(0xff68778a),
+                value = BuildConfig.VERSION_NAME, onClick = { card = SettingsCard.ABOUT })
+        }
+    }
+    if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        ToolColumn(Modifier.weight(1f)) { services() }
+        ToolColumn(Modifier.weight(1f)) { app() }
+    } else ToolColumn(Modifier.fillMaxWidth()) { services(); app() }
+
+    when (card) {
+        SettingsCard.LANGUAGE -> PocketSheet(stringResource(R.string.system_language), close) {
+            Group {
+                for ((tag, label) in choices) {
+                    if (tag.isNotEmpty()) RowDivider()
+                    ActionRow(label, onClick = {
+                        close()
+                        LocalePreferences.select(activity, tag)
+                    }) { if (language == tag) Symbol(Glyph.Check, tint = MaterialTheme.colorScheme.primary) }
+                }
             }
         }
-    }
-    if (editing) {
-        val issue = phrases.problem(original, draft)
-        AlertDialog(onDismissRequest = { editing = false },
-            title = { Text(if (original == null) "添加常用语" else "编辑常用语") },
-            text = { BlurDialogBackground(); Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedTextField(draft, { if (it.length <= EDITOR_LIMIT) draft = it }, Modifier.fillMaxWidth(),
-                    label = { Text("常用语内容") }, maxLines = 4, isError = draft.isNotBlank() && issue.isNotEmpty())
-                Note(if (draft.isNotBlank() && issue.isNotEmpty()) issue else draft.trim().length.toString() + " / " + CHAT_LIMIT,
-                    error = draft.isNotBlank() && issue.isNotEmpty())
-                original?.let { value ->
-                    TextButton(onClick = { phrases.remove(value); editing = false }) {
-                        Text("删除常用语", color = MaterialTheme.colorScheme.error)
-                    }
+        SettingsCard.TRANSLATION -> TranslationDialog(tools, close)
+        SettingsCard.WARMUP -> PocketSheet(stringResource(R.string.warmup_title), close) { OfflineWarmupSettings(tools, close) }
+        SettingsCard.PERFORMANCE -> OfflinePerformanceDialog(tools, true, close)
+        SettingsCard.ABOUT -> PocketSheet(stringResource(R.string.app_info), close) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Symbol(Glyph.Voice, tint = MaterialTheme.colorScheme.primary, size = 46.dp)
+                    Text("PocketOSC", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Note(BuildConfig.VERSION_NAME)
                 }
-            } },
-            dismissButton = { TextButton(onClick = { editing = false }) { Text("取消") } },
-            confirmButton = { Button(onClick = { if (phrases.save(original, draft)) editing = false }, enabled = issue.isEmpty()) {
-                Text("保存常用语")
-            } })
+            }
+            Group {
+                for ((title, url) in listOf(R.string.project to "", R.string.releases to "/releases",
+                    R.string.issues to "/issues")) {
+                    ActionRow(stringResource(title), onClick = { link(REPOSITORY + url) })
+                    RowDivider()
+                }
+                ActionRow(stringResource(R.string.source_credits), onClick = { card = SettingsCard.CREDITS })
+            }
+        }
+        SettingsCard.CREDITS -> PocketSheet(stringResource(R.string.source_credits), { card = SettingsCard.ABOUT }) {
+            val text = remember { activity.assets.open("THIRD_PARTY_NOTICES.txt").bufferedReader().use { it.readText() } }
+            SelectionContainer { Text(text, style = MaterialTheme.typography.bodySmall) }
+        }
+        null -> Unit
     }
 }

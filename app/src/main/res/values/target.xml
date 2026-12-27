@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="target_help">聊天、字幕和追踪共用此目标。请在 VRChat 中开启 OSC。</string>
+    <string name="target_auto">自动发现</string>
+    <string name="target_manual">手动填写</string>
+    <string name="target_prefer">自动选择</string>
+    <string name="target_pref_detail">优先使用上次连接的设备。</string>
+    <string name="target_scanning">正在搜索同一局域网内的 VRChat…</string>
+    <string name="target_failure">暂时无法搜索，可手动填写地址。</string>
+    <string name="target_none">未发现设备。请确认两台设备在同一网络，且游戏已开启 OSC。</string>
+    <string name="target_permission">允许访问局域网</string>
+    <string name="target_quest">使用头显 IP</string>
+    <string name="target_local">仅本机</string>
+    <string name="target_disable">不发送 OSC</string>
+    <string name="target_bad_port">UDP 端口应在 1 到 65535 之间。</string>
+    <string name="target_bad_host">请填写有效的局域网 IPv4 地址。</string>
+    <string name="target_blank">仅校准和预览，暂停 OSC 输出。</string>
+    <string name="target_loop">OSC 只发送到这台设备。</string>
+    <string name="target_port">VRChat 默认接收端口为 9000。</string>
+    <string name="target_changed">目标已变更，请重新选择。</string>
+</resources>
