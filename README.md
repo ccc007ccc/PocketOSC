@@ -16,7 +16,7 @@ This guide covers the v0.5.0 source tree. Check the release page for the version
 
 Chat, captions and tracking share the **OSC target**. **This device** sends to `127.0.0.1` on the phone. Choose **Disable OSC** for calibration and preview without sending packets. Stop tasks that use the target before switching devices. OSC uses UDP, so the app cannot confirm delivery or visibility. Check [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) in VRChat.
 
-Both the app and the browser offer **Chat**, **Captions**, **Quest**, **Body**, **Settings** and a shared model manager. The interface is available in Simplified Chinese, English, Japanese and Korean. Navigation fits at the bottom of narrow screens. Wide layouts make room for side navigation and multiple columns. The app uses [Glasmio](https://github.com/NEORUAA/Glasmio) on Android 12 and later, with simpler visuals on older versions. **Settings** lets you choose a light or dark theme and reduce transparency. Opening the camera also reduces effects.
+Both the app and the browser offer **Chat**, **Captions**, **Quest**, **Body**, **Settings** and a shared model manager. The interface is available in Simplified Chinese, English, Japanese and Korean. Navigation fits at the bottom of narrow screens. Wide layouts make room for side navigation and multiple columns. The app uses [Glasmio](https://github.com/NEORUAA/Glasmio) on Android 12 and later, with simpler visuals on older versions. Swipe between pages to move the title and navigation indicator together. On Android 13 and later, press and drag the selected tab to lift and stretch the glass lens. **Settings** lets you choose a light or dark theme and reduce transparency. Opening the camera also reduces effects.
 
 ## Chat
 
@@ -83,7 +83,7 @@ Use **Settings → Warm-up** to load speech or translation models early. **Perfo
 
 ## Body tracking
 
-1. In **Body**, select a pose model. Mount the phone at waist height, upright in a small room. Tap **Open camera** and grant access. Frame both hips, knees and feet. The app prefers a rear ultrawide camera. Try 1× or more light if your feet look too small.
+1. In **Body**, select a pose model. Mount the phone at waist height, upright in a small room. Tap **Open camera** and grant access. Start with your whole body in view. MediaPipe can miss you if your head is out of frame on the first scan. Keep both hips, knees and feet visible as you move. The app prefers a rear ultrawide camera. Try 1× or more light if your feet look too small.
 2. Choose **Disable OSC** to preview locally. Enter your height in centimeters and choose the tracker count. Tap **Calibrate** and face the camera. Stand still for about a second with feet slightly apart and flat. Lift each foot and squat to check the skeleton and active trackers.
 3. Stop tracking, select your VRChat target and tap **Calibrate and send OSC**. Complete [full-body calibration in VRChat](https://docs.vrchat.com/docs/full-body-tracking). Repeat in-game calibration after changing the tracker count. Recalibrate after changing the lens, model or phone orientation, moving the mount or resetting your headset space.
 4. Keep PocketOSC in the foreground on the phone. Locking the screen or switching apps closes the camera and stops tracking. For a dark display, use **Settings → Keep screen black and awake**. Hold for one second to exit. You can view the skeleton in the headset browser.

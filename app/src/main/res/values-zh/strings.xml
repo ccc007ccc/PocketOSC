@@ -3,7 +3,7 @@
     <string name="app_name">PocketOSC</string>
     <string name="locale_system">跟随系统</string>
     <string name="tracker_separator">、</string>
-    <string name="intro">小空间优先竖放，镜头对准腰部。尽量拍到髋、膝和脚。</string>
+    <string name="intro">手机竖放在腰部高度。首次识别先让头到脚都入镜，追踪时注意别挡住髋、膝和脚。</string>
     <string name="open">打开相机</string>
     <string name="close">关闭相机</string>
     <string name="setup">相机画面在手机上处理。MediaPipe 会向 Google 发送使用和性能统计。</string>

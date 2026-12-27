@@ -3,7 +3,7 @@
     <string name="app_name">PocketOSC</string>
     <string name="locale_system">시스템 설정 사용</string>
     <string name="tracker_separator">", "</string>
-    <string name="intro">공간이 좁다면 휴대폰을 허리 높이에 세로로 놓고 골반, 무릎과 발이 모두 보이게 해 주세요.</string>
+    <string name="intro">휴대폰을 허리 높이에 세로로 놓으세요. 처음에는 머리부터 발끝까지 화면에 담고, 움직일 때도 골반과 무릎, 발이 보이게 하세요.</string>
     <string name="open">카메라 열기</string>
     <string name="close">카메라 닫기</string>
     <string name="setup">카메라 영상은 휴대폰에서 처리됩니다. MediaPipe는 사용 및 성능 통계를 Google에 전송합니다.</string>

@@ -3,7 +3,7 @@
     <string name="app_name">PocketOSC</string>
     <string name="locale_system">System default</string>
     <string name="tracker_separator">", "</string>
-    <string name="intro">In a small space, set your phone upright at waist level. Keep your hips, knees and feet in view.</string>
+    <string name="intro">Stand the phone upright at waist height. Start with your head and feet in frame. Keep your hips, knees and feet visible as you move.</string>
     <string name="open">Open camera</string>
     <string name="close">Close camera</string>
     <string name="setup">Your phone processes camera images locally. MediaPipe sends usage and performance statistics to Google.</string>

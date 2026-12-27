@@ -3,7 +3,7 @@
     <string name="app_name">PocketOSC</string>
     <string name="locale_system">システムに合わせる</string>
     <string name="tracker_separator">、</string>
-    <string name="intro">狭い場所ではスマホを腰の高さで縦に置き、腰、膝、足先まで映してください。</string>
+    <string name="intro">スマホを腰の高さに縦置きし、最初は頭から足先まで全身を映してください。動くときも腰、膝、足先が隠れないようにします。</string>
     <string name="open">カメラを開く</string>
     <string name="close">カメラを閉じる</string>
     <string name="setup">カメラの映像は端末内で処理されます。MediaPipe は使用状況とパフォーマンスの統計を Google に送信します。</string>
