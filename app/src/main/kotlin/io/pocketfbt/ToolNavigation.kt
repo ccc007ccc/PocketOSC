@@ -4,6 +4,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +70,7 @@ internal fun rememberToolPager(ui: TrackingState): PagerState {
 @Composable
 internal fun Tabs(tools: PocketSession, pager: PagerState) {
     val ui = tools.ui
+    val quest = LocalQuestWindow.current
     val colors = MaterialTheme.colorScheme
     val label: @Composable (Page, Boolean) -> Unit = { page, selected ->
         val live = when (page) {
@@ -78,7 +83,7 @@ internal fun Tabs(tools: PocketSession, pager: PagerState) {
             Text(page.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = if (selected) colors.primary else colors.onSurfaceVariant,
-                fontSize = 13.sp, letterSpacing = 0.sp)
+                fontSize = (if (quest) 15 else 13).sp, letterSpacing = 0.sp)
             if (live) Spacer(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
                 .size(5.dp).background(colors.primary, RoundedCornerShape(50)))
         }
@@ -100,8 +105,7 @@ internal fun Tabs(tools: PocketSession, pager: PagerState) {
             dropping = false
         }
     }
-    Box(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant.copy(alpha = .72f)).padding(3.dp)
-        .pointerInput(Unit) {
+    val dragTabs = if (quest) Modifier else Modifier.pointerInput(Unit) {
             detectHorizontalDragGestures(
                 onDragStart = { dropping = false },
                 onDragCancel = { dropping = true },
@@ -112,17 +116,29 @@ internal fun Tabs(tools: PocketSession, pager: PagerState) {
             ) { change, _ ->
                 drag = (change.position.x * pages.size / size.width - .5f).coerceIn(0f, pages.lastIndex.toFloat())
             }
-        }) {
+        }
+    Box(Modifier.fillMaxWidth().height(if (quest) 58.dp else 54.dp).clip(RoundedCornerShape(16.dp))
+        .background(colors.surfaceVariant.copy(alpha = .72f)).padding(3.dp).then(dragTabs)) {
         Spacer(Modifier.fillMaxHeight().fillMaxWidth(1f / pages.size)
             .graphicsLayer {
                 val position = drag ?: (pager.currentPage + pager.currentPageOffsetFraction)
                 translationX = size.width * position
             }.background(colors.surface, shape))
         Row(Modifier.fillMaxSize().selectableGroup()) {
-            for (page in pages) Box(Modifier.weight(1f).clip(shape).selectable(
-                selected == page, interactionSource = null, indication = null, role = Role.Tab,
-                onClick = { choose(page) }
-            )) { label(page, selected == page) }
+            for (page in pages) {
+                val source = remember { MutableInteractionSource() }
+                val focused by source.collectIsFocusedAsState()
+                val hovered by source.collectIsHoveredAsState()
+                val highlight = when {
+                    quest && focused -> Modifier.border(2.dp, colors.primary, shape)
+                    quest && hovered -> Modifier.background(colors.primary.copy(alpha = .14f), shape)
+                    else -> Modifier
+                }
+                Box(Modifier.weight(1f).clip(shape).then(highlight).selectable(
+                    selected == page, interactionSource = source, indication = null, role = Role.Tab,
+                    onClick = { choose(page) }
+                )) { label(page, selected == page) }
+            }
         }
     }
 }
@@ -132,6 +148,7 @@ internal fun Tabs(tools: PocketSession, pager: PagerState) {
 internal fun ToolPages(activity: MainActivity, pager: PagerState, wide: Boolean, openTarget: () -> Unit,
                       openWeb: () -> Unit, network: NetworkAccess, modifier: Modifier = Modifier) {
     HorizontalPager(state = pager, modifier = modifier.fillMaxWidth(), pageSpacing = 12.dp,
+        userScrollEnabled = !LocalQuestWindow.current,
         beyondViewportPageCount = if (activity.ui.cameraOpen) Page.entries.lastIndex else 1) { index ->
         Box(Modifier.fillMaxSize().graphicsLayer {
             val distance = abs(pager.getOffsetDistanceInPages(index)).coerceAtMost(1f)

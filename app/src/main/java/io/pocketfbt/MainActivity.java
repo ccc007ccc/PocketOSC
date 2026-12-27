@@ -60,6 +60,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     OscSettings osc;
     QuestMonitor monitor;
     ModelLibrary models;
+    boolean questWindow;
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayChanged(int id) { rotationChanged(); }
         @Override public void onDisplayAdded(int id) { }
@@ -87,6 +88,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        questWindow = DeviceProfile.isQuest(Build.MANUFACTURER, Build.MODEL);
         tools = PocketSession.get(this, settingsName);
         ui = tools.getUi();
         osc = tools.getOsc();
@@ -126,7 +128,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     void requestPreview() {
-        if (!models.ready(ui.getModel())) return;
+        if (!trackingCameraAvailable() || !models.ready(ui.getModel())) return;
         if (granted(Manifest.permission.CAMERA)) openCamera();
         else if (ui.getSettingsNeeded()) startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:" + getPackageName())));
@@ -152,6 +154,11 @@ public final class MainActivity extends ComponentActivity implements CameraContr
 
     private void rotationChanged() {
         if (camera != null && camera.updateRotation()) ui.setStatus(getString(R.string.rotation_note));
+    }
+
+    boolean trackingCameraAvailable() {
+        return DeviceProfile.allowsTrackingCamera(questWindow,
+                getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY));
     }
 
     void setPoints(int count) {
@@ -181,7 +188,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     private void openCamera() {
-        if (camera != null || !models.ready(ui.getModel()) || !granted(Manifest.permission.CAMERA)) return;
+        if (camera != null || !trackingCameraAvailable() || !models.ready(ui.getModel()) || !granted(Manifest.permission.CAMERA)) return;
         resumeCamera = true;
         ui.setStatus(getString(R.string.loading));
         camera = new CameraController(this, preview, this, getSharedPreferences(settingsName + ".camera", MODE_PRIVATE));

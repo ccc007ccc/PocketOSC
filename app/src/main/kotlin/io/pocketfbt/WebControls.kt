@@ -150,7 +150,8 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (owner != null) owner.selectModel(model) else { ui.model = model; saveTracking() }
         }
         "camera" -> {
-            if (owner == null) return error("请将手机上的 PocketOSC 切到前台再开相机。")
+            if (owner == null) return error("请将 PocketOSC 切到前台再开相机。")
+            if (!owner.trackingCameraAvailable()) return error("这台设备不能拍摄全身。请在手机上开启身体追踪。")
             if (!models.ready(ui.model)) return error("请先选择并下载一个模型。")
             if (owner.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
                 return error("首次使用请在手机上点击打开相机并授权。")
@@ -234,6 +235,7 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
     result.put("history", JSONArray(chat.history.map { JSONObject().put("id", it.id).put("text", it.text) }))
         .put("phrases", JSONArray(phrases.items))
     result.put("cameraOpen", ui.cameraOpen).put("foreground", screen != null)
+        .put("cameraSupported", screen?.trackingCameraAvailable() ?: true)
         .put("cameraAllowed", screen?.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         .put("approximate", ui.approximate)
         .put("ready", ui.ready).put("active", ui.active).put("stats", ui.stats).put("status", ui.status)

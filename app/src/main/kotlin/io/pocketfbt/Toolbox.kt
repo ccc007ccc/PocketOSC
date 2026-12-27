@@ -38,8 +38,12 @@ internal fun installToolbox(activity: MainActivity) {
 
 @Composable
 internal fun ToolboxContent(activity: MainActivity) {
+    CompositionLocalProvider(LocalQuestWindow provides activity.questWindow) { ToolboxWindow(activity) }
+}
+
+@Composable
+private fun ToolboxWindow(activity: MainActivity) {
     val tools = activity.tools
-    val chat = activity.chat
     val ui = activity.ui
     LaunchedEffect(activity.models.checking, activity.models.readyMask) { activity.onModelsChanged() }
     val focus = LocalFocusManager.current
@@ -60,55 +64,71 @@ internal fun ToolboxContent(activity: MainActivity) {
         val keepAwake = ui.cameraOpen
         SideEffect { activity.window.decorView.keepScreenOn = keepAwake }
         Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onSurface) {
-            BoxWithConstraints(Modifier.safeDrawingPadding().imePadding()) {
-                val wide = maxWidth >= 670.dp
-                val usableWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
-                val inlineTabs = usableWidth >= 728.dp
-                val compact = usableWidth < 380.dp || (inlineTabs && usableWidth < 770.dp)
-                val logo = usableWidth >= 400.dp && (!inlineTabs || usableWidth >= 750.dp)
-                val density = LocalDensity.current
-                // The recording layer stays out of the camera preview path.
-                val useBlur = Build.VERSION.SDK_INT >= 31 && !ui.cameraOpen
-                val source = if (useBlur) rememberGraphicsLayer() else null
-                val strip = if (useBlur) rememberGraphicsLayer() else null
-                val radius = with(density) { 14.dp.toPx() }
-                val effect = remember(radius) { if (Build.VERSION.SDK_INT >= 31) toolbarBlur(radius) else null }
-                SideEffect { strip?.renderEffect = effect }
-                var headerHeight by remember { mutableIntStateOf(0) }
-                val headerInset = if (headerHeight == 0) (if (inlineTabs) 64 else 116).dp
-                                  else with(density) { headerHeight.toDp() }
-                CompositionLocalProvider(LocalToolHeaderInset provides headerInset) {
-                    Box(Modifier.matchParentSize().toolbarSource(source).padding(horizontal = 16.dp)) {
-                        ToolPages(activity, pager, wide, openTarget, openWeb, network, Modifier.fillMaxSize())
-                    }
+            val quest = LocalQuestWindow.current
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                val sideInset = if (quest) ((maxWidth - 1100.dp) / 2).coerceAtLeast(0.dp) else 0.dp
+                ToolboxPanel(activity, pager, network, openTarget, openWeb,
+                    Modifier.padding(horizontal = sideInset))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolboxPanel(activity: MainActivity, pager: androidx.compose.foundation.pager.PagerState,
+                         network: NetworkAccess, openTarget: () -> Unit, openWeb: () -> Unit, modifier: Modifier) {
+    val tools = activity.tools
+    val ui = activity.ui
+    val chat = activity.chat
+    val colors = MaterialTheme.colorScheme
+    val quest = LocalQuestWindow.current
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val wide = maxWidth >= (if (quest) 730.dp else 670.dp)
+        val usableWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val inlineTabs = usableWidth >= (if (quest) 820.dp else 728.dp)
+        val compact = usableWidth < 380.dp || (inlineTabs && usableWidth < 770.dp)
+        val logo = usableWidth >= 400.dp && (!inlineTabs || usableWidth >= 750.dp)
+        val density = LocalDensity.current
+        // The recording layer stays out of the camera preview path.
+        val useBlur = Build.VERSION.SDK_INT >= 31 Build.VERSION.SDK_INT >= 31 && !ui.cameraOpen && !questBuild.VERSION.SDK_INT >= 31 && !ui.cameraOpen && !quest !ui.cameraOpen
+        val source = if (useBlur) rememberGraphicsLayer() else null
+        val strip = if (useBlur) rememberGraphicsLayer() else null
+        val radius = with(density) { 14.dp.toPx() }
+        val effect = remember(radius) { if (Build.VERSION.SDK_INT >= 31) toolbarBlur(radius) else null }
+        SideEffect { strip?.renderEffect = effect }
+        var headerHeight by remember { mutableIntStateOf(0) }
+        val headerInset = if (headerHeight == 0) (if (inlineTabs) 64 else if (quest) 120 else 116).dp
+                          else with(density) { headerHeight.toDp() }
+        CompositionLocalProvider(LocalToolHeaderInset provides headerInset) {
+            Box(Modifier.matchParentSize().toolbarSource(source).padding(horizontal = 16.dp)) {
+                ToolPages(activity, pager, wide, openTarget, openWeb, network, Modifier.fillMaxSize())
+            }
+        }
+        Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }
+            .toolbarBackdrop(source, strip, colors.background).padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (logo) {
+                    Image(painterResource(R.drawable.icon), null, Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)))
+                    Spacer(Modifier.width(7.dp))
                 }
-                Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }
-                    .toolbarBackdrop(source, strip, colors.background).padding(horizontal = 16.dp)) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (logo) {
-                            Image(painterResource(R.drawable.icon), null, Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)))
-                            Spacer(Modifier.width(7.dp))
-                        }
-                        val brandSize = if (compact) 17.sp else 19.sp
-                        Text("Pocket", fontSize = brandSize, fontWeight = FontWeight.Bold)
-                        Text("OSC", fontSize = brandSize, fontWeight = FontWeight.Bold, color = colors.primary)
-                        Spacer(Modifier.weight(1f))
-                        if (inlineTabs) Box(Modifier.width(310.dp)) { Tabs(tools, pager) }
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = openWeb, contentPadding = PaddingValues(5.dp),
-                            modifier = Modifier.widthIn(min = 48.dp)) {
-                            Text(if (tools.webInfo.isNotEmpty() && tools.remote.enabled()) "● 网页" else "网页")
-                        }
-                        if (chat.publishing) {
-                            TextButton(onClick = chat::stop) { Text("停止广播", color = colors.error) }
-                        } else {
-                            TargetButton(activity.osc.target, compact, openTarget)
-                        }
-                    }
-                    if (!inlineTabs) Tabs(tools, pager)
-                    Spacer(Modifier.height(10.dp))
+                val brandSize = if (compact) 17.sp else 19.sp
+                Text("Pocket", fontSize = brandSize, fontWeight = FontWeight.Bold)
+                Text("OSC", fontSize = brandSize, fontWeight = FontWeight.Bold, color = colors.primary)
+                Spacer(Modifier.weight(1f))
+                if (inlineTabs) Box(Modifier.width(if (quest) 400.dp else 310.dp)) { Tabs(tools, pager) }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = openWeb, contentPadding = PaddingValues(5.dp),
+                    modifier = Modifier.widthIn(min = 48.dp)) {
+                    Text(if (tools.webInfo.isNotEmpty() && tools.remote.enabled()) "● 网页" else "网页")
+                }
+                if (chat.publishing) {
+                    TextButton(onClick = chat::stop) { Text("停止广播", color = colors.error) }
+                } else {
+                    TargetButton(activity.osc.target, compact, openTarget)
                 }
             }
+            if (!inlineTabs) Tabs(tools, pager)
+            Spacer(Modifier.height(10.dp))
         }
     }
 }

@@ -876,12 +876,14 @@ function renderComponent(s, state, index, runtime) {
 }
 function renderTracking(s) {
   const available = s.downloads[s.model].phase === 'READY';
+  const cameraSupported = s.cameraSupported !== false;
   set('status', s.status || '身体追踪');
   set('stats',s.stats);
   set('direction',s.width ? (s.width > s.heightPx ? '横屏' : '竖屏')+(s.front ? ' · 镜像' : '') : '');
-  set('hint', s.cameraOpen ? '等待人体入镜' : !available ? '在姿态模型中选择并下载一个模型' :
+  set('hint', s.cameraOpen ? '等待人体入镜' : !cameraSupported ? '请用能拍到全身的手机运行身体追踪，再打开手机的网页控制。' :
+    !available ? '在姿态模型中选择并下载一个模型' :
     !s.foreground ? '请将手机上的 PocketOSC 切到前台' : !s.cameraAllowed ? '首次使用请在手机上打开相机并授权' : '小空间优先竖放手机，尽量拍到髋、膝和脚。');
-  $('camera').hidden = s.cameraOpen || !s.foreground || !available || !s.cameraAllowed;
+  $('camera').hidden = s.cameraOpen || !cameraSupported || !s.foreground || !available || !s.cameraAllowed;
   $('closeCamera').hidden = !s.cameraOpen;
   $('actions').hidden = !s.cameraOpen;
   $('meter').hidden = !s.active;

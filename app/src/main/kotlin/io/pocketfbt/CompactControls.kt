@@ -3,9 +3,13 @@ package io.pocketfbt
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -32,9 +36,10 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun CompactSwitch(label: String, checked: Boolean, enabled: Boolean = true, toggle: () -> Unit) {
-    CompactControl(checked, enabled, Modifier, {
-        toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = { toggle() })
-    }) { Text(label) }
+    val source = remember { MutableInteractionSource() }
+    CompactControl(checked, enabled, Modifier, source, {
+        toggleable(checked, source, indication = null, enabled = enabled, role = Role.Switch, onValueChange = { toggle() })
+    }) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
@@ -49,8 +54,9 @@ internal fun CompactChoice(label: String, selected: Boolean, modifier: Modifier 
 internal fun CompactChoice(selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true,
                            alignment: Alignment = Alignment.Center, onClick: () -> Unit,
                            content: @Composable () -> Unit) {
-    CompactControl(selected, enabled, modifier, {
-        selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+    val source = remember { MutableInteractionSource() }
+    CompactControl(selected, enabled, modifier, source, {
+        selectable(selected, source, indication = null, enabled = enabled, role = Role.RadioButton, onClick = onClick)
     }, alignment, content = content)
 }
 
@@ -60,7 +66,7 @@ internal fun CompactAction(label: String, modifier: Modifier = Modifier, enabled
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val colors = MaterialTheme.colorScheme
-    CompactControl(false, enabled, modifier, {
+    CompactControl(false, enabled, modifier, source, {
         clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
     }, idleFill = if (pressed && enabled) colors.secondaryContainer else compactIdleFill()) { Text(label) }
 }
@@ -72,20 +78,30 @@ private fun compactIdleFill(): Color = MaterialTheme.colorScheme.run {
 
 @Composable
 private fun CompactControl(active: Boolean, enabled: Boolean, modifier: Modifier,
+                           source: MutableInteractionSource,
                            interaction: Modifier.() -> Modifier, alignment: Alignment = Alignment.Center,
                            idleFill: Color = compactIdleFill(),
                            content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val quest = LocalQuestWindow.current
+    val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(8.dp)
     val activeFill = if (isSystemInDarkTheme()) colors.inversePrimary else colors.primary
+    val baseFill = if (active) activeFill else idleFill
     val fill by animateColorAsState(
-        if (active) activeFill else idleFill, tween(180), label = "Compact control fill"
+        if (quest && enabled && hovered) lerp(baseFill, if (active) Color.White else colors.primary, .12f) else baseFill,
+        tween(180), label = "Compact control fill"
     )
     val foreground by animateColorAsState(
         (if (active) Color.White else colors.onSurface).copy(alpha = if (enabled) 1f else .55f),
         tween(180), label = "Compact control text"
     )
-    Box(modifier.sizeIn(minWidth = 48.dp, minHeight = 30.dp)
-        .clip(RoundedCornerShape(8.dp)).background(fill).interaction()
+    val focusRing = if (quest && focused && enabled) Modifier.border(2.dp, if (active) Color.White else colors.primary, shape)
+                    else Modifier
+    Box(modifier.sizeIn(minWidth = 48.dp, minHeight = if (quest) 48.dp else 30.dp)
+        .clip(shape).background(fill).then(focusRing).interaction()
+        .then(if (quest) Modifier.hoverable(source, enabled) else Modifier)
         .padding(horizontal = 10.dp, vertical = 5.dp), contentAlignment = alignment) {
         CompositionLocalProvider(LocalContentColor provides foreground) {
             ProvideTextStyle(MaterialTheme.typography.labelMedium, content)

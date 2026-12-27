@@ -29,6 +29,18 @@ import io.pocketfbt.solve.PoseSolver.Smoothing
 
 @Composable
 internal fun TrackingPage(activity: MainActivity, wide: Boolean) {
+    if (!activity.trackingCameraAvailable()) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Panel {
+                Text("使用手机进行身体追踪", style = MaterialTheme.typography.titleMedium)
+                Note(if (LocalQuestWindow.current) "把手机固定在能拍到全身的位置。头显可以继续运行 VRChat 和接收 OSC。"
+                     else "这台设备没有可用于身体追踪的相机。")
+                Note("在手机 PocketOSC 顶栏开启「网页」，再用这台设备的浏览器打开手机显示的局域网地址，即可查看骨架、校准和停止追踪。")
+            }
+        }
+        return
+    }
     if (!activity.ui.cameraOpen && !activity.models.ready(activity.ui.model)) {
         FirstModel(activity)
         return
