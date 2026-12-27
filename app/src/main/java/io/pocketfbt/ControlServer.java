@@ -139,6 +139,7 @@ final class ControlServer implements AutoCloseable {
             case "GET / HTTP/1.1" -> "controller.html";
             case "GET /controller.css HTTP/1.1" -> "controller.css";
             case "GET /controller.js HTTP/1.1" -> "controller.js";
+            case "GET /controller-i18n.js HTTP/1.1" -> "controller-i18n.js";
             default -> null;
         };
         if (asset != null) {

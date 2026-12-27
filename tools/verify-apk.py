@@ -11,9 +11,10 @@ from zipfile import ZipFile
 LICENSES = {'SAM-LICENSE.txt', 'QNN-LICENSE.pdf', 'QNN-NOTICE.txt',
             'ONNXRuntime-LICENSE.txt', 'ONNXRuntime-ThirdPartyNotices.txt',
             'ONNXRuntime-QNN-LICENSE.txt', 'ONNXRuntime-QNN-ThirdPartyNotices.txt'}
-BASE_LIBRARIES = {'libpocket_mt.so', 'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so', 'libsurface_util_jni.so'}
+BASE_LIBRARIES = {'libpocket_mt.so', 'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so',
+                  'libsurface_util_jni.so', 'libglasmio_liquid_menu_sdf.so'}
 SOURCE_ASSETS = {'assets/runtimes.txt', 'assets/runtimes.sig', 'assets/runtimes.pub',
-                 'assets/controller.html', 'assets/controller.js', 'assets/controller.css',
+                 'assets/controller.html', 'assets/controller.js', 'assets/controller-i18n.js', 'assets/controller.css',
                  'assets/THIRD_PARTY_NOTICES.txt', 'assets/FIT1-NOTICES.md',
                  'assets/QNN-ASR-LICENSE.txt', 'assets/QNN-ASR-NOTICE.txt'}
 QNN_ASR_LIBRARY = 'lib/arm64-v8a/libpocket_qnn_asr.so'

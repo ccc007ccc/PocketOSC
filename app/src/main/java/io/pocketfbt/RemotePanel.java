@@ -18,6 +18,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.util.HashMap;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -25,7 +27,7 @@ import java.util.function.Consumer;
 /** Lives only while the user has enabled remote control on the phone. */
 final class RemotePanel implements AutoCloseable {
     interface Controller {
-        JSONObject dispatch(String peer, JSONObject request) throws JSONException;
+        CompletableFuture<JSONObject> dispatch(String peer, JSONObject request) throws JSONException;
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -35,7 +37,7 @@ final class RemotePanel implements AutoCloseable {
     private final Controller controller;
     private ConnectivityManager.NetworkCallback callback;
     private ControlServer server;
-    private int generation;
+    private volatile int generation;
     private boolean enabled;
 
     RemotePanel(Context context, Consumer<String> info, Controller controller) {
@@ -98,7 +100,7 @@ final class RemotePanel implements AutoCloseable {
         new Thread(() -> {
             try {
                 var assets = new HashMap<String, byte[]>();
-                for (String name : new String[]{"controller.html", "controller.js", "controller.css"}) {
+                for (String name : new String[]{"controller.html", "controller.js", "controller-i18n.js", "controller.css"}) {
                     try (var stream = context.getAssets().open(name)) {
                         var bytes = new ByteArrayOutputStream();
                         byte[] buffer = new byte[4096];
@@ -120,23 +122,32 @@ final class RemotePanel implements AutoCloseable {
     }
 
     private String request(int ticket, InetAddress peer, String data) {
-        FutureTask<String> task = new FutureTask<>(() -> {
+        // The main thread owns session state. The socket worker waits for estimates
+        // that also need to inspect partial downloads on the IO dispatcher.
+        FutureTask<CompletableFuture<JSONObject>> task = new FutureTask<>(() -> {
             if (ticket != generation || server == null) return null;
             try {
-                return controller.dispatch(peer.getHostAddress(), new JSONObject(data)).toString();
+                return controller.dispatch(peer.getHostAddress(), new JSONObject(data));
             } catch (IllegalArgumentException | JSONException error) {
-                return new JSONObject().put("error", "操作或参数无效，请检查设置。").toString();
+                return CompletableFuture.completedFuture(new JSONObject().put("error", "操作或参数无效，请检查设置。"));
             }
         });
         main.post(task);
+        CompletableFuture<JSONObject> response = null;
         try {
-            return task.get(1500, TimeUnit.MILLISECONDS);
+            response = task.get(1500, TimeUnit.MILLISECONDS);
+            if (response == null) return null;
+            JSONObject result = response.get(1500, TimeUnit.MILLISECONDS);
+            if (ticket != generation && !result.optBoolean("closed")) return null;
+            return result.toString();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException error) {
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException | CancellationException error) {
             // Do not perform a timed out command later when the screen becomes responsive.
+        } finally {
+            task.cancel(false);
+            if (response != null && !response.isDone()) response.cancel(false);
         }
-        task.cancel(false);
         return null;
     }
 

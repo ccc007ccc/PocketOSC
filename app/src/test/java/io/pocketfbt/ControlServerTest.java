@@ -46,11 +46,12 @@ public class ControlServerTest {
         String first = "127.0.0.1", second = "127.0.0.2";
         for (int i = 0; i < 2; i++) {
             var assets = java.util.Map.of("controller.html", "page".getBytes(), "controller.js", "script".getBytes(),
-                    "controller.css", "style".getBytes());
+                    "controller.css", "style".getBytes(), "controller-i18n.js", "locale".getBytes());
             try (var server = new ControlServer(InetAddress.getByName(first), 0, assets,
                     (peer, data) -> { calls.incrementAndGet(); return data; })) {
                 assertTrue(request(server, "GET /", null, second).endsWith("page"));
                 assertTrue(request(server, "GET /controller.js", null, second).contains("Content-Type: text/javascript"));
+                assertTrue(request(server, "GET /controller-i18n.js", null, second).endsWith("locale"));
                 assertTrue(request(server, "GET /controller.css", null, second).contains("Content-Type: text/css"));
                 assertTrue(request(server, "GET /other", null, second).startsWith("HTTP/1.1 404"));
                 assertTrue(request(server, "POST /api", "elsewhere", second).startsWith("HTTP/1.1 403"));

@@ -9,12 +9,38 @@ import android.os.SystemClock
 import io.pocketfbt.components.Phase
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.pose.componentId
+import io.pocketfbt.translation.MT_COMPONENT
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.FutureTask
 
 /** Destructive only in the dedicated -PcomponentCheck package. Never opens the camera or a LAN listener. */
 internal object ComponentChecks {
+    /** The instrumentation worker waits here. Only the shared queue's IO dispatcher inspects files. */
+    private fun checkWebEstimates(session: PocketSession) = runBlocking(Dispatchers.Main) {
+        val library = session.components
+        val roots = listOf(session.speechBackend.component, MT_COMPONENT)
+        val plan = roots.flatMap(library.catalog::plan).distinct()
+        val request = JSONObject().put("action", "estimate").put("captionPack", JSONArray(roots))
+        check(!session.webModelControl && session.webEstimate(request).has("error"))
+        session.webModelControl = true
+        try {
+            val quote = session.webEstimate(request)
+            check(quote.getLong("download") == plan.sumOf { library.catalog[it].transferBytes })
+            check(quote.getLong("required") > 0)
+            check(quote.getBoolean("sufficient") == (quote.getLong("free") >= quote.getLong("required")))
+            val stale = JSONObject().put("captionPack", JSONArray(listOf(MT_COMPONENT)))
+            check(session.webEstimate(stale).has("error"))
+            check(library.requested.isEmpty() && library.disk == 0L)
+        } finally {
+            session.webModelControl = false
+        }
+        check(session.webEstimate(request).has("error"))
+    }
+
     @JvmStatic fun run(test: Instrumentation, settings: String, results: Bundle, notifications: Boolean) {
         val app = test.targetContext
         check(app.packageName == "io.pocketfbt.check") { "Use -PcomponentCheck for download/removal tests" }
@@ -59,6 +85,8 @@ internal object ComponentChecks {
             for (model in PoseModels.values()) remove(model.componentId)
             for (runtime in library.runtimes.reversed()) remove(runtime.id)
             check(ui { library.disk == 0L && activity.models.readyMask == 0 })
+            checkWebEstimates(session)
+            results.putString("webEstimate", "phone grant, caption pack, storage, stale selection, revocation")
             check(request("model", lite).has("error"))
             check(request("download", runtime = "unknown").has("error"))
             check(!request("download", full).has("error"))

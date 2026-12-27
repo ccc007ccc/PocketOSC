@@ -20,22 +20,42 @@ def check(page, url, receiver, quest, screenshots):
 
     def tab(name):
         click(f'nav [data-page="{name}"]')
-        expect(element('#' + name)).to_be_visible()
+        expect(element('nav')).to_have_attribute('data-current', name)
+        selected = element(f'nav [data-page="{name}"]')
+        expect(selected).to_have_attribute('aria-pressed', 'true')
+        template = name == 'quest' and element('#modePicker').get_attribute('data-mode') == 'telemetry'
+        expect(element('#text' if template else '#' + name)).to_be_visible()
 
     def capture(name):
-        page.wait_for_timeout(300)
-        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'overflow at {name}'
+        page.wait_for_timeout(360 if screenshots else 300)
+        overflow = page.evaluate('''() => {
+            const roots = document.querySelectorAll('html, dialog[open], dialog[open] .sheetBody, nav, header, .segments');
+            return [...roots].filter(el => el.offsetWidth && el.scrollWidth > el.clientWidth + 1)
+                .map(el => [el.id || el.tagName, el.clientWidth, el.scrollWidth]);
+        }''')
+        assert not overflow, f'overflow at {name} {overflow}'
         if screenshots:
-            page.screenshot(path=screenshots / (name + '.png'), full_page=True)
+            page.screenshot(path=screenshots / (name + '.png'))
+
+    def can_reach(selector):
+        # A control below the fold must scroll clear of the fixed bottom bar.
+        assert element(selector).evaluate('''el => {
+            el.scrollIntoView({block:'center'});
+            const r = el.getBoundingClientRect();
+            const target = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
+            return r.top >= document.querySelector("header").getBoundingClientRect().bottom - 1 &&
+                r.bottom <= document.querySelector("nav").getBoundingClientRect().top + 1 &&
+                target && el.contains(target);
+        }'''), f'Unreachable control {selector}'
 
     def compact_style(selector, active, scheme):
         control = element(selector)
-        background = ('rgb(0, 105, 87)' if active else
-                      'rgb(41, 63, 63)' if scheme == 'dark' else 'rgb(229, 239, 236)')
+        background = ('rgb(0, 121, 99)' if active else
+                      'rgb(48, 53, 60)' if scheme == 'dark' else 'rgb(233, 237, 242)')
         expect(control).to_have_css('background-color', background)
         expect(control).to_have_css('border-top-width', '0px')
-        expect(control).to_have_css('border-top-left-radius', '8px')
-        expect(control).to_have_css('height', '30px')
+        expect(control).to_have_css('border-top-left-radius', '10px')
+        expect(control).to_have_css('height', '32px')
         expect(control).to_have_css('transition-duration', '0.18s, 0.18s')
         if active:
             expect(control).to_have_css('color', 'rgb(255, 255, 255)')
@@ -72,13 +92,51 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#console')).to_be_visible(timeout=8000)
     expect(element('#destination')).to_have_text('未设置')
     expect(element('#net')).to_have_text('手机已连接')
-    assert command({'action': 'state'})['address'] == ''
+    initial = command({'action': 'state'})
+    assert initial['address'] == ''
+    assert not initial['voice']['active'] and not initial['offline']['allowed']
     expect(element('#text')).to_be_visible()
     expect(element('#quest')).to_be_hidden()
     expect(element('nav')).to_have_attribute('data-current', 'text')
-    assert element('nav button').all_text_contents() == ['OSC 文本', 'Quest 监控', '身体追踪', '设置']
+    assert element('nav button').all_text_contents() == ['聊天', '字幕', 'Quest', '追踪', '设置']
+    expect(element('html')).to_have_attribute('lang', 'zh-CN')
+    element('nav [data-page=text]').press('ArrowRight')
+    expect(element('#captions')).to_be_visible()
+    expect(element('#stopVoice')).to_be_hidden()
+    assert set(initial['voice']) == {'active', 'mic', 'ticket', 'finishing', 'caption', 'preferences'}
+    assert 'error' in command({'action':'stopCaptions', 'ticket':'expired'})
+    assert 'error' in command({'action':'startCaptions'})
+    assert 'error' in command({'action':'startDictation'})
+    prefs = initial['voice']['preferences']
+    assert prefs == {'targets':['en'], 'original':False, 'labels':False}
+    expect(element('#captionLanguages [data-code=en]')).to_be_disabled()
+    expect(element('#captionLanguages [data-code=en]')).to_have_css('opacity','1')
+    click('#captionLanguages [data-code=ja]')
+    expect(element('#languageOrder button')).to_contain_text('日语')
+    assert 'error' in command({'action':'captionPreferences', 'previous':prefs, 'preferences':prefs})
+    click('#languageOrder button')
+    expect(element('#languageOrder button')).to_contain_text('英语')
+    expect(element('#captionLanguages [data-code=ja]')).to_have_attribute('data-rank','1')
+    click('#captionOriginal')
+    click('#captionLabels')
+    expect(element('#captionPreferences')).to_be_enabled()
+    changed = {'targets':['ja','en'], 'original':True, 'labels':True}
+    wait_for_state(lambda state: state['voice']['preferences'] == changed)
+    capture('captions-ordered')
+    assert 'error' in command({'action':'captionPreferences', 'previous':changed,
+                               'preferences':dict(changed, targets=[])})
+    assert 'error' in command({'action':'captionPreferences', 'previous':changed,
+                               'preferences':dict(changed, targets=['en','en'])})
+    click('#captionLanguages [data-code=ja]')
+    click('#captionOriginal')
+    click('#captionLabels')
+    wait_for_state(lambda state: state['voice']['preferences'] == prefs)
+    tab('text')
     capture('initial-text')
-    first, second = [element('nav button').nth(i).bounding_box() for i in range(2)]
+    click('#firstPhrase')
+    expect(element('#phraseDialog')).to_be_visible()
+    click('#phraseDialog [data-cancel]')
+    first, second = [element('nav button').nth(i).bounding_box() for i in (0,2)]
     y = first['y'] + first['height'] / 2
     page.mouse.move(first['x'] + first['width'] / 2, y)
     page.mouse.down()
@@ -92,14 +150,15 @@ def check(page, url, receiver, quest, screenshots):
     page.wait_for_function('document.documentElement.scrollHeight - innerHeight >= 80')
     page.evaluate('window.scrollTo(0, 80)')
     page.wait_for_function('scrollY >= 80')
-    expect(element('header')).to_have_css('backdrop-filter', 'blur(14px)')
-    expect(element('.toolbar')).to_have_css('backdrop-filter', 'blur(14px)')
+    expect(element('header')).to_have_css('backdrop-filter', re.compile('blur'))
+    expect(element('nav')).to_have_css('backdrop-filter', re.compile('blur'))
     assert page.evaluate('''() => {
-        const header = document.querySelector('header'), toolbar = document.querySelector('.toolbar');
-        const title = header.getBoundingClientRect(), tabs = toolbar.getBoundingClientRect();
-        return title.top === 0 && tabs.top === title.bottom &&
-            document.querySelector('#deviceCard').getBoundingClientRect().top < tabs.bottom;
-    }'''), 'Title and tabs must remain above the scrolled content'
+        const title = document.querySelector('header').getBoundingClientRect();
+        const tabs = document.querySelector('nav').getBoundingClientRect();
+        return title.top === 0 && tabs.bottom <= innerHeight && tabs.bottom > innerHeight - 20 &&
+            document.querySelector('#deviceCard').getBoundingClientRect().top < title.bottom;
+    }'''), 'The header and bottom navigation must stay above scrolled content'
+    assert command({'action':'state'})['revision'] == initial['revision']
     page.set_viewport_size({'width':1190, 'height':780})
     page.evaluate('window.scrollTo(0, 0)')
     print('PASS automatic connection, initial OSC text and pointer drag', flush=True)
@@ -137,7 +196,23 @@ def check(page, url, receiver, quest, screenshots):
     tab('text')
     expect(element('nav')).to_have_attribute('data-current', 'text')
     assert page.evaluate("getComputedStyle(document.querySelector('nav'),'::before').transform !== 'none'")
-    expect(element('#manual')).to_have_attribute('aria-pressed', 'true')
+    expect(element('#modePicker')).to_be_hidden()
+    click('#language')
+    expect(element('#saveLanguage')).to_be_disabled()
+    element('#manualLanguage').select_option('ja')
+    click('#manualOriginal')
+    capture('text-translation')
+    click('#saveLanguage')
+    wait_for_state(lambda state: state['translationLanguage'] == 'ja' and state['showOriginal'])
+    assert 'error' in command({'action':'configureTranslation','revision':initial['revision'],
+                               'language':'en','showOriginal':False})
+    click('#language')
+    expect(element('#manualLanguage')).to_have_value('ja')
+    element('#manualLanguage').select_option('en')
+    click('#manualOriginal')
+    click('#saveLanguage')
+    wait_for_state(lambda state: state['translationLanguage'] == 'en' and not state['showOriginal'])
+    print('PASS caption privacy and preference conflicts, text translation setup, keyboard navigation', flush=True)
     expect(element('#editor')).to_be_empty()
     expect(element('#sendManual')).to_be_disabled()
     expect(element('#previewBox')).to_be_hidden()
@@ -171,19 +246,20 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#sendManual')).to_be_disabled()
     expect(element('#confirm')).to_be_hidden()
     editor.fill('等下要发的文字')
-    def switch_with_motion(selector):
-        assert element(selector).evaluate('''button => {
-            button.click();
-            return document.querySelector('#editorControls').getAnimations().some(animation =>
-              animation.effect.getKeyframes().some(frame => frame.opacity === '0.4'));
-        }'''), 'Expected an animated input panel after switching modes'
-
-    switch_with_motion('#telemetry')
+    tab('quest')
+    assert element('#telemetry').evaluate('''button => {
+        button.click();
+        return document.querySelector('#text').getAnimations().some(animation =>
+          animation.effect.getKeyframes().some(frame => frame.opacity === '0.42'));
+    }'''), 'Expected an animated panel after switching modes'
     compact_style('#tokens button:first-child', False, 'dark')
-    compact_style('#telemetry', True, 'dark')
-    compact_style('#manual', False, 'dark')
+    expect(element('#monitor')).to_have_attribute('aria-pressed', 'false')
+    expect(element('#telemetry')).to_have_attribute('aria-pressed', 'true')
     click('#shortText')
-    switch_with_motion('#manual')
+    element('#telemetry').press('ArrowLeft')
+    expect(element('#quest')).to_be_visible()
+    expect(element('#preview')).to_contain_text('CPU ')
+    tab('text')
     expect(editor).to_have_value('等下要发的文字')
     text = 'PocketOSC · 你好 🌍\n{cpu} <b>文字</b>'
     element('#editor').fill(text)
@@ -196,24 +272,30 @@ def check(page, url, receiver, quest, screenshots):
         capture(f'manual-{width}-{scheme}')
         expect(element('#sendManual')).to_be_in_viewport(ratio=1)
         assert element('#text').evaluate('card => card.scrollWidth <= card.clientWidth')
+        assert page.evaluate('''() => {
+            const send = document.querySelector('#sendManual').getBoundingClientRect();
+            const nav = document.querySelector('nav').getBoundingClientRect();
+            return send.bottom < nav.top;
+        }'''), 'The send button must remain clear of the navigation bar'
         for switch in ('live', 'split'):
             compact_style(f'#{switch}+span', False, scheme)
     page.set_viewport_size({'width':1190,'height':780})
     page.emulate_media(color_scheme='dark')
     editor.fill(text)
     tab('settings')
-    expect(element('#settingsChooseTarget')).to_have_css('border-radius', '30px')
-    expect(element('#settingsChooseTarget')).to_have_css('border-top-width', '1px')
-    expect(element('#seconds')).to_have_css('border-radius', '30px')
+    expect(element('#settingsChooseTarget')).to_have_css('min-height', '54px')
+    expect(element('#seconds')).to_have_css('border-radius', '24px')
     element('#seconds').select_option('3')
     expect(element('#sound')).to_be_enabled()
-    compact_style('#sound+span', False, 'dark')
+    expect(element('#sound+span')).to_have_css('width', '63px')
+    expect(element('#sound+span')).to_have_css('height', '28px')
+    expect(element('#sound+span')).to_have_css('background-color', 'rgb(48, 53, 60)')
     element('#seconds').press('Shift+Tab')
     expect(element('#sound')).to_be_focused()
     expect(element('#sound+span')).to_have_css('outline-width', '3px')
     element('#sound').press('Space')
     expect(element('#sound')).to_be_checked()
-    compact_style('#sound+span', True, 'dark')
+    expect(element('#sound+span')).to_have_css('background-color', 'rgb(0, 121, 99)')
     expect(element('#addPhrase')).to_be_enabled()
     click('#addPhrase')
     phrase = '马上回来 🌍'
@@ -279,15 +361,24 @@ def check(page, url, receiver, quest, screenshots):
     assert len(before['history']) == 3
     print('PASS manual draft limits, keyboard, cancellation, one-shot clear and mode switching', flush=True)
     print(f'PASS UTF-8 draft, post, sound, repeat at {interval:.2f}s, lock and stop', flush=True)
+    click('#poseModels')
+    expect(element('#modelsDialog')).to_be_visible()
     expect(element('#models .model')).to_have_count(3)
     expect(element('#models')).to_contain_text('Fit1')
     expect(element('#runtimes .model')).to_have_count(4)
-    click('#runtimeTitle')
+    capture('pose-models')
+    element('[data-kind=pose]').press('ArrowRight')
     expect(element('#runtimes')).to_be_visible()
     expect(element('#runtimes')).to_contain_text('ONNX Runtime')
     expect(element('#componentDisk')).to_contain_text('共占用')
     shared = command({'action':'state'})
     assert 'error' in command({'action':'download', 'runtime':'unregistered'})
+    assert 'error' in command({'action':'estimate', 'runtime':'unregistered'})
+    assert 'error' in command({'action':'estimate', 'captionPack':['other']})
+    assert 'error' in command({'action':'download', 'captionPack':['other']})
+    assert 'error' in command({'action':'estimate', 'captionPack':shared['offline']['captionPack']})
+    assert 'error' in command({'action':'download', 'captionPack':shared['offline']['captionPack']})
+    assert shared['translationDisk'] == sum(c['disk'] for c in shared['offline']['models'])
     assert shared['componentDisk'] == shared['translationDisk'] + sum(
         c['disk'] for c in shared['runtimes'] + shared['downloads'])
     for i, runtime in enumerate(shared['runtimes']):
@@ -298,9 +389,31 @@ def check(page, url, receiver, quest, screenshots):
             assert 'error' in command({'action':'remove', 'runtime':runtime['id']})
         if runtime['phase'] == 'READY':
             expect(row.locator('button').first).to_be_disabled()
+        elif runtime['phase'] in ('MISSING','FAILED'):
+            estimate = command({'action':'estimate','runtime':runtime['id']})
+            assert estimate['title'] == runtime['title']
+            assert estimate['sufficient'] == (estimate['free'] >= estimate['required'])
+            assert estimate['download'] >= 0
     capture('shared-runtimes')
-    click('#runtimeTitle')
-    print('PASS component storage, dependencies and guarded runtime controls', flush=True)
+    click('[data-kind=voice]')
+    expect(element('#translationModels .model')).to_have_count(3)
+    expect(element('#modelPermission')).to_contain_text('授权')
+    expect(element('#captionPack')).to_be_hidden()
+    expect(element('#asrWarm')).to_be_disabled()
+    expect(element('#mtWarm')).to_be_disabled()
+    assert not shared['offline']['allowed']
+    for i, model in enumerate(shared['offline']['models']):
+        row = element('#translationModels .model').nth(i)
+        expect(row).to_contain_text(model['title'])
+        expect(row.locator('button').first).to_be_disabled()
+        expect(row.locator('button').last).to_be_hidden()
+        for action in ('estimate','download','pause','cancel','remove'):
+            assert 'error' in command({'action':action, 'offline':model['id']})
+    for action in ('speechBackend','warmModel'):
+        assert 'error' in command({'action':action, 'previous':shared['offline']['backend']})
+    capture('offline-models')
+    click('#modelsDialog [data-cancel]')
+    print('PASS model storage, dependencies, runtime controls and phone-only download grant', flush=True)
     element('#height').fill('175')
     click('#saveHeight')
     expect(element('#heightActions')).to_be_hidden()
@@ -310,7 +423,14 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#profiles button:nth-child(2)')).to_have_attribute('aria-pressed','true')
     state = command({'action':'state'})
     assert state['height'] == '175' and state['points'] == 6 and state['smoothing'] == 1 and not state['cameraOpen']
+    click('#poseModels')
     for i, model in enumerate(state['downloads']):
+        if model['phase'] in ('MISSING','FAILED'):
+            element('#models .model').nth(i).locator('button').first.click()
+            expect(element('#confirmInfo')).to_contain_text('手机可用')
+            expect(element('#confirmPreview')).to_contain_text('还需下载')
+            click('#confirm [data-cancel]')
+            assert command({'action':'state'})['downloading'] == -1
         if model['phase'] != 'READY':
             continue
         select = element('#models .model').nth(i).locator('button').first
@@ -319,6 +439,7 @@ def check(page, url, receiver, quest, screenshots):
         expect(select).to_have_text('已选用')
         element('#models .model').nth(i).locator('button').last.click()
         click('#confirm [data-cancel]')
+    click('#modelsDialog [data-cancel]')
     capture('tracking')
     tab('text')
     element('#editor').fill('未同步的网页草稿')
@@ -337,6 +458,7 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#error')).to_contain_text('OSC 目标已变化')
     assert 'error' not in command({'action':'target','address':'127.0.0.1','port':port})
     expect(element('#destination')).to_have_text(f'127.0.0.1:{port}')
+    tab('quest')
     click('#telemetry')
     expect(element('#editor')).to_have_value(before['template'])
     click('#clear')
@@ -347,6 +469,14 @@ def check(page, url, receiver, quest, screenshots):
     click('#standard')
     click('#save')
     expect(element('#edited')).to_have_text('与手机同步')
+    saved = command({'action':'state'})
+    assert saved['telemetry'] and saved['plain'] == change['plain']
+    click('#monitor')
+    tab('text')
+    expect(editor).to_have_value(saved['plain'])
+    tab('quest')
+    expect(element('#preview')).to_contain_text('CPU ')
+    assert command({'action':'state'})['revision'] == saved['revision']
     print('PASS tracking settings, model selection, concurrent edits and stale destination rejection', flush=True)
     page.emulate_media(reduced_motion='reduce')
     tab('tracking')
@@ -382,16 +512,29 @@ def check(page, url, receiver, quest, screenshots):
         click('#draft')
         assert 'CPU ' in packet(',sFT')
         print('PASS live Quest ADB monitoring, template preview and loopback draft', flush=True)
+    reach = {'quest':'#connect', 'text':'#sendManual', 'tracking':'#poseModels',
+             'settings':'#shutdown', 'captions':'#captionLabels'}
     for width,height,scheme in [(1190,780,'dark'),(872,520,'light'),(390,844,'light'),(320,650,'dark')]:
         page.set_viewport_size({'width':width,'height':height})
         page.emulate_media(color_scheme=scheme)
-        for name in ('quest','text','tracking','settings'):
+        for name in ('quest','text','captions','tracking','settings'):
             tab(name)
             capture(f'{name}-{width}-{scheme}')
+            can_reach(reach[name])
+            if name == 'quest':
+                click('#telemetry')
+                capture(f'template-{width}-{scheme}')
+                can_reach('#save')
+                click('#monitor')
+    page.set_viewport_size({'width':740,'height':360})
+    tab('text')
+    expect(element('#history .message').last).to_be_visible()
+    can_reach('#sendManual')
+    capture('short-landscape')
+    page.set_viewport_size({'width':320,'height':650})
     tab('quest')
     if quest:
         tab('text')
-        click('#manual')
         click('#repeat')
         click('#accept')
         packet(',sTT', change['plain'])
@@ -403,16 +546,58 @@ def check(page, url, receiver, quest, screenshots):
         click('#quickStop')
         expect(element('#quickStop')).to_be_hidden()
         print('PASS manual broadcast independent of Quest disconnect', flush=True)
+    # Changing the web language must leave messages, editor text and phone preferences alone.
+    tab('settings')
+    for language, labels in [('ja',['チャット','字幕','Quest','追跡','設定']),
+                             ('ko',['채팅','자막','Quest','트래킹','설정']),
+                             ('en',['Chat','Captions','Quest','Body','Settings'])]:
+        element('#interfaceLanguage').select_option(language)
+        expect(element('html')).to_have_attribute('lang', language)
+        page.wait_for_function('code => snapshot.uiLanguage === code', arg=language)
+        assert element('nav button').all_text_contents() == labels
+        assert element('#destination').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+        expect(element('#savedPhrases')).to_contain_text(phrase)
+        capture(f'settings-{language}')
+        click('#modelHub')
+        capture(f'models-{language}')
+        click('#modelsDialog [data-cancel]')
+        tab('quest')
+        capture(f'quest-{language}')
+        tab('tracking')
+        if language in ('ko', 'en'):
+            assert not re.search('[\u3400-\u9fff]', element('#profiles').text_content())
+        capture(f'tracking-{language}')
+        tab('settings')
+    tab('text')
+    expect(editor).to_have_value(change['plain'])
+    expect(element('#history')).to_contain_text(phrase)
+    expect(element('#editor')).to_have_attribute('placeholder', 'Write a message…')
+    capture('chat-en')
+    tab('captions')
+    expect(element('#captionLanguages')).to_contain_text('English')
+    capture('captions-en')
     page.reload()
     expect(element('#console')).to_be_visible()
+    expect(element('html')).to_have_attribute('lang', 'en')
+    tab('settings')
+    element('#interfaceLanguage').select_option('')
+    expect(element('html')).to_have_attribute('lang', 'zh-CN')
+    page.wait_for_function("snapshot.uiLanguage === 'zh'")
+    page.reload()
+    expect(element('#console')).to_be_visible()
+    print('PASS independent, persistent web locale and multilingual 320px layout', flush=True)
     expect(element('#destination')).to_have_text(f'127.0.0.1:{port}')
     tab('text')
-    click('#manual')
     expect(element('#editor')).to_have_value('来自手机的编辑')
     # The instrumentation server and the OSC receiver are both on this device. Never use a discovered target.
     state = command({'action':'state'})
     assert (state['address'], state['port']) == receiver.getsockname() == ('127.0.0.1', port)
     assert state['sound'] and not any(state[key] for key in ('live', 'liveWeb', 'translate', 'split'))
+    assert state['voice']['preferences'] == prefs
+    assert state['history']
+    compact = command({'action':'state', 'knownHistory':state['history'][-1]['id']})
+    assert 'history' not in compact and 'models' not in compact
+    assert 'history' in command({'action':'state', 'knownHistory':'older'})
     history = len(state['history'])
     for key in ('live', 'translate', 'split'):
         expect(element('#' + key)).to_be_visible()
@@ -426,6 +611,7 @@ def check(page, url, receiver, quest, screenshots):
     click('#live')
     click('#accept')
     expect(element('#live')).to_be_checked()
+    assert element('#destination').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
     compact_style('#live+span', True, 'dark')
     live = command({'action':'state'})
     assert live['live'] and live['liveWeb'] and live['plain'] == '来自手机的编辑'
@@ -600,7 +786,8 @@ def check(page, url, receiver, quest, screenshots):
     editor.evaluate('node => {node.focus(); node.setSelectionRange(1, 2)}')
     page.wait_for_timeout(1100)  # One state poll must leave the selection alone.
     assert editor.evaluate('node => [node.selectionStart, node.selectionEnd]') == [1, 2]
-    click('#exit')
+    tab('settings')
+    click('#shutdown')
     click('#accept')
     expect(element('#waiting h1')).to_have_text('网页控制已关闭')
     expect(editor).to_have_value('')
@@ -623,7 +810,7 @@ def main():
         receiver.bind(('127.0.0.1',0))
         receiver.settimeout(5)
         browser = playwright.chromium.launch(args=['--disable-dev-shm-usage'])
-        page = browser.new_page(viewport={'width':1190,'height':780}, color_scheme='dark')
+        page = browser.new_page(viewport={'width':1190,'height':780}, color_scheme='dark', locale='zh-CN')
         try:
             check(page,args.url,receiver,args.quest,args.screenshots)
         except Exception:

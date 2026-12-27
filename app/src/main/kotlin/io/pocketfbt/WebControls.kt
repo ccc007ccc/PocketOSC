@@ -5,6 +5,10 @@ import android.content.pm.PackageManager
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.translation.MT_COMPONENT
 import io.pocketfbt.translation.ASR_COMPONENT
+import io.pocketfbt.translation.ASR_QNN_COMPONENT
+import io.pocketfbt.translation.SpeechBackend
+import io.pocketfbt.translation.TranslationOptions
+import io.pocketfbt.translation.mtLanguages
 import io.pocketfbt.pose.componentId
 import io.pocketfbt.pose.description
 import io.pocketfbt.pose.hardwareNotice
@@ -12,9 +16,62 @@ import io.pocketfbt.solve.PoseSolver.Smoothing
 import org.json.JSONArray
 import org.json.JSONObject
 
+private val offlineModelIds = listOf(ASR_COMPONENT, ASR_QNN_COMPONENT, MT_COMPONENT)
+private const val COMPONENT_CHANGED = "组件正在使用或状态已变化，请刷新后重试。"
+private const val MODEL_PERMISSION = "请在手机的网页控制中允许管理离线模型。"
+
+// The pack always refers to the selected speech engine. A browser cannot silently
+// switch engines, enqueue arbitrary file paths, or fetch both speech models at once.
+private fun PocketSession.captionPack(): List<String> {
+    val models = listOf(speechBackend.component, MT_COMPONENT)
+    if (models.any { !components[it].ready && !components[it].canDownload }) return emptyList()
+    return models.filter { components[it].canDownload }
+}
+
+private fun PocketSession.webComponents(q: JSONObject): List<String> {
+    if (q.has("captionPack")) {
+        val selected = q.optJSONArray("captionPack") ?: return emptyList()
+        val current = captionPack()
+        if (selected.length() != current.size || current.indices.any { selected.optString(it) != current[it] })
+            return emptyList()
+        return current
+    }
+    val id = when {
+        q.has("offline") -> q.optString("offline").takeIf { it in offlineModelIds }
+        q.has("runtime") -> components.runtimes.find { it.id == q.optString("runtime") }?.id
+        else -> PoseModels.values().getOrNull(q.optInt("index", -1))?.componentId
+    }
+    return listOfNotNull(id)
+}
+
+/** A read-only quote. The download action rechecks the current selection and phone grant. */
+internal suspend fun PocketSession.webEstimate(q: JSONObject): JSONObject {
+    fun error(reason: String) = JSONObject().put("error", reason)
+    val ids = webComponents(q)
+    if (ids.isEmpty() || ids.any { !components[it].canDownload }) return error(COMPONENT_CHANGED)
+    if (!webModelControl && ids.any { it in offlineModelIds }) return error(MODEL_PERMISSION)
+    val estimate = components.estimate(ids)
+    if (!webModelControl && ids.any { it in offlineModelIds }) return error(MODEL_PERMISSION)
+    if (webComponents(q) != ids || ids.any { !components[it].canDownload }) return error(COMPONENT_CHANGED)
+    return JSONObject().put("title", ids.joinToString(" + ") { components.catalog[it].title })
+        .put("download", estimate.cost.download).put("required", estimate.required)
+        .put("free", estimate.free).put("sufficient", estimate.sufficient)
+}
+
+private fun JSONObject.captionPreferences(): TranslationOptions {
+    val array = getJSONArray("targets")
+    require(array.length() in 1..mtLanguages.size)
+    val targets = List(array.length()) { array.getString(it).also { code -> require(code in mtLanguages) } }
+    return TranslationOptions(targets, getBoolean("original"), getBoolean("labels"))
+}
+
 /** Main-thread API. Phone and browser share settings, model files, output locks and validation. */
 internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
-    fun error(message: String) = JSONObject().put("error", message)
+    val uiLanguage = when (val code = q.optString("uiLanguage")) {
+        "en", "ja", "ko" -> code
+        else -> "zh"
+    }
+    fun error(message: String) = JSONObject().put("error", statusText(message, uiLanguage))
     val action = q.getString("action")
     val index = q.optInt("index", -1)
     val owner = screen
@@ -63,6 +120,38 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             monitor.start()
         }
         "disconnect" -> monitor.stop()
+        "configureTranslation" -> {
+            if (q.getLong("revision") != chat.revision) return error("手动翻译设置已变化，请重新确认。")
+            if (chat.locked || chat.live || chat.composing || dictation?.busy == true)
+                return error("请先完成输入并停止发送和实时显示。")
+            val language = q.getString("language")
+            if (language !in mtLanguages) return error("不支持的目标语种。")
+            chat.configureTranslation(language, q.getBoolean("showOriginal"))
+        }
+        "captionPreferences" -> {
+            if (q.getJSONObject("previous").captionPreferences() != captionOptions)
+                return error("字幕设置已变化，请确认后重试。")
+            if (!setCaptionOptions(q.getJSONObject("preferences").captionPreferences()))
+                return error("请先停止翻译再修改字幕设置。")
+        }
+        "stopCaptions" -> {
+            if (voice == null || q.optString("ticket") != voiceTicket.toString())
+                return error("字幕会话已变化，请刷新后重试。")
+            stopVoice()
+        }
+        "speechBackend", "warmModel" -> {
+            if (!webModelControl) return error(MODEL_PERMISSION)
+            if (q.optString("previous") != speechBackend.name) return error("识别后端已变化，请重新确认。")
+            if (action == "speechBackend") {
+                val selected = SpeechBackend.entries.find { it.name == q.optString("backend") }
+                if (selected == null || !backendReady(selected) || !selectSpeechBackend(selected))
+                    return error("请先安装识别模型，并结束使用中的任务。")
+            } else {
+                val speech = q.getBoolean("speech")
+                if (autoWarm(speech) || !canWarm(speech)) return error("当前无法预热，请检查手机和模型状态。")
+                warmManually(speech)
+            }
+        }
         "manualOptions" -> {
             if (q.getLong("revision") != chat.revision || !sameTarget()) return error("文字或目标已变化，请重新确认。")
             val live = q.getBoolean("live")
@@ -70,10 +159,10 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             val split = q.getBoolean("split")
             if (chat.locked || chat.input.telemetry) return error("请先结束发送并切回手动输入。")
             if (chat.composing) return error("请先在手机上完成输入法组字。")
+            if (dictation?.busy == true) return error("请先结束手机上的语音输入。")
             if (translate && !chat.translationReady) return error("请先在手机上安装离线翻译模型。")
             if (live) {
                 if (!chat.automaticChatAvailable) return error("请先在手机上停止 VRChat 头顶字幕。")
-                if (dictation?.busy == true) return error("请先结束手机上的语音输入。")
                 if (!lanGranted || target.endpoint == null) return error("请先设置 OSC 目标并允许局域网访问。")
                 if (liveTicket == null || !chat.mayStartWebLive(liveTicket, q.optLong("liveEpoch", -1)))
                     return error("实时显示会话已变化，请重新确认。")
@@ -86,7 +175,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (chat.live != live) return error("请先在手机上完成当前输入。")
         }
         "edit", "draft", "post", "repeat" -> {
-            if (action != "edit" && dictation?.busy == true) return error("请先结束手机上的语音输入。")
+            if (dictation?.busy == true) return error("请先结束手机上的语音输入。")
             if (action == "repeat" && !chat.automaticChatAvailable) return error("请先在手机上停止 VRChat 头顶字幕。")
             if (chat.locked) return error("正在发送，请先停止广播。")
             if (chat.composing) return error("请先在手机上完成输入法组字。")
@@ -109,7 +198,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (action != "edit" && !chat.send(Delivery.valueOf(action.uppercase())))
                 return error(chat.problem.ifEmpty { "请先设置 OSC 目标。" })
         }
-        "mute" -> { cancelDictation(); chat.stop() }
+        "mute" -> chat.stop()
         "preferences" -> {
             if (chat.locked) return error("正在发送，请先停止广播。")
             if (q.getLong("revision") != chat.revision) return error("手机上的发送设置已变化，请重试。")
@@ -135,18 +224,22 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             phrases.remove(phrase)
         }
         "download", "pause", "cancel", "remove" -> {
-            val id = if (q.has("runtime")) {
-                components.runtimes.find { it.id == q.getString("runtime") }?.id ?: return error("未知的运行库。")
-            } else model?.componentId ?: return error("未知的模型。")
+            val ids = webComponents(q)
+            if (ids.isEmpty() || (action != "download" && q.has("captionPack"))) return error(COMPONENT_CHANGED)
+            if (ids.any { it in offlineModelIds }) {
+                if (!webModelControl) return error(MODEL_PERMISSION)
+                if (action == "remove") return error("请在手机上移除语音和翻译模型。")
+            }
+            val id = ids.first()
             if (action == "remove" && ui.cameraOpen && id in components.catalog.plan(ui.model.componentId))
                 return error("相机正在使用这个组件。")
             val accepted = when (action) {
-                "download" -> components.download(id)
+                "download" -> components.downloadAll(ids)
                 "pause" -> components.pause(id)
                 "cancel" -> components.cancel(id)
                 else -> components.remove(id)
             }
-            if (!accepted) return error("组件正在使用或状态已变化，请刷新后重试。")
+            if (!accepted) return error(COMPONENT_CHANGED)
         }
         "model" -> {
             requireNotNull(model)
@@ -170,7 +263,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
         }
         "start", "restart" -> {
             require(owner != null && ui.ready && ui.active == (action == "restart"))
-            if (!sameTarget()) return error("OSC 目标已变更，请重新确认。")
+            if (!sameTarget()) return error("OSC 目标已变化，请重新确认。")
             val cm = if (action == "restart") ui.height.toInt() else q.getInt("height")
             target.tracking(cm, ui.points)
             ui.height = cm.toString()
@@ -193,10 +286,40 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
         }
         else -> return error("不支持的操作。")
     }
-    return webState(q.optBoolean("full"))
+    val knownHistory = if (action == "state") q.optString("knownHistory") else ""
+    return webState(q.optBoolean("full"), knownHistory, uiLanguage)
 }
 
-private fun PocketSession.webState(full: Boolean): JSONObject {
+// Deliberately omit capture data, ASR results and draft translations. Only the phone
+// can start recording. A game mute state is different from the phone's audio source.
+private fun PocketSession.captionState(): JSONObject {
+    val active = voice
+    return JSONObject().put("active", active != null)
+        .put("mic", active?.state?.name ?: "STOPPED").put("ticket", voiceTicket.toString())
+        .put("finishing", active?.finishing == true)
+        .put("caption", if (active != null) lastVoiceCaption else "")
+        .put("preferences", JSONObject().put("targets", JSONArray(captionOptions.targets))
+            .put("original", captionOptions.showOriginal).put("labels", captionOptions.labels))
+}
+
+private fun PocketSession.offlineState(component: (String) -> JSONObject): JSONObject {
+    fun engine(speech: Boolean) = JSONObject().put("ready", if (speech) dictationReady else translationModelReady)
+        .put("state", warmState(speech).value.name).put("automatic", autoWarm(speech))
+        .put("canWarm", webModelControl && !autoWarm(speech) && canWarm(speech))
+        .put("label", if (speech) speechBackend.title else "CPU")
+    return JSONObject().put("allowed", webModelControl)
+        .put("captionPack", JSONArray(captionPack()))
+        .put("backend", speechBackend.name).put("blocked", offlineBenchmarkBlocked)
+        .put("asr", engine(true)).put("mt", engine(false))
+        .put("models", JSONArray(offlineModelIds.map { id ->
+            val backend = SpeechBackend.entries.find { it.component == id }
+            component(id).put("backend", backend?.name ?: "MT")
+                .put("engine", backend?.title ?: "CPU")
+        }))
+}
+
+private fun PocketSession.webState(full: Boolean, knownHistory: String, language: String): JSONObject {
+    fun notice(source: String) = statusText(source, language)
     fun component(id: String): JSONObject {
         val state = components[id]
         val spec = components.catalog[id]
@@ -204,7 +327,7 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
             .put("dependencies", components.dependencies(id)).put("requiredBy", state.requiredBy)
             .put("phase", state.phase.name).put("bytes", state.bytes).put("total", state.total)
             .put("disk", state.disk).put("ownBytes", state.ownBytes).put("speed", state.speed)
-            .put("detail", state.detail).put("error", state.error).put("installed", state.installed)
+            .put("detail", notice(state.detail)).put("error", notice(state.error)).put("installed", state.installed)
             .put("canPause", state.canPause).put("removable", state.removable).put("resumable", state.resumable)
     }
     val result = if (ui.cameraOpen) screen?.skeletonState() ?: JSONObject() else JSONObject()
@@ -212,14 +335,14 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
     val sample = monitor.reading
     val hardware = sample?.hardware
     result.put("address", osc.target.host).put("port", osc.target.port)
-        .put("targetLocked", targetLocked).put("targetLockHint", if (targetLocked) targetLockHint else "")
+        .put("targetLocked", targetLocked).put("targetLockHint", if (targetLocked) notice(targetLockHint) else "")
         .put("oscAutomatic", osc.automatic).put("oscSearching", discovery.searching)
         .put("oscSearchFailed", discovery.failed).put("lanGranted", lanGranted)
         .put("oscDevices", JSONArray(discovery.devices.map {
             JSONObject().put("name", it.name).put("address", it.target.host).put("port", it.target.port)
         }))
         .put("host", monitor.host).put("adbPort", monitor.port).put("running", monitor.running)
-        .put("connected", monitor.fresh).put("retry", monitor.retry).put("connectionError", monitor.error)
+        .put("connected", monitor.fresh).put("retry", monitor.retry).put("connectionError", notice(monitor.error))
         .put("device", hardware?.model ?: "Meta Quest").put("chips", hardware?.chips.orEmpty())
         .put("cores", hardware?.cores ?: JSONObject.NULL).put("android", hardware?.android.orEmpty())
         .put("cpu", sample?.cpu ?: JSONObject.NULL).put("gpu", sample?.gpu ?: JSONObject.NULL)
@@ -230,38 +353,52 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
         .put("live", chat.live).put("liveWeb", chat.liveWeb).put("translate", chat.translate)
         .put("liveEpoch", chat.webLiveEpoch)
         .put("split", chat.split).put("translationReady", chat.translationReady)
-        .put("translationLanguage", chat.translationLanguage).put("translationLabel", chat.translationLabel)
+        .put("translationLanguage", chat.translationLanguage).put("translationLabel", notice(chat.translationLabel))
         .put("showOriginal", chat.showOriginal).put("livePreview", chat.livePreview).put("busyManual", chat.busyManual)
         .put("values", JSONObject(fields.keys.associateWith { fieldValue(it, sample) }))
         .put("template", input.template).put("sound", input.sound).put("seconds", input.seconds)
-        .put("preview", chat.preview).put("problem", chat.problem).put("publishing", chat.publishing)
-        .put("sending", chat.sending).put("output", chat.output)
-    result.put("history", JSONArray(chat.history.map { JSONObject().put("id", it.id).put("text", it.text) }))
-        .put("phrases", JSONArray(phrases.items))
+        .put("preview", chat.preview).put("problem", notice(chat.problem)).put("publishing", chat.publishing)
+        .put("sending", chat.sending).put("output", notice(chat.output))
+    // Camera polls can run five times per second. Keep the browser's existing log when
+    // the last ID still matches. Use decimal strings to avoid JavaScript integer rounding.
+    if (full || knownHistory != chat.history.lastOrNull()?.id?.toString()) {
+        result.put("history", JSONArray(chat.history.map { JSONObject().put("id", it.id.toString()).put("text", it.text) }))
+    }
+    result.put("phrases", JSONArray(phrases.items)).put("phoneDictation", dictation?.busy == true)
+        .put("voice", captionState()).put("offline", offlineState(::component))
     result.put("cameraOpen", ui.cameraOpen).put("foreground", screen != null)
         .put("cameraSupported", screen?.trackingCameraAvailable() ?: true)
         .put("cameraAllowed", screen?.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         .put("approximate", ui.approximate)
-        .put("ready", ui.ready).put("active", ui.active).put("stats", ui.stats).put("status", ui.status)
+        .put("ready", ui.ready).put("active", ui.active)
+        .put("stats", notice(screen?.trackingStats(language) ?: ui.stats))
+        .put("status", notice(screen?.trackingStatus(language) ?: ui.status))
         .put("points", ui.points).put("progress", ui.progress).put("height", ui.height)
         .put("model", ui.model.ordinal).put("lens", ui.lensIndex).put("smoothing", ui.profile.ordinal)
-        .put("lenses", JSONArray(ui.lenses).put("恢复自动选镜"))
+        .put("lenses", JSONArray(ui.lenses.map(::notice)).put(notice("恢复自动选镜")))
         .put("downloads", JSONArray(PoseModels.values().map { component(it.componentId) }))
         .put("runtimes", JSONArray(components.runtimes.map { component(it.id) }))
         .put("componentDisk", components.disk)
-        .put("translationDisk", components[MT_COMPONENT].disk + components[ASR_COMPONENT].disk)
-        .put("backgroundLimited", components.backgroundLimited && components.downloadProgress() != null)
+        .put("translationDisk", offlineModelIds.sumOf { components[it].disk })
+    val progress = components.downloadProgress()
+    result.put("downloading", progress?.percent ?: -1)
+        .put("backgroundLimited", components.backgroundLimited && progress != null)
     if (full) {
+        val resources = webResources(language)
         val bones = JSONArray()
         for (edge in PoseOverlay.BONES) bones.put(JSONArray().put(edge[0].ordinal).put(edge[1].ordinal)
             .put(edge[0].name.startsWith("RIGHT_")))
-        result.put("bones", bones).put("profiles", JSONArray(profiles)).put("names", JSONArray(trackers))
+        result.put("bones", bones).put("uiLanguage", language)
+            .put("profiles", JSONArray(resources.getStringArray(R.array.profiles).toList()))
+            .put("names", JSONArray(resources.getStringArray(R.array.tracker_names).toList()))
             .put("models", JSONArray(PoseModels.values().map { it.label }))
             .put("modelNotes", JSONArray(PoseModels.values().map {
-                listOf(it.description, it.hardwareNotice).filter(String::isNotEmpty).joinToString("。")
+                listOf(it.description, it.hardwareNotice).filter(String::isNotEmpty)
+                    .joinToString(if (language == "zh") "。" else " ", transform = ::notice)
             }))
             .put("sizes", JSONArray(PoseModels.values().map { models[it].total }))
-            .put("tokens", JSONArray(fields.map { JSONArray().put(it.key).put(it.value) }))
+            .put("languages", JSONArray(mtLanguages.map { JSONArray().put(it.key).put(notice(it.value)) }))
+            .put("tokens", JSONArray(fields.map { JSONArray().put(it.key).put(notice(it.value)) }))
             .put("chatLimit", CHAT_LIMIT).put("editorLimit", EDITOR_LIMIT).put("lineLimit", LINE_LIMIT)
             .put("templateLimit", EDITOR_LIMIT)
             .put("phraseLimit", PhraseStore.LIMIT).put("version", BuildConfig.VERSION_NAME)

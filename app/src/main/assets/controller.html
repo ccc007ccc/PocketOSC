@@ -2,197 +2,400 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="color-scheme" content="light dark">
   <title>PocketOSC · 网页控制</title>
   <link rel="stylesheet" href="/controller.css">
+  <script defer src="/controller-i18n.js"></script>
   <script defer src="/controller.js"></script>
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <symbol id="i-chat" viewBox="0 0 24 24">
+    <path d="M11.8 3c-5.6 0-10 3.5-10 8.3 0 2.8 1.5 5 3.9 6.6.1 1.4-.4 2.9-1.2 4 2.6-.1 4.5-1 5.9-2.3.5.1 1 .1 1.4.1 5.8 0 10.3-3.5 10.3-8.4S17.6 3 11.8 3Z"/>
+    <path class="inset" d="M7 11.6h.05m4.95 0h.05m4.95 0h.05" stroke-width="2.7"/>
+  </symbol>
+  <symbol id="i-quest" viewBox="0 0 24 24">
+    <path d="M6.6 5.3h10.8c2.6 0 3.7 1.3 4.2 3.6l.9 5.4c.6 3.6-2.4 5.6-5.4 4.3l-3.2-1.7a4.4 4.4 0 0 0-3.8 0l-3.2 1.7c-3 1.3-6-.7-5.4-4.3l.9-5.4c.5-2.3 1.6-3.6 4.2-3.6Z"/>
+    <path class="inset" d="M6.4 10.5 6 13m6-2.5V13m5.6-2.5.4 2.5"/>
+  </symbol>
+  <symbol id="i-pose" viewBox="0 0 24 24">
+    <circle cx="12" cy="4.3" r="2.5"/><path d="m3 8 9 1.8L21 8m-9 2v4.5M6.8 22l5.2-7.5 5.2 7.5"/>
+  </symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24">
+    <path d="M9.7 3a1.3 1.3 0 0 1 1.3-1h2a1.3 1.3 0 0 1 1.3 1l.5 1.9 2 .9 1.8-1a1.2 1.2 0 0 1 1.5.4l1.2 1.9a1.3 1.3 0 0 1-.3 1.6l-1.5 1.4v3.8l1.5 1.4a1.3 1.3 0 0 1 .3 1.6l-1.2 1.9a1.2 1.2 0 0 1-1.5.4l-1.8-1-2 .9-.5 1.9a1.3 1.3 0 0 1-1.3 1h-2a1.3 1.3 0 0 1-1.3-1l-.5-1.9-2-.9-1.8 1a1.2 1.2 0 0 1-1.5-.4l-1.2-1.9a1.3 1.3 0 0 1 .3-1.6l1.5-1.4v-3.8L3 8.7a1.3 1.3 0 0 1-.3-1.6l1.2-1.9a1.2 1.2 0 0 1 1.5-.4l1.8 1 2-.9Z"/>
+    <circle class="inset" cx="12" cy="12" r="3.5"/>
+  </symbol>
+  <symbol id="i-down" viewBox="0 0 24 24">
+    <path d="M12 2.5V16m-5.5-5.5L12 16l5.5-5.5M3 15v3.5A2.5 2.5 0 0 0 5.5 21h13a2.5 2.5 0 0 0 2.5-2.5V15"/>
+  </symbol>
+  <symbol id="i-target" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="1.9" fill="currentColor"/><path d="M7.7 7.7a6 6 0 0 0 0 8.6m8.6 0a6 6 0 0 0 0-8.6M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14"/>
+  </symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" stroke-width="2.6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m5.5 5.5 13 13m0-13-13 13"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20.5v-17m-7.5 7.6L12 3.5l7.5 7.6" stroke-width="2.9"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 10v4M6 7v10M10 2v20M14 5v14M18 8v8M22 10v4" stroke-width="2.2"/></symbol>
+  <symbol id="i-language" viewBox="0 0 24 24"><path d="M2 5h13m-6.5 0V2m3.8 3C11 11 7 15.5 2 18M5 9c1.3 2.8 3.5 5 6.5 6.5M12 22l5-12 5 12m-8.2-4h6.4"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10M6 5a9 9 0 1 0 12 0" stroke-width="2.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" stroke-width="2.1"/></symbol>
+</svg>
 <main>
   <header>
     <div class="brand">
-      <svg viewBox="0 0 108 108" aria-hidden="true"><rect width="108" height="108" rx="30" fill="#10252b"/>
-        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <path stroke="#6bf0ca" stroke-width="7" d="M20 54H34L44 35L55 74L65 43L72 54H88"/>
-          <path stroke="#b4d6ff" stroke-width="5" d="M31 31Q54 10 77 31M31 77Q54 98 77 77"/>
-        </g>
-      </svg><strong>Pocket<span>OSC</span></strong>
+      <svg viewBox="0 0 108 108" aria-hidden="true" class="logo"><rect width="108" height="108" rx="30" fill="#10252b"/>
+        <path stroke="#6bf0ca" stroke-width="7" d="M20 54H34L44 35L55 74L65 43L72 54H88"/>
+        <path stroke="#b4d6ff" stroke-width="5" d="M31 31Q54 10 77 31M31 77Q54 98 77 77"/>
+      </svg>
+      <div><strong>Pocket<span>OSC</span></strong><span id="net" role="status">正在连接手机</span></div>
     </div>
-    <div class="row" id="link"><span id="net" role="status">正在连接手机</span><button id="exit" class="quiet" hidden>断开</button></div>
+    <div class="toolbar" hidden>
+      <button id="quickStop" class="danger" hidden>停止广播</button>
+      <button id="target" class="glass" aria-label="设置 OSC 目标" title="设置 OSC 目标">
+        <svg aria-hidden="true"><use href="#i-target"/></svg><span class="targetLabel">OSC 目标</span><b id="destination"></b>
+      </button>
+      <button class="glass round" id="modelHub" aria-label="模型中心" title="模型中心"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      <button class="glass round" id="exit" aria-label="关闭网页控制" title="关闭网页控制" hidden><svg aria-hidden="true"><use href="#i-power"/></svg></button>
+    </div>
   </header>
   <section id="waiting" class="card">
     <div class="signal" aria-hidden="true"></div>
     <h1>正在连接手机</h1>
-    <p>请在手机上开启 PocketOSC 网页控制，并保持两台设备连接同一 Wi-Fi。</p>
+    <p>请开启 PocketOSC 网页控制，并将两台设备连接到同一 Wi-Fi。</p>
     <button class="primary" id="retry">立即重试</button>
   </section>
   <div id="console" hidden>
-    <div class="toolbar">
-      <nav aria-label="工具" data-current="text">
-        <button data-page="text" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Zm2 5h10M7 13h6"/></svg>OSC 文本</button>
-        <button data-page="quest" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18v-3m6 3V9m6 9V5m6 13V11"/></svg>Quest 监控</button>
-        <button data-page="tracking" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4" r="2"/><path d="m3 8 9 2 9-2m-9 2v5m-5 7 5-7 5 7"/></svg>身体追踪</button>
-        <button data-page="settings" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-5 2v4"/></svg>设置</button>
-      </nav>
-      <div class="row destination"><button id="quickStop" class="danger" hidden>停止广播</button>
-        <button id="target"><span>OSC 目标</span><b id="destination"></b><span aria-hidden="true">›</span></button>
-      </div>
-    </div>
+    <nav aria-label="工具" class="glass" data-current="text">
+      <button data-page="text" aria-pressed="true"><svg aria-hidden="true"><use href="#i-chat"/></svg>聊天</button>
+      <button data-page="captions" aria-pressed="false"><svg aria-hidden="true"><use href="#i-wave"/></svg>字幕</button>
+      <button data-page="quest" aria-pressed="false"><svg aria-hidden="true"><use href="#i-quest"/></svg>Quest</button>
+      <button data-page="tracking" aria-pressed="false"><svg aria-hidden="true"><use href="#i-pose"/></svg>追踪</button>
+      <button data-page="settings" aria-pressed="false"><svg aria-hidden="true"><use href="#i-settings"/></svg>设置</button>
+    </nav>
     <div id="error" role="alert"></div>
     <fieldset id="controls">
+      <div class="pageHead">
+        <h1 id="pageTitle">聊天</h1>
+        <div id="modePicker" class="segments" role="group" aria-label="Quest 工具" data-mode="monitor" hidden>
+          <button id="monitor" aria-pressed="true">设备监控</button>
+          <button id="telemetry" aria-pressed="false">广播模板</button>
+        </div>
+      </div>
       <div class="layout">
         <div class="stack" id="quest" hidden>
-          <section class="card dark" id="deviceCard">
-            <div class="between"><h1 id="device">Meta Quest</h1><span id="sampling" class="pill"></span></div>
+          <section class="card" id="deviceCard">
+            <div class="between"><h2 id="device">Meta Quest</h2><span id="sampling" class="pill"></span></div>
             <p id="hardware"></p><div class="gauges" id="gauges"></div><p id="memory"></p>
           </section>
           <section class="card" id="adb">
             <div class="between"><h2>无线 ADB</h2><button class="primary" id="connect">连接头显</button></div>
-            <div class="pair" id="adbFields"><label>Quest IPv4<input id="host" aria-describedby="adbStatus" maxlength="15" placeholder="头显 IP" inputmode="decimal" autocomplete="off"></label>
-              <label>ADB 端口<input id="adbPort" aria-describedby="adbStatus" maxlength="5" inputmode="numeric" autocomplete="off"></label></div>
-            <button class="quiet" id="useOscForAdb" hidden>填入 OSC IP</button>
+            <div class="pair" id="adbFields">
+              <div>
+                <div class="between"><label for="host">Quest IPv4</label><button class="quiet" id="useOscForAdb" hidden>填入 OSC IP</button></div>
+                <input id="host" aria-describedby="adbStatus" maxlength="15" placeholder="头显 IP" inputmode="decimal" autocomplete="off">
+              </div>
+              <label>ADB 端口<input id="adbPort" aria-describedby="adbStatus" maxlength="5" inputmode="numeric" autocomplete="off"></label>
+            </div>
             <p id="adbStatus" role="status"></p>
+            <details><summary>如何连接头显</summary>
+              <p>在 Quest 开启开发者模式和网络 ADB，填写头显的局域网 IP 和 TCP 端口，默认 5555。首次连接请在头显内允许调试，使用后请关闭网络调试。</p>
+              <p>无线调试的配对端口不适用。发送聊天和字幕只需设置 OSC 目标，无需连接 ADB。</p>
+            </details>
           </section>
         </div>
-        <section id="text" class="card manual">
-          <div class="between"><div class="compact-options" role="group" aria-label="输入方式">
-            <button class="compact-choice" id="manual">手动输入</button><button class="compact-choice" id="telemetry">监控模板</button>
-          </div><button class="quiet" id="clear">清空</button></div>
-          <div id="history" role="log" aria-label="本次会话的已发送消息" tabindex="0"></div>
-          <div id="phraseBar">
-            <div class="between"><h2>常用语</h2><button id="managePhrases" class="quiet">管理常用语</button></div>
-            <div id="phraseButtons" class="wrap"></div>
+        <section id="text" class="manual" aria-label="聊天编辑器">
+          <div id="conversation">
+            <div id="history" role="log" aria-label="本次会话的已发消息" tabindex="0"></div>
+            <div id="welcome">
+              <svg class="bubbles" viewBox="0 0 112 82" aria-hidden="true">
+                <path class="behind" d="M78 18c19 0 32 12 32 27 0 9-4 16-13 21-.5 5 1.5 10 5 13-9-.4-15-3-20-7-20 2-38-9-38-27 0-15 15-27 34-27Z"/>
+                <path class="front" d="M41 2C19 2 2 15 2 33c0 10 6 19 16 25 0 6-2 11-6 15 11-.5 18-3 24-9 24 4 45-10 45-31C81 15 63 2 41 2Z"/>
+                <path d="M23 34h7l5-9 6 19 6-23 5 13h8" stroke="white" stroke-width="4"/>
+              </svg>
+              <h2 id="welcomeTitle">从第一条消息开始</h2>
+              <p id="welcomeTip"></p>
+            </div>
           </div>
           <div id="manualDelivery"></div>
-          <fieldset id="manualOptions" aria-label="手动发送选项" hidden>
-            <div class="compact-options">
-              <label class="compact-switch"><input id="live" type="checkbox" role="switch" aria-describedby="liveNote"><span>实时显示</span></label>
-              <label class="compact-switch"><input id="translate" type="checkbox" role="switch" aria-describedby="translationInfo"><span>翻译</span></label>
-              <label class="compact-switch"><input id="split" type="checkbox" role="switch" aria-describedby="splitNote"><span>智能拆分</span></label>
+          <div class="card" id="writing">
+            <div id="phraseBar">
+              <div id="phraseButtons" aria-label="点击即可发送常用语"></div>
+              <button id="managePhrases" class="quiet">管理常用语</button>
             </div>
-            <p id="liveNote" role="status"></p>
-            <p id="translationInfo"></p>
-            <p id="splitNote" hidden>由手机按最终文字拆分，每页最多 144 个字符、9 行。</p>
-            <div id="manualPreview" hidden><small>手机排版</small><div id="livePreview" dir="auto"></div></div>
-          </fieldset>
-          <fieldset id="editorControls">
-            <div>
-              <div class="between"><label id="editorLabel" for="editor">VRChat 聊天框</label>
-                <small id="manualCount"><span id="lines"></span><span id="length"></span></small>
+            <fieldset id="manualOptions" aria-label="手动发送选项" hidden>
+              <div class="compact-options">
+                <label class="compact-switch"><input id="live" type="checkbox" role="switch" aria-describedby="liveNote"><span>实时显示</span></label>
+                <label class="compact-switch"><input id="translate" type="checkbox" role="switch" aria-describedby="translationInfo"><span>翻译</span></label>
+                <label class="compact-switch"><input id="split" type="checkbox" role="switch" aria-describedby="splitNote"><span>智能拆分</span></label>
+                <button class="quiet round" id="language" title="翻译设置" aria-label="翻译设置"><svg aria-hidden="true"><use href="#i-language"/></svg></button>
               </div>
-              <div id="composer"><textarea id="editor" rows="2" dir="auto" aria-describedby="manualCount editorError" spellcheck="false" autocomplete="off"></textarea>
-                <button id="sendManual" class="primary" aria-label="发送一次"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 14 21 10 14 3 10Z M10 14 21 3"/></svg></button></div>
+              <p id="liveNote" role="status"></p>
+              <p id="translationInfo"></p>
+              <p id="splitNote" hidden>每页最多 144 个 UTF-16 单元、9 行。超出时按阅读时长分开发送。</p>
+              <div id="manualPreview" hidden><small>手机排版</small><div id="livePreview" dir="auto"></div></div>
+            </fieldset>
+            <fieldset id="editorControls">
+              <div class="between editHeader">
+                <label id="editorLabel" for="editor">VRChat 聊天框</label>
+                <small id="manualCount"><span id="lines"></span><span id="length"></span></small>
+                <button class="quiet" id="firstPhrase" aria-label="添加常用语"><svg aria-hidden="true"><use href="#i-plus"/></svg>常用语</button>
+                <button class="quiet" id="clear">清空</button>
+              </div>
+              <div id="composer">
+                <textarea id="editor" rows="2" dir="auto" aria-describedby="manualCount editorError" spellcheck="false" autocomplete="off"></textarea>
+                <button id="sendManual" class="primary round" aria-label="发送一次" title="发送一次 · Ctrl/⌘ + 回车"><svg aria-hidden="true"><use href="#i-send"/></svg></button>
+              </div>
               <p class="warn" id="editorError" role="alert"></p>
+              <div id="macros"><p>点击字段，在光标处插入实时数据</p><div id="tokens" class="compact-options"></div>
+                <div class="row"><button id="standard">默认模板</button><button id="shortText">精简模板</button></div>
+              </div>
+            </fieldset>
+            <div id="conflict" hidden><p>手机上的文字已更改，请选择要继续编辑的版本。</p>
+              <div class="row"><button id="reload">载入手机版本</button><button id="keep">保留网页版本</button></div>
             </div>
-            <div id="macros"><p>在光标处插入实时数据</p><div id="tokens" class="compact-options"></div>
-              <div class="compact-options"><button id="standard" class="compact-action">默认模板</button><button id="shortText" class="compact-action">精简模板</button></div>
-            </div>
-          </fieldset>
-          <div id="conflict" hidden><p>手机上的文字已更改。请选择要继续编辑的版本。</p>
-            <div class="row"><button id="reload">载入手机版本</button><button id="keep">保留网页版本</button></div>
+            <div class="between" id="syncEditor"><small id="edited"></small><button class="quiet" id="save">同步到手机</button></div>
           </div>
-          <div class="between" id="syncEditor"><small id="edited"></small><button id="save">同步到手机</button></div>
+        </section>
+        <section id="captions" class="duo" aria-label="头顶字幕" hidden>
+          <div class="stack">
+            <div class="card" id="voiceCard">
+              <div class="between"><h2>头顶字幕</h2><span class="pill" id="voicePhase"></span></div>
+              <div class="voiceBanner">
+                <svg class="audioIcon" aria-hidden="true"><use href="#i-wave"/></svg>
+                <strong role="status" id="micState"></strong>
+                <p id="voiceHint"></p>
+              </div>
+              <div id="captionResult" hidden>
+                <small>最近发往 VRChat</small><div id="captionText" dir="auto"></div>
+              </div>
+              <button id="stopVoice" class="danger block" hidden>停止翻译</button>
+            </div>
+            <div class="group">
+              <button class="line" id="voiceTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>目标设备<b id="voiceDevice"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+              <button class="line" data-models="voice"><svg class="glyph blue" aria-hidden="true"><use href="#i-down"/></svg>离线模型<b id="voiceReady"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+            </div>
+          </div>
+          <div class="stack">
+            <section class="card">
+              <h2>字幕语言</h2>
+              <p id="captionHelp"></p>
+              <fieldset id="captionPreferences" aria-label="字幕设置">
+                <div id="captionLanguages" class="compact-options"></div>
+                <div id="languageOrder"></div>
+                <label class="switch line">显示原文<input id="captionOriginal" type="checkbox" role="switch"><span></span></label>
+                <label class="switch line">语种标签<input id="captionLabels" type="checkbox" role="switch"><span></span></label>
+              </fieldset>
+            </section>
+            <p class="footnote">手机负责收音和离线翻译。网页可查看已发字幕，不接收声音。语音输入请在手机的聊天页按住说话。</p>
+          </div>
         </section>
         <section class="card" id="chat" hidden>
-          <div class="between"><h2 id="chatTitle">VRChat 聊天框</h2><button class="quiet" id="edit">编辑文字 ›</button><span class="pill" id="kind" hidden></span></div>
+          <div class="between" id="chatHead"><h2 id="chatTitle">VRChat 聊天框</h2><button class="quiet" id="edit">编辑模板</button></div>
           <div class="previewBox" id="previewBox"><div class="between"><span id="previewTitle">实时预览</span><span id="counter"></span></div>
             <div id="preview" dir="auto"></div></div>
           <div id="panelDelivery">
             <div id="outbox">
               <div id="sendActions" class="row"><button id="draft">填入草稿</button>
-                <button id="post"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 14 21 10 14 3 10Z M10 14 21 3"/></svg>发送一次</button>
+                <button id="post">发送一次</button>
                 <button class="primary" id="repeat">定时广播</button></div>
               <button class="primary block" id="chooseTarget" hidden>设置 OSC 目标</button>
               <button class="danger block" id="mute" hidden>停止广播</button>
               <p id="chatStatus" role="status"></p>
             </div>
           </div>
-          <div id="syncInline" class="between" hidden><small>网页有未同步的编辑</small><button id="goEdit" class="quiet">查看编辑 ›</button></div>
+          <div id="syncInline" class="between" hidden><small>网页有未同步的编辑</small><button id="goEdit" class="quiet">查看编辑</button></div>
         </section>
         <section id="skeleton" class="card" hidden>
-          <div class="between"><h2>实时骨架</h2><button class="quiet" id="closeCamera" hidden>关闭相机</button></div>
-          <div id="stage" class="dark"><canvas id="view" aria-label="实时骨架预览"></canvas>
-            <div id="empty"><div id="hint"></div><button id="camera" class="primary">打开相机</button></div>
+          <div class="between"><h2>实时骨架</h2><button class="danger" id="closeCamera" hidden>关闭相机</button></div>
+          <div id="stage">
+            <svg id="bodyArt" viewBox="-170 -98 340 196" aria-hidden="true">
+              <defs>
+                <pattern id="dots" width="10" height="10" patternUnits="userSpaceOnUse">
+                  <circle cx="5" cy="5" r="1.15" fill="currentColor" stroke="none"/>
+                </pattern>
+                <circle id="joint" r="3.3" stroke-width="1.6" class="pearl"/>
+                <g id="marker" class="mint">
+                  <circle r="12" opacity=".2" stroke="none"/>
+                  <circle r="6" class="tracked" stroke-width="2.4"/>
+                </g>
+                <g id="limb">
+                  <path d="M0-39 19-37 34-15 50 1M0 4H12" stroke-width="3.6"/>
+                  <path d="M19-37 12 4" stroke-width="2.4" opacity=".65"/>
+                  <path d="M12 4 16 38 21 72 31 76" stroke-width="4.2"/>
+                  <use href="#joint" x="19" y="-37"/><use href="#joint" x="34" y="-15"/>
+                  <use href="#joint" x="50" y="1"/><use href="#joint" x="12" y="4"/>
+                  <use href="#joint" x="16" y="38"/><use href="#marker" x="21" y="72"/>
+                </g>
+              </defs>
+              <g opacity=".09" stroke-width="1"><circle r="61"/><circle r="91"/><circle r="121"/></g>
+              <path d="M100-35h70v70h-70ZM-100-35h-70v70h70Z" fill="url(#dots)" opacity=".13" stroke="none"/>
+              <path d="M-78-54V-76H-56M78-54V-76H56M-78 54V76H-56M78 54V76H56" opacity=".65" stroke-width="3"/>
+              <ellipse cy="77" rx="58" ry="9" stroke-width="1" opacity=".23"/>
+              <ellipse cy="77" rx="47" ry="6.5" fill="currentColor" stroke="none" opacity=".11"/>
+              <path class="mint" d="M-19-37H19L12 4H-12Z" opacity=".18" stroke="none"/>
+              <path d="M0-53V4" stroke-width="3.8"/>
+              <use href="#limb"/><use href="#limb" transform="scale(-1 1)"/>
+              <circle class="pearl" cy="-62" r="11.5" stroke-width="3.4"/>
+              <use href="#marker" y="4"/><use href="#joint" y="-25"/>
+              <g class="knees"><use href="#marker" x="-16" y="38"/><use href="#marker" x="16" y="38"/></g>
+              <use href="#marker" class="chest" y="-25"/>
+            </svg>
+            <canvas id="view" aria-label="实时骨架预览"></canvas>
+            <div id="empty">
+              <svg aria-hidden="true"><use href="#i-pose"/></svg>
+              <div id="hint"></div>
+              <button id="camera" class="primary">打开相机</button>
+              <button id="chooseModel" class="primary" data-models="pose">选择姿态模型</button>
+            </div>
           </div>
-          <div class="key"><span>● 左侧</span><span>● 右侧</span><span id="direction"></span></div>
+          <div class="key"><span>左侧</span><span>右侧</span><span id="direction"></span></div>
           <div class="readout" aria-label="正在输出的追踪点"></div><p id="stats"></p>
         </section>
         <div id="tracking" class="stack" hidden>
           <section class="card">
-            <h2 id="status">身体追踪</h2><progress id="meter" max="100" value="0" hidden></progress>
+            <h2 id="trackingTitle">追踪设置</h2>
+            <p id="status" role="status"></p><progress id="meter" max="100" value="0" hidden></progress>
             <div class="row" id="actions"><button id="start" class="primary">开始校准</button><button id="restart" hidden>重新校准</button><button class="danger" id="stop" hidden>停止追踪</button></div>
             <div class="pair"><label>追踪点<select id="points"><option value="3">3 点 · 腰和双脚</option><option value="5">5 点 · 加双膝</option><option value="6">6 点 · 再加胸口</option></select></label>
               <label>身高 cm<input id="height" maxlength="3" inputmode="numeric" placeholder="50–300"></label></div>
             <div class="between" id="heightActions" hidden><small id="heightTip"></small><button id="saveHeight" class="quiet">保存身高</button></div>
             <label>镜头<select id="lens"></select></label>
             <div><p>防抖强度</p><div class="segments" id="profiles"></div></div>
-            <p id="trackingNote"></p>
           </section>
-          <section class="card"><h2>姿态模型</h2>
-            <p>选择一个模型即可。自动下载缺少的运行库，相同组件只下载一次。</p>
-            <div id="models"></div>
-            <details id="shared"><summary id="runtimeTitle">共享运行库</summary><div id="runtimes"></div></details>
-            <small id="componentDisk"></small>
-          </section>
+          <div class="group">
+            <button class="line" data-models="pose" id="poseModels"><svg class="glyph" aria-hidden="true"><use href="#i-pose"/></svg>姿态模型<b id="currentModel"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+          </div>
+          <p class="footnote" id="trackingNote"></p>
         </div>
-        <div id="settings" class="stack" hidden>
-          <section class="card">
-            <div class="between"><h2>常用语</h2><button id="addPhrase" class="primary">添加常用语</button></div>
-            <p id="phraseCount"></p>
-            <div id="savedPhrases"></div>
-          </section>
-          <section class="card">
-            <h2>发送偏好</h2>
-            <fieldset id="delivery"><label class="compact-switch"><input id="sound" type="checkbox" role="switch"><span>发送提示音</span></label>
-              <label class="between" for="seconds">定时广播间隔<select id="seconds"></select></label></fieldset>
-            <p id="deliveryHint"></p>
-          </section>
-          <section class="card">
-            <h2>连接</h2><p id="settingsTarget"></p>
-            <button class="setting-action" id="settingsChooseTarget">选择目标设备</button>
-            <p>手机开启网页控制后，同一局域网内首台连接的设备可以操作。</p>
-          </section>
-          <section class="card">
-            <h2>关于 PocketOSC</h2><p id="version"></p>
-            <div class="wrap" id="aboutLinks">
-              <a href="https://github.com/ccc007ccc/PocketOSC" target="_blank" rel="noreferrer">GitHub 仓库</a>
-              <a href="https://github.com/ccc007ccc/PocketOSC/releases" target="_blank" rel="noreferrer">版本发布</a>
-              <a href="https://github.com/ccc007ccc/PocketOSC/issues" target="_blank" rel="noreferrer">问题反馈</a>
+        <div id="settings" class="duo" hidden>
+          <div class="stack">
+            <div>
+              <h2 class="sectionTitle">连接与模型</h2>
+              <div class="group">
+                <label class="line">网页语言<select id="interfaceLanguage">
+                  <option value="">跟随浏览器</option>
+                  <option value="zh" lang="zh-CN">简体中文</option>
+                  <option value="en" lang="en">English</option>
+                  <option value="ja" lang="ja">日本語</option>
+                  <option value="ko" lang="ko">한국어</option>
+                </select></label>
+                <button class="line" id="settingsChooseTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>OSC 目标<b id="settingsTarget"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+                <button class="line" id="settingsModels" data-models="voice"><svg class="glyph blue" aria-hidden="true"><use href="#i-down"/></svg>模型中心<b id="modelSummary"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+                <button class="line" id="settingsLanguage"><svg class="glyph orange" aria-hidden="true"><use href="#i-language"/></svg>手动翻译<b id="settingsTargetLanguage"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+              </div>
             </div>
-          </section>
+            <div>
+              <h2 class="sectionTitle">发送偏好</h2>
+              <fieldset class="group" id="delivery">
+                <label class="switch line">发送提示音<input id="sound" type="checkbox" role="switch"><span></span></label>
+                <label class="line">定时广播间隔<select id="seconds"></select></label>
+              </fieldset>
+              <p class="footnote" id="deliveryHint"></p>
+            </div>
+          </div>
+          <div class="stack">
+            <div>
+              <h2 class="sectionTitle">常用语</h2>
+              <div class="group">
+                <button class="line" id="addPhrase"><svg aria-hidden="true"><use href="#i-plus"/></svg>添加常用语</button>
+                <div id="savedPhrases"></div>
+              </div>
+              <p class="footnote" id="phraseCount"></p>
+            </div>
+            <div>
+              <h2 class="sectionTitle">关于 PocketOSC</h2>
+              <div class="group">
+                <div class="line">手机应用<b id="version"></b></div>
+                <div class="line" id="aboutLinks">
+                  <a href="https://github.com/ccc007ccc/PocketOSC" target="_blank" rel="noreferrer">GitHub 仓库</a>
+                  <a href="https://github.com/ccc007ccc/PocketOSC/releases" target="_blank" rel="noreferrer">版本发布</a>
+                  <a href="https://github.com/ccc007ccc/PocketOSC/issues" target="_blank" rel="noreferrer">问题反馈</a>
+                </div>
+                <button class="line warn" id="shutdown"><svg aria-hidden="true"><use href="#i-power"/></svg>关闭网页控制</button>
+              </div>
+              <p class="footnote">仅在可信 Wi-Fi 上使用。网页不传相机原图，关闭网页不会停止手机上的监控、字幕、广播或追踪。</p>
+            </div>
+          </div>
         </div>
       </div>
     </fieldset>
-    <footer>仅在可信 Wi-Fi 使用 · 网页不传相机原图 · 关闭网页不会停止监控、广播或追踪</footer>
   </div>
 </main>
-<dialog id="addressDialog" aria-labelledby="addressTitle">
-  <form id="addressForm">
-    <h2 id="addressTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2" fill="currentColor"/>
-      <path d="M8 8a6 6 0 0 0 0 8m8 0a6 6 0 0 0 0-8M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-    </svg>OSC 目标</h2><p>聊天框和身体追踪共用一个 VRChat 接收地址。</p>
-    <fieldset id="addressFields">
-      <div class="pair"><label>VRChat IPv4<input id="address" inputmode="decimal" maxlength="15" placeholder="局域网 IPv4" aria-describedby="targetTip" autocomplete="off"></label>
-        <label>UDP 端口<input id="port" inputmode="numeric" maxlength="5" required aria-describedby="targetTip" autocomplete="off"></label></div>
-      <div class="row"><button type="button" id="useQuest" class="quiet">使用头显 IP</button><button type="button" id="local" class="quiet">仅本机</button>
-        <button type="button" id="noOsc" class="quiet">不发送 OSC</button></div>
-    </fieldset>
-    <p id="targetTip" role="status"></p>
-    <fieldset id="discoveryFields">
-      <div class="between"><h2>发现 VRChat 设备</h2><button type="button" id="automaticTarget" class="quiet">使用自动选择</button></div>
-      <p id="discoveryTip" role="status"></p><div id="oscDevices"></div>
-    </fieldset>
-    <div class="dialogActions"><button type="button" data-cancel>取消</button><button class="primary" id="setTarget">保存</button></div>
+<dialog id="modelsDialog" class="sheet" aria-labelledby="modelsTitle">
+  <div class="sheetHead">
+    <h2 id="modelsTitle">模型中心</h2>
+    <button data-cancel class="glass round" aria-label="关闭模型中心"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="segments" id="modelModes" role="group" aria-label="模型类别">
+    <button data-kind="voice">语音与翻译</button>
+    <button data-kind="pose">身体追踪</button>
+    <button data-kind="runtime">运行库</button>
+  </div>
+  <div class="sheetBody">
+    <p id="modelError" role="alert" class="warn"></p>
+    <section id="voiceModels">
+      <div class="group" id="modelWarmup">
+        <div class="line"><div><strong>语音识别</strong><small id="asrStatus"></small></div><button id="asrWarm">预热</button></div>
+        <div class="line"><div><strong>文字翻译</strong><small id="mtStatus"></small></div><button id="mtWarm">预热</button></div>
+      </div>
+      <p class="footnote" id="modelPermission"></p>
+      <button id="captionPack" class="primary block" hidden>补齐字幕模型</button>
+      <div id="translationModels" class="group"></div>
+      <p class="footnote">语音输入只需一种识别模型。头顶字幕还需要翻译模型，手动翻译与字幕共用。请在手机上测速或移除这些模型。</p>
+    </section>
+    <section id="poseModelsPanel" hidden>
+      <div id="models" class="group"></div>
+      <p class="footnote">选用一个模型即可，手机会自动补齐缺少的运行库。切换模型后需要重新校准。</p>
+    </section>
+    <section id="shared" hidden>
+      <h3 id="runtimeTitle"></h3><div id="runtimes" class="group"></div>
+    </section>
+    <small class="footnote" id="componentDisk"></small>
+  </div>
+</dialog>
+<dialog id="languageDialog" class="sheet" aria-labelledby="languageTitle">
+  <form id="languageForm">
+    <div class="sheetHead"><h2 id="languageTitle">手动翻译</h2><button type="button" data-cancel class="glass round" aria-label="关闭翻译设置"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="sheetBody">
+      <fieldset class="group" id="languageFields">
+        <label class="line">目标语言<select id="manualLanguage"></select></label>
+        <label class="switch line">随译文显示原文<input type="checkbox" role="switch" id="manualOriginal"><span></span></label>
+      </fieldset>
+      <p class="footnote" id="languageNote"></p>
+      <button type="button" class="quiet" data-models="voice">管理离线模型</button>
+    </div>
+    <button class="primary block" id="saveLanguage">保存设置</button>
   </form>
 </dialog>
-<dialog id="phraseDialog" aria-labelledby="phraseTitle">
+<dialog id="addressDialog" class="sheet" aria-labelledby="addressTitle">
+  <form id="addressForm">
+    <div class="sheetHead"><h2 id="addressTitle">OSC 目标</h2><button type="button" data-cancel class="glass round" aria-label="关闭地址设置"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="sheetBody">
+      <p>选择运行 VRChat 的电脑或头显，聊天和追踪共用此地址。</p>
+      <fieldset id="discoveryFields">
+        <div class="between"><h3>发现的设备</h3><button type="button" id="automaticTarget" class="quiet">使用自动选择</button></div>
+        <div id="oscDevices" class="group"></div>
+        <p id="discoveryTip" role="status"></p>
+      </fieldset>
+      <fieldset id="addressFields">
+        <div class="pair"><label>VRChat IPv4<input id="address" inputmode="decimal" maxlength="15" placeholder="局域网 IPv4" aria-describedby="targetTip" autocomplete="off"></label>
+          <label>UDP 端口<input id="port" inputmode="numeric" maxlength="5" required aria-describedby="targetTip" autocomplete="off"></label></div>
+        <div class="row"><button type="button" id="useQuest">使用头显 IP</button><button type="button" id="local">仅本机</button>
+          <button type="button" id="noOsc">不发送 OSC</button></div>
+      </fieldset>
+      <p id="targetTip" role="status"></p>
+    </div>
+    <button class="primary block" id="setTarget">保存</button>
+  </form>
+</dialog>
+<dialog id="phraseDialog" class="sheet" aria-labelledby="phraseTitle">
   <form id="phraseForm">
-    <h2 id="phraseTitle">添加常用语</h2>
-    <label for="phraseText">常用语内容<textarea id="phraseText" rows="3" dir="auto" aria-describedby="phraseIssue"></textarea></label>
-    <p id="phraseIssue" role="status"></p>
-    <div class="dialogActions"><button type="button" class="quiet warn" id="removePhrase">删除</button>
-      <button type="button" data-cancel>取消</button><button class="primary" id="savePhrase">保存</button></div>
+    <div class="sheetHead"><h2 id="phraseTitle">添加常用语</h2><button type="button" data-cancel class="glass round" aria-label="关闭常用语编辑"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="sheetBody">
+      <label>常用语内容<textarea id="phraseText" rows="3" dir="auto" aria-describedby="phraseIssue"></textarea></label>
+      <p id="phraseIssue" role="status"></p>
+    </div>
+    <div class="dialogActions"><button type="button" class="danger" id="removePhrase">删除</button><button class="primary" id="savePhrase">保存</button></div>
   </form>
 </dialog>
 <dialog id="confirm" aria-labelledby="confirmTitle">
@@ -200,12 +403,13 @@
   <div class="dialogActions"><button data-cancel>取消</button><button class="primary" id="accept"></button></div>
 </dialog>
 <template id="gauge"><div class="gauge">
-  <svg viewBox="0 0 100 100" aria-hidden="true"><g transform="rotate(138 50 50)" pathLength="360">
+  <svg viewBox="0 0 100 100" aria-hidden="true"><g transform="rotate(138 50 50)">
     <circle cx="50" cy="50" r="43" pathLength="360" stroke-dasharray="264 360"/>
     <circle cx="50" cy="50" r="43" pathLength="360" stroke-dasharray="0 360"/>
   </g></svg><div><strong>—</strong><span></span></div>
 </div></template>
-<template id="modelItem"><div class="model"><div class="between"><div><b></b><small></small></div><button></button></div>
+<template id="modelItem"><div class="model">
+  <div class="between"><div><b></b><small></small></div><button></button></div>
   <small class="dependencies"></small><progress max="100"></progress>
   <div class="between"><small class="transfer"></small><button class="quiet warn"></button></div><p class="warn"></p>
 </div></template>

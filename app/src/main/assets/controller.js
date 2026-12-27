@@ -1,6 +1,7 @@
 'use strict';
+const t = pocketLocale.text;
 const $ = id => document.getElementById(id);
-const tabs = [...document.querySelectorAll('[data-page]')];
+const tabs = [...document.querySelectorAll('nav [data-page]')];
 const set = (id, value) => {
   if ($(id).textContent !== String(value)) $(id).textContent = value;
 };
@@ -29,10 +30,14 @@ function localAddress(value) {
   return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 function validHeight() { return /^[0-9]{2,3}$/.test($('height').value) && +$('height').value >= 50 && +$('height').value <= 300 }
-function addressOf(s) { return s.address ? s.address + ':' + s.port : '未设置' }
+function addressOf(s) { return s.address ? s.address + ':' + s.port : t('未设置') }
 function destination(s) { return {address: s.address, port: s.port} }
 function warn(message) { set('error', message); if (message) $('error').scrollIntoView({block:'nearest'}) }
 let snapshot, page, online = false, paused = false, activeRequest, timer;
+let questMode = 'monitor';
+let languageRevision;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const toolbar = document.querySelector('.toolbar');
 let adbDirty = false, validateAdb = false, heightDirty = false, edit, originalTarget;
 let editorError = '', refocusAfterPost = false;
 let targetDirty = false, chosenDevice, originalPhrase;
@@ -55,6 +60,8 @@ function waiting(title, message, stop = false) {
   refocusAfterPost = false;
   $('editor').value = '';
   set('preview',''); set('livePreview',''); set('liveNote',''); set('translationInfo','');
+  set('captionText',''); set('voiceDevice',''); set('modelError','');
+  $('view').width = 0;
   for (const id of ['history','phraseButtons','savedPhrases','oscDevices']) $(id).replaceChildren();
   for (const id of ['phraseText','address','port','host','adbPort']) $(id).value = '';
   lastPhrases = lastDevices = originalPhrase = originalTarget = chosenDevice = null;
@@ -65,17 +72,20 @@ function waiting(title, message, stop = false) {
   $('waiting').hidden = false;
   $('waiting').querySelector('h1').textContent = title;
   $('waiting').querySelector('p').textContent = message;
-  $('console').hidden = $('exit').hidden = true;
+  toolbar.hidden = $('console').hidden = $('exit').hidden = true;
   $('net').className = '';
-  set('net', stop ? '已断开' : '正在连接');
-  set('retry', stop ? '重新连接' : '刷新状态');
+  set('net', stop ? t('已断开') : t('正在连接'));
+  set('retry', stop ? t('重新连接') : t('刷新状态'));
 }
 function lockControls(locked) {
-  $('controls').disabled = $('target').disabled = $('exit').disabled = $('quickStop').disabled = locked;
+  $('controls').disabled = $('target').disabled = $('exit').disabled = $('quickStop').disabled =
+    $('modelHub').disabled = locked;
+  // Forms and sheets live outside #controls. The active request still owns the controls.
+  for (const node of document.querySelectorAll('dialog')) node.inert = locked && node.open;
 }
 function api(body, signal, keepalive = false) {
   return fetch('/api', {method:'POST', cache:'no-store', signal, keepalive,
-    headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify({...body, uiLanguage:pocketLocale.language})});
 }
 async function request(action, extra = {}, background = false) {
   if (paused || document.hidden || (action !== 'state' && !online)) return;
@@ -97,25 +107,36 @@ async function request(action, extra = {}, background = false) {
   const timeout = setTimeout(() => ticket.abort(), 4000);
   if (action !== 'state' && !background) {
     warn('');
+    set('modelError','');
     lockControls(true);
   }
+  let rendering = false;
   try {
     const heartbeat = action === 'state' && snapshot && webLive(snapshot) ? {liveTicket:liveConsent.ticket} : {};
-    const response = await api({action, ...extra, ...heartbeat, full:!snapshot}, ticket.signal);
+    const knownHistory = action === 'state' ? snapshot?.history.at(-1)?.id : undefined;
+    const response = await api({action, ...extra, ...heartbeat, knownHistory, full:snapshot?.uiLanguage !== pocketLocale.language}, ticket.signal);
     if (activeRequest !== ticket) return;
-    if (response.status === 409) return waiting('已有其他设备连接', '请在手机上关闭网页控制并重新开启。', true);
-    if (response.status === 403) return waiting('地址无效', '请打开手机显示的完整 HTTP 地址。', true);
+    if (response.status === 409) return waiting(t('已有其他设备连接'), t('请在手机上关闭网页控制并重新开启。'), true);
+    if (response.status === 403) return waiting(t('地址无效'), t('请打开手机显示的完整 HTTP 地址。'), true);
     if (!response.ok) throw Error('Request failed');
     const result = await response.json();
     if (activeRequest !== ticket) return;
-    if (result.closed) return waiting('网页控制已关闭', '其他任务仍在手机上运行。再次连接前，请在手机上开启网页。', true);
+    if (result.closed) return waiting(t('网页控制已关闭'), t('其他任务仍在手机上运行。再次连接前，请在手机上开启网页。'), true);
     if (result.error) {
+      result.error = t(result.error);
       if (background) cancelLiveEdit();
       if (action === 'manualOptions' && extra.liveTicket === liveConsent?.ticket && !snapshot.live) leaveLive();
       if ($('phraseDialog').open) { set('phraseIssue', result.error); $('phraseIssue').classList.add('warn') }
+      else if ($('modelsDialog').open) {
+        set('modelError', result.error);
+        $('modelError').scrollIntoView({block:'nearest'});
+      }
       else warn(result.error);
       return;
     }
+    if (action === 'estimate') { ticket.ok = true; return result }
+    rendering = true;
+    if (result.history === undefined && snapshot) result.history = snapshot.history;
     acceptInput(action, extra, result, background);
     if (background && ticket.next && ticket.next.extra.revision === extra.revision && sameInput(result, extra)) {
       ticket.next.extra.revision = result.revision;
@@ -126,13 +147,13 @@ async function request(action, extra = {}, background = false) {
     if (action === 'post') refocusAfterPost = page === 'text' && !extra.telemetry;
     if (action === 'connect' || result.running) adbDirty = validateAdb = false;
     if (action === 'height' || result.active) heightDirty = false;
-    if (!snapshot) initialize(result);
+    if (result.uiLanguage) initialize(result);
     snapshot = Object.assign(snapshot || {}, result);
     online = true;
-    $('console').hidden = $('exit').hidden = false;
+    toolbar.hidden = $('console').hidden = $('exit').hidden = false;
     $('waiting').hidden = true;
     $('net').className = 'online';
-    set('net', '手机已连接');
+    set('net', t('手机已连接'));
     if (!snapshot.live || !snapshot.liveWeb) {
       liveConsent = null;
       cancelLiveEdit();
@@ -142,18 +163,19 @@ async function request(action, extra = {}, background = false) {
     return true;
   } catch (error) {
     if (activeRequest !== ticket) return;
+    if (rendering) console.error(error);
     leaveLive();
     online = false;
     document.querySelectorAll('dialog[open]').forEach(d => d.close());
     $('net').className = '';
-    set('net', '正在重连…');
+    set('net', t('正在重连…'));
     if (!snapshot) {
-      $('waiting').querySelector('h1').textContent = '暂时连不上手机';
-      $('waiting').querySelector('p').textContent = '请检查 Wi-Fi 和手机上的网页开关。此页将自动重试。';
+      $('waiting').querySelector('h1').textContent = t('暂时连不上手机');
+      $('waiting').querySelector('p').textContent = t('请检查 Wi-Fi 和手机上的网页开关。此页将自动重试。');
     } else {
       $('view').width = 0;
-      set('stats', '连接中断，等待刷新');
-      if (action !== 'state') warn('操作结果未知，请核对手机状态。不会自动重发。');
+      set('stats', t('连接中断，等待刷新'));
+      if (action !== 'state') warn(t('操作结果未知，请核对手机状态。不会自动重发。'));
     }
   } finally {
     clearTimeout(timeout);
@@ -162,10 +184,13 @@ async function request(action, extra = {}, background = false) {
       lockControls(!online);
       if (refocusAfterPost && online && !snapshot.sending && !snapshot.busyManual) {
         refocusAfterPost = false;
-        if (page === 'text' && !snapshot.telemetry && !edit && document.activeElement === document.body) $('editor').focus();
+        if (page === 'text' && !edit && document.activeElement === document.body) $('editor').focus();
       }
       const sendingOnce = online && (snapshot.sending || snapshot.busyManual) && !snapshot.publishing;
-      schedule(!online ? 1300 : !ticket.ok || sendingOnce ? 100 : page === 'tracking' && snapshot.cameraOpen ? 180 : 850);
+      const delay = !online ? 1300 : !ticket.ok || sendingOnce ? 100 :
+        page === 'tracking' && snapshot.cameraOpen ? 180 :
+        page === 'captions' && snapshot.voice.active || $('modelsDialog').open && snapshot.downloading >= 0 ? 400 : 850;
+      schedule(delay);
       const next = ticket.next;
       if (next && ticket.ok && !document.hidden && !(next.action === 'manualOptions' && next.extra.live &&
           liveConsent?.ticket !== next.extra.liveTicket)) {
@@ -192,6 +217,7 @@ function confirmAction(title, preview, info, label, perform, danger = false) {
   $('confirmPreview').hidden = !preview;
   set('confirmInfo', info);
   set('accept', label);
+  $('accept').disabled = false;
   $('accept').className = danger ? 'danger' : 'primary';
   $('accept').onclick = () => { $('confirm').close(); perform() };
   $('confirm').showModal();
@@ -203,31 +229,73 @@ $('confirm').onclose = () => {
     $('accept').onclick = null;
   }
 };
-$('exit').onclick = () => confirmAction('关闭网页控制？', '', '手机将撤销本次授权。监控、广播和追踪会继续运行。', '关闭网页', () => request('closeWeb'), true);
+$('exit').onclick = $('shutdown').onclick = () => confirmAction(t('关闭网页控制？'), '', t('手机将撤销本次授权。监控、广播和追踪会继续运行。'), t('关闭网页'), () => request('closeWeb'), true);
+function animateIn(nodes, direction = 1) {
+  if (reducedMotion.matches) return;
+  for (const node of nodes) {
+    for (const animation of node.getAnimations()) animation.cancel();
+    node.animate([{opacity:.42, transform:'translateX('+direction * 14+'px)'}, {opacity:1, transform:'none'}],
+      {duration:265, easing:'cubic-bezier(.2,.8,.2,1)'});
+  }
+}
+function pageTitle() {
+  if (page === 'tracking') return t('身体追踪');
+  return tabs.find(tab => tab.dataset.page === page).textContent;
+}
+// Viewing a tool never writes the phone's editor mode. Only an edit or a send carries it.
 function selectPage(next) {
-  if (page === next) return;
+  if (page === next || composing) return;
   if (page === 'text') leaveLive();
   const index = name => tabs.findIndex(tab => tab.dataset.page === name);
   const direction = page ? Math.sign(index(next) - index(page)) : 0;
   page = next;
+  editorError = '';
   refocusAfterPost = false;
   nav.dataset.current = page;
+  $('controls').dataset.page = page;
   for (const tab of tabs) {
     const selected = tab.dataset.page === page;
     $(tab.dataset.page).hidden = !selected;
     pressed(tab, selected);
+    if (selected) set('pageTitle', pageTitle());
   }
   $('skeleton').hidden = page !== 'tracking';
-  $('edit').hidden = page === 'text' || page === 'tracking';
+  $('modePicker').hidden = page !== 'quest';
+  updateQuestMode();
   if (snapshot) render(snapshot);
-  if (direction && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    for (const node of document.querySelectorAll('.layout > :not([hidden])')) {
-      for (const animation of node.getAnimations()) animation.cancel();
-      node.animate([{opacity:.78, transform:'translateX('+direction*32+'px)'}, {opacity:1, transform:'none'}],
-        {duration:300, easing:'cubic-bezier(.2,.78,.18,1)'});
-    }
-  }
+  if (direction) animateIn(document.querySelectorAll('.layout > :not([hidden])'), direction);
   window.scrollTo(0,0);
+}
+function updateQuestMode() {
+  const editing = page === 'quest' && questMode === 'telemetry';
+  $('modePicker').dataset.mode = questMode;
+  pressed($('monitor'), questMode === 'monitor');
+  pressed($('telemetry'), questMode === 'telemetry');
+  $('quest').hidden = page !== 'quest' || editing;
+  $('text').hidden = page !== 'text' && !editing;
+  $('chat').hidden = page !== 'quest';
+  $('chatHead').hidden = editing;
+}
+function selectQuestMode(mode) {
+  if (mode === questMode || composing || !snapshot) return;
+  questMode = mode;
+  editorError = '';
+  updateQuestMode();
+  renderChat(snapshot);
+  animateIn([mode === 'telemetry' ? $('text') : $('quest')], mode === 'telemetry' ? 1 : -1);
+  window.scrollTo(0,0);
+}
+function directionalSelection(root, buttons) {
+  root.addEventListener('keydown', event => {
+    const position = buttons.indexOf(event.target);
+    if (position < 0 || !['ArrowRight','ArrowLeft','Home','End'].includes(event.key)) return;
+    const count = buttons.length;
+    const index = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 :
+      (position + (event.key === 'ArrowRight' ? 1 : -1) + count) % count;
+    event.preventDefault();
+    buttons[index].focus({preventScroll:true});
+    buttons[index].click();
+  });
 }
 // Preserve native clicks and keyboard activation. Capture only horizontal drags.
 const nav = document.querySelector('nav');
@@ -264,19 +332,32 @@ window.addEventListener('pointerup', finishGesture);
 window.addEventListener('pointercancel', finishGesture);
 nav.onlostpointercapture = finishGesture;
 for (const tab of tabs) tab.onclick = () => selectPage(tab.dataset.page);
+directionalSelection(nav, tabs);
+directionalSelection($('modePicker'), [$('monitor'), $('telemetry')]);
+$('monitor').onclick = () => selectQuestMode('monitor');
+$('edit').onclick = $('telemetry').onclick = () => selectQuestMode('telemetry');
+$('goEdit').onclick = () => {
+  if (edit?.telemetry) selectQuestMode('telemetry'); else selectPage('text');
+};
 selectPage('text');
-$('edit').onclick = $('goEdit').onclick = () => selectPage('text');
 function render(s) {
-  const live = {quest:s.running, text:s.publishing || s.live || s.busyManual, tracking:s.cameraOpen};
+  const live = {quest:s.running || s.publishing && s.telemetry, text:s.publishing && !s.telemetry || s.live || s.busyManual,
+    tracking:s.cameraOpen, captions:s.voice.active, settings:s.downloading >= 0};
+  $('modelHub').classList.toggle('live', s.downloading >= 0);
+  $('modelHub').title = s.downloading < 0 ? t('模型中心') : t('正在下载 · {0}%', s.downloading);
   tabs.forEach(tab => tab.classList.toggle('live', live[tab.dataset.page]));
   set('destination', addressOf(s));
+  $('target').title = t('设置 OSC 目标')+' · '+addressOf(s);
   $('quickStop').hidden = !(s.publishing || s.busyManual || s.live);
-  const stopLabel = s.publishing ? '停止广播' : s.busyManual ? '停止发送' : '停止实时';
+  const stopLabel = s.publishing ? t('停止广播') : s.busyManual ? t('停止发送') : t('停止实时');
   set('quickStop', stopLabel); set('mute', stopLabel);
   renderMonitor(s);
   if ($('addressDialog').open) updateTarget();
   renderChat(s);
   renderSettings(s);
+  renderCaptions(s);
+  if ($('languageDialog').open) updateLanguage();
+  if ($('modelsDialog').open) renderModels(s);
   if (page === 'tracking') renderTracking(s);
 }
 
@@ -312,28 +393,32 @@ function updateTarget() {
   $('address').setAttribute('aria-invalid', String(!hostOK));
   $('port').setAttribute('aria-invalid', String(!portOK));
   $('targetTip').classList.toggle('warn', stale || !!lost || !hostOK || !portOK);
-  set('targetTip', stale ? '目标已变化，请关闭后重新打开设置。' : locked ? s.targetLockHint :
-    lost ? '此设备已离线或地址已变化，请重新选择。' :
-    !portOK ? 'UDP 端口应在 1 到 65535 之间。' : !hostOK ? '请填写有效的局域网 IPv4 地址。' :
-    !host ? '只在手机上校准和预览，暂停 OSC 输出。' : host.startsWith('127.') ? 'OSC 只发送到这部手机。' :
-    '在 VRChat 中开启 OSC，默认接收端口为 9000。');
-  set('automaticTarget', s.oscAutomatic && !targetDirty ? '自动选择已开启' : '使用自动选择');
-  set('discoveryTip', !s.lanGranted ? '请先在手机上允许局域网访问。' : s.oscSearchFailed ? '搜索失败，可手动填写地址。' :
-    s.oscSearching ? '正在搜索同一局域网内的 VRChat…' : !devices.length ? '未发现设备，请检查网络和 VRChat 的 OSC 开关。' :
-    devices.length === 1 ? '已发现 '+devices[0].name+' · '+addressOf(devices[0]) : '点选设备后保存，自动选择优先使用上次的设备。');
+  set('targetTip', stale ? t('目标已变化，请关闭后重新打开设置。') : locked ? s.targetLockHint :
+    lost ? t('此设备已离线或地址已变化，请重新选择。') :
+    !portOK ? t('UDP 端口应在 1 到 65535 之间。') : !hostOK ? t('请填写有效的局域网 IPv4 地址。') :
+    !host ? t('只在手机上校准和预览，暂停 OSC 输出。') : host.startsWith('127.') ? t('OSC 只发送到这部手机。') :
+    t('在 VRChat 中开启 OSC，默认接收端口为 9000。'));
+  set('automaticTarget', s.oscAutomatic && !targetDirty ? t('自动选择已开启') : t('使用自动选择'));
+  set('discoveryTip', !s.lanGranted ? t('请先在手机上允许局域网访问。') : s.oscSearchFailed ? t('搜索失败，可手动填写地址。') :
+    s.oscSearching ? t('正在搜索同一局域网内的 VRChat…') : !devices.length ? t('未发现设备，请检查网络和 VRChat 的 OSC 开关。') :
+    t('点选设备后保存，自动选择优先使用上次的设备。'));
   const key = JSON.stringify(devices);
   if (key !== lastDevices) {
     lastDevices = key;
-    list.replaceChildren(...(devices.length > 1 ? devices.map(d => button(d.name+' · '+addressOf(d), () => {
-      chosenDevice = d; targetDirty = true;
-      $('address').value = d.address; $('port').value = d.port;
-      updateTarget();
-    })) : []));
+    list.replaceChildren(...devices.map(d => {
+      const node = button(d.name+' · '+addressOf(d), () => {
+        chosenDevice = d; targetDirty = true;
+        $('address').value = d.address; $('port').value = d.port;
+        updateTarget();
+      });
+      node.className = 'line';
+      return node;
+    }));
   }
   [...list.children].forEach((node,i) => pressed(node, chosenDevice ? same(devices[i],chosenDevice) :
     !targetDirty && devices[i].address === s.address && devices[i].port === s.port));
 }
-$('target').onclick = $('chooseTarget').onclick = $('settingsChooseTarget').onclick = openTarget;
+$('target').onclick = $('voiceTarget').onclick = $('chooseTarget').onclick = $('settingsChooseTarget').onclick = openTarget;
 function editTarget() { chosenDevice = null; targetDirty = true; updateTarget() }
 $('address').oninput = $('port').oninput = editTarget;
 $('useQuest').onclick = () => { $('address').value = $('host').value.trim(); editTarget() };
@@ -352,7 +437,7 @@ $('addressForm').onsubmit = event => {
   else request('target', {address:$('address').value.trim(), port:+$('port').value,...previousTarget()});
 };
 
-const gauges = ['CPU','GPU','内存'].map(name => {
+const gauges = ['CPU','GPU',t('内存')].map(name => {
   const gauge = $('gauge').content.firstElementChild.cloneNode(true);
   gauge.querySelector('span').textContent = name;
   $('gauges').append(gauge);
@@ -360,33 +445,34 @@ const gauges = ['CPU','GPU','内存'].map(name => {
 });
 function renderMonitor(s) {
   set('device', s.device);
-  set('hardware', [s.chips, s.cores && s.cores+' 核', s.android && 'Android '+s.android].filter(Boolean).join('  ·  ') || '连接头显后显示机型和硬件配置');
-  set('sampling', s.connected ? '每秒更新' : s.retry ? '重连中…' : s.running ? '采样中…' : '等待连接');
+  set('hardware', [s.chips, s.cores && t('{0} 核', s.cores), s.android && 'Android '+s.android].filter(Boolean).join('  ·  ') || t('连接头显后显示机型和硬件配置'));
+  set('sampling', s.connected ? t('每秒更新') : s.retry ? t('重连中…') : s.running ? t('采样中…') : t('等待连接'));
   [s.cpu,s.gpu,s.ram].forEach((value,i) => {
     const gauge = gauges[i], arc = gauge.querySelector('circle:last-child');
+    if (i === 2) gauge.querySelector('span').textContent = t('内存');
     arc.setAttribute('stroke-dasharray', (value || 0) * 2.64 + ' 360');
     arc.setAttribute('visibility', value ? 'visible' : 'hidden');
     gauge.querySelector('strong').textContent = value == null ? '—' : value+'%';
   });
-  set('memory', [s.memory && '内存  '+s.memory, s.connected && s.gpu == null && 'GPU 暂不可读'].filter(Boolean).join(' · '));
+  set('memory', [s.memory && t('内存')+'  '+s.memory, s.connected && s.gpu == null && t('GPU 暂不可读')].filter(Boolean).join(' · '));
   if (!adbDirty) {
     if (document.activeElement !== $('host')) $('host').value = s.host;
     if (document.activeElement !== $('adbPort')) $('adbPort').value = s.adbPort;
   }
   $('adbFields').hidden = s.running;
   $('useOscForAdb').hidden = s.running || !s.address;
-  set('connect', s.connected ? '断开' : s.running ? '取消' : '连接头显');
+  set('connect', s.connected ? t('断开') : s.running ? t('取消') : t('连接头显'));
   $('connect').className = s.running ? '' : 'primary';
   const badHost = validateAdb && !localAddress($('host').value.trim());
   const badPort = validateAdb && !validPort($('adbPort').value);
   $('host').setAttribute('aria-invalid', String(badHost));
   $('adbPort').setAttribute('aria-invalid', String(badPort));
-  const issue = badHost ? '请填写 Quest 的局域网 IPv4 地址。' : badPort ? 'ADB 端口应在 1 到 65535 之间。' :
+  const issue = badHost ? t('请填写 Quest 的局域网 IPv4 地址。') : badPort ? t('ADB 端口应在 1 到 65535 之间。') :
     !adbDirty && s.connectionError;
   $('adbStatus').classList.toggle('warn', !!issue);
   set('adbStatus', issue || (s.running ? s.host+':'+s.adbPort+' · '+
-    (s.retry ? '正在重连（'+s.retry+'/3），重连后需手动开启监控广播。' : s.connected ? '切换应用后继续监控。请在手机上允许后台活动。' :
-      '请在头显内允许调试，等待采样。') : '请开启头显的网络 ADB。首次连接需在头显内授权。'));
+    (s.retry ? t('正在重连（{0}/3），重连后需手动开启监控广播。',s.retry) : s.connected ? t('切换应用后继续监控。请在手机上允许后台活动。') :
+      t('请在头显内允许调试，等待采样。')) : t('请开启头显的网络 ADB。首次连接需在头显内授权。')));
 }
 $('useOscForAdb').onclick = () => {
   $('host').value = snapshot.address;
@@ -421,7 +507,7 @@ function acceptInput(action, sent, result, background) {
   } else if (['edit','post','draft','repeat'].includes(action)) {
     edit = null;
     if (action === 'post' && !sent.telemetry && result.busyManual) postedDraft = {...inputFrom(result), draftRevision:result.draftRevision};
-  } else if (['preferences','manualOptions'].includes(action) && edit && edit.revision === sent.revision) {
+  } else if (['preferences','manualOptions','configureTranslation'].includes(action) && edit && edit.revision === sent.revision) {
     edit.revision = result.revision;
     edit.seconds = result.seconds;
     edit.sound = result.sound;
@@ -448,7 +534,7 @@ function liveKey(s) {
 }
 function webLive(s) {
   return s.live && s.liveWeb && liveConsent?.key === liveKey(s) && page === 'text' && !document.hidden &&
-    !(edit || s).telemetry && (!s.translate || s.translationReady);
+    !s.telemetry && (!s.translate || s.translationReady);
 }
 function cancelLiveEdit() {
   clearTimeout(liveTimer);
@@ -482,15 +568,15 @@ function leaveLive() {
   if (online && !activeRequest) schedule(100);
 }
 function translationName(s) {
-  return (s.translationLabel || s.translationLanguage) + (s.showOriginal ? '（含原文）' : '（仅译文）');
+  return t(s.showOriginal ? '{0}（含原文）' : '{0}（仅译文）', s.translationLabel);
 }
 async function applyManualOptions(next) {
   const visit = liveVisit;
   // A local switch from a monitoring template must reach the phone before manualOptions.
   // Saving an existing draft never marks it as a live keystroke.
-  if (edit && (snapshot.telemetry || (next.live && !snapshot.live))) {
-    if (!await request('edit', inputFrom(edit))) return;
-    if (visit !== liveVisit || page !== 'text' || document.hidden || (edit || snapshot).telemetry) return;
+  if (snapshot.telemetry || edit && next.live && !snapshot.live) {
+    if (!await request('edit', currentInput(snapshot))) return;
+    if (visit !== liveVisit || page !== 'text' || document.hidden || snapshot.telemetry) return;
     next.revision = snapshot.revision;
   }
   if (next.live) {
@@ -509,16 +595,16 @@ function toggleManual(option) {
     return request('manualOptions', next);
   }
   if (s.live && !webLive(s)) return;
-  if (next.translate && !s.translationReady) return warn('请在手机上安装离线翻译模型并设置语言。');
+  if (next.translate && !s.translationReady) return warn(t('请在手机上安装离线翻译模型并设置语言。'));
   if (!next.live) return applyManualOptions(next);
   if (!s.address) return openTarget();
   const key = liveKey(s), wasLive = s.live;
-  confirmAction(s.live ? '更改实时显示设置？' : '开启实时显示？', '发送至 '+addressOf(s),
-    '之后在此页编辑时，无需点发送就会公开'+(next.translate ? translationName(s) : '整段原文')+
-    '。其他玩家可见，无法可靠撤回。离开手动输入页或隐藏网页将停止实时显示。', '确认公开', () => {
-      if (page !== 'text' || document.hidden || (edit || snapshot).telemetry || snapshot.revision !== next.revision ||
+  confirmAction(s.live ? t('更改实时显示设置？') : t('开启实时显示？'), t('发送至 {0}',addressOf(s)),
+    t('在此页输入时会自动公开{0}。其他玩家可见，无法可靠撤回。切页或隐藏网页将停止实时显示。',
+      next.translate ? translationName(s) : t('整段原文')), t('确认公开'), () => {
+      if (page !== 'text' || document.hidden || snapshot.revision !== next.revision ||
           liveKey(snapshot) !== key || snapshot.live !== wasLive || (snapshot.live && !webLive(snapshot))) {
-        return warn('目标、草稿或设置已变化，请重新确认。');
+        return warn(t('目标、草稿或设置已变化，请重新确认。'));
       }
       cancelLiveEdit();
       applyManualOptions({...next, confirmed:true});
@@ -526,34 +612,35 @@ function toggleManual(option) {
 }
 for (const id of ['live','translate','split']) $(id).onchange = () => toggleManual(id);
 
+function currentInput(s) {
+  return {...inputFrom(edit || s), telemetry:page === 'quest'};
+}
 function preview(s) {
-  if (!edit) return s.preview;
-  if (!edit.telemetry) return edit.plain;
-  return edit.template.replace(/\{([a-zA-Z]+)\}/g, (literal, key) =>
+  const input = currentInput(s);
+  if (!input.telemetry) return input.plain;
+  return input.template.replace(/\{([a-zA-Z]+)\}/g, (literal, key) =>
     Object.prototype.hasOwnProperty.call(s.values, key) ? s.values[key] : literal);
 }
 function problem(s, input, text, finalPost = false) {
-  if (input.telemetry && !s.connected) return '连接 Quest 后即可发送监控数据。';
-  if (!text.trim()) return '请输入要发送的文字。';
-  if (text.includes('\0') || /[\ud800-\udfff]/u.test(text)) return '文字中含无效字符，请重新输入。';
+  if (input.telemetry && !s.connected) return t('连接 Quest 后即可发送监控数据。');
+  if (!text.trim()) return t('请输入要发送的文字。');
+  if (text.includes('\0') || /[\ud800-\udfff]/u.test(text)) return t('文字中含无效字符，请重新输入。');
   if (finalPost && !input.telemetry) {
-    if (s.translate && !s.translationReady) return '请先在手机上设置离线翻译。';
+    if (s.translate && !s.translationReady) return t('请先在手机上设置离线翻译。');
     if (s.translate || s.split) return ''; // The phone validates the final layout, not the source length.
   }
-  if (text.length > s.chatLimit) return '超出 '+(text.length-s.chatLimit)+' 个字符，请缩短内容。';
-  if (text.split(/\r\n|\r|\n/).length > s.lineLimit) return '聊天框最多显示 '+s.lineLimit+' 行，请减少换行。';
+  if (text.length > s.chatLimit) return t('超出 {0} 个字符，请缩短内容。',text.length-s.chatLimit);
+  if (text.split(/\r\n|\r|\n/).length > s.lineLimit) return t('聊天框最多显示 {0} 行，请减少换行。',s.lineLimit);
   return '';
 }
 // Move the same controls between the editor and the preview; keep one set of handlers and locks.
-let modeAnimation = [];
 function placeDelivery(manual) {
   const destination = $(manual ? 'manualDelivery' : 'panelDelivery');
   if ($('outbox').parentNode !== destination) destination.append($('outbox'));
   $('text').classList.toggle('manual', manual);
   $('sendManual').hidden = $('history').hidden = $('phraseBar').hidden = !manual;
+  $('conversation').hidden = !manual;
   $('post').hidden = manual;
-  $('chat').hidden = page !== 'quest' && (page !== 'text' || manual);
-  $('kind').hidden = page !== 'text' || manual;
 }
 async function copyMessage(value, text, copy) {
   try {
@@ -565,9 +652,9 @@ async function copyMessage(value, text, copy) {
       if (!document.execCommand('copy')) throw Error('Copy failed');
       selection.removeAllRanges();
     }
-    copy.textContent = '已复制';
-  } catch { copy.textContent = '请手动复制' }
-  setTimeout(() => { copy.textContent = '复制' }, 1500);
+    copy.textContent = t('已复制');
+  } catch { copy.textContent = t('请手动复制') }
+  setTimeout(() => { copy.textContent = t('复制') }, 1500);
 }
 function renderHistory(history) {
   const root = $('history');
@@ -580,7 +667,7 @@ function renderHistory(history) {
     item.className = 'message'; item.dataset.id = message.id;
     const text = document.createElement('div');
     text.dir = 'auto'; text.textContent = message.text;
-    const copy = button('复制', () => copyMessage(message.text,text,copy));
+    const copy = button(t('复制'), () => copyMessage(message.text,text,copy));
     copy.className = 'quiet';
     item.append(copy, text);
     root.append(item);
@@ -588,20 +675,22 @@ function renderHistory(history) {
   root.scrollTop = root.scrollHeight;
 }
 function renderSettings(s) {
-  set('settingsTarget','当前 OSC 目标 · '+addressOf(s));
-  set('version','版本 '+s.version);
-  const locked = s.sending || s.publishing || s.busyManual, conflict = !!edit && edit.revision !== s.revision;
+  set('settingsTarget',addressOf(s));
+  set('modelSummary',s.downloading >= 0 ? t('正在下载 · {0}%',s.downloading) : size(s.componentDisk));
+  set('settingsTargetLanguage', s.translationLabel);
+  set('version',t('版本 {0}',s.version));
+  const locked = s.sending || s.publishing || s.busyManual || s.phoneDictation, conflict = !!edit && edit.revision !== s.revision;
   $('delivery').disabled = locked || conflict;
-  set('deliveryHint', locked ? '发送结束后可以修改偏好。' : conflict ? '请先在 OSC 文本页解决编辑冲突。' : '修改后自动同步到手机。');
-  set('phraseCount','已保存 '+s.phrases.length+' / '+s.phraseLimit+' 条，点击手动输入页的常用语即可公开发送。');
+  set('deliveryHint', locked ? t('发送结束后可以修改偏好。') : conflict ? t('请先解决草稿冲突。') : t('修改后自动同步到手机。'));
+  set('phraseCount',t('已保存 {0} / {1} 条。在聊天页点常用语会直接发送。',s.phrases.length,s.phraseLimit));
   $('addPhrase').disabled = s.phrases.length >= s.phraseLimit;
   const key = JSON.stringify(s.phrases);
   if (key !== lastPhrases) {
     lastPhrases = key;
     $('savedPhrases').replaceChildren(...s.phrases.map(value => {
       const row = document.createElement('div'), text = document.createElement('span');
-      row.className = 'between'; text.textContent = value; text.dir = 'auto';
-      row.append(text,button('编辑', () => editPhrase(value)));
+      row.className = 'line'; text.textContent = value; text.dir = 'auto';
+      row.append(text,button(t('编辑'), () => editPhrase(value)));
       return row;
     }));
     $('phraseButtons').replaceChildren(...s.phrases.map(phrase => {
@@ -612,7 +701,7 @@ function renderSettings(s) {
       node.title = phrase;
       return node;
     }));
-    set('managePhrases', s.phrases.length ? '管理常用语' : '添加常用语');
+    set('managePhrases', s.phrases.length ? t('管理常用语') : t('添加常用语'));
     if ($('phraseDialog').open) validatePhrase();
   }
   for (const node of $('phraseButtons').children) node.disabled = locked;
@@ -620,7 +709,7 @@ function renderSettings(s) {
 function editPhrase(value) {
   originalPhrase = value;
   $('phraseText').value = value || '';
-  set('phraseTitle', value ? '编辑常用语' : '添加常用语');
+  set('phraseTitle', value ? t('编辑常用语') : t('添加常用语'));
   $('removePhrase').hidden = !value;
   validatePhrase();
   $('phraseDialog').showModal();
@@ -628,15 +717,19 @@ function editPhrase(value) {
 }
 function validatePhrase() {
   const value = $('phraseText').value.trim();
-  const issue = originalPhrase && !snapshot.phrases.includes(originalPhrase) ? '这条常用语已修改或删除。' :
-    value !== originalPhrase && snapshot.phrases.includes(value) ? '这条常用语已经保存。' :
+  const issue = originalPhrase && !snapshot.phrases.includes(originalPhrase) ? t('这条常用语已修改或删除。') :
+    value !== originalPhrase && snapshot.phrases.includes(value) ? t('这条常用语已经保存。') :
     problem(snapshot, {telemetry:false}, value);
   $('savePhrase').disabled = !!issue;
   $('phraseIssue').classList.toggle('warn', !!value && !!issue);
   set('phraseIssue', value && issue || value.length+' / '+snapshot.chatLimit);
 }
-$('managePhrases').onclick = () => selectPage('settings');
-$('addPhrase').onclick = () => editPhrase(null);
+$('managePhrases').onclick = () => {
+  if (!snapshot.phrases.length) return editPhrase(null);
+  selectPage('settings');
+  $('addPhrase').scrollIntoView({block:'center'});
+};
+$('firstPhrase').onclick = $('addPhrase').onclick = () => editPhrase(null);
 $('phraseText').oninput = validatePhrase;
 $('phraseForm').onsubmit = event => {
   event.preventDefault();
@@ -647,36 +740,31 @@ $('phraseDialog').onclose = () => { originalPhrase = null; $('phraseText').value
 function renderManualOptions(s, locked) {
   const owns = webLive(s);
   for (const key of ['live','translate','split']) $(key).checked = s[key];
-  $('live').disabled = !s.live && (locked || !!editorError || (s.translate && !s.translationReady));
+  $('live').disabled = !s.live && (locked || s.voice.active || !!editorError || (s.translate && !s.translationReady));
   $('split').disabled = locked || (s.live && !owns);
   $('translate').disabled = $('split').disabled || (!s.translate && !s.translationReady);
   $('liveNote').classList.toggle('warn', s.live);
-  set('liveNote', !s.live ? '' : owns ? '网页输入实时公开至 '+addressOf(s)+' · 其他玩家可见' :
-    (s.liveWeb ? '其他网页' : '手机')+'正在实时显示。本页不会自动公开输入，可关闭实时显示。');
-  set('translationInfo', s.translationReady ? '目标语言：'+translationName(s)+' · 手机设置' :
-    '离线翻译未就绪，请在手机上设置。');
+  set('liveNote', !s.live ? '' : owns ? t('网页输入实时公开至 {0} · 其他玩家可见',addressOf(s)) :
+    t('{0}正在实时显示。本页不会自动公开输入，可关闭实时显示。',s.liveWeb ? t('其他网页') : t('手机')));
+  set('translationInfo', !s.translationReady ? t('离线翻译未就绪，请检查手机上的模型。') :
+    s.translate ? t('发送时翻译为{0}',translationName(s)) : '');
+  $('language').title = t('翻译设置')+' · '+translationName(s);
   $('splitNote').hidden = !s.split;
   const text = !edit && !composing && (s.live || s.translate || s.split || s.busyManual) ? s.livePreview : '';
   set('livePreview', text || '');
   $('manualPreview').hidden = !text;
 }
 function renderChat(s) {
-  const input = edit || s, locked = s.publishing || s.sending || s.busyManual || s.phoneComposing;
-  const manual = page === 'text' && !input.telemetry;
+  const input = currentInput(s), locked = s.publishing || s.sending || s.busyManual || s.phoneComposing || s.phoneDictation;
+  const manual = page === 'text';
   const entering = manual && $('history').hidden;
-  const mode = input.telemetry ? 'telemetry' : 'manual';
-  const previousMode = $('text').dataset.mode;
-  $('text').dataset.mode = mode;
   placeDelivery(manual);
-  if (page === 'text' && previousMode && mode !== previousMode && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    modeAnimation.forEach(animation => animation.cancel());
-    const offset = manual ? -12 : 12;
-    const ids = manual ? ['editorControls', 'history', 'manualOptions', 'phraseBar'] : ['editorControls', 'chat'];
-    modeAnimation = ids.map(id => $(id).animate([
-      {opacity:.4, transform:'translateX('+offset+'px)'}, {opacity:1, transform:'none'}
-    ], {duration:250, easing:'cubic-bezier(.2,.7,.2,1)'}));
-  }
   renderHistory(s.history);
+  $('welcome').hidden = !!s.history.length;
+  set('welcomeTitle', s.address ? t('从第一条消息开始') : t('发消息到 VRChat'));
+  set('welcomeTip', !s.address ? t('先写好消息，再选中运行游戏的电脑或头显。') :
+    matchMedia('(pointer:coarse)').matches ? t('点箭头发送消息，轻点常用语可直接发送。') :
+    t('按 Ctrl 或 ⌘ + 回车发送，回车换行。'));
   if (entering) $('history').scrollTop = $('history').scrollHeight;
   const conflict = !!edit && edit.revision !== s.revision;
   $('manualOptions').hidden = !manual;
@@ -688,31 +776,29 @@ function renderChat(s) {
   // Textarea normalizes CR and CRLF to LF. Preserve the original message for OSC.
   const displayValue = value.replace(/\r\n?/g, '\n');
   if (!composing && editor.value !== displayValue) editor.value = displayValue;
-  editor.placeholder = input.telemetry ? '点下方字段插入实时数据' : '输入想说的话…';
-  pressed($('manual'), !input.telemetry);
-  pressed($('telemetry'), input.telemetry);
+  editor.placeholder = input.telemetry ? t('点下方字段插入实时数据') : t('输入想说的话…');
   $('macros').hidden = !input.telemetry;
   $('manualCount').hidden = input.telemetry;
+  $('firstPhrase').hidden = !manual || !!s.phrases.length;
   const lines = displayValue.split('\n').length;
-  set('lines', lines+' / '+s.lineLimit+' 行');
+  set('lines', t('{0} / {1} 行',lines,s.lineLimit));
   set('length', value.length+' / '+s.chatLimit);
   $('lines').classList.toggle('warn', !formatted && lines > s.lineLimit);
   $('length').classList.toggle('warn', !formatted && value.length > s.chatLimit);
   set('editorError', editorError);
   editor.setAttribute('aria-invalid', String(!!editorError || (!input.telemetry && !!value && !!issue)));
-  set('editorLabel', input.telemetry ? '编辑监控模板' : 'VRChat 聊天框');
+  set('editorLabel', input.telemetry ? t('编辑监控模板') : t('VRChat 聊天框'));
   $('editorControls').disabled = s.publishing || (s.sending && !s.busyManual);
-  $('manual').disabled = $('telemetry').disabled = locked || composing;
+  $('telemetry').disabled = $('monitor').disabled = composing;
   $('clear').disabled = locked || composing || (!value && !editorError);
   $('save').disabled = locked || composing || conflict || !edit || !!editorError || pendingLive || !!activeRequest?.background;
   $('conflict').hidden = !conflict;
   $('reload').disabled = $('keep').disabled = composing;
-  $('syncInline').hidden = !edit || page !== 'quest';
-  set('edited', conflict ? '有编辑冲突' : composing ? '输入法组字中' : !edit ? '与手机同步' :
-    pendingLive || activeRequest?.background ? '正在同步到手机…' : '未同步 · 发送时同步');
-  set('kind', input.telemetry ? '监控模板' : '手动输入');
-  set('previewTitle', input.telemetry ? '实时预览' : '文字预览');
-  set('preview', text.trim() ? text : '输入后在这里预览');
+  $('syncInline').hidden = !edit || page !== 'quest' || questMode === 'telemetry';
+  set('edited', conflict ? t('有编辑冲突') : composing ? t('输入法组字中') : !edit ? t('与手机同步') :
+    pendingLive || activeRequest?.background ? t('正在同步到手机…') : t('未同步 · 发送时同步'));
+  set('previewTitle', input.telemetry ? t('实时预览') : t('文字预览'));
+  set('preview', text.trim() ? text : t('输入后在这里预览'));
   set('counter', text.length+' / '+s.chatLimit);
   $('counter').classList.toggle('warn', !formatted && text.length > s.chatLimit);
   if (document.activeElement !== $('seconds')) $('seconds').value = input.seconds;
@@ -722,40 +808,41 @@ function renderChat(s) {
   $('mute').hidden = !s.publishing && !s.busyManual;
   const blocked = locked || composing || !!issue || conflict || !!editorError;
   const singleOnly = !input.telemetry && (s.live || s.translate || !!problem(s,input,text));
-  $('draft').disabled = $('repeat').disabled = !s.address || blocked || singleOnly;
+  $('draft').disabled = !s.address || blocked || singleOnly;
+  $('repeat').disabled = $('draft').disabled || s.voice.active;
   $('post').disabled = !s.address || blocked;
   $('sendManual').disabled = !manual || blocked;
-  const help = !s.address ? '填写运行 VRChat 的设备地址即可发送，无需连接 ADB。' :
-    manual ? '发送和实时显示对其他玩家可见。' : '草稿在游戏内确认。发送和广播对其他玩家可见。';
+  const help = s.phoneDictation ? t('手机语音输入中，请稍后发送。') : !s.address ? t('设置目标后即可发送。') :
+    manual ? t('发送和实时显示对其他玩家可见。') : t('草稿在游戏内确认。发送和广播对其他玩家可见。');
   const hint = manual && !value ? '' : issue;
   $('chatStatus').classList.toggle('warn', manual && !!hint);
-  set('chatStatus', s.publishing ? s.output || '正在开启广播…' : s.busyManual ? s.output || '正在处理发送…' : s.sending ? '正在发送…' :
-    conflict ? '手机上的文字已更改，请在 OSC 文本页确认版本。' : (!edit && s.output) || hint || help);
+  set('chatStatus', s.publishing ? s.output || t('正在开启广播…') : s.busyManual ? s.output || t('正在处理发送…') : s.sending ? t('正在发送…') :
+    conflict ? t('手机上的文字已更改，请确认版本。') : (!edit && s.output) || hint || help);
 }
 function change(patch, typed = false) {
   if (!online || (snapshot.sending && !snapshot.busyManual) || snapshot.publishing) return;
-  edit = Object.assign(edit || inputFrom(snapshot), patch);
+  edit = Object.assign(currentInput(snapshot), patch);
   if (!activeRequest?.background && !postedDraft && !composing && edit.revision === snapshot.revision && sameInput(edit, snapshot)) edit = null;
   if (typed) queueLiveEdit();
   renderChat(snapshot);
 }
 function writeText(value, typed = false) {
-  const input = edit || snapshot;
+  const input = currentInput(snapshot);
   const changed = value !== (input.telemetry ? input.template : input.plain).replace(/\r\n?/g, '\n');
   if (typed && !changed && !editorError) {
     change({}); // Composition cancellation or duplicate final input event, not a new public edit.
     return;
   }
   cancelLiveEdit();
-  editorError = value.length > snapshot.editorLimit ? '编辑框最多容纳 '+snapshot.editorLimit+' 个字符，本次输入未写入。' :
-    value.includes('\0') || /[\ud800-\udfff]/u.test(value) ? '文字中含无效字符，本次输入未写入。' : '';
+  editorError = value.length > snapshot.editorLimit ? t('编辑框最多容纳 {0} 个字符，本次输入未写入。',snapshot.editorLimit) :
+    value.includes('\0') || /[\ud800-\udfff]/u.test(value) ? t('文字中含无效字符，本次输入未写入。') : '';
   if (editorError) { renderChat(snapshot); return }
   change(input.telemetry ? {template:value} : {plain:value}, typed && changed && !input.telemetry);
 }
 function beginComposition() {
   if (composing || !snapshot) return;
   composing = true;
-  edit ||= inputFrom(snapshot); // Pin the base revision until the IME commits or cancels.
+  edit ||= currentInput(snapshot); // Pin the base revision until the IME commits or cancels.
   renderChat(snapshot);
 }
 $('editor').addEventListener('compositionstart', beginComposition);
@@ -771,12 +858,10 @@ $('editor').oninput = event => {
 };
 $('editor').onkeydown = event => {
   if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || composing || event.isComposing || event.keyCode === 229 ||
-      (edit || snapshot).telemetry) return;
+      page !== 'text') return;
   event.preventDefault();
   if (!event.repeat && !$('sendManual').disabled) sendChat('post');
 };
-$('manual').onclick = () => { editorError = ''; change({telemetry:false}); $('editor').focus() };
-$('telemetry').onclick = () => { leaveLive(); editorError = ''; change({telemetry:true}) };
 $('standard').onclick = () => writeText(snapshot.standard);
 $('shortText').onclick = () => writeText(snapshot.shortText);
 $('clear').onclick = () => {
@@ -789,11 +874,11 @@ $('seconds').onchange = $('sound').onchange = () => request('preferences', {
 });
 $('reload').onclick = () => { cancelLiveEdit(); edit = null; editorError = ''; warn(''); renderChat(snapshot) };
 $('keep').onclick = () => { cancelLiveEdit(); warn(''); change({revision:snapshot.revision}) };
-$('save').onclick = () => request('edit', edit);
+$('save').onclick = () => request('edit', currentInput(snapshot));
 function insertToken(key) {
   const editor = $('editor'), token = '{'+key+'}';
   if (editor.value.length - (editor.selectionEnd-editor.selectionStart) + token.length > snapshot.editorLimit) {
-    return warn('模板已达长度上限，请缩短后再插入字段。');
+    return warn(t('模板已达长度上限，请缩短后再插入字段。'));
   }
   editor.setRangeText(token,editor.selectionStart,editor.selectionEnd,'end');
   editor.focus();
@@ -803,12 +888,12 @@ function sendChat(mode) {
   const s = snapshot;
   if (composing) return;
   if (!s.address) return openTarget();
-  const body = {...inputFrom(edit || s), ...destination(s)};
+  const body = {...currentInput(s), ...destination(s)};
   if (mode === 'post') cancelLiveEdit();
   if (mode !== 'repeat') return request(mode,body);
-  confirmAction('开启定时广播？', preview(s),
-    '发送至 '+addressOf(s)+'，其他玩家可见。每 '+body.seconds+' 秒发送，锁屏和关闭网页后仍会继续。',
-    '开启广播', () => request(mode,body));
+  confirmAction(t('开启定时广播？'), preview(s),
+    t('发送至 {0}，其他玩家可见。每 {1} 秒发送，锁屏和关闭网页后仍会继续。',addressOf(s),body.seconds),
+    t('开启广播'), () => request(mode,body));
 }
 for (const id of ['draft','post','repeat']) $(id).onclick = () => sendChat(id);
 $('sendManual').onclick = () => sendChat('post');
@@ -818,15 +903,104 @@ $('quickStop').onclick = $('mute').onclick = () => {
   request('mute');
 };
 
-function size(bytes) { return (bytes/1048576).toFixed(1)+' MiB' }
+function updateLanguage() {
+  const s = snapshot;
+  const changed = languageRevision !== s.revision || edit && edit.revision !== s.revision;
+  const busy = s.live || s.sending || s.publishing || s.phoneComposing || s.phoneDictation;
+  const modified = $('manualLanguage').value !== s.translationLanguage || $('manualOriginal').checked !== s.showOriginal;
+  $('languageFields').disabled = !!changed || busy;
+  $('saveLanguage').disabled = !!changed || busy || !modified;
+  set('languageNote', changed ? t('草稿或翻译设置已变化，请关闭后重新打开。') :
+    busy ? t('请先完成输入并停止发送和实时显示。') :
+    !s.translationReady ? t('模型尚未就绪。可以先保存偏好，再安装文字翻译模型。') :
+    t('保存后，在聊天页开启翻译。显示原文时，附近玩家也能看到你的原文。'));
+}
+$('language').onclick = $('settingsLanguage').onclick = () => {
+  languageRevision = snapshot.revision;
+  $('manualLanguage').value = snapshot.translationLanguage;
+  $('manualOriginal').checked = snapshot.showOriginal;
+  updateLanguage();
+  $('languageDialog').showModal();
+};
+$('manualLanguage').onchange = $('manualOriginal').onchange = updateLanguage;
+$('languageForm').onsubmit = event => {
+  event.preventDefault();
+  if ($('saveLanguage').disabled) return;
+  $('languageDialog').close();
+  request('configureTranslation', {revision:languageRevision, language:$('manualLanguage').value,
+    showOriginal:$('manualOriginal').checked});
+};
+
+function captionChanges(patch) {
+  const previous = snapshot.voice.preferences;
+  request('captionPreferences', {previous, preferences:{...previous, ...patch}});
+}
+$('captionOriginal').onchange = () => captionChanges({original:$('captionOriginal').checked});
+$('captionLabels').onchange = () => captionChanges({labels:$('captionLabels').checked});
+$('stopVoice').onclick = () => request('stopCaptions',{ticket:snapshot.voice.ticket});
+function renderCaptions(s) {
+  const {active, mic, finishing, caption, preferences} = s.voice;
+  const {targets, original, labels} = preferences;
+  const ready = s.offline.asr.ready && s.offline.mt.ready;
+  set('voiceDevice', addressOf(s));
+  set('voiceReady', ready ? t('已就绪') : t('待安装'));
+  set('voicePhase', active ? t('运行中') : t('未开启'));
+  const phases = {STOPPED:t('正在启动麦克风…'), WAITING_FOR_STATUS:t('等待游戏麦克风状态'),
+    OPEN:t('游戏已开麦'), MUTED:finishing ? t('关麦前的尾句正在处理') : t('游戏已关麦')};
+  set('micState', active ? phases[mic] : t('在手机上开启头顶字幕'));
+  set('voiceHint', !active ? !s.address ? t('先选择运行 VRChat 的电脑或头显。') :
+    !ready ? t('安装一种语音识别模型和文字翻译模型。') : t('到手机的字幕页确认开启。游戏开麦时，译文会自动发送。') :
+    mic === 'WAITING_FOR_STATUS' ? t('请检查游戏中的 OSC 开关和目标设备。') :
+    mic === 'MUTED' ? t('新语音不会发送。') : t('靠近手机说话，译文对其他玩家可见。'));
+  $('voiceCard').dataset.state = active ? mic : 'OFF';
+  $('captionResult').hidden = !caption;
+  set('captionText', caption);
+  $('stopVoice').hidden = !active;
+  $('captionPreferences').disabled = active;
+  set('captionHelp', active ? t('停止翻译后可调整语言和格式。') : t('可多选，至少保留一种。设置会同步到手机。'));
+  $('captionOriginal').checked = original;
+  $('captionLabels').checked = labels;
+  for (const node of $('captionLanguages').children) {
+    const selected = targets.includes(node.dataset.code);
+    pressed(node,selected);
+    node.dataset.rank = selected && targets.length > 1 ? String(targets.indexOf(node.dataset.code)+1) : '';
+    node.disabled = selected && targets.length === 1;
+  }
+  const order = $('languageOrder');
+  const key = pocketLocale.language + ':' + targets.join(',');
+  if (order.dataset.order !== key) {
+    order.dataset.order = key;
+    const names = Object.fromEntries(s.languages);
+    const controls = targets.length < 2 ? [] : targets.slice(1).map(code =>
+      button(t('置顶{0}',names[code]), () => captionChanges({targets:[code,...targets.filter(value => value !== code)]})));
+    order.replaceChildren(...controls);
+  }
+}
+
+function size(bytes) {
+  if (bytes < 1024) return Math.max(0, bytes)+' B';
+  if (bytes < 1048576) return Math.ceil(bytes/1024)+' KiB';
+  return bytes >= 1073741824 ? (bytes/1073741824).toFixed(2)+' GiB' : (bytes/1048576).toFixed(1)+' MiB';
+}
 function initialize(s) {
+  document.querySelector('.readout').replaceChildren();
+  $('languageOrder').dataset.order = '';
   $('tokens').replaceChildren(...s.tokens.map(([key,title]) => {
     const node = button(title, () => insertToken(key));
     node.className = 'compact-action';
     return node;
   }));
-  $('seconds').replaceChildren(...s.intervals.map(n => new Option('每 '+n+' 秒',n)));
+  $('seconds').replaceChildren(...s.intervals.map(n => new Option(t('每 {0} 秒',n),n)));
   $('profiles').replaceChildren(...s.profiles.map((title,index) => button(title, () => request('smoothing',{index}))));
+  $('manualLanguage').replaceChildren(...s.languages.map(([code,title]) => new Option(title,code)));
+  $('captionLanguages').replaceChildren(...s.languages.map(([code,title]) => {
+    const node = button(title, () => {
+      const targets = snapshot.voice.preferences.targets;
+      captionChanges({targets:targets.includes(code) ? targets.filter(key => key !== code) : [...targets,code]});
+    });
+    node.dataset.code = code;
+    return node;
+  }));
   function card(title, note) {
     const node = $('modelItem').content.firstElementChild.cloneNode(true);
     node.querySelector('b').textContent = title;
@@ -835,87 +1009,152 @@ function initialize(s) {
   }
   $('models').replaceChildren(...s.models.map((title,i) => card(title,s.modelNotes[i])));
   $('runtimes').replaceChildren(...s.runtimes.map(r => card(r.title,'v'+r.version.replace('-', ' · EP '))));
+  $('translationModels').replaceChildren(...s.offline.models.map(r =>
+    card(r.title, (r.backend === 'MT' ? t('文字翻译') : t('语音识别')) + ' · ' + r.engine.split(' · ')[0])));
 }
-function renderComponent(s, state, index, runtime) {
-  const node = $(runtime ? 'runtimes' : 'models').children[index];
+const modelButtons = [...$('modelModes').querySelectorAll('button')];
+directionalSelection($('modelModes'), modelButtons);
+function openModels(kind) {
+  set('modelError','');
+  $('modelModes').dataset.mode = kind;
+  for (const tab of modelButtons) pressed(tab,tab.dataset.kind === kind);
+  const panels = {voice:'voiceModels', pose:'poseModelsPanel', runtime:'shared'};
+  for (const key of Object.keys(panels)) $(panels[key]).hidden = kind !== key;
+  renderModels(snapshot);
+  const dialog = $('modelsDialog');
+  if (!dialog.open) dialog.showModal();
+  else animateIn([$(panels[kind])]);
+  dialog.querySelector('.sheetBody').scrollTop = 0;
+}
+for (const tab of modelButtons) tab.onclick = () => openModels(tab.dataset.kind);
+for (const button of document.querySelectorAll('[data-models]')) button.onclick = () => openModels(button.dataset.models);
+$('modelHub').onclick = () => openModels(page === 'tracking' ? 'pose' : 'voice');
+$('asrWarm').onclick = () => request('warmModel', {speech:true,previous:snapshot.offline.backend});
+$('mtWarm').onclick = () => request('warmModel', {speech:false,previous:snapshot.offline.backend});
+$('captionPack').onclick = () => reviewDownload({captionPack:snapshot.offline.captionPack});
+async function reviewDownload(key) {
+  const quote = await request('estimate', key);
+  if (!quote || document.hidden || !$('modelsDialog').open) return;
+  const storage = t('安装需预留 {0}，手机可用 {1}。',size(quote.required),size(quote.free));
+  const note = quote.sufficient ?
+    t('手机会从原始来源下载并校验组件。建议使用 Wi-Fi，移动网络可能产生流量费用。') :
+    t('手机存储空间不足，请清理后重试。');
+  confirmAction(t('下载 {0}？',quote.title),t('还需下载 {0}',size(quote.download)),
+    storage + ' ' + note, t('下载'), () => request('download',key));
+  $('accept').disabled = !quote.sufficient;
+}
+function renderModels(s) {
+  const warmStates = {COLD:t('未预热'), LOADING:t('载入中…'), WARMING:t('预热中…'), READY:t('已预热'), FAILED:t('预热失败')};
+  for (const key of ['asr','mt']) {
+    const engine = s.offline[key];
+    set(key+'Status', engine.label + ' · ' + (engine.ready ? warmStates[engine.state] : t('模型未就绪')) +
+      (engine.automatic ? ' · '+t('自动预热') : ''));
+    $(key+'Warm').disabled = !engine.canWarm || !['COLD','FAILED'].includes(engine.state);
+  }
+  set('modelPermission', !s.offline.allowed ? t('在手机的网页控制中授权后，可以下载离线模型、切换识别后端和手动预热。') :
+    !s.foreground ? t('手动预热时，请将手机应用切到前台。') : s.offline.blocked ? t('请先结束使用中的任务，再切换识别后端或预热。') : '');
+  $('captionPack').hidden = !s.offline.allowed || !s.offline.captionPack.length;
+  s.offline.models.forEach((state,i) => renderComponent(s,state,i,'voice'));
+  s.downloads.forEach((state,i) => renderComponent(s,state,i,'pose'));
+  set('runtimeTitle',t('共享运行库')+' · '+s.runtimes.filter(r => r.phase === 'READY').length+'/'+s.runtimes.length);
+  s.runtimes.forEach((state,i) => renderComponent(s,state,i,'runtime'));
+  set('componentDisk',(s.backgroundLimited ? t('系统限制了后台下载，请保持应用在前台。') : '')+
+    t('手机组件共占用 {0}。共享运行库只计一次。',size(s.componentDisk)));
+}
+function renderComponent(s, state, index, kind) {
+  const runtime = kind === 'runtime', offline = kind === 'voice', pose = kind === 'pose';
+  const node = $(runtime ? 'runtimes' : offline ? 'translationModels' : 'models').children[index];
   const [primary,remove] = node.querySelectorAll('button');
   const bar = node.querySelector('progress');
-  const ready = state.phase === 'READY', selected = !runtime && ready && s.model === index;
+  const ready = state.phase === 'READY';
+  const selectable = pose || offline && state.backend !== 'MT';
+  const selected = ready && (pose ? s.model === index : offline && s.offline.backend === state.backend);
+  const granted = !offline || s.offline.allowed;
   const editable = state.phase === 'MISSING' || state.phase === 'FAILED';
   const percent = Math.min(100, Math.floor(100*state.bytes/state.total));
-  const key = runtime ? {runtime:state.id} : {index};
+  const key = runtime ? {runtime:state.id} : offline ? {offline:state.id} : {index};
   const remaining = size(state.total-state.bytes);
   bar.hidden = ready || (editable && !state.resumable) || ['REMOVING','UNSUPPORTED'].includes(state.phase);
   if (state.phase === 'CHECKING') bar.removeAttribute('value'); else bar.value = percent;
   const action = ready ? 'model' : state.canPause ? 'pause' : 'download';
-  const names = {CHECKING:'校验中…', READY:runtime ? '已安装' : selected ? '已选用' : '使用', PAUSING:'暂停中…',
-    REMOVING:'移除中…', UNSUPPORTED:'不可用', VERIFYING:'校验中…', FAILED:'重试',
-    MISSING:state.resumable ? '继续' : state.installed ? '补齐' : '下载'};
-  primary.textContent = state.canPause ? '暂停' : names[state.phase] || '下载中…';
-  primary.className = selected || (runtime && ready) ? 'selected' : editable ? 'primary' : '';
-  primary.disabled = !(editable || state.canPause || (ready && !runtime && !selected));
-  primary.onclick = () => request(action,key);
-  const used = selected && s.cameraOpen;
+  const names = {CHECKING:t('校验中…'), READY:!selectable ? t('已安装') : selected ? t('已选用') : t('使用'), PAUSING:t('暂停中…'),
+    REMOVING:t('移除中…'), UNSUPPORTED:t('不可用'), VERIFYING:t('校验中…'), FAILED:t('重试'),
+    MISSING:state.resumable ? t('继续') : state.installed ? t('补齐') : t('下载')};
+  primary.textContent = state.canPause ? t('暂停') : names[state.phase] || t('下载中…');
+  primary.className = selected || (!selectable && ready) ? 'selected' : editable ? 'primary' : '';
+  primary.disabled = !granted || !(editable || state.canPause || ready && selectable && !selected && !(offline && s.offline.blocked));
+  primary.onclick = () => {
+    if (ready && offline) return request('speechBackend', {backend:state.backend, previous:s.offline.backend});
+    if (ready && pose && s.active) return confirmAction(t('切换姿态模型？'),state.title,
+      t('将停止当前追踪，切换后需要重新校准。'),t('切换'),() => request('model',key));
+    if (editable) return reviewDownload(key);
+    request(action,key);
+  };
+  const used = pose && selected && s.cameraOpen;
   const status = [];
   if (!bar.hidden) {
     const speed = state.speed < 1048576 ? Math.round(state.speed/1024)+' KiB/s' : size(state.speed)+'/s';
-    status.push([state.phase === 'VERIFYING' ? '校验中' : state.phase === 'MISSING' ? '已暂停' : state.detail,
-      percent+'%', '剩余 '+remaining, state.speed && state.phase === 'DOWNLOADING' ? speed : ''].filter(Boolean).join(' · '));
-  } else if (editable) status.push('还需下载 '+remaining);
-  if (state.disk) status.push('本地 '+size(state.disk)+(used ? ' · 相机使用中' : ''));
-  if (state.requiredBy) status.push('依赖方  '+state.requiredBy);
-  node.querySelector('.dependencies').textContent = !ready && state.dependencies ? '依赖  '+state.dependencies : '';
+    status.push([state.phase === 'VERIFYING' ? t('校验中') : state.phase === 'MISSING' ? t('已暂停') : state.detail,
+      percent+'%', t('剩余 {0}',remaining), state.speed && state.phase === 'DOWNLOADING' ? speed : ''].filter(Boolean).join(' · '));
+  } else if (editable) status.push(t('还需下载 {0}',remaining));
+  if (state.disk) status.push(t('本地 {0}',size(state.disk))+(used ? ' · '+t('相机使用中') : ''));
+  if (state.requiredBy) status.push(t('依赖方  {0}',state.requiredBy));
+  node.querySelector('.dependencies').textContent = !ready && state.dependencies ? t('依赖  {0}',state.dependencies) : '';
   node.querySelector('.transfer').textContent = status.join('\n');
   node.querySelector('p').textContent = state.error;
-  remove.hidden = used || !(state.removable || state.canPause);
-  remove.textContent = state.canPause ? '取消下载' : state.installed ? '移除' : '清除进度';
-  remove.onclick = () => state.canPause ? confirmAction('取消下载 '+state.title+'？', '',
-    '清除未完成的进度，保留已安装和其他任务正在下载的组件。', '取消下载', () => request('cancel',key), true) :
-    confirmAction('移除 '+state.title+'？', '', '将清除手机上 '+size(state.disk)+' 的本地文件。需要时可重新下载。',
-      '移除', () => request('remove',key), true);
+  remove.hidden = !granted || used || !(!offline && state.removable || state.canPause);
+  remove.textContent = state.canPause ? t('取消下载') : state.installed ? t('移除') : t('清除进度');
+  remove.onclick = () => state.canPause ? confirmAction(t('取消下载 {0}？',state.title), '',
+    t('清除未完成的进度，保留已安装和其他任务正在下载的组件。'), t('取消下载'), () => request('cancel',key), true) :
+    confirmAction(t('移除 {0}？',state.title), '', t('将清除手机上 {0} 的本地文件。需要时可重新下载。',size(state.disk)),
+      t('移除'), () => request('remove',key), true);
 }
 function renderTracking(s) {
   const available = s.downloads[s.model].phase === 'READY';
   const cameraSupported = s.cameraSupported !== false;
-  set('status', s.status || '身体追踪');
+  $('skeleton').dataset.camera = String(s.cameraOpen);
+  $('bodyArt').dataset.points = s.points;
+  $('trackingTitle').hidden = s.cameraOpen;
+  $('status').classList.toggle('active', s.cameraOpen);
+  set('status', s.status || (s.cameraOpen ? t('身体追踪') : ''));
   set('stats',s.stats);
-  set('direction',s.width ? (s.width > s.heightPx ? '横屏' : '竖屏')+(s.front ? ' · 镜像' : '') : '');
-  set('hint', s.cameraOpen ? '等待人体入镜' : !cameraSupported ? '请用能拍到全身的手机运行身体追踪，再打开手机的网页控制。' :
-    !available ? '在姿态模型中选择并下载一个模型' :
-    !s.foreground ? '请将手机上的 PocketOSC 切到前台' : !s.cameraAllowed ? '首次使用请在手机上打开相机并授权' : '小空间优先竖放手机，尽量拍到髋、膝和脚。');
+  set('direction',s.width ? (s.width > s.heightPx ? t('横屏') : t('竖屏'))+(s.front ? ' · '+t('镜像') : '') : '');
+  set('hint', s.cameraOpen ? t('等待人体入镜') : !cameraSupported ? t('请用能拍到全身的手机运行身体追踪，再打开手机的网页控制。') :
+    !available ? t('在姿态模型中选择并下载一个模型') :
+    !s.foreground ? t('请将手机上的 PocketOSC 切到前台') : !s.cameraAllowed ? t('首次使用请在手机上打开相机并授权') : t('小空间优先竖放手机，尽量拍到髋、膝和脚。'));
   $('camera').hidden = s.cameraOpen || !cameraSupported || !s.foreground || !available || !s.cameraAllowed;
   $('closeCamera').hidden = !s.cameraOpen;
+  $('chooseModel').hidden = s.cameraOpen || available || !cameraSupported;
+  set('currentModel',available ? s.models[s.model] : t('尚未选择'));
   $('actions').hidden = !s.cameraOpen;
   $('meter').hidden = !s.active;
   $('meter').value = s.progress;
   $('start').hidden = s.active;
-  set('start',s.address ? '校准并发送 OSC' : '开始本机校准');
+  set('start',s.address ? t('校准并发送 OSC') : t('开始本机校准'));
   $('stop').hidden = $('restart').hidden = !s.active;
   $('height').disabled = $('points').disabled = s.active;
   if (!heightDirty && document.activeElement !== $('height')) $('height').value = s.height;
   $('heightActions').hidden = s.active || (!heightDirty && !(s.cameraOpen && !validHeight()));
-  set('heightTip',validHeight() ? '开始校准时自动保存' : '身高应在 50 到 300 厘米之间。');
+  set('heightTip',validHeight() ? t('开始校准时自动保存') : t('身高应在 50 到 300 厘米之间。'));
   $('saveHeight').disabled = !validHeight();
   $('start').disabled = !s.ready || !validHeight();
   if (document.activeElement !== $('points')) $('points').value = s.points;
   $('lens').disabled = !s.cameraOpen || s.lenses.length < 2;
-  options($('lens'),$('lens').disabled ? ['自动选镜'] : s.lenses,s.lens);
+  options($('lens'),$('lens').disabled ? [t('自动选镜')] : s.lenses,s.lens);
   [...$('profiles').children].forEach((node,i) => pressed(node,i === s.smoothing));
-  set('trackingNote',(s.approximate ? '焦距使用估计值。' : '')+'旋转手机或切换镜头、模型后需重新校准。手机切到后台后，相机和追踪会停止。');
-  s.downloads.forEach((state,i) => renderComponent(s,state,i,false));
-  $('shared').hidden = !s.runtimes.length;
-  set('runtimeTitle','共享运行库  '+s.runtimes.filter(r => r.phase === 'READY').length+'/'+s.runtimes.length+' · 管理');
-  s.runtimes.forEach((state,i) => renderComponent(s,state,i,true));
-  set('componentDisk',(s.backgroundLimited ? '系统限制了后台下载，请保持应用在前台。' : '')+
-    '本机组件共占用 '+size(s.componentDisk)+'。移除模型会保留共享运行库，可单独清理。');
+  set('trackingNote',(s.approximate ? t('焦距使用估计值。') : '')+t('旋转手机或切换镜头、模型后需重新校准。手机切到后台后，相机和追踪会停止。'));
+  $('profiles').dataset.mode = s.smoothing;
   const points = document.querySelector('.readout');
   if (points.children.length !== s.points) points.replaceChildren(...s.names.slice(0,s.points).map(name => {
-    const node = document.createElement('span'); node.dataset.name = name; return node;
+    const node = document.createElement('span');
+    node.setAttribute('role','img');
+    node.textContent = name;
+    return node;
   }));
   [...points.children].forEach((node,i) => {
     const on = Boolean(s.mask & (1<<i));
     node.classList.toggle('ok',on);
-    node.textContent = node.dataset.name+(on ? ' ✓' : ' —');
+    node.setAttribute('aria-label', node.textContent+' · '+t(on ? '追踪中' : '未追踪'));
   });
   draw(s);
 }
@@ -948,4 +1187,14 @@ function draw(s) {
   for (const point of points) if (point) { ctx.beginPath(); ctx.arc(...point,4*ratio,0,Math.PI*2); ctx.fill() }
 }
 window.addEventListener('resize', () => { if (online && page === 'tracking') draw(snapshot) });
+pocketLocale.onChange(() => {
+  if (!snapshot) return;
+  lastPhrases = lastDevices = null;
+  set('pageTitle', pageTitle());
+  set('net', online ? t('手机已连接') : t('正在重连…'));
+  for (const copy of $('history').querySelectorAll('button')) copy.textContent = t('复制');
+  initialize(snapshot);
+  render(snapshot);
+  request('state');
+});
 request('state');
