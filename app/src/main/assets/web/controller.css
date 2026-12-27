@@ -3,7 +3,7 @@
   color-scheme:light;
   --bg:#f3f4f8; --card:#fff; --text:#172028; --muted:#626d79; --line:#1826371c;
   --accent:#007963; --soft:#eff1f5; --control:#e9edf2; --tint:#dff5ee; --danger:#b32b32; --danger-bg:#ffe7e9;
-  --prominent:#007963; --surface:#ffffffed; --lens:#d3f5e9; --frost:#ffffffab;
+  --prominent:#007963; --lens:#d3f5e9; --frost:#ffffffab;
   --gleam:#ffffffed; --edge:#1e26330d; --drop:0 6px 26px #192b4214,0 1px 4px #192b420a;
   --gap:clamp(14px,1.8vw,22px); --pad:clamp(16px,2.2vw,24px);
   --caption:max(12px,.8rem); --tab-label:max(11px,.75rem);
@@ -18,7 +18,7 @@
     color-scheme:dark;
     --bg:#0b0d10; --card:#1b1e23; --text:#f4f6fa; --muted:#a8b0bc; --line:#ffffff25;
     --accent:#66e6bb; --soft:#282c32; --control:#30353c; --tint:#153f37; --danger:#ff9093; --danger-bg:#4f2329;
-    --prominent:#007963; --surface:#1b1e23f5; --lens:#143e34; --frost:#262a31b8;
+    --prominent:#007963; --lens:#143e34; --frost:#262a31b8;
     --gleam:#ffffff2a; --edge:#ffffff0f; --drop:0 6px 26px #0004,0 1px 4px #0002;
   }
 }
@@ -107,7 +107,7 @@ button.line:enabled:active { transform:none; opacity:.55 }
 
 /* Keep controls on their own material plane with an opaque fallback. */
 .glass {
-  background:var(--surface);
+  background:var(--card);
   box-shadow:inset 0 0 0 1px var(--gleam),inset 0 2px 5px var(--edge),0 0 0 .6px var(--edge),var(--drop);
 }
 header {
@@ -148,7 +148,7 @@ nav {
   isolation:isolate; z-index:5; border-radius:999px; gap:0; user-select:none; touch-action:pan-y pinch-zoom;
 }
 nav::before,.segments::before {
-  content:""; position:absolute; inset:var(--inset) auto var(--inset) var(--inset); z-index:-1;
+  content:""; position:absolute; inset:var(--inset) auto var(--inset) var(--inset); z-index:-1; pointer-events:none;
   width:calc((100% - 2 * var(--inset))/5); border-radius:999px;
   background:var(--lens); transform:translateX(0); transition:transform var(--switch-duration) var(--switch-curve);
 }
@@ -195,17 +195,6 @@ nav:not(.dragging,.swiping) button[aria-pressed=true]:is([data-page=text],[data-
 .segments[data-mode=runtime]::before,.segments[data-mode="2"]::before { transform:translateX(200%) }
 .segments button { flex:1; font-size:.86rem; background:transparent; padding:6px 3px; min-height:34px; font-weight:500; white-space:nowrap }
 .segments button[aria-pressed=true] { color:var(--accent); font-weight:640 }
-@supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)) {
-  header {
-    background:color-mix(in srgb,var(--bg) 76%,transparent);
-    -webkit-backdrop-filter:saturate(1.5) blur(16px); backdrop-filter:saturate(1.5) blur(16px);
-  }
-  .glass,dialog#confirm {
-    background:var(--frost);
-    -webkit-backdrop-filter:saturate(1.7) blur(22px); backdrop-filter:saturate(1.7) blur(22px);
-  }
-  dialog::backdrop { -webkit-backdrop-filter:blur(5px); backdrop-filter:blur(5px) }
-}
 
 /* The chat log scrolls independently while the editor stays just above navigation. */
 #controls[data-page=text] .layout { max-width:790px; margin:auto }
@@ -239,6 +228,9 @@ nav:not(.dragging,.swiping) button[aria-pressed=true]:is([data-page=text],[data-
 #phraseButtons button { flex:none; max-width:190px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; min-height:34px; font-size:.86rem; display:block; color:var(--accent); padding:6px 12px }
 #managePhrases { flex:none; font-size:.82rem }
 #manualOptions p { margin-top:3px; font-size:var(--caption); line-height:1.4 }
+#splitHelp { margin-top:5px; padding:0 12px; border-radius:14px; background:var(--soft) }
+#splitHelp summary { min-height:34px; padding:8px 0; line-height:1.4; font-weight:600 }
+#manualOptions #splitNote { margin:0; padding-bottom:10px; color:var(--text) }
 #manualPreview { margin-top:5px; padding:8px 12px; border-radius:14px; background:var(--soft); max-height:6em; overflow:auto }
 #livePreview { white-space:pre-wrap; font-size:.9rem }
 #editorLabel { font-size:.99rem; font-weight:610; color:var(--text) }
@@ -298,11 +290,12 @@ nav:not(.dragging,.swiping) button[aria-pressed=true]:is([data-page=text],[data-
 .switch input:checked+span::before { transform:translateX(22px) }
 .switch input:disabled+span { opacity:.5 }
 
-/* Voice status mirrors only the state of the game gate and previously sent text. */
+/* The phone owns microphone access. Only sent captions reach this page. */
 .voiceBanner { display:grid; justify-items:center; gap:7px; padding:22px 12px; text-align:center }
 .audioIcon { width:58px; height:58px; padding:13px; border-radius:19px; color:var(--accent); background:var(--tint); margin-bottom:7px }
-#voiceCard[data-state=OPEN] .audioIcon { color:white; background:var(--prominent) }
-#voiceCard[data-state=OPEN] .pill { color:white; background:var(--prominent) }
+#voiceCard[data-state=ACTIVE] .audioIcon { color:white; background:var(--prominent) }
+#voiceCard[data-state=ACTIVE] .pill { color:white; background:var(--prominent) }
+#stopVoiceNote { text-align:center; margin-top:-6px }
 #captionLanguages {
   display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px;
   padding:5px 0 12px; border-bottom:1px solid var(--line);
@@ -400,7 +393,6 @@ details p { margin-top:6px }
   box-shadow:inset 0 0 0 1px var(--gleam),0 0 0 1px var(--edge),0 10px 42px #061a2930;
 }
 #picker[open] { animation:show-picker .19s cubic-bezier(.16,.8,.3,1) }
-#picker::backdrop { background:#07172218; backdrop-filter:none; -webkit-backdrop-filter:none }
 #choices {
   position:relative; overflow:auto; min-height:0; overscroll-behavior:contain;
   outline:0; scrollbar-width:thin; border-radius:18px;
@@ -433,7 +425,10 @@ dialog::backdrop { background:#0b102332 }
 dialog[open] { display:flex; flex-direction:column; gap:14px; animation:open-dialog .29s cubic-bezier(.2,.85,.3,1) }
 dialog form { display:flex; flex-direction:column; gap:14px; min-height:0 }
 dialog.sheet { background:var(--bg) }
-.sheetBody { min-height:0; overflow:auto; overscroll-behavior:contain; padding:4px 3px; margin:0 -3px; scrollbar-width:thin }
+.sheetBody {
+  min-height:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain;
+  padding:4px 3px; margin:0 -3px; scrollbar-width:thin;
+}
 .sheetBody>* { min-width:0 }
 .sheetHead { flex:none; min-height:44px; position:relative; justify-content:center; padding:0 44px }
 .sheetHead h2 { font-size:1.04rem }
@@ -443,19 +438,47 @@ dialog.sheet { background:var(--bg) }
 .sheetBody .group button:not(.line,.quiet,.primary,.danger,.selected) { background:var(--soft) }
 .dialogActions { justify-content:flex-end; gap:10px; flex-wrap:wrap }
 .dialogActions button { flex:1; min-width:84px; padding-inline:6px; min-height:48px }
-#confirm { width:min(360px,94%); padding:24px 18px 16px; text-align:center; background:var(--surface) }
+#confirm { width:min(360px,94%); padding:24px 18px 16px; text-align:center; background:var(--card) }
 #confirm h2 { font-size:1.1rem }
 #confirmInfo { color:var(--text); font-size:.89rem }
 #confirmPreview { max-height:35dvh; overflow:auto; text-align:left }
 #confirm .dialogActions button { font-size:.94rem }
+@supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)) {
+  header {
+    background:color-mix(in srgb,var(--bg) 76%,transparent);
+    -webkit-backdrop-filter:saturate(1.5) blur(16px); backdrop-filter:saturate(1.5) blur(16px);
+  }
+  .glass,dialog#confirm {
+    background:var(--frost);
+    -webkit-backdrop-filter:saturate(1.7) blur(22px); backdrop-filter:saturate(1.7) blur(22px);
+  }
+  dialog.sheet {
+    background:color-mix(in srgb,var(--bg) 84%,transparent);
+    -webkit-backdrop-filter:saturate(1.4) blur(18px); backdrop-filter:saturate(1.4) blur(18px);
+    box-shadow:inset 0 0 0 1px var(--gleam),0 16px 80px #00181530;
+  }
+  dialog::backdrop { -webkit-backdrop-filter:blur(5px); backdrop-filter:blur(5px) }
+}
+/* Only the top dialog dims and blurs the page, even in Translation → Models → Download. */
+body:has(#picker[open],#confirm[open]) dialog.sheet::backdrop,
+body:has(#modelsDialog[open]) #languageDialog::backdrop {
+  background:transparent; -webkit-backdrop-filter:none; backdrop-filter:none;
+}
 #addressFields,#discoveryFields { display:grid; gap:10px; grid-template-columns:minmax(0,1fr) }
 #addressFields .row { flex-wrap:wrap; gap:6px }
 #addressFields button { font-size:.85rem; padding-inline:11px }
 #oscDevices button { text-align:left; white-space:normal; overflow-wrap:anywhere }
 #oscDevices button[aria-pressed=true] { color:var(--accent) }
 #targetTip { min-height:2.6em }
-#modelsDialog { width:min(590px,calc(100% - 22px)) }
-#modelModes { flex:none }
+/* Keep the segmented control fixed above a single, independently scrolling list. */
+#modelsDialog {
+  width:min(590px,calc(100% - 22px)); height:min(90vh,740px); height:min(90dvh,740px);
+  overflow:hidden; overflow:clip;
+}
+#modelModes { flex:none; touch-action:manipulation }
+#modelModes button { min-height:44px; white-space:normal }
+#modelsDialog .sheetBody { flex:1; align-content:start; overflow-anchor:none; padding-bottom:8px }
+#modelsDialog .sheetBody:focus-visible { border-radius:18px }
 #modelPermission { margin-bottom:15px }
 #captionPack { margin:0 0 14px }
 #modelWarmup .line { gap:12px; padding-block:10px }
@@ -589,7 +612,6 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
 @media (max-height:545px) {
   #welcome { display:none }
   .manual #syncEditor button,.manual #clear,#manualDelivery #outbox button { min-height:30px; padding-block:4px }
-  #manualOptions #splitNote { display:none }
   dialog.sheet,.sheetBody,dialog.sheet form { gap:8px }
   #addressFields,#discoveryFields { gap:7px }
   .sheetBody { padding-block:2px }
@@ -627,7 +649,8 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   #useOscForAdb { min-height:38px; margin:0 }
 }
 @media (prefers-reduced-transparency:reduce) {
-  header,.glass,dialog#confirm { background:var(--card); backdrop-filter:none; -webkit-backdrop-filter:none }
+  header,.glass,dialog#confirm { background:var(--card); -webkit-backdrop-filter:none; backdrop-filter:none }
+  dialog.sheet { background:var(--bg); -webkit-backdrop-filter:none; backdrop-filter:none }
   dialog::backdrop { backdrop-filter:none; -webkit-backdrop-filter:none }
 }
 @media (prefers-reduced-motion:reduce) {

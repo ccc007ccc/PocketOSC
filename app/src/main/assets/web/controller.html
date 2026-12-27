@@ -131,7 +131,10 @@
               </div>
               <p id="liveNote" role="status"></p>
               <p id="translationInfo"></p>
-              <p id="splitNote" hidden>每页最多 144 个 UTF-16 单元、9 行。超出时按阅读时长分开发送。</p>
+              <details id="splitHelp" open hidden>
+                <summary>智能拆分如何发送？</summary>
+                <p id="splitNote"></p>
+              </details>
               <div id="manualPreview" hidden><small>手机排版</small><div id="livePreview" dir="auto"></div></div>
             </fieldset>
             <fieldset id="editorControls">
@@ -168,7 +171,8 @@
               <div id="captionResult" hidden>
                 <small>最近发往 VRChat</small><div id="captionText" dir="auto"></div>
               </div>
-              <button id="stopVoice" class="danger block" hidden>停止翻译</button>
+              <button id="stopVoice" class="danger block" aria-describedby="stopVoiceNote" hidden>停止翻译</button>
+              <p id="stopVoiceNote" hidden>停止后，未发送的字幕会取消。</p>
             </div>
             <div class="group">
               <button class="line" id="voiceTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>目标设备<b id="voiceDevice"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
@@ -186,7 +190,7 @@
                 <label class="switch line">语种标签<input id="captionLabels" type="checkbox" role="switch"><span></span></label>
               </fieldset>
             </section>
-            <p class="footnote">手机负责收音和离线翻译。网页可查看已发字幕，不接收声音。语音输入请在手机的聊天页按住说话。</p>
+            <p class="footnote">开启后，手机会持续收音并离线翻译。网页只接收已发字幕，不接收声音。语音输入请在手机的聊天页按住说话。</p>
           </div>
         </section>
         <section class="card" id="chat" hidden>
@@ -327,11 +331,11 @@
     <button data-cancel class="glass round" aria-label="关闭模型中心"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <div class="segments" id="modelModes" role="group" aria-label="模型类别">
-    <button data-kind="voice">语音与翻译</button>
-    <button data-kind="pose">姿态模型</button>
-    <button data-kind="runtime">运行库</button>
+    <button data-kind="voice" id="voiceMode" aria-controls="voiceModels">语音与翻译</button>
+    <button data-kind="pose" id="poseMode" aria-controls="poseModelsPanel">姿态模型</button>
+    <button data-kind="runtime" id="runtimeMode" aria-controls="shared">运行库</button>
   </div>
-  <div class="sheetBody">
+  <div class="sheetBody" role="region" tabindex="0" aria-labelledby="voiceMode">
     <p id="modelError" role="alert" class="warn"></p>
     <section id="voiceModels">
       <div class="group" id="modelWarmup">

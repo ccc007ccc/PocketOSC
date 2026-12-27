@@ -26,12 +26,23 @@ def check(page, url, receiver, quest, screenshots):
         template = name == 'quest' and element('#modePicker').get_attribute('data-mode') == 'telemetry'
         expect(element('#text' if template else '#' + name)).to_be_visible()
 
+    def dialog_glass(selector):
+        # Nested sheets share one full-screen blur. The top surface also blurs locally.
+        surface, backdrop, count = element(selector).evaluate('''el => {
+            const behind = node => getComputedStyle(node,'::backdrop').backdropFilter;
+            const layers = [...document.querySelectorAll('dialog[open]')];
+            return [getComputedStyle(el).backdropFilter, behind(el),
+                    layers.filter(node => behind(node).includes('blur(')).length];
+        }''')
+        assert 'blur(' in surface and 'blur(' in backdrop and count == 1, (selector, surface, backdrop, count)
+
     def open_picker(name):
         trigger = element(f'#{name}Button')
         expect(trigger).to_be_enabled()
         trigger.click()
         expect(trigger).to_have_attribute('aria-expanded', 'true')
         expect(element('#choices')).to_be_focused()
+        dialog_glass('#picker')
         expect(element('#choices')).to_have_accessible_name(element(f'#{name}Label').inner_text())
         selected = element('#choices [aria-selected=true]')
         expect(selected).to_have_count(1)
@@ -81,6 +92,39 @@ def check(page, url, receiver, quest, screenshots):
                 ? null : [top, bottom, r.toJSON(), target?.id || target?.tagName];
         }''', scroll)
         assert not issue, f'Unreachable control {selector} {issue}'
+
+    def caption_preview(language):
+        # Render only. No microphone permission or start request is involved.
+        started, listening, notice, cancel, controls = page.evaluate('''() => {
+            try {
+                const voice = {...snapshot.voice,active:true,capturing:false};
+                renderCaptions({...snapshot,voice});
+                const starting = $('voiceCard').dataset.state === 'STARTING' && $('micState').textContent;
+                renderCaptions({...snapshot,voice:{...voice,capturing:true}});
+                return [starting,$('micState').textContent,$('voiceHint').textContent,
+                    $('stopVoiceNote').textContent, !$('stopVoice').hidden && !$('stopVoiceNote').hidden &&
+                    $('captionPreferences').disabled && $('voiceCard').dataset.state === 'ACTIVE'];
+            } finally { renderCaptions(snapshot) }
+        }''')
+        clues = {'zh':('启动','持续','静音','取消'), 'ja':('起動','翻訳','ミュート','破棄'),
+                 'ko':('시작','번역','음소거','취소'), 'en':('Starting','listening','mute','cancel')}
+        labels = (started, listening, notice, cancel)
+        assert controls and started and all(word in line for word, line in zip(clues[language], labels)), (language, labels)
+        expect(element('#stopVoice')).to_be_hidden()
+
+    def framing_preview(language):
+        # Preview the ready-to-frame guidance even on devices without a pose model.
+        text = page.evaluate('''() => {
+            try {
+                const downloads = snapshot.downloads.map(item => ({...item,phase:'READY'}));
+                renderTracking({...snapshot,downloads,cameraOpen:false,cameraSupported:true,
+                                foreground:true,cameraAllowed:true});
+                return $('hint').textContent;
+            } finally { renderTracking(snapshot) }
+        }''')
+        clues = {'zh':('全身','俯拍','广角'), 'ja':('全身','高い位置','広角'),
+                 'ko':('전신','높은 곳','광각'), 'en':('whole body','higher','wide-angle')}
+        assert all(word in text for word in clues[language]), (language, text)
 
     def type_and_touch_sizes():
         sizes = page.evaluate('''() => {
@@ -185,6 +229,34 @@ def check(page, url, receiver, quest, screenshots):
             expect(element('#editor')).to_have_value('手势测试草稿')
             click('#clear')
             tab('quest')
+
+            # Scroll the speech list in both directions, then tap every category.
+            page.set_viewport_size({'width':390,'height':540})
+            click('#modelHub')
+            dialog = element('#modelsDialog')
+            dialog.evaluate('async el => { await Promise.all(el.getAnimations().map(a => a.finished)) }')
+            rect = element('#modelsDialog .sheetBody').bounding_box()
+            x, y = rect['x'] + 30, rect['y'] + 40
+            touch('Start',x,y+150)
+            touch('Move',x,y+80)
+            touch('Move',x,y)
+            page.wait_for_function("document.querySelector('#modelsDialog .sheetBody').scrollTop > 10")
+            touch('Cancel')
+            touch('Start',x,y)
+            touch('Move',x,y+80)
+            touch('Move',x,y+235)
+            touch('End')
+            page.wait_for_function("document.querySelector('#modelsDialog .sheetBody').scrollTop === 0")
+            for kind in ('pose','runtime','voice','voice','pose'):
+                selector = f'[data-kind={kind}]'
+                can_reach(selector,scroll=False)
+                box = element(selector).bounding_box()
+                touch('Start',box['x'] + box['width']/2,box['y'] + box['height']/2)
+                touch('End')
+                expect(element(selector)).to_have_attribute('aria-pressed','true')
+            can_reach('#modelsDialog [data-cancel]',scroll=False)
+            click('#modelsDialog [data-cancel]')
+            expect(element('nav')).to_have_attribute('data-current','quest')
         finally:
             session.send('Emulation.setTouchEmulationEnabled', {'enabled':False})
             session.detach()
@@ -259,7 +331,10 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#pageTitle')).to_have_text('字幕')
     expect(element('#captions')).to_be_visible()
     expect(element('#stopVoice')).to_be_hidden()
-    assert set(initial['voice']) == {'active', 'mic', 'ticket', 'finishing', 'caption', 'preferences'}
+    assert set(initial['voice']) == {'active', 'capturing', 'ticket', 'caption', 'preferences'}
+    assert initial['voice']['capturing'] is False
+    expect(element('#micState')).to_have_text('在手机上开启头顶字幕')
+    caption_preview('zh')
     assert 'error' in command({'action':'stopCaptions', 'ticket':'expired'})
     assert 'error' in command({'action':'startCaptions'})
     assert 'error' in command({'action':'startDictation'})
@@ -291,6 +366,7 @@ def check(page, url, receiver, quest, screenshots):
     capture('initial-text')
     click('#firstPhrase')
     expect(element('#phraseDialog')).to_be_visible()
+    dialog_glass('#phraseDialog')
     click('#phraseDialog [data-cancel]')
     first, second = [element('nav button').nth(i).bounding_box() for i in (0,2)]
     y = first['y'] + first['height'] / 2
@@ -343,6 +419,7 @@ def check(page, url, receiver, quest, screenshots):
         element('#address').fill(address)
         expect(element('#setTarget')).to_be_enabled()
     capture('target-dark')
+    dialog_glass('#addressDialog')
     page.set_viewport_size({'width':320,'height':580})
     page.emulate_media(color_scheme='light')
     capture('target-light')
@@ -375,6 +452,12 @@ def check(page, url, receiver, quest, screenshots):
     page.keyboard.press('Escape')
     expect(element('#languageDialog')).to_be_visible()
     expect(element('#manualLanguageButton')).to_be_focused()
+    dialog_glass('#languageDialog')
+    click('#languageDialog [data-models]')
+    dialog_glass('#modelsDialog')
+    page.keyboard.press('Escape')
+    expect(element('#modelsDialog')).to_be_hidden()
+    dialog_glass('#languageDialog')
     expect(element('#saveLanguage')).to_be_disabled()
     choose('manualLanguage','ja')
     click('#manualOriginal')
@@ -403,6 +486,7 @@ def check(page, url, receiver, quest, screenshots):
     editor.fill('字' * 145)
     expect(editor).to_have_value('字' * 145)
     expect(element('#length')).to_have_text('145 / 144')
+    expect(element('#chatStatus')).to_contain_text('智能拆分')
     for selector in ('#sendManual', '#draft', '#repeat'):
         expect(element(selector)).to_be_disabled()
     editor.fill('字' * 513)
@@ -420,6 +504,7 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#sendManual')).to_be_enabled()
     editor.press('Enter')
     expect(element('#lines')).to_have_text('10 / 9 行')
+    expect(element('#chatStatus')).to_contain_text('智能拆分')
     expect(element('#sendManual')).to_be_disabled()
     expect(element('#confirm')).to_be_hidden()
     editor.fill('等下要发的文字')
@@ -535,6 +620,7 @@ def check(page, url, receiver, quest, screenshots):
     expect(editor).to_have_value(text)
     click('#repeat')
     expect(element('#confirmPreview')).to_have_text(text)
+    dialog_glass('#confirm')
     expect(element('#confirmPreview b')).to_have_count(0)
     click('#confirm [data-cancel]')
     expect(editor).to_have_value(text)
@@ -560,6 +646,7 @@ def check(page, url, receiver, quest, screenshots):
     assert len(before['history']) == 3
     print('PASS manual draft limits, keyboard, cancellation, one-shot clear and mode switching', flush=True)
     print(f'PASS UTF-8 draft, post, sound, repeat at {interval:.2f}s, lock and stop', flush=True)
+    framing_preview('zh')
     click('#poseModels')
     expect(element('#modelsDialog')).to_be_visible()
     expect(element('#models .model')).to_have_count(3)
@@ -809,10 +896,26 @@ def check(page, url, receiver, quest, screenshots):
         capture(f'models-{language}')
         can_reach('#translationModels .model:last-child .between:first-child button')
         capture(f'models-bottom-{language}')
-        click('[data-kind=pose]')
-        capture(f'models-pose-{language}')
+        sheet = element('#modelsDialog .sheetBody')
+        scrolled = sheet.evaluate('el => el.scrollTop')
+        assert scrolled > 0
+        top = element('#modelModes').bounding_box()['y']
+        for kind in ('voice','pose','runtime','voice'):
+            selector = f'[data-kind={kind}]'
+            can_reach(selector,scroll=False)
+            click(selector)
+            expect(element(selector)).to_have_attribute('aria-pressed','true')
+            expect(sheet).to_have_accessible_name(element(selector).inner_text())
+            assert abs(element('#modelModes').bounding_box()['y'] - top) < 1
+            assert sheet.evaluate('el => el.scrollTop') == (scrolled if kind == 'voice' else 0)
+            if kind == 'pose':
+                capture(f'models-pose-{language}')
+        click('#modelsDialog [data-cancel]')
+        click('#modelHub')
+        assert sheet.evaluate('el => el.scrollTop') == 0
         click('#modelsDialog [data-cancel]')
         tab('captions')
+        caption_preview(language)
         capture(f'captions-{language}')
         can_reach('#captionLabels')
         capture(f'caption-preferences-{language}')
@@ -822,6 +925,7 @@ def check(page, url, receiver, quest, screenshots):
         tab('quest')
         capture(f'quest-{language}')
         tab('tracking')
+        framing_preview(language)
         if language in ('ko', 'en'):
             assert not re.search('[\u3400-\u9fff]', element('#profiles').text_content())
         capture(f'tracking-{language}')
@@ -1005,6 +1109,11 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#sendManual')).to_be_disabled()
     click('#split')
     expect(element('#split')).to_be_checked()
+    expect(element('#splitNote')).to_be_visible()
+    for clue in ('144','UTF-16','9 行','页码','3–7 秒','末页'):
+        expect(element('#splitNote')).to_contain_text(clue)
+    click('#splitHelp summary')
+    expect(element('#splitNote')).to_be_hidden()
     expect(element('#sendManual')).to_be_enabled()
     for selector in ('#draft', '#repeat'):
         expect(element(selector)).to_be_disabled()
@@ -1018,6 +1127,7 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#history .message')).to_have_count(history)
     assert element('#history .message').last.locator('div').text_content() == first + second
     expect(editor).to_have_value('下一条网页草稿')
+    expect(element('#splitNote')).to_be_hidden()
     expect(element('#conflict')).to_be_hidden()
     click('#split')
     expect(element('#split')).not_to_be_checked()

@@ -193,6 +193,7 @@ picker.onkeydown = event => {
 };
 window.addEventListener('resize',positionPicker);
 window.visualViewport?.addEventListener('resize',positionPicker);
+window.visualViewport?.addEventListener('scroll',positionPicker);
 
 // Only state requests are retried. A timed-out public send may already have arrived.
 function schedule(delay) {
@@ -908,7 +909,8 @@ function toggleManual(option) {
   const key = liveKey(s), wasLive = s.live;
   confirmAction(s.live ? t('更改实时显示设置？') : t('开启实时显示？'), t('发送至 {0}',addressOf(s)),
     t('在此页输入时会自动公开{0}。其他玩家可见，无法可靠撤回。切页或隐藏网页将停止实时显示。',
-      next.translate ? translationName(s) : t('整段原文')), t('确认公开'), () => {
+      next.translate ? translationName(s) : t('输入的原文')) +
+      (next.split ? ' '+t('多页消息只实时显示末页，点击发送后才会逐页发送全文。') : ''), t('确认公开'), () => {
       if (page !== 'text' || document.hidden || snapshot.revision !== next.revision ||
           liveKey(snapshot) !== key || snapshot.live !== wasLive || (snapshot.live && !webLive(snapshot))) {
         return warn(t('目标、草稿或设置已变化，请重新确认。'));
@@ -932,12 +934,16 @@ function problem(s, input, text, finalPost = false) {
   if (input.telemetry && !s.connected) return t('连接 Quest 后即可发送监控数据。');
   if (!text.trim()) return t('请输入要发送的文字。');
   if (text.includes('\0') || /[\ud800-\udfff]/u.test(text)) return t('文字中含无效字符，请重新输入。');
-  if (finalPost && !input.telemetry) {
+  const manualPost = finalPost && !input.telemetry;
+  if (manualPost) {
     if (s.translate && !s.translationReady) return t('请先在手机上设置离线翻译。');
     if (s.translate || s.split) return ''; // The phone validates the final layout, not the source length.
   }
-  if (text.length > s.chatLimit) return t('超出 {0} 个字符，请缩短内容。',text.length-s.chatLimit);
-  if (text.split(/\r\n|\r|\n/).length > s.lineLimit) return t('聊天框最多显示 {0} 行，请减少换行。',s.lineLimit);
+  const overLength = text.length > s.chatLimit;
+  const overLines = text.split(/\r\n|\r|\n/).length > s.lineLimit;
+  if (manualPost && (overLength || overLines)) return t('超出单页限制，请缩短消息或开启智能拆分。');
+  if (overLength) return t('超出 {0} 个字符，请缩短内容。',text.length-s.chatLimit);
+  if (overLines) return t('聊天框最多显示 {0} 行，请减少换行。',s.lineLimit);
   return '';
 }
 // Move the same controls between the editor and the preview; keep one set of handlers and locks.
@@ -1056,7 +1062,8 @@ function renderManualOptions(s, locked) {
   set('translationInfo', !s.translationReady ? t('离线翻译未就绪，请检查手机上的模型。') :
     s.translate ? t('发送时翻译为{0}',translationName(s)) : '');
   $('language').title = t('翻译设置')+' · '+translationName(s);
-  $('splitNote').hidden = !s.split;
+  $('splitHelp').hidden = !s.split;
+  set('splitNote', t('超过 {0} 个 UTF-16 单元或 {1} 行时自动分页。点击发送后，按页码顺序每隔 3–7 秒发送一页。实时显示只预览末页。',s.chatLimit,s.lineLimit));
   const text = !edit && !composing && (s.live || s.translate || s.split || s.busyManual) ? s.livePreview : '';
   set('livePreview', text || '');
   $('manualPreview').hidden = !text;
@@ -1247,23 +1254,21 @@ $('captionOriginal').onchange = () => captionChanges({original:$('captionOrigina
 $('captionLabels').onchange = () => captionChanges({labels:$('captionLabels').checked});
 $('stopVoice').onclick = () => request('stopCaptions',{ticket:snapshot.voice.ticket});
 function renderCaptions(s) {
-  const {active, mic, finishing, caption, preferences} = s.voice;
+  const {active, capturing, caption, preferences} = s.voice;
   const {targets, original, labels} = preferences;
   const ready = s.offline.asr.ready && s.offline.mt.ready;
   set('voiceDevice', addressOf(s));
   set('voiceReady', ready ? t('已就绪') : t('待安装'));
-  set('voicePhase', active ? t('运行中') : t('未开启'));
-  const phases = {STOPPED:t('正在启动麦克风…'), WAITING_FOR_STATUS:t('等待游戏麦克风状态'),
-    OPEN:t('游戏已开麦'), MUTED:finishing ? t('关麦前的尾句正在处理') : t('游戏已关麦')};
-  set('micState', active ? phases[mic] : t('在手机上开启头顶字幕'));
-  set('voiceHint', !active ? !s.address ? t('先选择运行 VRChat 的电脑或头显。') :
-    !ready ? t('安装一种语音识别模型和文字翻译模型。') : t('到手机的字幕页确认开启。游戏开麦时，译文会自动发送。') :
-    mic === 'WAITING_FOR_STATUS' ? t('请检查游戏中的 OSC 开关和目标设备。') :
-    mic === 'MUTED' ? t('新语音不会发送。') : t('靠近手机说话，译文对其他玩家可见。'));
-  $('voiceCard').dataset.state = active ? mic : 'OFF';
+  set('voicePhase', !active ? t('未开启') : capturing ? t('运行中') : t('启动中'));
+  set('micState', !active ? t('在手机上开启头顶字幕') :
+    capturing ? t('手机正在持续收音和翻译') : t('正在启动手机麦克风…'));
+  set('voiceHint', !active && !s.address ? t('先选择运行 VRChat 的电脑或头显。') :
+    !active && !ready ? t('安装一种语音识别模型和文字翻译模型。') :
+    t('即使在 VRChat 中静音，字幕仍会发送给其他玩家。'));
+  $('voiceCard').dataset.state = !active ? 'OFF' : capturing ? 'ACTIVE' : 'STARTING';
   $('captionResult').hidden = !caption;
   set('captionText', caption);
-  $('stopVoice').hidden = !active;
+  $('stopVoice').hidden = $('stopVoiceNote').hidden = !active;
   $('captionPreferences').disabled = active;
   set('captionHelp', active ? t('停止翻译后可调整语言和格式。') : t('可多选，至少保留一种。设置会同步到手机。'));
   $('captionOriginal').checked = original;
@@ -1322,21 +1327,35 @@ function initialize(s) {
   $('translationModels').replaceChildren(...s.offline.models.map(r =>
     card(r.title, (r.backend === 'MT' ? t('文字翻译') : t('语音识别')) + ' · ' + r.engine.split(' · ')[0])));
 }
-const modelButtons = [...$('modelModes').querySelectorAll('button')];
-directionalSelection($('modelModes'), modelButtons);
+const modelDialog = $('modelsDialog'), modelModes = $('modelModes');
+const modelList = modelDialog.querySelector('.sheetBody');
+const modelButtons = [...modelModes.querySelectorAll('button')];
+const modelScroll = new Map();
+let modelVisit = 0;
+directionalSelection(modelModes, modelButtons);
 function openModels(kind) {
+  const previous = modelModes.dataset.mode;
+  if (!modelDialog.open) modelScroll.clear();
+  else if (previous === kind) return;
+  else modelScroll.set(previous, Math.max(0,modelList.scrollTop));
+
+  modelVisit++;
   set('modelError','');
-  const index = name => modelButtons.findIndex(tab => tab.dataset.kind === name);
-  const direction = Math.sign(index(kind)-index($('modelModes').dataset.mode));
-  $('modelModes').dataset.mode = kind;
-  for (const tab of modelButtons) pressed(tab,tab.dataset.kind === kind);
-  const panels = {voice:'voiceModels', pose:'poseModelsPanel', runtime:'shared'};
-  for (const key of Object.keys(panels)) $(panels[key]).hidden = kind !== key;
+  const selected = modelButtons.find(tab => tab.dataset.kind === kind);
+  modelModes.dataset.mode = kind;
+  modelList.setAttribute('aria-labelledby',selected.id);
+  for (const tab of modelButtons) {
+    pressed(tab,tab === selected);
+    $(tab.getAttribute('aria-controls')).hidden = tab !== selected;
+  }
   renderModels(snapshot);
-  const dialog = $('modelsDialog');
-  if (!dialog.open) dialog.showModal();
-  else if (direction) animateIn([$(panels[kind])],direction);
-  dialog.querySelector('.sheetBody').scrollTop = 0;
+  if (!modelDialog.open) modelDialog.showModal();
+  else {
+    const before = modelButtons.findIndex(tab => tab.dataset.kind === previous);
+    animateIn([$(selected.getAttribute('aria-controls'))], Math.sign(modelButtons.indexOf(selected)-before));
+  }
+  // A first visit starts at the top. Polls, reselecting and nested dialogs leave the list alone.
+  modelList.scrollTo(0,modelScroll.get(kind) || 0);
 }
 for (const tab of modelButtons) tab.onclick = () => openModels(tab.dataset.kind);
 for (const button of document.querySelectorAll('[data-models]')) button.onclick = () => openModels(button.dataset.models);
@@ -1345,8 +1364,9 @@ $('asrWarm').onclick = () => request('warmModel', {speech:true,previous:snapshot
 $('mtWarm').onclick = () => request('warmModel', {speech:false,previous:snapshot.offline.backend});
 $('captionPack').onclick = () => reviewDownload({captionPack:snapshot.offline.captionPack});
 async function reviewDownload(key) {
+  const visit = modelVisit;
   const quote = await request('estimate', key);
-  if (!quote || document.hidden || !$('modelsDialog').open) return;
+  if (!quote || document.hidden || !modelDialog.open || visit !== modelVisit) return;
   const storage = t('安装需预留 {0}，手机可用 {1}。',size(quote.required),size(quote.free));
   const note = quote.sufficient ?
     t('手机会从原始来源下载并校验组件。建议使用 Wi-Fi，移动网络可能产生流量费用。') :
@@ -1431,9 +1451,10 @@ function renderTracking(s) {
   set('status', s.status || (s.cameraOpen ? t('身体追踪') : ''));
   set('stats',s.stats);
   set('direction',s.width ? (s.width > s.heightPx ? t('横屏') : t('竖屏'))+(s.front ? ' · '+t('镜像') : '') : '');
-  set('hint', s.cameraOpen ? t('等待人体入镜') : !cameraSupported ? t('请用能拍到全身的手机运行身体追踪，再打开手机的网页控制。') :
+  const framing = t('先让全身从头到脚入镜。根据空间调整拍摄角度，也可尝试高位俯拍或广角镜头。');
+  set('hint', s.cameraOpen ? framing : !cameraSupported ? t('请用能拍到全身的手机运行身体追踪，再打开手机的网页控制。') :
     !available ? t('在姿态模型中选择并下载一个模型') :
-    !s.foreground ? t('请将手机上的 PocketOSC 切到前台') : !s.cameraAllowed ? t('首次使用请在手机上打开相机并授权') : t('小空间优先竖放手机，尽量拍到髋、膝和脚。'));
+    !s.foreground ? t('请将手机上的 PocketOSC 切到前台') : !s.cameraAllowed ? t('首次使用请在手机上打开相机并授权') : framing);
   $('camera').hidden = s.cameraOpen || !cameraSupported || !s.foreground || !available || !s.cameraAllowed;
   $('closeCamera').hidden = !s.cameraOpen;
   $('chooseModel').hidden = s.cameraOpen || available || !cameraSupported;
@@ -1454,7 +1475,7 @@ function renderTracking(s) {
   $('lens').disabled = !s.cameraOpen || s.lenses.length < 2;
   options($('lens'),$('lens').disabled ? [t('自动选镜')] : s.lenses,$('lens').disabled ? 0 : s.lens);
   [...$('profiles').children].forEach((node,i) => pressed(node,i === s.smoothing));
-  set('trackingNote',(s.approximate ? t('焦距使用估计值。') : '')+t('旋转手机或切换镜头、模型后需重新校准。手机切到后台后，相机和追踪会停止。'));
+  set('trackingNote',(s.approximate ? t('焦距使用估计值。') : '')+t('移动手机、调整角度或切换镜头、模型后需重新校准。应用切到后台后，相机和追踪会停止。'));
   $('profiles').dataset.mode = s.smoothing;
   const points = document.querySelector('.readout');
   if (points.children.length !== s.points) points.replaceChildren(...s.names.slice(0,s.points).map(name => {
