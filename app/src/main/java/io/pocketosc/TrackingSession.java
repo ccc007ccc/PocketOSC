@@ -9,10 +9,10 @@ import io.pocketosc.osc.TrackerOutput;
 import io.pocketosc.solve.PoseSolver;
 
 /** One explicit calibration attempt. Only the analyzer updates the solver. */
-final class TrackingSession implements AutoCloseable {
-    record Settings(int heightCm, String address, int port, int points) {
+public final class TrackingSession implements AutoCloseable {
+    public record Settings(int heightCm, String address, int port, int points) {
         Settings(int heightCm, String address, int port) { this(heightCm, address, port, 5); }
-        Settings {
+        public Settings {
             if (points != 3 && points != 5 && points != 6) throw new IllegalArgumentException("请选择 3、5 或 6 点");
             if (heightCm < 50 || heightCm > 300) throw new IllegalArgumentException("身高应在 50 到 300 厘米之间");
             if (port < 1 || port > 65535) throw new IllegalArgumentException("端口应在 1 到 65535 之间");
@@ -25,7 +25,7 @@ final class TrackingSession implements AutoCloseable {
                 }
             }
         }
-        boolean local() { return address.isEmpty(); }
+        public boolean local() { return address.isEmpty(); }
     }
 
     record Result(boolean calibrated, double progress, TrackingFrame trackers, boolean estimatedFloor,

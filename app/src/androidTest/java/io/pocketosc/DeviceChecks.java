@@ -1,5 +1,11 @@
 package io.pocketosc;
 
+import io.pocketosc.chat.Delivery;
+import io.pocketosc.network.OscSettings;
+import io.pocketosc.network.OscTarget;
+import io.pocketosc.quest.QuestMonitor;
+import io.pocketosc.quest.Reading;
+
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.NotificationManager;

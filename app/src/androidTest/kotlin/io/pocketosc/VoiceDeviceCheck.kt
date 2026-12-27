@@ -6,8 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
-import io.pocketosc.translation.MicGate
+import io.pocketosc.network.LOCAL_OSC_HOST
+import io.pocketosc.network.OscTarget
 import io.pocketosc.translation.MUTE_ADDRESS
+import io.pocketosc.translation.MicGate
+import io.pocketosc.ui.notice
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress

@@ -14,7 +14,7 @@ LICENSES = {'SAM-LICENSE.txt', 'QNN-LICENSE.pdf', 'QNN-NOTICE.txt',
 BASE_LIBRARIES = {'libpocketosc_mt.so', 'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so',
                   'libsurface_util_jni.so', 'libglasmio_liquid_menu_sdf.so'}
 SOURCE_ASSETS = {'assets/runtimes.txt', 'assets/runtimes.sig', 'assets/runtimes.pub',
-                 'assets/controller.html', 'assets/controller.js', 'assets/controller-i18n.js', 'assets/controller.css',
+                 'assets/web/controller.html', 'assets/web/controller.js', 'assets/web/controller-i18n.js', 'assets/web/controller.css',
                  'assets/THIRD_PARTY_NOTICES.txt', 'assets/FIT1-NOTICES.md',
                  'assets/QNN-ASR-LICENSE.txt', 'assets/QNN-ASR-NOTICE.txt'}
 QNN_ASR_LIBRARY = 'lib/arm64-v8a/libpocketosc_qnn_asr.so'
@@ -58,7 +58,7 @@ def check(apk, qnn_asr=False):
         if not fixture.startswith('res/') or not fixture.endswith('.pcm') or archive.getinfo(fixture).file_size != BENCHMARK_PCM_BYTES:
             raise ValueError(f'invalid benchmark audio entry {fixture}')
         expected[fixture] = BENCHMARK_PCM_SHA256
-        models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite', '.gguf'))}
+        models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite', '.gguf', '.i32', '.f32', '.int8', '.sfc'))}
         runtime = {s for s in entries if s.lower().endswith(('.so', '.aar', '.task', '.apk'))}
         if models or runtime != required:
             raise ValueError(f'unexpected or missing entries {sorted(models | (runtime ^ required))}')

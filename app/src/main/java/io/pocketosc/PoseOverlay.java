@@ -15,7 +15,7 @@ import static io.pocketosc.core.Joint.*;
 
 /** CameraX applies preview mirroring here. Inference and OSC always use anatomical sides. */
 public final class PoseOverlay extends View {
-    static final Joint[][] BONES = {
+    private static final Joint[][] BONES = {
             {LEFT_SHOULDER, RIGHT_SHOULDER}, {LEFT_HIP, RIGHT_HIP},
             {LEFT_SHOULDER, LEFT_ELBOW}, {LEFT_ELBOW, LEFT_WRIST},
             {RIGHT_SHOULDER, RIGHT_ELBOW}, {RIGHT_ELBOW, RIGHT_WRIST},
@@ -24,6 +24,13 @@ public final class PoseOverlay extends View {
             {RIGHT_SHOULDER, RIGHT_HIP}, {RIGHT_HIP, RIGHT_KNEE}, {RIGHT_KNEE, RIGHT_ANKLE},
             {RIGHT_ANKLE, RIGHT_HEEL}, {RIGHT_HEEL, RIGHT_TOE}, {RIGHT_TOE, RIGHT_ANKLE}
     };
+    /** The web controller needs the same topology. Do not expose the mutable drawing arrays. */
+    public static Joint[][] bones() {
+        Joint[][] copy = new Joint[BONES.length][];
+        for (int i = 0; i < BONES.length; ++i) copy[i] = BONES[i].clone();
+        return copy;
+    }
+
     private static final Joint[] JOINTS = Joint.values();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] xy = new float[JOINTS.length * 2];

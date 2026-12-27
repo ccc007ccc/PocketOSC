@@ -1,7 +1,7 @@
 package io.pocketosc.translation
 
 import android.net.Network
-import io.pocketosc.readOscNode
+import io.pocketosc.network.readOscNode
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException

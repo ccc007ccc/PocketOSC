@@ -70,4 +70,4 @@
 
 已有记录包括手机与 Chromium 的 OSC 回环、固定样音的 CPU 和 QNN 识别、一次 Quest 开麦状态读取，以及用合成音频验证已开麦启动与关麦补发。PC 的状态回传、Quest 各种开关顺序、其他玩家实际看到的字幕和持续负载下的表现仍需实机验收。详见[验收记录](validation.zh-CN.md)和[测速记录](qnn-asr.zh-CN.md)。
 
-[模型选择与预热](../app/src/main/kotlin/io/pocketosc/OfflineModels.kt) · [聊天发送](../app/src/main/kotlin/io/pocketosc/ManualDelivery.kt) · [按住说话](../app/src/main/kotlin/io/pocketosc/translation/VoiceDictation.kt) · [开麦判断](../app/src/main/kotlin/io/pocketosc/translation/MicGate.kt) · [分句翻译](../app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) · [字幕发送](../app/src/main/kotlin/io/pocketosc/VoiceCaptionDelivery.kt)
+[模型选择与预热](../app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) · [聊天发送](../app/src/main/kotlin/io/pocketosc/chat/ManualDelivery.kt) · [按住说话](../app/src/main/kotlin/io/pocketosc/translation/VoiceDictation.kt) · [开麦判断](../app/src/main/kotlin/io/pocketosc/translation/MicGate.kt) · [分句翻译](../app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) · [字幕发送](../app/src/main/kotlin/io/pocketosc/translation/VoiceCaptionDelivery.kt)

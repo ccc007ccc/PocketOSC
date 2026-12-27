@@ -1,9 +1,9 @@
 package io.pocketosc.translation
 
-import io.pocketosc.CHAT_LIMIT
-import io.pocketosc.LINE_LIMIT
-import io.pocketosc.chatLines
-import io.pocketosc.textProblem
+import io.pocketosc.chat.CHAT_LIMIT
+import io.pocketosc.chat.LINE_LIMIT
+import io.pocketosc.chat.chatLines
+import io.pocketosc.chat.textProblem
 import java.text.BreakIterator
 import java.util.IllformedLocaleException
 import java.util.Locale

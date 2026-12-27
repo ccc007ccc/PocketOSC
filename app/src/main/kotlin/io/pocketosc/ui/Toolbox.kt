@@ -1,0 +1,275 @@
+package io.pocketosc.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
+import io.pocketosc.MainActivity
+import io.pocketosc.Page
+import io.pocketosc.PocketSession
+import io.pocketosc.R
+import io.pocketosc.ui.chat.PhrasesDialog
+import io.pocketosc.ui.models.ModelCenter
+import io.pocketosc.ui.quest.BackgroundHelp
+import io.pocketosc.ui.settings.ScreenProtectionDialog
+
+internal fun installToolbox(activity: MainActivity) {
+    activity.enableEdgeToEdge()
+    activity.setContent { ToolboxContent(activity) }
+}
+
+private enum class Overlay { TARGET, WEB, MODELS, PHRASES }
+
+@Composable
+internal fun ToolboxContent(activity: MainActivity) {
+    CompositionLocalProvider(LocalQuestWindow provides activity.questWindow) {
+        ToolboxTheme(activity) { ToolboxWindow(activity) }
+    }
+}
+
+@Composable
+private fun ToolboxWindow(activity: MainActivity) {
+    val tools = activity.tools
+    val ui = tools.ui
+    LaunchedEffect(activity.models.checking, activity.models.readyMask) { activity.onModelsChanged() }
+    val focus = LocalFocusManager.current
+    val pager = rememberToolPager(ui)
+    var screenProtection by remember { mutableStateOf(false) }
+    val network = networkAction(activity)
+    var overlay by rememberSaveable { mutableStateOf<Overlay?>(null) }
+    var section by rememberSaveable { mutableStateOf(ModelSection.VOICE) }
+    fun show(next: Overlay) { focus.clearFocus(force = true); overlay = next }
+    val close = { overlay = null }
+    val target = { show(Overlay.TARGET) }
+    val web = { show(Overlay.WEB) }
+    val protect = { focus.clearFocus(force = true); screenProtection = true }
+    val models: (ModelSection) -> Unit = { section = it; show(Overlay.MODELS) }
+    val phrases = { show(Overlay.PHRASES) }
+    val colors = MaterialTheme.colorScheme
+    val keepAwake = ui.cameraOpen
+    SideEffect { activity.window.decorView.keepScreenOn = keepAwake }
+    val quest = LocalQuestWindow.current
+    Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onSurface) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+            val density = LocalDensity.current
+            val ime = WindowInsets.ime.getBottom(density) > 0
+            val rail = !ime && maxWidth >= 680.dp && (quest || maxHeight < 520.dp || maxWidth >= 900.dp)
+            val wide = maxWidth - (if (rail) 102.dp else 0.dp) >= (if (quest) 720.dp else 650.dp)
+            val hideBars = maxHeight < 205.dp || (ime && maxHeight < 330.dp)
+            val footer = if (hideBars || rail || ime) 0.dp else if (quest) 94.dp else 84.dp
+            val header = if (hideBars) 0.dp else if (quest) 76.dp else 62.dp
+            val margin = if (maxWidth < 360.dp) 12.dp else 16.dp
+            val body: @Composable () -> Unit = {
+                Box(Modifier.fillMaxSize().background(colors.background)
+                    .padding(start = margin + if (rail) 92.dp else 0.dp, end = margin)) {
+                    ToolPages(activity, pager, wide, target, web, protect, network)
+                }
+            }
+            val bars: @Composable BoxScope.() -> Unit = {
+                if (!hideBars) {
+                    Header(tools, target, web, Modifier.fillMaxWidth().height(header)
+                        .padding(start = if (rail) 92.dp else 0.dp)) {
+                        models(if (ui.page == Page.TRACKING) ModelSection.BODY else ModelSection.VOICE)
+                    }
+                    if (!ime) ToolNavigation(tools, rail, Modifier.align(if (rail) Alignment.CenterStart else Alignment.BottomCenter))
+                }
+                when (overlay) {
+                    Overlay.TARGET -> TargetDialog(tools, network, close)
+                    Overlay.WEB -> WebDialog(tools, network, close)
+                    Overlay.MODELS -> ModelCenter(activity, section, close)
+                    Overlay.PHRASES -> PhrasesDialog(tools.phrases, close)
+                    else -> Unit
+                }
+                if (tools.serviceError.isNotEmpty()) AlertDialog(onDismissRequest = { tools.serviceError = "" },
+                    text = { BlurDialogBackground(); Text(notice(tools.serviceError)) }, confirmButton = {
+                        TextButton(onClick = { tools.serviceError = "" }) { Text(stringResource(R.string.action_ok)) }
+                    })
+            }
+            CompositionLocalProvider(LocalToolHeaderInset provides header, LocalToolBottomInset provides footer,
+                LocalOpenModels provides models, LocalOpenPhrases provides phrases) {
+                Box(Modifier.widthIn(max = 1160.dp).fillMaxSize()) {
+                    if (Build.VERSION.SDK_INT >= 31) GlassKit.Host(body, bars) else { body(); bars() }
+                }
+            }
+        }
+    }
+    if (screenProtection) DisposableEffect(activity) {
+        val screen = ScreenProtectionDialog(activity) { screenProtection = false }
+        screen.show()
+        onDispose { screen.dismiss() }
+    }
+}
+
+@Composable
+private fun Header(tools: PocketSession, target: () -> Unit, web: () -> Unit, modifier: Modifier, models: () -> Unit) {
+    val ui = tools.ui
+    val colors = MaterialTheme.colorScheme
+    val bg = colors.background
+    val targetLabel = stringResource(R.string.osc_target)
+    val endpoint = tools.osc.target
+    val hasTarget = endpoint.endpoint != null
+    val broadcast = tools.chat.publishing
+    val captioning = tools.voice != null
+    val quest = LocalQuestWindow.current
+    val downloading = tools.components.downloadProgress()
+    BoxWithConstraints(modifier.background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = .86f), bg.copy(alpha = 0f))))
+        .padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+        val readableWidth = maxWidth / LocalDensity.current.fontScale
+        val compact = readableWidth < 410.dp
+        val tight = readableWidth < 350.dp
+        val showTargetText = when {
+            !hasTarget -> readableWidth >= if (quest) 310.dp else 282.dp
+            quest || ui.page == Page.CAPTIONS || ui.page == Page.SETTINGS -> readableWidth >= 352.dp
+            else -> readableWidth >= 317.dp
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (tight) 6.dp else 10.dp)) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val full = stringResource(ui.page.heading)
+                val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold,
+                    fontSize = (if (tight) 20 else 24).sp, lineHeight = 29.sp)
+                // Adjacent controls can change width independent of the page and language.
+                val fits = rememberTextMeasurer().measure(full, style, maxLines = 1).size.width <= constraints.maxWidth
+                Text(if (fits) full else stringResource(ui.page.label), Modifier.semantics { heading() },
+                    style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (captioning) {
+                RoundButton(Glyph.Mic, stringResource(R.string.voice_stop),
+                    Modifier.background(colors.errorContainer, CircleShape), onClick = { tools.stopVoice() })
+            } else if (broadcast) {
+                RoundButton(Glyph.Stop, stringResource(R.string.stop_broadcast),
+                    Modifier.background(colors.errorContainer, CircleShape), onClick = tools.chat::stop)
+            } else GlassPill {
+                Row(Modifier.clip(CircleShape).clickable(onClick = target, role = Role.Button)
+                    .semantics { contentDescription = targetLabel }
+                    .height(if (LocalQuestWindow.current) 52.dp else 44.dp)
+                    .padding(horizontal = if (tight) 11.dp else 14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Symbol(Glyph.Target, size = 19.dp, tint = colors.primary)
+                    if (showTargetText) Text(if (!hasTarget) stringResource(
+                        if (compact) R.string.target_short else R.string.choose_target) else
+                        if (compact) endpoint.host.ifBlank { notice(endpoint.label) } else notice(endpoint.label),
+                        Modifier.widthIn(max = if (compact) 106.dp else 186.dp),
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!compact) Symbol(Glyph.Down, size = 12.dp, tint = colors.onSurfaceVariant)
+                }
+            }
+            GlassPill {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(contentAlignment = Alignment.Center) {
+                        RoundButton(Glyph.Models, stringResource(R.string.models_center), active = downloading != null, onClick = models)
+                        if (downloading != null) CircularProgressIndicator({ downloading.percent / 100f },
+                            Modifier.size(38.dp), strokeWidth = 2.dp)
+                    }
+                    RoundButton(Glyph.Web, stringResource(R.string.web_control),
+                        active = tools.webInfo.isNotBlank() && tools.remote.enabled(), onClick = web)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RowScope.Field(label: String, value: String, enabled: Boolean, ip: Boolean = false,
+                            hint: String = "", limit: Int = if (ip) 15 else 5, change: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedTextField(value, { input ->
+        if (input.length <= limit && input.all { it in '0'..'9' || (ip && it == '.') }) change(input)
+    }, modifier = Modifier.weight(if (ip) 2.1f else 1f), enabled = enabled, singleLine = true,
+        shape = RoundedCornerShape(13.dp), label = { Text(label, fontSize = 12.sp, maxLines = 1) },
+        placeholder = { Text(hint, fontSize = 12.sp) }, textStyle = MaterialTheme.typography.bodyMedium,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = colors.surfaceContainerLow,
+            unfocusedContainerColor = colors.surfaceContainerLow,
+            focusedTextColor = colors.onSurface,
+            unfocusedTextColor = colors.onSurface,
+            unfocusedLabelColor = colors.onSurfaceVariant,
+            unfocusedBorderColor = colors.outline,
+            focusedBorderColor = colors.primary,
+            focusedLabelColor = colors.primary
+        ),
+        keyboardOptions = KeyboardOptions(keyboardType = if (ip) KeyboardType.Phone else KeyboardType.Number))
+}
+
+internal fun interface NetworkAccess {
+    fun request(notifications: Boolean, action: () -> Unit)
+    operator fun invoke(action: () -> Unit) = request(notifications = true, action)
+}
+
+@Composable
+internal fun networkAction(a: MainActivity, localNetwork: Boolean = true): NetworkAccess {
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val launcher = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
+        if (!localNetwork || Build.VERSION.SDK_INT < 37 || a.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED)
+            pending?.invoke()
+        else a.tools.serviceError = a.getString(R.string.local_permission)
+        pending = null
+    }
+    return NetworkAccess { notifications, action ->
+        val permissions = mutableListOf<String>()
+        if (localNetwork && Build.VERSION.SDK_INT >= 37 && a.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED)
+            permissions.add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        if (notifications && Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            && !a.getPreferences(0).getBoolean("notificationAsked", false)) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+            a.getPreferences(0).edit { putBoolean("notificationAsked", true) }
+        }
+        if (permissions.isEmpty()) action()
+        else { pending = action; launcher.launch(permissions.toTypedArray()) }
+    }
+}
+
+
+@Composable
+private fun WebDialog(tools: PocketSession, network: NetworkAccess, close: () -> Unit) {
+    val panel = tools.remote
+    val info = tools.webInfo
+    PocketSheet(stringResource(R.string.web_control), close) {
+        val active = panel.enabled()
+        if (active) {
+            Panel {
+                StatusPill(if (tools.peer.isBlank()) stringResource(R.string.web_waiting)
+                    else stringResource(R.string.web_peer) + " · " + tools.peer)
+                SelectionContainer { Text(info, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
+            }
+            Group {
+                ToggleRow(stringResource(R.string.web_grant), tools.webModelControl,
+                    stringResource(R.string.web_grant_detail)) { tools.webModelControl = it }
+            }
+        } else if (info.isNotEmpty()) StatusNote(info, error = true)
+        Note(stringResource(R.string.web_privacy))
+        PrimaryAction(stringResource(if (active) R.string.web_close else R.string.web_open),
+            icon = if (active) Glyph.Stop else Glyph.Web, stop = active) {
+            if (active) { panel.close(); close() } else network(panel::openWifi)
+        }
+        BackgroundHelp()
+    }
+}

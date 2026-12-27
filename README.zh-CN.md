@@ -113,9 +113,9 @@ python3 tools/verify-apk.py app/build/outputs/apk/release/app-release.apk
 
 ## 代码入口
 
-- [Toolbox](app/src/main/kotlin/io/pocketosc/Toolbox.kt) 负责页面和弹窗。[PocketSession](app/src/main/kotlin/io/pocketosc/PocketSession.kt) 统一手机、通知和[网页控制](app/src/main/kotlin/io/pocketosc/WebControls.kt)的运行状态。[浏览器界面](app/src/main/assets/controller.html) 由手机提供。
-- [ChatSession](app/src/main/kotlin/io/pocketosc/ChatSession.kt) 调度消息发送。[OfflineModels](app/src/main/kotlin/io/pocketosc/OfflineModels.kt) 管理模型选择、预热和释放。[VoiceTranslation](app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) 负责开麦联动与字幕处理。
-- [QuestMonitor](app/src/main/kotlin/io/pocketosc/QuestMonitor.kt) 负责采样与重连。[MainActivity](app/src/main/java/io/pocketosc/MainActivity.java) 管理相机与权限。[PoseEngine](app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt)、[PoseSolver](core/src/main/java/io/pocketosc/solve/PoseSolver.java) 和 [TrackerOutput](core/src/main/java/io/pocketosc/osc/TrackerOutput.java) 负责姿态推理、解算与输出。
+- [Toolbox](app/src/main/kotlin/io/pocketosc/ui/Toolbox.kt) 负责页面和弹窗。[PocketSession](app/src/main/kotlin/io/pocketosc/PocketSession.kt) 统一手机、通知和[网页控制](app/src/main/kotlin/io/pocketosc/web/WebControls.kt)的运行状态。[浏览器界面](app/src/main/assets/web/controller.html) 由手机提供。
+- [ChatSession](app/src/main/kotlin/io/pocketosc/chat/ChatSession.kt) 调度消息发送。[OfflineModels](app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) 管理模型选择、预热和释放。[VoiceTranslation](app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) 负责开麦联动与字幕处理。
+- [QuestMonitor](app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) 负责采样与重连。[MainActivity](app/src/main/java/io/pocketosc/MainActivity.java) 管理相机与权限。[PoseEngine](app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt)、[PoseSolver](core/src/main/java/io/pocketosc/solve/PoseSolver.java) 和 [TrackerOutput](core/src/main/java/io/pocketosc/osc/TrackerOutput.java) 负责姿态推理、解算与输出。
 
 [追踪架构与选型](docs/tracking-research.zh-CN.md) · [第三方组件声明](app/src/main/assets/THIRD_PARTY_NOTICES.txt)
 

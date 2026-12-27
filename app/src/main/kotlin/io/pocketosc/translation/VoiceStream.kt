@@ -1,8 +1,8 @@
 package io.pocketosc.translation
 
-import io.pocketosc.CHAT_LIMIT
-import io.pocketosc.LINE_LIMIT
-import io.pocketosc.chatLines
+import io.pocketosc.chat.CHAT_LIMIT
+import io.pocketosc.chat.LINE_LIMIT
+import io.pocketosc.chat.chatLines
 import java.util.regex.Pattern
 
 internal enum class VoiceStreamPhase { WAITING, PARTIAL, REFINING, FINAL }

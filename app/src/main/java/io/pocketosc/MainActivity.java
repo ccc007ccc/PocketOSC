@@ -1,5 +1,14 @@
 package io.pocketosc;
 
+import io.pocketosc.chat.ChatSession;
+import io.pocketosc.components.ModelLibrary;
+import io.pocketosc.i18n.LocalePreferences;
+import io.pocketosc.network.OscSettings;
+import io.pocketosc.network.OscTarget;
+import io.pocketosc.quest.QuestMonitor;
+import io.pocketosc.ui.ToolboxKt;
+import io.pocketosc.web.RemotePanel;
+
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
@@ -117,6 +126,15 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         ToolboxKt.installToolbox(this);
     }
 
+    // Read-only bindings for the Compose shell. Camera commands stay on the activity.
+    public PocketSession getTools() { return tools; }
+    public TrackingState getUi() { return ui; }
+    public ModelLibrary getModels() { return models; }
+    public OscSettings getOsc() { return osc; }
+    public boolean getQuestWindow() { return questWindow; }
+    public PreviewView getPreview() { return preview; }
+    public PoseOverlay getOverlay() { return overlay; }
+
     boolean setOscTarget(OscTarget target) {
         return tools.setTarget(target);
     }
@@ -126,7 +144,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         if (!focused && tools != null) tools.cancelDictation();
     }
 
-    void onModelsChanged() {
+    public void onModelsChanged() {
         if (models.getChecking()) return;
         if (!models.ready(ui.getModel())) {
             for (var model : PoseModels.values()) {
@@ -136,11 +154,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         if (resumeCamera && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) openCamera();
     }
 
-    void removeModel(PoseModels model) {
-        if (camera == null || model != ui.getModel()) models.remove(model);
-    }
-
-    void requestPreview() {
+    public void requestPreview() {
         if (!trackingCameraAvailable() || !models.ready(ui.getModel())) return;
         if (granted(Manifest.permission.CAMERA)) openCamera();
         else if (ui.getSettingsNeeded()) startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -148,7 +162,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         else requestCamera.launch(Manifest.permission.CAMERA);
     }
 
-    void toggleTracking() {
+    public void toggleTracking() {
         if (session == null) begin();
         else { stopTracking(); status(R.string.instruction); }
     }
@@ -169,12 +183,12 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         if (camera != null && camera.updateRotation()) status(R.string.rotation_note);
     }
 
-    boolean trackingCameraAvailable() {
+    public boolean trackingCameraAvailable() {
         return DeviceProfile.allowsTrackingCamera(questWindow,
                 getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY));
     }
 
-    void setPoints(int count) {
+    public void setPoints(int count) {
         if (session != null || (count != 3 && count != 5 && count != 6)) throw new IllegalArgumentException();
         ui.setPoints(count);
         tools.saveTracking();
@@ -189,8 +203,8 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         return browserContext;
     }
 
-    String trackingStatus(String language) { return statusText.render(browser(language)); }
-    String trackingStats(String language) { return statsText.render(browser(language)); }
+    public String trackingStatus(String language) { return statusText.render(browser(language)); }
+    public String trackingStats(String language) { return statsText.render(browser(language)); }
 
     private void status(int id) { status(context -> context.getString(id)); }
 
@@ -211,7 +225,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         return names.toString();
     }
 
-    void smooth(Smoothing mode) {
+    public void smooth(Smoothing mode) {
         if (session != null) session.setSmoothing(mode);
         ui.setProfile(mode);
         tools.saveTracking();
@@ -231,7 +245,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         preview.setKeepScreenOn(true);
     }
 
-    void closeCamera() {
+    public void closeCamera() {
         resumeCamera = false;
         if (camera == null) return;
         var old = camera;
@@ -248,7 +262,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         preview.setKeepScreenOn(false);
     }
 
-    void selectModel(PoseModels next) {
+    public void selectModel(PoseModels next) {
         if (ui.getModel() == next || !models.ready(next)) return;
         ui.setModel(next);
         tools.saveTracking();
@@ -259,7 +273,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
 
     void measureFrames(FrameAnalyzer.TimingListener listener) { analyzer.timings = listener; }
 
-    void selectLens(int index) {
+    public void selectLens(int index) {
         if (camera == null) return;
         if (index == lenses.size()) camera.resetSelection();
         else camera.select(index);
@@ -471,15 +485,15 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         }
     }
 
-    void startTracking() {
+    public void startTracking() {
         if (session == null) begin();
     }
 
-    void endTracking() {
+    public void endTracking() {
         if (session != null) toggleTracking();
     }
 
-    JSONObject skeletonState() throws org.json.JSONException {
+    public JSONObject skeletonState() throws org.json.JSONException {
         JSONArray joints = new JSONArray();
         Skeleton s = overlay.skeleton;
         for (Joint joint : Joint.values()) {

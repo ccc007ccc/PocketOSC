@@ -8,7 +8,7 @@
 | --- | --- |
 | [AppComponents](../app/src/main/kotlin/io/pocketosc/AppComponents.kt) | 读取随 APK 提供的运行库清单，验证签名，合并各工具的模型，标记设备不支持的组件。清单验证失败时停用依赖它的模型。 |
 | [Catalog](../app/src/main/kotlin/io/pocketosc/components/Catalog.kt) | 检查重复 ID、缺失依赖和环，生成依赖在前且不重复的安装顺序。 |
-| [ComponentLibrary](../app/src/main/kotlin/io/pocketosc/ComponentLibrary.kt) 和 [ComponentQueue](../app/src/main/kotlin/io/pocketosc/components/ComponentQueue.kt) | 手机、网页和通知共享一份状态。最多并发下载两个组件，每个组件只有一个写入者。 |
+| [ComponentLibrary](../app/src/main/kotlin/io/pocketosc/components/ComponentLibrary.kt) 和 [ComponentQueue](../app/src/main/kotlin/io/pocketosc/components/ComponentQueue.kt) | 手机、网页和通知共享一份状态。最多并发下载两个组件，每个组件只有一个写入者。 |
 | [Transfer](../app/src/main/kotlin/io/pocketosc/components/Transfer.kt) | 只处理 HTTPS 传输、范围校验、取消和进度。模型可直接下载，原生库只取 AAR 中的指定区间。 |
 | [ComponentStore](../app/src/main/kotlin/io/pocketosc/components/ComponentStore.kt) | 按版本和文件摘要隔离目录，恢复部分下载、解压、校验、设为只读，最后原子移动完整目录。 |
 | [ComponentRepository](../app/src/main/kotlin/io/pocketosc/components/ComponentRepository.kt) | 在打开前重新核对文件集合及摘要。使用期间持有模型和全部依赖，最后一个使用者关闭后释放。 |

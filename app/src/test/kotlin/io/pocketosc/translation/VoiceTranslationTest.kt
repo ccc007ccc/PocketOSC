@@ -1,7 +1,7 @@
 package io.pocketosc.translation
 
-import io.pocketosc.Chatbox
-import io.pocketosc.VoiceCaptionDelivery
+import io.pocketosc.chat.Chatbox
+import io.pocketosc.translation.VoiceCaptionDelivery
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -15,12 +15,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
-import androidx.compose.ui.window.DialogWindowProvider
-import android.view.MotionEvent
-import android.view.PixelCopy
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
@@ -32,13 +31,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.edit
+import io.pocketosc.chat.ChatSession
+import io.pocketosc.chat.DEFAULT_TEMPLATE
+import io.pocketosc.chat.Delivery
+import io.pocketosc.chat.PhraseStore
+import io.pocketosc.chat.SHORT_TEMPLATE
+import io.pocketosc.chat.TextProcessor
+import io.pocketosc.network.LOCAL_OSC_HOST
+import io.pocketosc.network.OscTarget
+import io.pocketosc.network.readOscNode
+import io.pocketosc.network.vrchatOscPort
 import io.pocketosc.translation.MUTE_ADDRESS
 import io.pocketosc.translation.MicSignal
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
+import io.pocketosc.ui.ToolboxContent
+import io.pocketosc.web.webRequest
 import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -46,6 +54,10 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 
 /** Draw only our app with synthetic preferences. Do not capture the display, keyboard or camera. */
 internal object LayoutChecks {

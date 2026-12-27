@@ -1,5 +1,8 @@
 package io.pocketosc;
 
+import io.pocketosc.chat.Chatbox;
+import io.pocketosc.network.OscTarget;
+
 import static io.pocketosc.core.Joint.*;
 import static org.junit.Assert.*;
 

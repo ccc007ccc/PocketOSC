@@ -4,21 +4,27 @@ import android.app.Instrumentation
 import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
-import io.pocketosc.translation.MT_COMPONENT
+import io.pocketosc.chat.Delivery
+import io.pocketosc.chat.fields
+import io.pocketosc.chat.textProblem
+import io.pocketosc.network.LOCAL_OSC_HOST
+import io.pocketosc.network.OscTarget
 import io.pocketosc.translation.*
+import io.pocketosc.translation.MT_COMPONENT
+import io.pocketosc.web.webRequest
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.SocketTimeoutException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 
 /** Real CPU inference. No downloading, no microphone and no destination other than loopback. */
 internal object ManualChecks {

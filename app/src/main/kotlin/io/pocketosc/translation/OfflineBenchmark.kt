@@ -1,8 +1,21 @@
 package io.pocketosc.translation
 
+import android.content.Context
+import io.pocketosc.R
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.math.roundToLong
+
+/** Fixed synthesized phrase, 16 kHz, mono, signed PCM16 LE, bundled as a raw resource. */
+internal suspend fun loadOfflineBenchmarkAudio(context: Context): ShortArray = withContext(Dispatchers.IO) {
+    val bytes = context.resources.openRawResource(R.raw.offline_benchmark_speech).use { it.readBytes() }
+    check(bytes.size in 2..16 * 32_000 && bytes.size % 2 == 0)
+    ShortArray(bytes.size / 2).also { ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
+}
 
 internal enum class BenchmarkRequest(val label: String, val speech: Boolean, val translation: Boolean) {
     ASR("语音识别", true, false),

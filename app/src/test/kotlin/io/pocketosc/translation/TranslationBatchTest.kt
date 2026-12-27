@@ -1,6 +1,6 @@
 package io.pocketosc.translation
 
-import io.pocketosc.Chatbox
+import io.pocketosc.chat.Chatbox
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test

@@ -10,16 +10,31 @@ import androidx.compose.runtime.*
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import io.pocketosc.translation.*
+import io.pocketosc.chat.ChatSession
+import io.pocketosc.chat.PhraseStore
+import io.pocketosc.components.ComponentLibrary
+import io.pocketosc.components.ModelLibrary
+import io.pocketosc.i18n.LocalePreferences
+import io.pocketosc.network.OscDevice
+import io.pocketosc.network.OscDiscovery
+import io.pocketosc.network.OscSettings
+import io.pocketosc.network.OscTarget
 import io.pocketosc.pose.PoseModels
+import io.pocketosc.quest.QuestMonitor
+import io.pocketosc.service.SessionService
+import io.pocketosc.service.VoiceTranslationService
 import io.pocketosc.solve.PoseSolver.Smoothing
-import kotlinx.coroutines.*
-import kotlinx.coroutines.future.future
-import org.json.JSONObject
+import io.pocketosc.translation.*
+import io.pocketosc.web.RemotePanel
+import io.pocketosc.web.webEstimate
+import io.pocketosc.web.webRequest
 import java.lang.ref.WeakReference
 import java.net.Inet4Address
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.*
+import kotlinx.coroutines.future.future
+import org.json.JSONObject
 
 /** One main-thread session shared by the phone, notification and local Wi-Fi controller. */
 internal class PocketSession private constructor(private val app: Application, val name: String) {

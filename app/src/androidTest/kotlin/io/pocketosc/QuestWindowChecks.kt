@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import io.pocketosc.ui.ToolboxContent
 
 /** Synthetic window and mouse input on Android. Real Horizon OS and hand tracking are separate checks. */
 internal object QuestWindowChecks {
