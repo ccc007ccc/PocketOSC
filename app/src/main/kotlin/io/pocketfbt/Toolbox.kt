@@ -10,22 +10,23 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -36,141 +37,140 @@ internal fun installToolbox(activity: MainActivity) {
     activity.setContent { ToolboxContent(activity) }
 }
 
+private enum class Overlay { TARGET, WEB, MODELS, PHRASES }
+
 @Composable
 internal fun ToolboxContent(activity: MainActivity) {
-    CompositionLocalProvider(LocalQuestWindow provides activity.questWindow) { ToolboxWindow(activity) }
+    CompositionLocalProvider(LocalQuestWindow provides activity.questWindow) {
+        ToolboxTheme(activity) { ToolboxWindow(activity) }
+    }
 }
 
 @Composable
 private fun ToolboxWindow(activity: MainActivity) {
     val tools = activity.tools
-    val ui = activity.ui
+    val ui = tools.ui
     LaunchedEffect(activity.models.checking, activity.models.readyMask) { activity.onModelsChanged() }
     val focus = LocalFocusManager.current
     val pager = rememberToolPager(ui)
-    var web by rememberSaveable { mutableStateOf(false) }
     var screenProtection by remember { mutableStateOf(false) }
     val network = networkAction(activity)
-    var editTarget by rememberSaveable { mutableStateOf(false) }
-    val openTarget = { focus.clearFocus(); editTarget = true }
-    val openWeb = { focus.clearFocus(); web = true }
-    val protectScreen = { focus.clearFocus(force = true); screenProtection = true }
-    ToolboxTheme {
-        TargetDialog(activity, editTarget, network) { editTarget = false }
-        val colors = MaterialTheme.colorScheme
-        if (web) WebDialog(tools, network) { web = false }
-        if (tools.serviceError.isNotEmpty()) AlertDialog(onDismissRequest = { tools.serviceError = "" },
-            text = { BlurDialogBackground(); Text(tools.serviceError) }, confirmButton = {
-                TextButton(onClick = { tools.serviceError = "" }) { Text("知道了") }
-            })
-        val keepAwake = ui.cameraOpen
-        SideEffect { activity.window.decorView.keepScreenOn = keepAwake }
-        Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onSurface) {
-            val quest = LocalQuestWindow.current
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-                val sideInset = if (quest) ((maxWidth - 1100.dp) / 2).coerceAtLeast(0.dp) else 0.dp
-                ToolboxPanel(activity, pager, network, openTarget, openWeb, protectScreen,
-                    Modifier.padding(horizontal = sideInset))
-            }
-        }
-        if (screenProtection) {
-            DisposableEffect(activity) {
-                val screen = ScreenProtectionDialog(activity) { screenProtection = false }
-                screen.show()
-                onDispose { screen.dismiss() }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ToolboxPanel(activity: MainActivity, pager: androidx.compose.foundation.pager.PagerState,
-                         network: NetworkAccess, openTarget: () -> Unit, openWeb: () -> Unit,
-                         protectScreen: () -> Unit, modifier: Modifier) {
-    val tools = activity.tools
-    val ui = activity.ui
-    val chat = activity.chat
+    var overlay by rememberSaveable { mutableStateOf<Overlay?>(null) }
+    var section by rememberSaveable { mutableStateOf(ModelSection.VOICE) }
+    fun show(next: Overlay) { focus.clearFocus(force = true); overlay = next }
+    val close = { overlay = null }
+    val target = { show(Overlay.TARGET) }
+    val web = { show(Overlay.WEB) }
+    val protect = { focus.clearFocus(force = true); screenProtection = true }
+    val models: (ModelSection) -> Unit = { section = it; show(Overlay.MODELS) }
+    val phrases = { show(Overlay.PHRASES) }
     val colors = MaterialTheme.colorScheme
+    val keepAwake = ui.cameraOpen
+    SideEffect { activity.window.decorView.keepScreenOn = keepAwake }
     val quest = LocalQuestWindow.current
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val wide = maxWidth >= (if (quest) 730.dp else 670.dp)
-        val usableWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val inlineTabs = usableWidth >= (if (quest) 820.dp else 728.dp)
-        val compact = usableWidth < 380.dp || (inlineTabs && usableWidth < 770.dp)
-        val logo = usableWidth >= 400.dp && (!inlineTabs || usableWidth >= 750.dp)
-        val density = LocalDensity.current
-        // The recording layer stays out of the camera preview path.
-        val useBlur = Build.VERSION.SDK_INT >= 31 && !ui.cameraOpen
-        val source = if (useBlur) rememberGraphicsLayer() else null
-        val strip = if (useBlur) rememberGraphicsLayer() else null
-        val radius = with(density) { 14.dp.toPx() }
-        val effect = remember(radius) { if (Build.VERSION.SDK_INT >= 31) toolbarBlur(radius) else null }
-        SideEffect { strip?.renderEffect = effect }
-        var headerHeight by remember { mutableIntStateOf(0) }
-        val headerInset = if (headerHeight == 0) (if (inlineTabs) 64 else if (quest) 120 else 116).dp
-                          else with(density) { headerHeight.toDp() }
-        CompositionLocalProvider(LocalToolHeaderInset provides headerInset) {
-            Box(Modifier.matchParentSize().toolbarSource(source).padding(horizontal = 16.dp)) {
-                ToolPages(activity, pager, wide, openTarget, openWeb, protectScreen, network, Modifier.fillMaxSize())
-            }
-        }
-        Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }
-            .toolbarBackdrop(source, strip, colors.background).padding(horizontal = 16.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (logo) {
-                    Image(painterResource(R.drawable.icon), null, Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)))
-                    Spacer(Modifier.width(7.dp))
-                }
-                val brandSize = if (compact) 17.sp else 19.sp
-                Text("Pocket", fontSize = brandSize, fontWeight = FontWeight.Bold)
-                Text("OSC", fontSize = brandSize, fontWeight = FontWeight.Bold, color = colors.primary)
-                Spacer(Modifier.weight(1f))
-                if (inlineTabs) Box(Modifier.width(if (quest) 400.dp else 310.dp)) { Tabs(tools, pager) }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = openWeb, contentPadding = PaddingValues(5.dp),
-                    modifier = Modifier.widthIn(min = 48.dp)) {
-                    Text(if (tools.webInfo.isNotEmpty() && tools.remote.enabled()) "● 网页" else "网页")
-                }
-                if (chat.publishing) {
-                    TextButton(onClick = chat::stop) { Text("停止广播", color = colors.error) }
-                } else {
-                    TargetButton(activity.osc.target, compact, openTarget)
+    Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onSurface) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+            val density = LocalDensity.current
+            val ime = WindowInsets.ime.getBottom(density) > 0
+            val rail = !ime && maxWidth >= 680.dp && (quest || maxHeight < 520.dp || maxWidth >= 900.dp)
+            val wide = maxWidth - (if (rail) 102.dp else 0.dp) >= (if (quest) 720.dp else 650.dp)
+            val hideBars = maxHeight < 205.dp || (ime && maxHeight < 330.dp)
+            val footer = if (hideBars || rail || ime) 0.dp else if (quest) 94.dp else 84.dp
+            val header = if (hideBars) 0.dp else if (quest) 76.dp else 66.dp
+            val margin = if (maxWidth < 360.dp) 12.dp else 16.dp
+            val body: @Composable () -> Unit = {
+                Box(Modifier.fillMaxSize().background(colors.background)
+                    .padding(start = margin + if (rail) 92.dp else 0.dp, end = margin)) {
+                    ToolPages(activity, pager, wide, target, web, protect, network)
                 }
             }
-            if (!inlineTabs) Tabs(tools, pager)
-            Spacer(Modifier.height(10.dp))
+            val bars: @Composable BoxScope.() -> Unit = {
+                if (!hideBars) {
+                    Header(tools, target, web, Modifier.fillMaxWidth().height(header)
+                        .padding(start = if (rail) 92.dp else 0.dp)) {
+                        models(if (ui.page == Page.TRACKING) ModelSection.BODY else ModelSection.VOICE)
+                    }
+                    if (!ime) ToolNavigation(tools, rail, Modifier.align(if (rail) Alignment.CenterStart else Alignment.BottomCenter))
+                }
+                TargetDialog(activity, overlay == Overlay.TARGET, network, close)
+                when (overlay) {
+                    Overlay.WEB -> WebDialog(tools, network, close)
+                    Overlay.MODELS -> if (section == ModelSection.BODY) ModelDialog(activity, close)
+                        else SpeechModelsDialog(tools, close)
+                    Overlay.PHRASES -> PocketSheet(stringResource(R.string.nav_settings), close) { PhraseSettings(tools.phrases) }
+                    else -> Unit
+                }
+                if (tools.serviceError.isNotEmpty()) AlertDialog(onDismissRequest = { tools.serviceError = "" },
+                    text = { BlurDialogBackground(); Text(notice(tools.serviceError)) }, confirmButton = {
+                        TextButton(onClick = { tools.serviceError = "" }) { Text(stringResource(R.string.action_ok)) }
+                    })
+            }
+            CompositionLocalProvider(LocalToolHeaderInset provides header, LocalToolBottomInset provides footer,
+                LocalOpenModels provides models, LocalOpenPhrases provides phrases) {
+                Box(Modifier.widthIn(max = 1160.dp).fillMaxSize()) {
+                    if (Build.VERSION.SDK_INT >= 31) GlassKit.Host(body, bars) else { body(); bars() }
+                }
+            }
         }
+    }
+    if (screenProtection) DisposableEffect(activity) {
+        val screen = ScreenProtectionDialog(activity) { screenProtection = false }
+        screen.show()
+        onDispose { screen.dismiss() }
     }
 }
 
 @Composable
-private fun TargetButton(target: OscTarget, compact: Boolean, open: () -> Unit) {
+private fun Header(tools: PocketSession, target: () -> Unit, web: () -> Unit, modifier: Modifier, models: () -> Unit) {
+    val ui = tools.ui
     val colors = MaterialTheme.colorScheme
-    val split = compact && target.endpoint != null
-    Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = open)
-        .heightIn(min = 48.dp).padding(horizontal = if (compact) 2.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.End) {
-            Text(if (split) "OSC 目标 · UDP ${target.port}" else "OSC 目标",
-                fontSize = 11.sp, lineHeight = 14.sp, color = colors.onSurfaceVariant, maxLines = 1)
-            Text(when { split -> target.host; target.endpoint == null -> "设置地址"; else -> target.label }, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, fontSize = 13.sp, lineHeight = 18.sp,
-                fontWeight = FontWeight.SemiBold, color = colors.primary)
+    val bg = colors.background
+    val targetLabel = stringResource(R.string.osc_target)
+    val endpoint = tools.osc.target
+    val hasTarget = endpoint.endpoint != null
+    val broadcast = tools.chat.publishing
+    val downloading = tools.components.downloadProgress()
+    BoxWithConstraints(modifier.background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = .86f), bg.copy(alpha = 0f))))
+        .padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+        val compact = maxWidth / LocalDensity.current.fontScale < 410.dp
+        val tight = maxWidth < 350.dp
+        val showAddress = maxWidth / LocalDensity.current.fontScale >=
+            (if (quest || ui.page == Page.CAPTIONS) 352.dp else 310.dp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (tight) 6.dp else 10.dp)) {
+            Text(stringResource(if (compact && ui.page != Page.CAPTIONS) ui.page.label else ui.page.heading),
+                Modifier.weight(1f).semantics { heading() }, fontSize = (if (tight) 22 else 27).sp,
+                lineHeight = 33.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (broadcast) {
+                RoundButton(Glyph.Stop, stringResource(R.string.stop_broadcast),
+                    Modifier.background(colors.errorContainer, CircleShape), onClick = tools.chat::stop)
+            } else GlassPill {
+                Row(Modifier.clip(CircleShape).clickable(onClick = target, role = Role.Button)
+                    .semantics { contentDescription = targetLabel }
+                    .height(if (LocalQuestWindow.current) 52.dp else 44.dp)
+                    .padding(horizontal = if (tight) 11.dp else 14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Symbol(Glyph.Target, size = 19.dp, tint = colors.primary)
+                    if (showAddress || !hasTarget) Text(if (!hasTarget) stringResource(R.string.choose_target) else
+                        if (compact) endpoint.host.ifBlank { notice(endpoint.label) } else notice(endpoint.label),
+                        Modifier.widthIn(max = if (tight && !hasTarget) 66.dp else if (compact) 106.dp else 186.dp),
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!compact) Symbol(Glyph.Down, size = 12.dp, tint = colors.onSurfaceVariant)
+                }
+            }
+            GlassPill {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(contentAlignment = Alignment.Center) {
+                        RoundButton(Glyph.Models, stringResource(R.string.models_center), active = downloading != null, onClick = models)
+                        if (downloading != null) CircularProgressIndicator({ downloading.percent / 100f },
+                            Modifier.size(38.dp), strokeWidth = 2.dp)
+                    }
+                    RoundButton(Glyph.Web, stringResource(R.string.web_control),
+                        active = tools.webInfo.isNotBlank() && tools.remote.enabled(), onClick = web)
+                }
+            }
         }
-        Text("›", Modifier.padding(start = 6.dp), color = colors.primary, fontSize = 20.sp)
     }
-}
-
-@Composable
-internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp), content = content)
-    }
-}
-
-@Composable
-internal fun Note(text: String, error: Boolean = false) {
-    Text(text, fontSize = 13.sp, lineHeight = 19.sp,
-        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -223,26 +223,29 @@ internal fun networkAction(a: MainActivity, localNetwork: Boolean = true): Netwo
     }
 }
 
+
 @Composable
 private fun WebDialog(tools: PocketSession, network: NetworkAccess, close: () -> Unit) {
     val panel = tools.remote
     val info = tools.webInfo
-    AlertDialog(onDismissRequest = close, modifier = Modifier.fillMaxWidth(), title = { Text("网页控制") }, text = {
-        BlurDialogBackground()
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (panel.enabled()) {
-                Text(info, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                Note(if (tools.peer.isNotEmpty()) "当前控制设备 · " + tools.peer
-                    else "等待首台设备连接。无需在手机上确认。")
-                Note("用完后请关闭网页控制。")
-            } else {
-                Text(stringResource(R.string.remote_confirm))
-                if (info.isNotEmpty()) Note(info, error = true)
+    PocketSheet(stringResource(R.string.web_control), close) {
+        val active = panel.enabled()
+        if (active) {
+            Panel {
+                StatusPill(if (tools.peer.isBlank()) stringResource(R.string.web_waiting)
+                    else stringResource(R.string.web_peer) + " · " + tools.peer)
+                SelectionContainer { Text(info, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
             }
-            BackgroundHelp()
+            Group {
+                ToggleRow(stringResource(R.string.web_grant), tools.webModelControl,
+                    stringResource(R.string.web_grant_detail)) { tools.webModelControl = it }
+            }
+        } else if (info.isNotEmpty()) StatusNote(info, error = true)
+        Note(stringResource(R.string.web_privacy))
+        PrimaryAction(stringResource(if (active) R.string.web_close else R.string.web_open),
+            icon = if (active) Glyph.Stop else Glyph.Web, stop = active) {
+            if (active) { panel.close(); close() } else network(panel::openWifi)
         }
-    }, confirmButton = {
-        if (panel.enabled()) TextButton(onClick = { panel.close(); close() }) { Text("关闭网页", color = MaterialTheme.colorScheme.error) }
-        else Button(onClick = { network(panel::openWifi) }) { Text("开启网页") }
-    }, dismissButton = { TextButton(onClick = close) { Text(if (panel.enabled()) "完成" else "取消") } })
+        BackgroundHelp()
+    }
 }

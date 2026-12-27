@@ -7,7 +7,13 @@ import androidx.compose.runtime.setValue
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.solve.PoseSolver.Smoothing
 
-internal enum class Page(val title: String) { TEXT("OSC 文本"), QUEST("Quest 监控"), TRACKING("身体追踪"), SETTINGS("设置") }
+internal enum class Page(val label: Int, val heading: Int, val glyph: Glyph) {
+    TEXT(R.string.nav_chat, R.string.heading_chat, Glyph.Chat),
+    CAPTIONS(R.string.nav_voice, R.string.heading_voice, Glyph.Voice),
+    QUEST(R.string.nav_monitor, R.string.heading_monitor, Glyph.Quest),
+    TRACKING(R.string.nav_tracking, R.string.heading_tracking, Glyph.Body),
+    SETTINGS(R.string.nav_settings, R.string.heading_settings, Glyph.Settings)
+}
 
 internal class TrackingState {
     var cameraOpen by mutableStateOf(false)

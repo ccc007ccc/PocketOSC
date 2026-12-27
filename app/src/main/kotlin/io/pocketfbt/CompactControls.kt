@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -86,22 +85,22 @@ private fun CompactControl(active: Boolean, enabled: Boolean, modifier: Modifier
     val quest = LocalQuestWindow.current
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(8.dp)
-    val activeFill = if (isSystemInDarkTheme()) colors.inversePrimary else colors.primary
+    val shape = RoundedCornerShape(10.dp)
+    val activeFill = if (LocalNight.current) colors.inversePrimary else colors.primary
     val baseFill = if (active) activeFill else idleFill
     val fill by animateColorAsState(
-        if (quest && enabled && hovered) lerp(baseFill, if (active) Color.White else colors.primary, .12f) else baseFill,
+        if (enabled && hovered) lerp(baseFill, if (active) Color.White else colors.primary, .12f) else baseFill,
         tween(180), label = "Compact control fill"
     )
     val foreground by animateColorAsState(
         (if (active) Color.White else colors.onSurface).copy(alpha = if (enabled) 1f else .55f),
         tween(180), label = "Compact control text"
     )
-    val focusRing = if (quest && focused && enabled) Modifier.border(2.dp, if (active) Color.White else colors.primary, shape)
+    val focusRing = if (focused && enabled) Modifier.border(2.dp, if (active) Color.White else colors.primary, shape)
                     else Modifier
-    Box(modifier.sizeIn(minWidth = 48.dp, minHeight = if (quest) 48.dp else 30.dp)
+    Box(modifier.sizeIn(minWidth = 48.dp, minHeight = if (quest) 48.dp else 32.dp)
         .clip(shape).background(fill).then(focusRing).interaction()
-        .then(if (quest) Modifier.hoverable(source, enabled) else Modifier)
+        .hoverable(source, enabled)
         .padding(horizontal = 10.dp, vertical = 5.dp), contentAlignment = alignment) {
         CompositionLocalProvider(LocalContentColor provides foreground) {
             ProvideTextStyle(MaterialTheme.typography.labelMedium, content)
