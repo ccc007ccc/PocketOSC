@@ -16,15 +16,21 @@ class LocaleResourcesTest {
         return (0 until children.length).mapNotNull { children.item(it) as? Element }
     }
 
-    private fun strings(dir: String) = elements("$dir/strings.xml").associate { element ->
-        val items = element.getElementsByTagName("item")
-        val values = if (element.tagName == "string-array")
-            List(items.length) { items.item(it).textContent } else listOf(element.textContent)
-        element.getAttribute("name") to values
-    }
+    private fun strings(dir: String) = File("src/main/res", dir).listFiles()!!.asSequence()
+        .filter { it.extension == "xml" }
+        .flatMap { elements("$dir/${it.name}") }
+        .filter { (it.tagName == "string" || it.tagName == "string-array") &&
+            it.getAttribute("translatable") != "false" }
+        .associate { element ->
+            val items = element.getElementsByTagName("item")
+            val values = if (element.tagName == "string-array")
+                List(items.length) { items.item(it).textContent } else listOf(element.textContent)
+            element.getAttribute("name") to values
+        }
 
+    private val format = Regex("""%%|%(?:\d+[$])?[-#+0,(]*\d*(?:\.\d+)?[a-zA-Z]""")
     private fun placeholders(values: List<String>) = values.map { value ->
-        Regex("""%%|%\d+[$][a-zA-Z]""").findAll(value).map { it.value }.sorted().toList()
+        format.findAll(value).map { it.value }.sorted().toList()
     }
 
     @Test fun androidAndAppOfferTheSameLanguages() {
