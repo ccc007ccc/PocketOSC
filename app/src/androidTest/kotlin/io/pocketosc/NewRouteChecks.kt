@@ -1,0 +1,258 @@
+package io.pocketosc
+
+import android.app.Application
+import android.app.Instrumentation
+import android.content.Context
+import android.os.SystemClock
+import io.pocketosc.chat.Chatbox
+import io.pocketosc.components.ComponentLibrary
+import io.pocketosc.network.LOCAL_OSC_HOST
+import io.pocketosc.network.OscTarget
+import io.pocketosc.online.*
+import io.pocketosc.translation.TranslationOptions
+import io.pocketosc.web.webRequest
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.SocketTimeoutException
+import java.util.UUID
+import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicInteger
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Exercise the actual controller dispatcher without starting a server, activity or microphone. */
+internal object NewRouteChecks {
+    private const val HOST = "pocketosc-route-check.example"
+    private const val TOKEN = "synthetic-route-check-only"
+    private const val ORIGINAL = "synthetic-original"
+    private const val TICKET = "0123456789abcdef0123456789abcdef"
+    private const val PHONE_ONLY = "在线服务只能在手机上使用。"
+    private const val NO_GRANT = "请在手机的网页控制中允许管理离线模型。"
+    private val profile = OnlineProfile(OnlineProvider.CUSTOM, "https://$HOST/private-fixture/v1",
+        "synthetic-mt", "synthetic-asr", SpeechApi.TRANSCRIPTIONS)
+
+    /** No persisted account. Count even an attempt to authorize a call. Never open a socket for HTTPS. */
+    private class Account : OnlineRecords, OnlineKeys {
+        private val attempts = AtomicInteger()
+        private var record: OnlineRecord? = null
+        private var secret: SecretKey? = null
+        val models = OnlineModels(OnlineVault(this, this), OnlineHttp {
+            attempts.incrementAndGet()
+            throw IOException("Transport disabled in route checks")
+        })
+
+        override fun read(provider: OnlineProvider) = record?.takeIf { it.profile.provider == provider }
+        override fun write(record: OnlineRecord) { this.record = record }
+        override fun key(provider: OnlineProvider, create: Boolean): SecretKey {
+            check(provider == profile.provider)
+            if (create) secret = KeyGenerator.getInstance("AES").generateKey() else attempts.incrementAndGet()
+            return checkNotNull(secret)
+        }
+        override fun delete(provider: OnlineProvider) { secret = null }
+
+        fun checkPrivate(response: JSONObject) {
+            val serialized = response.toString().replace("\\/", "/")
+            check(HOST !in serialized && "private-fixture" !in serialized && TOKEN !in serialized &&
+                checkNotNull(record?.sealed) !in serialized) { "Web response exposed private account data" }
+            check(attempts.get() == 0) { "A web control attempted to use a cloud account" }
+        }
+    }
+
+    @JvmStatic fun run(test: Instrumentation) {
+        val app = test.targetContext.applicationContext as Application
+        check(app.packageName == "io.pocketosc.check")
+        fun <T> ui(block: () -> T): T = FutureTask(block).also { test.runOnMainSync(it) }.get()
+        val name = "web-route-check-${UUID.randomUUID()}"
+        val account = Account()
+        runBlocking { account.models.save(profile, TOKEN) }
+        try {
+            DatagramSocket(0, InetAddress.getByName(LOCAL_OSC_HOST)).use { udp ->
+                val session = ui {
+                    check(ComponentLibrary.get(app).requested.isEmpty()) { "Use an idle check APK" }
+                    PocketSession(app, name, account.models)
+                }
+                val browser = Browser(session, account)
+                fun awaitEditable() {
+                    val deadline = SystemClock.elapsedRealtime() + 5_000
+                    while (!ui { session.routes.editable }) {
+                        check(SystemClock.elapsedRealtime() < deadline) { "Session is still busy" }
+                        SystemClock.sleep(25)
+                    }
+                }
+                try {
+                    awaitEditable()
+                    ui {
+                        check(session.lanGranted) { "Allow local network access in the check APK" }
+                        check(session.setTarget(OscTarget(LOCAL_OSC_HOST, udp.localPort)))
+                        browser.cloudControls()
+                        browser.webLive()
+                        browser.phoneLive()
+                    }
+                    // Let the phone's 1.2 s online translation debounce expire with the web draft in place.
+                    udp.soTimeout = 1_800
+                    val packet = DatagramPacket(ByteArray(1024), 1024)
+                    try {
+                        udp.receive(packet)
+                        error("A blocked web action published a message")
+                    } catch (_: SocketTimeoutException) { /* No publication expected. */ }
+                    ui { browser.stopAndSendOriginal() }
+                    udp.soTimeout = 4_000
+                    packet.length = packet.data.size
+                    udp.receive(packet)
+                    check(packet.data.copyOf(packet.length).contentEquals(Chatbox.packet(ORIGINAL, publish = true)))
+                    awaitEditable()
+                    ui { browser.returnToLocal() }
+                } finally {
+                    ui { session.close() }
+                }
+            }
+        } finally {
+            // Drain asynchronous preference writes before deleting the temporary file.
+            try {
+                check(app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit())
+            } finally {
+                app.deleteSharedPreferences(name)
+                runBlocking { account.models.deleteKey(profile.provider) }
+            }
+        }
+    }
+
+    private class Browser(private val session: PocketSession, private val account: Account) {
+        private val chat get() = session.chat
+        private val routes get() = session.routes
+        private val captions = TranslationOptions(listOf("ja", "ko"), showOriginal = true, labels = true)
+
+        private fun request(action: String, body: JSONObject = JSONObject(), error: String? = null): JSONObject {
+            val response = session.webRequest(body.put("action", action))
+            account.checkPrivate(response)
+            check(if (error == null) !response.has("error") else response.optString("error") == error) {
+                "Unexpected controller result for $action"
+            }
+            return response
+        }
+
+        private fun state(asr: Boolean, mt: Boolean, language: String = "zh"): JSONObject {
+            val result = request("state", JSONObject().put("full", true).put("uiLanguage", language))
+            val offline = result.getJSONObject("offline")
+            check(offline.getBoolean("allowed") == session.webModelControl)
+            check(offline.getBoolean("asrCloud") == asr && offline.getBoolean("mtCloud") == mt)
+            for ((key, selected, model) in listOf(
+                Triple("asr", asr, profile.speechModel), Triple("mt", mt, profile.translationModel))) {
+                val engine = offline.getJSONObject(key)
+                if (selected) {
+                    check(engine.getBoolean("ready") && !engine.getBoolean("canWarm"))
+                    check(engine.getString("label") == profile.provider.title + " · " + model)
+                } else check(model !in result.toString()) { "Web exposed an unused account model" }
+            }
+            if (asr && mt) check(offline.getJSONArray("captionPack").length() == 0)
+            val voice = result.getJSONObject("voice")
+            check(voice.keys().asSequence().toSet() == setOf("active", "capturing", "ticket", "caption", "preferences"))
+            check(!voice.getBoolean("active") && !voice.getBoolean("capturing") && voice.getString("caption").isEmpty())
+            check(!result.getBoolean("phoneDictation"))
+            return voice.getJSONObject("preferences")
+        }
+
+        private fun target() = JSONObject().put("revision", chat.revision).put("address", LOCAL_OSC_HOST)
+            .put("port", session.osc.target.port)
+        private fun text(value: String) = target().put("telemetry", false).put("sound", chat.input.sound)
+            .put("seconds", chat.input.seconds).put("plain", value).put("template", chat.input.template)
+        private fun options(live: Boolean, translate: Boolean, split: Boolean = chat.split) =
+            target().put("live", live).put("translate", translate).put("split", split)
+                .put("confirmed", true).put("liveTicket", TICKET).put("liveEpoch", chat.webLiveEpoch)
+        private fun preferences(previous: JSONObject) = JSONObject().put("previous", previous)
+            .put("preferences", JSONObject().put("targets", JSONArray(captions.targets))
+                .put("original", captions.showOriginal).put("labels", captions.labels))
+
+        fun cloudControls() {
+            check(!routes.online && !session.webModelControl)
+            val previous = state(asr = false, mt = false)
+            check(routes.select(true, profile))
+            state(asr = true, mt = false)
+            request("captionPreferences", preferences(previous), PHONE_ONLY)
+            // Online ASR alone must not lock settings for local manual translation.
+            request("configureTranslation", target().put("language", "ko").put("showOriginal", false))
+            check(chat.translationLanguage == "ko")
+            check(routes.select(false, profile))
+            for (language in listOf("zh", "en", "ja", "ko")) state(asr = true, mt = true, language = language)
+            for (granted in listOf(false, true)) {
+                session.webModelControl = granted
+                val reason = if (granted) PHONE_ONLY else NO_GRANT
+                val backend = session.speechBackend
+                request("speechBackend", JSONObject().put("previous", backend.name).put("backend", backend.name), reason)
+                for (speech in listOf(false, true)) {
+                    val id = if (speech) backend.component else session.offline.textModel.component
+                    val device = if (speech && backend.qnn) "NPU" else "CPU"
+                    request("selectModel", JSONObject().put("offline", id).put("device", device), reason)
+                    request("warmModel", JSONObject().put("speech", speech).put("previous", backend.name), reason)
+                }
+                request("captionPreferences", preferences(previous), PHONE_ONLY)
+                request("configureTranslation", target().put("language", "ja").put("showOriginal", true), PHONE_ONLY)
+                request("manualOptions", options(live = false, translate = true), PHONE_ONLY)
+                request("manualOptions", options(live = true, translate = true), PHONE_ONLY)
+                check(!chat.translate && !chat.live && !chat.showOriginal && chat.translationLanguage == "ko")
+                check(session.captionOptions == TranslationOptions() && routes.speech == profile && routes.translation == profile)
+            }
+            for (action in listOf("startCaptions", "startDictation")) request(action, target(), "不支持的操作。")
+            check(session.voice == null && session.dictation == null)
+            check(routes.select(true, null))
+            state(asr = false, mt = true)
+            request("captionPreferences", preferences(previous), PHONE_ONLY)
+        }
+
+        fun webLive() {
+            // A real browser lease for publishing originals cannot authorize online translation.
+            request("manualOptions", options(live = true, translate = false))
+            check(chat.liveWeb && chat.ownsWebLive(TICKET))
+            chat.enableTranslation(true)
+            check(chat.translate && chat.liveWeb)
+            request("edit", text("blocked-web-live").put("realtime", true).put("liveTicket", TICKET), PHONE_ONLY)
+            request("post", text("blocked-web-post"), PHONE_ONLY)
+            request("stopWebLive", JSONObject().put("liveTicket", TICKET).put("liveEpoch", chat.webLiveEpoch))
+            check(!chat.live && !chat.ownsWebLive(TICKET))
+        }
+
+        fun phoneLive() {
+            // The phone alone opted into cloud translation. A web edit may save a draft, never submit it.
+            check(chat.translate && chat.input.plain.isEmpty())
+            request("post", text("blocked-post"), PHONE_ONLY)
+            check(chat.input.plain.isEmpty() && !chat.locked)
+            chat.setLive(true)
+            check(chat.live && !chat.liveWeb)
+            request("edit", text("saved-draft"))
+            val revision = chat.revision
+            request("edit", text("blocked-live").put("realtime", true).put("liveTicket", TICKET), PHONE_ONLY)
+            request("post", text("blocked-live-post"), PHONE_ONLY)
+            for (action in listOf("draft", "repeat")) {
+                request(action, text("blocked-original"), "草稿和广播需要单页原文，请先关闭实时显示和翻译。")
+            }
+            check(chat.revision == revision && chat.input.plain == "saved-draft" && chat.history.isEmpty())
+        }
+
+        fun stopAndSendOriginal() {
+            check(chat.live && !chat.liveWeb && chat.livePreview.isEmpty() && !chat.locked)
+            request("manualOptions", options(live = false, translate = true, split = !chat.split), PHONE_ONLY)
+            check(chat.live)
+            request("manualOptions", options(live = false, translate = true))
+            check(!chat.live && chat.translate && chat.input.plain == "saved-draft")
+            request("post", text("still-blocked"), PHONE_ONLY)
+            request("manualOptions", options(live = false, translate = false))
+            check(!chat.translate && routes.translation == profile)
+            request("post", text(ORIGINAL))
+        }
+
+        fun returnToLocal() {
+            check(chat.history.single().text == ORIGINAL && chat.input.plain.isEmpty())
+            check(routes.select(false, null))
+            val previous = state(asr = false, mt = false)
+            request("configureTranslation", target().put("language", "ja").put("showOriginal", true))
+            request("captionPreferences", preferences(previous))
+            check(chat.translationLanguage == "ja" && chat.showOriginal && session.captionOptions == captions)
+            check(!routes.online && routes.accounts.hasKey(profile))
+        }
+    }
+}
