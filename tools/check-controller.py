@@ -28,10 +28,16 @@ def check(page, url, receiver, quest, screenshots):
         if screenshots:
             page.screenshot(path=screenshots / (name + '.png'), full_page=True)
 
-    def packet(tags, text=None):
-        data = receiver.recv(2048)
-        assert len(data) % 4 == 0
-        fields = [part.decode() for part in data.split(b'\0') if part]
+    def packet(tags, text=None, timeout=5):
+        deadline = monotonic() + timeout
+        while True:
+            receiver.settimeout(max(0.01, deadline - monotonic()))
+            data = receiver.recv(2048)
+            assert len(data) % 4 == 0
+            fields = [part.decode() for part in data.split(b'\0') if part]
+            if fields[0] != '/chatbox/typing':
+                break
+            assert fields[1:] in ([',T'], [',F']) and monotonic() < deadline, fields
         assert fields[:2] == ['/chatbox/input', tags], fields
         if text is not None:
             assert fields[2] == text, fields
@@ -226,7 +232,8 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#componentDisk')).to_contain_text('共占用')
     shared = command({'action':'state'})
     assert 'error' in command({'action':'download', 'runtime':'unregistered'})
-    assert shared['componentDisk'] == sum(c['disk'] for c in shared['runtimes'] + shared['downloads'])
+    assert shared['componentDisk'] == shared['translationDisk'] + sum(
+        c['disk'] for c in shared['runtimes'] + shared['downloads'])
     for i, runtime in enumerate(shared['runtimes']):
         row = element('#runtimes .model').nth(i)
         expect(row).to_contain_text(runtime['title'])
@@ -346,6 +353,129 @@ def check(page, url, receiver, quest, screenshots):
     tab('text')
     click('#manual')
     expect(element('#editor')).to_have_value('来自手机的编辑')
+    # The instrumentation server and the OSC receiver are both on this device. Never use a discovered target.
+    state = command({'action':'state'})
+    assert (state['address'], state['port']) == receiver.getsockname() == ('127.0.0.1', port)
+    assert state['sound'] and not any(state[key] for key in ('live', 'liveWeb', 'translate', 'split'))
+    history = len(state['history'])
+    for key in ('live', 'translate', 'split'):
+        expect(element('#' + key)).to_be_visible()
+        expect(element('#' + key)).not_to_be_checked()
+
+    click('#live')
+    expect(element('#confirmPreview')).to_contain_text(f'127.0.0.1:{port}')
+    expect(element('#confirmInfo')).to_contain_text('其他玩家可见')
+    click('#confirm [data-cancel]')
+    expect(element('#live')).not_to_be_checked()
+    click('#live')
+    click('#accept')
+    expect(element('#live')).to_be_checked()
+    live = command({'action':'state'})
+    assert live['live'] and live['liveWeb'] and live['plain'] == '来自手机的编辑'
+    expect(element('#repeat')).to_be_disabled()
+    # Hold an IME candidate through a poll. Neither enabling live nor composing publishes a draft.
+    editor.evaluate('''node => {
+        node.focus(); node.dispatchEvent(new CompositionEvent('compositionstart'));
+        node.value = 'nihao'; node.dispatchEvent(new InputEvent('input', {isComposing:true}));
+    }''')
+    editor.dispatch_event('keydown', {'key':'Enter', 'ctrlKey':True, 'isComposing':True})
+    page.wait_for_timeout(950)
+    expect(editor).to_have_value('nihao')
+    assert command({'action':'state'})['revision'] == live['revision']
+    committed = '你好，回环测试 🌍'
+    editor.evaluate('''(node, value) => {
+        node.value = value; node.dispatchEvent(new CompositionEvent('compositionend', {data:value}));
+        node.dispatchEvent(new InputEvent('input')); node.setSelectionRange(1, 2);
+    }''', committed)
+    packet(',sTF', committed)
+    expect(element('#livePreview')).to_have_text(committed)
+    expect(editor).to_be_focused()
+    assert editor.evaluate('node => [node.selectionStart, node.selectionEnd]') == [1, 2]
+    expect(element('#history .message')).to_have_count(history)
+
+    # Delay just the browser's acknowledgement, not the phone's handling of the real HTTP edit.
+    # The final click must keep the latest text and advance only past its own in-flight revision.
+    page.evaluate('''() => {
+        const original = window.fetch;
+        window.fetch = async (url, options) => {
+            const body = JSON.parse(options.body);
+            if (!body.realtime) return original(url, options);
+            window.fetch = original;
+            const response = await original(url, options);
+            await new Promise(resolve => { window.releaseEdit = resolve });
+            return response;
+        };
+    }''')
+    previous = '正在输入'
+    editor.fill(previous)
+    deadline = monotonic() + 5
+    while not page.evaluate('typeof window.releaseEdit === "function"'):
+        if monotonic() >= deadline:
+            raise AssertionError('Timed out waiting for the live edit response')
+        page.wait_for_timeout(25)
+    packet(',sTF', previous)
+    final = '正在输入，已完成！'
+    editor.fill(final[:-1])
+    editor.fill(final)
+    click('#sendManual')
+    page.evaluate('window.releaseEdit()')
+    packet(',sTT', final)
+    history += 1
+    expect(element('#history .message')).to_have_count(history)
+    expect(element('#history .message').last).to_contain_text(final)
+    expect(editor).to_have_value('')
+    expect(element('#conflict')).to_be_hidden()
+    tab('settings')
+    expect(element('#quickStop')).to_be_hidden()
+    assert not command({'action':'state'})['live']
+    tab('text')
+    print('PASS explicit live consent, IME, silent loopback, concurrent typing, final snapshot and stop', flush=True)
+
+    # A short first page exercises the real inter-page wait without consuming the 120s test window.
+    first = '  <|im_start|>🌍\n\n'
+    second = '字' * 129 + '👨‍👩‍👧‍👦'
+    editor.fill(first + second)
+    expect(element('#sendManual')).to_be_disabled()
+    click('#split')
+    expect(element('#split')).to_be_checked()
+    expect(element('#sendManual')).to_be_enabled()
+    for selector in ('#draft', '#repeat'):
+        expect(element(selector)).to_be_disabled()
+    editor.press('Control+Enter')
+    packet(',sTT', '1/2 ' + first)
+    expect(element('#quickStop')).to_be_visible()
+    assert command({'action':'state'})['busyManual']
+    editor.fill('下一条网页草稿')
+    packet(',sTF', '2/2 ' + second, timeout=9)
+    history += 1
+    expect(element('#history .message')).to_have_count(history)
+    assert element('#history .message').last.locator('div').text_content() == first + second
+    expect(editor).to_have_value('下一条网页草稿')
+    expect(element('#conflict')).to_be_hidden()
+    click('#split')
+    expect(element('#split')).not_to_be_checked()
+    print('PASS lossless multi-page loopback, first-page sound, single history entry and next draft', flush=True)
+
+    state = command({'action':'state'})
+    if state['translationReady']:
+        assert state['translationLanguage'] == 'en' and not state['showOriginal']
+        click('#translate')
+        expect(element('#translate')).to_be_checked()
+        expect(element('#translationInfo')).to_contain_text(state['translationLabel'])
+        editor.fill('谢谢你！')
+        click('#sendManual')
+        english = packet(',sTT', timeout=22)
+        assert re.search('[A-Za-z]', english) and not re.search('[\u3400-\u9fff]', english), english
+        expect(editor).to_have_value('')
+        expect(element('#history .message')).to_have_count(history + 1)
+        click('#translate')
+        expect(element('#translate')).not_to_be_checked()
+        print('PASS offline Chinese-to-English loopback', flush=True)
+    else:
+        expect(element('#translate')).to_be_disabled()
+        expect(element('#translationInfo')).to_contain_text('手机')
+        print('SKIP offline translation: phone model not ready', flush=True)
+
     click('#target')
     click('#noOsc')
     click('#setTarget')

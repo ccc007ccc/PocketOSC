@@ -37,6 +37,7 @@ let adbDirty = false, validateAdb = false, heightDirty = false, edit, originalTa
 let editorError = '', refocusAfterPost = false;
 let targetDirty = false, chosenDevice, originalPhrase;
 let lastPhrases, lastDevices;
+let composing = false, liveConsent, liveTimer, pendingLive = false, stoppingLive = false, postedDraft;
 
 // Only state requests are retried. A timed-out public send may already have arrived.
 function schedule(delay) {
@@ -46,11 +47,14 @@ function schedule(delay) {
 function waiting(title, message, stop = false) {
   paused = stop;
   online = false;
+  cancelLiveEdit();
+  composing = stoppingLive = false;
+  liveConsent = postedDraft = null;
   snapshot = edit = null;
   editorError = '';
   refocusAfterPost = false;
   $('editor').value = '';
-  set('preview','');
+  set('preview',''); set('livePreview',''); set('liveNote',''); set('translationInfo','');
   for (const id of ['history','phraseButtons','savedPhrases','oscDevices']) $(id).replaceChildren();
   for (const id of ['phraseText','address','port','host','adbPort']) $(id).value = '';
   lastPhrases = lastDevices = originalPhrase = originalTarget = chosenDevice = null;
@@ -66,24 +70,39 @@ function waiting(title, message, stop = false) {
   set('net', stop ? '已断开' : '正在连接');
   set('retry', stop ? '重新连接' : '刷新状态');
 }
-async function request(action, extra = {}) {
-  if (paused || document.hidden || (action !== 'state' && !online)) return;
+function lockControls(locked) {
+  $('controls').disabled = $('target').disabled = $('exit').disabled = $('quickStop').disabled = locked;
+}
+function api(body, signal, keepalive = false) {
+  return fetch('/api', {method:'POST', cache:'no-store', signal, keepalive,
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+}
+async function request(action, extra = {}, background = false) {
+  const closing = action === 'manualOptions' && !extra.live && snapshot?.live;
+  if (paused || (document.hidden && !closing) || (action !== 'state' && !online)) return;
   if (activeRequest) {
-    if (activeRequest.action !== 'state' || action === 'state') return;
+    if (action === 'state') return;
+    // Freeze a click (especially Post) behind an in-flight edit, not behind the next keystroke.
+    if (activeRequest.background && !background && !activeRequest.next) {
+      activeRequest.next = {action, extra:{...extra}};
+      lockControls(true);
+      return;
+    }
+    if (activeRequest.action !== 'state') return;
     activeRequest.abort();
   }
   clearTimeout(timer);
   const ticket = activeRequest = new AbortController();
   ticket.action = action;
+  ticket.background = background;
+  if (action === 'manualOptions' && extra.live) liveConsent = liveKey({...snapshot, ...extra});
   const timeout = setTimeout(() => ticket.abort(), 4000);
-  if (action !== 'state') {
+  if (action !== 'state' && !background) {
     warn('');
-    $('controls').disabled = true;
-    $('target').disabled = $('exit').disabled = $('quickStop').disabled = true;
+    lockControls(true);
   }
   try {
-    const response = await fetch('/api', {method:'POST', cache:'no-store', signal:ticket.signal,
-      headers:{'Content-Type':'application/json'}, body:JSON.stringify({action, ...extra, full:!snapshot})});
+    const response = await api({action, ...extra, full:!snapshot}, ticket.signal, closing);
     if (activeRequest !== ticket) return;
     if (response.status === 409) return waiting('已有其他设备连接', '请在手机上关闭网页控制并重新开启。', true);
     if (response.status === 403) return waiting('地址无效', '请打开手机显示的完整 HTTP 地址。', true);
@@ -92,15 +111,16 @@ async function request(action, extra = {}) {
     if (activeRequest !== ticket) return;
     if (result.closed) return waiting('网页控制已关闭', '其他任务仍在手机上运行。再次连接前，请在手机上开启网页。', true);
     if (result.error) {
+      if (background) cancelLiveEdit();
+      if (action === 'manualOptions' && extra.live) liveConsent = null;
+      if (closing && snapshot.liveWeb && snapshot.busyManual) stoppingLive = true;
       if ($('phraseDialog').open) { set('phraseIssue', result.error); $('phraseIssue').classList.add('warn') }
       else warn(result.error);
       return;
     }
-    if (['edit','post','draft','repeat'].includes(action)) edit = null;
-    if (action === 'preferences' && edit) {
-      edit.revision = result.revision;
-      edit.seconds = result.seconds;
-      edit.sound = result.sound;
+    acceptInput(action, extra, result, background);
+    if (background && ticket.next && ticket.next.extra.revision === extra.revision && sameInput(result, extra)) {
+      ticket.next.extra.revision = result.revision;
     }
     if (['savePhrase','removePhrase'].includes(action)) $('phraseDialog').close();
     // A rejected paste belongs to the old text. A replacement from the phone must be usable.
@@ -115,9 +135,21 @@ async function request(action, extra = {}) {
     $('waiting').hidden = true;
     $('net').className = 'online';
     set('net', '手机已连接');
+    if (!snapshot.live || !snapshot.liveWeb) {
+      liveConsent = null;
+      stoppingLive = false;
+      cancelLiveEdit();
+    } else if (liveConsent && !webLive(snapshot)) leaveLive();
     render(snapshot);
+    ticket.ok = true;
+    return true;
   } catch (error) {
     if (activeRequest !== ticket) return;
+    if (liveConsent) {
+      cancelLiveEdit();
+      liveConsent = null;
+      stoppingLive = true;
+    }
     online = false;
     document.querySelectorAll('dialog[open]').forEach(d => d.close());
     $('net').className = '';
@@ -134,21 +166,31 @@ async function request(action, extra = {}) {
     clearTimeout(timeout);
     if (activeRequest === ticket) {
       activeRequest = null;
-      $('controls').disabled = $('target').disabled = $('exit').disabled = $('quickStop').disabled = !online;
-      if (refocusAfterPost && online && !snapshot.sending) {
+      lockControls(!online);
+      if (refocusAfterPost && online && !snapshot.sending && !snapshot.busyManual) {
         refocusAfterPost = false;
         if (page === 'text' && !snapshot.telemetry && !edit && document.activeElement === document.body) $('editor').focus();
       }
-      const sendingOnce = online && snapshot.sending && !snapshot.publishing;
-      schedule(!online ? 1300 : sendingOnce ? 100 : page === 'tracking' && snapshot.cameraOpen ? 180 : 850);
+      const sendingOnce = online && (snapshot.sending || snapshot.busyManual) && !snapshot.publishing;
+      schedule(!online ? 1300 : !ticket.ok || sendingOnce ? 100 : page === 'tracking' && snapshot.cameraOpen ? 180 : 850);
+      const next = ticket.next;
+      if (next && ticket.ok && !document.hidden && !(next.action === 'manualOptions' && next.extra.live && !liveConsent)) {
+        request(next.action, next.extra);
+      } else if (online && stoppingLive && ticket.ok) stopWebLive();
+      else if (ticket.ok) flushLiveEdit();
     }
   }
 }
 $('retry').onclick = () => { paused = false; request('state') };
 document.addEventListener('visibilitychange', () => {
   clearTimeout(timer);
-  if (!document.hidden) request('state');
+  if (document.hidden) {
+    if ($('confirm').open) $('confirm').close();
+    leaveLive();
+  }
+  else request('state');
 });
+window.addEventListener('pagehide', leaveLive);
 window.addEventListener('pageshow', () => request('state'));
 
 function confirmAction(title, preview, info, label, perform, danger = false) {
@@ -171,6 +213,7 @@ $('confirm').onclose = () => {
 $('exit').onclick = () => confirmAction('关闭网页控制？', '', '手机将撤销本次授权。监控、广播和追踪会继续运行。', '关闭网页', () => request('closeWeb'), true);
 function selectPage(next) {
   if (page === next) return;
+  if (page === 'text') leaveLive();
   const index = name => tabs.findIndex(tab => tab.dataset.page === name);
   const direction = page ? Math.sign(index(next) - index(page)) : 0;
   page = next;
@@ -231,10 +274,12 @@ for (const tab of tabs) tab.onclick = () => selectPage(tab.dataset.page);
 selectPage('text');
 $('edit').onclick = $('goEdit').onclick = () => selectPage('text');
 function render(s) {
-  const live = {quest:s.running, text:s.publishing, tracking:s.cameraOpen};
+  const live = {quest:s.running, text:s.publishing || s.live || s.busyManual, tracking:s.cameraOpen};
   tabs.forEach(tab => tab.classList.toggle('live', live[tab.dataset.page]));
   set('destination', addressOf(s));
-  $('quickStop').hidden = !s.publishing;
+  $('quickStop').hidden = !(s.publishing || s.busyManual || s.live);
+  const stopLabel = s.publishing ? '停止广播' : s.busyManual ? '停止发送' : '停止实时';
+  set('quickStop', stopLabel); set('mute', stopLabel);
   renderMonitor(s);
   if ($('addressDialog').open) updateTarget();
   renderChat(s);
@@ -369,16 +414,140 @@ $('connect').onclick = () => {
 function inputFrom(s) {
   return {revision:s.revision, telemetry:s.telemetry, template:s.template, plain:s.plain, seconds:s.seconds, sound:s.sound};
 }
+function sameInput(a, b) {
+  return a.telemetry === b.telemetry && a.plain === b.plain && a.template === b.template &&
+    a.seconds === b.seconds && a.sound === b.sound;
+}
+function acceptInput(action, sent, result, background) {
+  if (background) {
+    // A second edit can arrive before the first acknowledgement, even undoing it completely.
+    if (edit?.revision === sent.revision && sameInput(result, sent)) {
+      edit.revision = result.revision;
+      if (!composing && sameInput(edit, result)) { edit = null; cancelLiveEdit() }
+    }
+  } else if (['edit','post','draft','repeat'].includes(action)) {
+    edit = null;
+    if (action === 'post' && !sent.telemetry && result.busyManual) postedDraft = inputFrom(result);
+  } else if (['preferences','manualOptions'].includes(action) && edit && edit.revision === sent.revision) {
+    edit.revision = result.revision;
+    edit.seconds = result.seconds;
+    edit.sound = result.sound;
+  } else if (action === 'mute' && edit && edit.revision === snapshot.revision && sameInput(result, snapshot)) {
+    edit.revision = result.revision;
+  }
+  // The phone consumes our frozen post on completion. Don't discard the next draft or treat
+  // that specific clear as a concurrent phone edit. All other revision changes still conflict.
+  if (postedDraft && !result.busyManual) {
+    if (edit?.revision === postedDraft.revision && result.revision === postedDraft.revision + 1 &&
+        sameInput(result, {...postedDraft, plain:''}) && result.history.at(-1)?.id !== snapshot.history.at(-1)?.id) {
+      edit.revision = result.revision;
+      if (!composing && sameInput(edit, result)) { edit = null; cancelLiveEdit() }
+    }
+    postedDraft = null;
+  }
+}
+function manualOptions(s) {
+  return {revision:s.revision, ...destination(s), live:s.live, translate:s.translate, split:s.split};
+}
+// Consent is local to this visible tab and the exact destination / publicly visible languages.
+function liveKey(s) {
+  return JSON.stringify([s.address, s.port, s.split, s.translate, s.translate && s.translationLanguage, s.translate && s.showOriginal]);
+}
+function webLive(s) {
+  return s.live && s.liveWeb && liveConsent === liveKey(s) && page === 'text' && !document.hidden &&
+    !(edit || s).telemetry && (!s.translate || s.translationReady);
+}
+function cancelLiveEdit() {
+  clearTimeout(liveTimer);
+  liveTimer = null;
+  pendingLive = false;
+}
+function queueLiveEdit() {
+  cancelLiveEdit();
+  if (!edit || !webLive(snapshot) || edit.revision !== snapshot.revision) return;
+  pendingLive = true;
+  if (edit.plain) liveTimer = setTimeout(() => { liveTimer = null; flushLiveEdit() }, 160);
+  else flushLiveEdit();
+}
+function flushLiveEdit() {
+  if (!pendingLive || liveTimer || composing || !online || (activeRequest && activeRequest.action !== 'state')) return;
+  const s = snapshot;
+  if (s.busyManual || s.sending) return; // Final pages have priority over subsequent typing.
+  cancelLiveEdit();
+  if (!edit || edit.revision !== s.revision || !webLive(s) || s.publishing || editorError) return;
+  const body = {...inputFrom(edit), ...destination(s)};
+  if (edit.plain) body.realtime = true; // Clearing only cancels the previous update.
+  request('edit', body, true);
+}
+function stopWebLive(unloading = document.hidden) {
+  if (snapshot?.busyManual && !unloading) { stoppingLive = true; return }
+  stoppingLive = false;
+  if (snapshot?.live && snapshot.liveWeb) request('manualOptions', {...manualOptions(snapshot), live:false});
+}
+function leaveLive(event) {
+  cancelLiveEdit();
+  if (!liveConsent && !stoppingLive) return; // Never turn off the phone's own session on navigation.
+  const unloading = document.hidden || event?.type === 'pagehide';
+  liveConsent = null;
+  if (!activeRequest || activeRequest.action === 'state') return stopWebLive(unloading);
+  stoppingLive = true; // Wait for the new revision if an edit or confirmation is in flight.
+  if (unloading) {
+    // The document may be destroyed before that acknowledgement. Send a best-effort close now too.
+    api({action:'manualOptions', ...manualOptions(snapshot), live:false}, undefined, true).catch(() => {});
+  }
+}
+function translationName(s) {
+  return (s.translationLabel || s.translationLanguage) + (s.showOriginal ? '（含原文）' : '（仅译文）');
+}
+async function applyManualOptions(next) {
+  // A local switch from a monitoring template must reach the phone before manualOptions.
+  // Saving an existing draft never marks it as a live keystroke.
+  if (edit && (snapshot.telemetry || (next.live && !snapshot.live))) {
+    if (!await request('edit', inputFrom(edit))) return;
+    if (page !== 'text' || document.hidden || (edit || snapshot).telemetry) return;
+    next.revision = snapshot.revision;
+  }
+  request('manualOptions', next);
+}
+function toggleManual(option) {
+  const s = snapshot, next = {...manualOptions(s), [option]:!s[option]};
+  $(option).checked = s[option]; // Checked means acknowledged by the phone, not just requested.
+  if (option === 'live' && s.live) {
+    if (liveConsent) return leaveLive();
+    return request('manualOptions', next);
+  }
+  if (s.live && !webLive(s)) return;
+  if (next.translate && !s.translationReady) return warn('请在手机上安装离线翻译模型并设置语言。');
+  if (!next.live) return applyManualOptions(next);
+  if (!s.address) return openTarget();
+  const key = liveKey(s), wasLive = s.live;
+  confirmAction(s.live ? '更改实时显示设置？' : '开启实时显示？', '发送至 '+addressOf(s),
+    '之后在此页编辑时，无需点发送就会公开'+(next.translate ? translationName(s) : '整段原文')+
+    '。其他玩家可见，无法可靠撤回。离开手动输入页或隐藏网页将停止实时显示。', '确认公开', () => {
+      if (page !== 'text' || document.hidden || (edit || snapshot).telemetry || snapshot.revision !== next.revision ||
+          liveKey(snapshot) !== key || snapshot.live !== wasLive || (snapshot.live && !webLive(snapshot))) {
+        return warn('目标、草稿或设置已变化，请重新确认。');
+      }
+      cancelLiveEdit();
+      applyManualOptions({...next, confirmed:true});
+    }, true);
+}
+for (const id of ['live','translate','split']) $(id).onchange = () => toggleManual(id);
+
 function preview(s) {
   if (!edit) return s.preview;
   if (!edit.telemetry) return edit.plain;
   return edit.template.replace(/\{([a-zA-Z]+)\}/g, (literal, key) =>
     Object.prototype.hasOwnProperty.call(s.values, key) ? s.values[key] : literal);
 }
-function problem(s, input, text) {
+function problem(s, input, text, finalPost = false) {
   if (input.telemetry && !s.connected) return '连接 Quest 后即可发送监控数据。';
   if (!text.trim()) return '请输入要发送的文字。';
   if (text.includes('\0') || /[\ud800-\udfff]/u.test(text)) return '文字中含无效字符，请重新输入。';
+  if (finalPost && !input.telemetry) {
+    if (s.translate && !s.translationReady) return '请先在手机上设置离线翻译。';
+    if (s.translate || s.split) return ''; // The phone validates the final layout, not the source length.
+  }
   if (text.length > s.chatLimit) return '超出 '+(text.length-s.chatLimit)+' 个字符，请缩短内容。';
   if (text.split(/\r\n|\r|\n/).length > s.lineLimit) return '聊天框最多显示 '+s.lineLimit+' 行，请减少换行。';
   return '';
@@ -428,7 +597,7 @@ function renderHistory(history) {
 function renderSettings(s) {
   set('settingsTarget','当前 OSC 目标 · '+addressOf(s));
   set('version','版本 '+s.version);
-  const locked = s.sending || s.publishing, conflict = !!edit && edit.revision !== s.revision;
+  const locked = s.sending || s.publishing || s.busyManual, conflict = !!edit && edit.revision !== s.revision;
   $('delivery').disabled = locked || conflict;
   set('deliveryHint', locked ? '发送结束后可以修改偏好。' : conflict ? '请先在 OSC 文本页解决编辑冲突。' : '修改后自动同步到手机。');
   set('phraseCount','已保存 '+s.phrases.length+' / '+s.phraseLimit+' 条，点击手动输入页的常用语即可公开发送。');
@@ -482,20 +651,39 @@ $('phraseForm').onsubmit = event => {
 };
 $('removePhrase').onclick = () => request('removePhrase',{phrase:originalPhrase});
 $('phraseDialog').onclose = () => { originalPhrase = null; $('phraseText').value = '' };
+function renderManualOptions(s, locked) {
+  const owns = webLive(s);
+  for (const key of ['live','translate','split']) $(key).checked = s[key];
+  $('live').disabled = stoppingLive || (!s.live && (locked || !!editorError || (s.translate && !s.translationReady)));
+  $('split').disabled = locked || (s.live && !owns);
+  $('translate').disabled = $('split').disabled || (!s.translate && !s.translationReady);
+  $('liveNote').classList.toggle('warn', s.live);
+  set('liveNote', !s.live ? '' : stoppingLive ? '正在关闭实时显示…' : owns ? '网页输入实时公开至 '+addressOf(s)+' · 其他玩家可见' :
+    (s.liveWeb ? '其他网页' : '手机')+'正在实时显示。本页不会自动公开输入，可关闭实时显示。');
+  set('translationInfo', s.translationReady ? '目标语言：'+translationName(s)+' · 手机设置' :
+    '离线翻译未就绪，请在手机上设置。');
+  $('splitNote').hidden = !s.split;
+  const text = !edit && !composing && (s.live || s.translate || s.split || s.busyManual) ? s.livePreview : '';
+  set('livePreview', text || '');
+  $('manualPreview').hidden = !text;
+}
 function renderChat(s) {
-  const input = edit || s, locked = s.publishing || s.sending;
+  const input = edit || s, locked = s.publishing || s.sending || s.busyManual;
   const manual = page === 'text' && !input.telemetry;
   const entering = manual && $('history').hidden;
   placeDelivery(manual);
   renderHistory(s.history);
   if (entering) $('history').scrollTop = $('history').scrollHeight;
   const conflict = !!edit && edit.revision !== s.revision;
-  const text = preview(s), issue = problem(s,input,text);
+  $('manualOptions').hidden = !manual;
+  if (manual) renderManualOptions(s, locked || conflict || composing);
+  const text = preview(s), issue = problem(s,input,text,true);
+  const formatted = !input.telemetry && (s.split || s.translate);
   const editor = $('editor'), value = input.telemetry ? input.template : input.plain;
   // Do not replace the selection or interrupt an IME composition during sampling.
   // Textarea normalizes CR and CRLF to LF. Preserve the original message for OSC.
   const displayValue = value.replace(/\r\n?/g, '\n');
-  if (editor.value !== displayValue) editor.value = displayValue;
+  if (!composing && editor.value !== displayValue) editor.value = displayValue;
   editor.placeholder = input.telemetry ? '点下方字段插入实时数据' : '输入想说的话…';
   pressed($('manual'), !input.telemetry);
   pressed($('telemetry'), input.telemetry);
@@ -504,67 +692,99 @@ function renderChat(s) {
   const lines = displayValue.split('\n').length;
   set('lines', lines+' / '+s.lineLimit+' 行');
   set('length', value.length+' / '+s.chatLimit);
-  $('lines').classList.toggle('warn', lines > s.lineLimit);
-  $('length').classList.toggle('warn', value.length > s.chatLimit);
+  $('lines').classList.toggle('warn', !formatted && lines > s.lineLimit);
+  $('length').classList.toggle('warn', !formatted && value.length > s.chatLimit);
   set('editorError', editorError);
   editor.setAttribute('aria-invalid', String(!!editorError || (!input.telemetry && !!value && !!issue)));
   set('editorLabel', input.telemetry ? '编辑监控模板' : 'VRChat 聊天框');
-  $('editorControls').disabled = $('manual').disabled = $('telemetry').disabled = locked;
-  $('clear').disabled = locked || (!value && !editorError);
-  $('save').disabled = locked || conflict || !edit || !!editorError;
+  $('editorControls').disabled = s.publishing || (s.sending && !s.busyManual);
+  $('manual').disabled = $('telemetry').disabled = locked || composing;
+  $('clear').disabled = locked || composing || (!value && !editorError);
+  $('save').disabled = locked || composing || conflict || !edit || !!editorError || pendingLive || !!activeRequest?.background;
   $('conflict').hidden = !conflict;
+  $('reload').disabled = $('keep').disabled = composing;
   $('syncInline').hidden = !edit || page !== 'quest';
-  set('edited', conflict ? '有编辑冲突' : edit ? '未同步 · 发送时同步' : '与手机同步');
+  set('edited', conflict ? '有编辑冲突' : composing ? '输入法组字中' : !edit ? '与手机同步' :
+    pendingLive || activeRequest?.background ? '正在同步到手机…' : '未同步 · 发送时同步');
   set('kind', input.telemetry ? '监控模板' : '手动输入');
   set('previewTitle', input.telemetry ? '实时预览' : '文字预览');
   set('preview', text.trim() ? text : '输入后在这里预览');
   set('counter', text.length+' / '+s.chatLimit);
-  $('counter').classList.toggle('warn', text.length > s.chatLimit);
+  $('counter').classList.toggle('warn', !formatted && text.length > s.chatLimit);
   if (document.activeElement !== $('seconds')) $('seconds').value = input.seconds;
   $('sound').checked = input.sound;
-  $('sendActions').hidden = !s.address || s.publishing;
+  $('sendActions').hidden = !s.address || s.publishing || s.busyManual;
   $('chooseTarget').hidden = !!s.address;
-  $('mute').hidden = !s.publishing;
-  for (const id of ['draft','post','repeat']) $(id).disabled = !s.address || locked || !!issue || conflict || !!editorError;
-  $('sendManual').disabled = !manual || locked || !!issue || conflict || !!editorError;
+  $('mute').hidden = !s.publishing && !s.busyManual;
+  const blocked = locked || composing || !!issue || conflict || !!editorError;
+  const singleOnly = !input.telemetry && (s.live || s.translate || !!problem(s,input,text));
+  $('draft').disabled = $('repeat').disabled = !s.address || blocked || singleOnly;
+  $('post').disabled = !s.address || blocked;
+  $('sendManual').disabled = !manual || blocked;
   const help = !s.address ? '填写运行 VRChat 的设备地址即可发送，无需连接 ADB。' :
-    manual ? '草稿在游戏内确认，直接发送对其他玩家可见。' : '草稿在游戏内确认。发送和广播对其他玩家可见。';
+    manual ? '发送和实时显示对其他玩家可见。' : '草稿在游戏内确认。发送和广播对其他玩家可见。';
   const hint = manual && !value ? '' : issue;
   $('chatStatus').classList.toggle('warn', manual && !!hint);
-  set('chatStatus', s.publishing ? s.output || '正在开启广播…' : s.sending ? '正在发送…' :
+  set('chatStatus', s.publishing ? s.output || '正在开启广播…' : s.busyManual ? s.output || '正在处理发送…' : s.sending ? '正在发送…' :
     conflict ? '手机上的文字已更改，请在 OSC 文本页确认版本。' : (!edit && s.output) || hint || help);
 }
-function change(patch) {
-  if (!online || snapshot.sending || snapshot.publishing) return;
+function change(patch, typed = false) {
+  if (!online || (snapshot.sending && !snapshot.busyManual) || snapshot.publishing) return;
   edit = Object.assign(edit || inputFrom(snapshot), patch);
-  if (JSON.stringify(edit) === JSON.stringify(inputFrom(snapshot))) edit = null;
+  if (!activeRequest?.background && !postedDraft && !composing && edit.revision === snapshot.revision && sameInput(edit, snapshot)) edit = null;
+  if (typed) queueLiveEdit();
   renderChat(snapshot);
 }
-function writeText(value) {
+function writeText(value, typed = false) {
   const input = edit || snapshot;
+  const changed = value !== (input.telemetry ? input.template : input.plain).replace(/\r\n?/g, '\n');
+  if (typed && !changed && !editorError) {
+    change({}); // Composition cancellation or duplicate final input event, not a new public edit.
+    return;
+  }
+  cancelLiveEdit();
   editorError = value.length > snapshot.editorLimit ? '编辑框最多容纳 '+snapshot.editorLimit+' 个字符，本次输入未写入。' :
-    value.includes('\0') ? '文字中含无效字符，本次输入未写入。' : '';
+    value.includes('\0') || /[\ud800-\udfff]/u.test(value) ? '文字中含无效字符，本次输入未写入。' : '';
   if (editorError) { renderChat(snapshot); return }
-  change(input.telemetry ? {template:value} : {plain:value});
+  change(input.telemetry ? {template:value} : {plain:value}, typed && changed && !input.telemetry);
 }
-$('editor').oninput = event => writeText(event.target.value);
+function beginComposition() {
+  if (composing || !snapshot) return;
+  composing = true;
+  edit ||= inputFrom(snapshot); // Pin the base revision until the IME commits or cancels.
+  renderChat(snapshot);
+}
+$('editor').addEventListener('compositionstart', beginComposition);
+$('editor').addEventListener('compositionend', event => {
+  if (!composing) return;
+  composing = false;
+  writeText(event.target.value, true);
+  flushLiveEdit();
+});
+$('editor').oninput = event => {
+  if (event.isComposing) beginComposition();
+  if (!composing) writeText(event.target.value, true);
+};
 $('editor').onkeydown = event => {
-  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || event.keyCode === 229 ||
+  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || composing || event.isComposing || event.keyCode === 229 ||
       (edit || snapshot).telemetry) return;
   event.preventDefault();
-  if (event.repeat || editorError || !$('conflict').hidden || problem(snapshot, edit || snapshot, preview(snapshot))) return;
-  if (!$('sendManual').disabled) sendChat('post');
+  if (!event.repeat && !$('sendManual').disabled) sendChat('post');
 };
 $('manual').onclick = () => { editorError = ''; change({telemetry:false}); $('editor').focus() };
-$('telemetry').onclick = () => { editorError = ''; change({telemetry:true}) };
+$('telemetry').onclick = () => { leaveLive(); editorError = ''; change({telemetry:true}) };
 $('standard').onclick = () => writeText(snapshot.standard);
 $('shortText').onclick = () => writeText(snapshot.shortText);
-$('clear').onclick = () => { writeText(''); $('editor').focus() };
+$('clear').onclick = () => {
+  writeText('');
+  if (webLive(snapshot)) queueLiveEdit();
+  $('editor').focus();
+};
 $('seconds').onchange = $('sound').onchange = () => request('preferences', {
   revision:snapshot.revision, seconds:+$('seconds').value, sound:$('sound').checked
 });
-$('reload').onclick = () => { edit = null; editorError = ''; warn(''); renderChat(snapshot) };
-$('keep').onclick = () => { warn(''); change({revision:snapshot.revision}) };
+$('reload').onclick = () => { cancelLiveEdit(); edit = null; editorError = ''; warn(''); renderChat(snapshot) };
+$('keep').onclick = () => { cancelLiveEdit(); warn(''); change({revision:snapshot.revision}) };
 $('save').onclick = () => request('edit', edit);
 function insertToken(key) {
   const editor = $('editor'), token = '{'+key+'}';
@@ -577,8 +797,10 @@ function insertToken(key) {
 }
 function sendChat(mode) {
   const s = snapshot;
+  if (composing) return;
   if (!s.address) return openTarget();
   const body = {...inputFrom(edit || s), ...destination(s)};
+  if (mode === 'post') cancelLiveEdit();
   if (mode !== 'repeat') return request(mode,body);
   confirmAction('开启定时广播？', preview(s),
     '发送至 '+addressOf(s)+'，其他玩家可见。每 '+body.seconds+' 秒发送，锁屏和关闭网页后仍会继续。',
@@ -586,7 +808,11 @@ function sendChat(mode) {
 }
 for (const id of ['draft','post','repeat']) $(id).onclick = () => sendChat(id);
 $('sendManual').onclick = () => sendChat('post');
-$('quickStop').onclick = $('mute').onclick = () => request('mute');
+$('quickStop').onclick = $('mute').onclick = () => {
+  cancelLiveEdit();
+  liveConsent = null;
+  request('mute');
+};
 
 function size(bytes) { return (bytes/1048576).toFixed(1)+' MiB' }
 function initialize(s) {

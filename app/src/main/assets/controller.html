@@ -65,6 +65,17 @@
             <div id="phraseButtons" class="wrap"></div>
           </div>
           <div id="manualDelivery"></div>
+          <fieldset id="manualOptions" aria-label="手动发送选项" hidden>
+            <div class="between">
+              <label for="live">实时显示<input id="live" type="checkbox" role="switch" aria-describedby="liveNote"></label>
+              <label for="translate">翻译<input id="translate" type="checkbox" role="switch" aria-describedby="translationInfo"></label>
+              <label for="split">智能拆分<input id="split" type="checkbox" role="switch" aria-describedby="splitNote"></label>
+            </div>
+            <p id="liveNote" role="status"></p>
+            <p id="translationInfo"></p>
+            <p id="splitNote" hidden>由手机按最终文字拆分，每页最多 144 个字符、9 行。</p>
+            <div id="manualPreview" hidden><small>手机排版</small><div id="livePreview" dir="auto"></div></div>
+          </fieldset>
           <fieldset id="editorControls">
             <div>
               <div class="between"><label id="editorLabel" for="editor">VRChat 聊天框</label>

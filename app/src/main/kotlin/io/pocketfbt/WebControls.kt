@@ -3,6 +3,7 @@ package io.pocketfbt
 import android.Manifest
 import android.content.pm.PackageManager
 import io.pocketfbt.pose.PoseModels
+import io.pocketfbt.translation.MT_COMPONENT
 import io.pocketfbt.pose.componentId
 import io.pocketfbt.pose.description
 import io.pocketfbt.pose.hardwareNotice
@@ -55,18 +56,41 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             monitor.start()
         }
         "disconnect" -> monitor.stop()
+        "manualOptions" -> {
+            if (q.getLong("revision") != chat.revision || !sameTarget()) return error("文字或目标已变化，请重新确认。")
+            val live = q.getBoolean("live")
+            val translate = q.getBoolean("translate")
+            val split = q.getBoolean("split")
+            if (chat.locked || chat.input.telemetry) return error("请先结束发送并切回手动输入。")
+            if (translate && !chat.translationReady) return error("请先在手机上安装离线翻译模型。")
+            if (live) {
+                if (!lanGranted || target.endpoint == null) return error("请先设置 OSC 目标并允许局域网访问。")
+                if (chat.live && !chat.liveWeb) return error("手机正在实时显示，请先关闭。")
+                if ((!chat.live || chat.translate && !translate) && !q.optBoolean("confirmed"))
+                    return error("请先确认实时公开发送。")
+            } else chat.setLive(false)
+            chat.enableTranslation(translate)
+            chat.enableSplit(split)
+            chat.setLive(live, web = true)
+            if (chat.live != live) return error("请先在手机上完成当前输入。")
+        }
         "edit", "draft", "post", "repeat" -> {
             if (chat.locked) return error("正在发送，请先停止广播。")
             if (q.getLong("revision") != chat.revision) return error("文字已在手机上修改，请重新载入后确认。")
-            if (action != "edit" && !sameTarget())
+            val realtime = action == "edit" && q.optBoolean("realtime")
+            if (realtime && !chat.liveWeb) return error("网页实时显示已停止。")
+            if ((action != "edit" || realtime) && !sameTarget())
                 return error("OSC 目标已变化，请重新确认。")
             val updated = ChatText(telemetry = q.getBoolean("telemetry"), sound = q.getBoolean("sound"),
                 seconds = q.getInt("seconds"), plain = q.getString("plain"), template = q.getString("template"))
             if (action != "edit") {
                 if (target.endpoint == null) return error("请先设置 OSC 目标。")
+                if (!updated.telemetry && action != "post" &&
+                    (chat.live || chat.translate || textProblem(updated.plain).isNotEmpty()))
+                    return error("草稿和广播需要单页原文，请先关闭实时显示和翻译。")
                 chat.problemFor(updated).takeIf { it.isNotEmpty() }?.let { return error(it) }
             }
-            chat.edit(updated)
+            chat.edit(updated, realtime)
             if (action != "edit" && !chat.send(Delivery.valueOf(action.uppercase())))
                 return error(chat.problem.ifEmpty { "请先设置 OSC 目标。" })
         }
@@ -186,6 +210,10 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
         .put("ram", sample?.ram ?: JSONObject.NULL).put("memory", sample?.memory.orEmpty())
     val input = chat.input
     result.put("revision", chat.revision).put("telemetry", input.telemetry).put("plain", input.plain)
+        .put("live", chat.live).put("liveWeb", chat.liveWeb).put("translate", chat.translate)
+        .put("split", chat.split).put("translationReady", chat.translationReady)
+        .put("translationLanguage", chat.translationLanguage).put("translationLabel", chat.translationLabel)
+        .put("showOriginal", chat.showOriginal).put("livePreview", chat.livePreview).put("busyManual", chat.busyManual)
         .put("values", JSONObject(fields.keys.associateWith { fieldValue(it, sample) }))
         .put("template", input.template).put("sound", input.sound).put("seconds", input.seconds)
         .put("preview", chat.preview).put("problem", chat.problem).put("publishing", chat.publishing)
@@ -202,6 +230,7 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
         .put("downloads", JSONArray(PoseModels.values().map { component(it.componentId) }))
         .put("runtimes", JSONArray(components.runtimes.map { component(it.id) }))
         .put("componentDisk", components.disk)
+        .put("translationDisk", components[MT_COMPONENT].disk)
         .put("backgroundLimited", components.backgroundLimited && components.downloadProgress() != null)
     if (full) {
         val bones = JSONArray()
