@@ -74,6 +74,7 @@ class OnlineHttpTest {
         assertEquals("GET", request.requestMethod)
         assertFalse(request.instanceFollowRedirects)
         assertFalse(request.useCaches)
+        assertEquals("PocketOSC", request.getRequestProperty("User-Agent"))
         assertEquals(0, request.posted.size())
         assertTrue(request.getRequestProperty("Authorization") == "Bearer $sample")
         assertEquals(0L, request.closed.count)

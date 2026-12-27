@@ -71,6 +71,25 @@ class OnlineProtocolTest {
         expect(OnlineError.INVALID_MODEL) { custom.copy(translationModel = "").translationRequest(source, "en") }
     }
 
+    @Test fun dedicatedDashScopeTranslationNeedsOnlyUserContentAndNamedLanguages() {
+        val source = TranslationLine("und", "Meet at the fountain.")
+        val models = listOf("qwen-mt-flash", "qwen-mt-plus", "qwen-mt-lite")
+        val targets = mapOf("zh" to "Chinese", "en" to "English", "ja" to "Japanese", "ko" to "Korean")
+        for (provider in listOf(OnlineProvider.DASHSCOPE, OnlineProvider.DASHSCOPE_INTL)) {
+            for (name in models) for ((code, language) in targets) {
+                val profile = OnlineProfile(provider, translationModel = name)
+                val request = json(profile.translationRequest(source, code).payload!!.decodeToString())
+                val messages = request.getJSONArray("messages")
+                assertEquals(1, messages.length())
+                assertEquals("user", messages.getJSONObject(0).getString("role"))
+                assertEquals(source.text, messages.getJSONObject(0).getString("content"))
+                val options = request.getJSONObject("translation_options")
+                assertEquals("auto", options.getString("source_lang"))
+                assertEquals(language, options.getString("target_lang"))
+            }
+        }
+    }
+
     @Test fun oneBoundedPcmWavPerMultipartUpload() {
         for (provider in listOf(OnlineProvider.OPENAI, OnlineProvider.GROQ, OnlineProvider.ZHIPU,
             OnlineProvider.SILICONFLOW, OnlineProvider.DEEPSEEK)) {

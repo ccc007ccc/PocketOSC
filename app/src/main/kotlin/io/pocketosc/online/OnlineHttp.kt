@@ -6,6 +6,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.net.HttpRetryException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.atomic.AtomicReference
@@ -43,6 +44,7 @@ internal class OnlineHttp(
                     // Do not pass library exceptions, response bodies or Location headers to the caller.
                     Result.failure(when (e) {
                         is OnlineException -> e
+                        is HttpRetryException -> statusError(e.responseCode())
                         is SocketTimeoutException -> OnlineException(OnlineError.TIMEOUT)
                         is SSLException -> OnlineException(OnlineError.TLS)
                         else -> OnlineException(OnlineError.NETWORK)
@@ -71,6 +73,7 @@ internal class OnlineHttp(
         connection.useCaches = false
         connection.connectTimeout = 6_000
         connection.readTimeout = 10_000
+        connection.setRequestProperty("User-Agent", "PocketOSC")
         connection.setRequestProperty("Accept", "application/json")
         connection.setRequestProperty("Accept-Encoding", "identity")
         connection.setRequestProperty("Cache-Control", "no-store")

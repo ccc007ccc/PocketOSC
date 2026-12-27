@@ -43,6 +43,8 @@
 | Groq | `llama-3.3-70b-versatile` | `whisper-large-v3-turbo`，表单 | [文字](https://console.groq.com/docs/quickstart) · [语音](https://console.groq.com/docs/speech-to-text) · [目录](https://console.groq.com/docs/models) |
 | OpenRouter | `openai/gpt-5.4-mini` | `openai/whisper-large-v3`，JSON Base64 | [文字](https://openrouter.ai/docs/quickstart) · [语音](https://openrouter.ai/docs/guides/overview/multimodal/stt) · [目录](https://openrouter.ai/docs/api-reference/list-available-models)。通用目录可能缺少语音模型 |
 
+百炼也可以填写专用翻译模型 `qwen-mt-flash`、`qwen-mt-plus` 或 `qwen-mt-lite`。这三种模型使用 [Qwen-MT 专用参数](https://help.aliyun.com/zh/model-studio/qwen-mt-api)，只传一条待译文字和自动识别源语言、指定目标语言的要求。
+
 百炼优先使用控制台列出的同区域业务空间专属地址。北京为 `https://<WorkspaceId>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`，新加坡为 `https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`，请用真实的业务空间 ID 替换占位符。共用域名可点地址栏旁的恢复按钮取回。注意密钥的归属区域。此处使用同步语音识别，不能填写异步文件转写、实时 WebSocket 或语音合成模型。
 
 ## 自定义 HTTPS 服务
