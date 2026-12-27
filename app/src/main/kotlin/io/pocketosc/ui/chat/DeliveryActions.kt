@@ -1,11 +1,15 @@
 package io.pocketosc.ui.chat
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -15,6 +19,8 @@ import io.pocketosc.R
 import io.pocketosc.chat.ChatSession
 import io.pocketosc.chat.Delivery
 import io.pocketosc.chat.intervals
+import io.pocketosc.ui.ActionMenu
+import io.pocketosc.ui.MenuAction
 import io.pocketosc.ui.BlurDialogBackground
 import io.pocketosc.ui.CompactSwitch
 import io.pocketosc.ui.Glyph
@@ -32,18 +38,20 @@ internal fun ChatSoundSwitch(chat: ChatSession) {
 
 @Composable
 internal fun IntervalMenu(chat: ChatSession) {
-    var show by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { show = true }, enabled = !chat.locked) {
-            Text(stringResource(R.string.chat_interval, chat.input.seconds))
-            Spacer(Modifier.width(4.dp))
-            Symbol(Glyph.Down, size = 14.dp)
-        }
-        DropdownMenu(show, { show = false }) {
-            for (n in intervals) DropdownMenuItem({ Text(stringResource(R.string.chat_interval, n)) }, onClick = {
-                show = false
+    val seconds = chat.input.seconds
+    var show by remember(chat.locked, seconds) { mutableStateOf(false) }
+    val angle by animateFloatAsState(if (show) 180f else 0f, tween(180), label = "Interval arrow")
+    val choices = intervals.map { n ->
+        MenuAction(stringResource(R.string.chat_interval, n), checked = n == seconds) {
+            if (!chat.locked && chat.input.seconds == seconds && n != seconds)
                 chat.edit(chat.input.copy(seconds = n))
-            })
+        }
+    }
+    ActionMenu(choices, show, { show = it }, width = 172.dp, enabled = !chat.locked) { open ->
+        TextButton(onClick = open, enabled = !chat.locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text(stringResource(R.string.chat_interval, seconds), fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(5.dp))
+            Symbol(Glyph.Down, Modifier.rotate(angle), size = 14.dp)
         }
     }
 }

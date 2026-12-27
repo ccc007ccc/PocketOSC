@@ -19,8 +19,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -40,6 +41,7 @@ import io.pocketosc.ui.chat.PhrasesDialog
 import io.pocketosc.ui.models.ModelCenter
 import io.pocketosc.ui.quest.BackgroundHelp
 import io.pocketosc.ui.settings.ScreenProtectionDialog
+import kotlin.math.abs
 
 internal fun installToolbox(activity: MainActivity) {
     activity.enableEdgeToEdge()
@@ -89,17 +91,17 @@ private fun ToolboxWindow(activity: MainActivity) {
             val margin = if (maxWidth < 360.dp) 12.dp else 16.dp
             val body: @Composable () -> Unit = {
                 Box(Modifier.fillMaxSize().background(colors.background)
-                    .padding(start = margin + if (rail) 92.dp else 0.dp, end = margin)) {
-                    ToolPages(activity, pager, wide, target, web, protect, network)
+                    .padding(start = if (rail) 92.dp else 0.dp)) {
+                    ToolPages(activity, pager.state, wide, margin, target, web, protect, network)
                 }
             }
             val bars: @Composable BoxScope.() -> Unit = {
                 if (!hideBars) {
-                    Header(tools, target, web, Modifier.fillMaxWidth().height(header)
+                    Header(tools, pager, target, web, Modifier.fillMaxWidth().height(header)
                         .padding(start = if (rail) 92.dp else 0.dp)) {
                         models(if (ui.page == Page.TRACKING) ModelSection.BODY else ModelSection.VOICE)
                     }
-                    if (!ime) ToolNavigation(tools, rail, Modifier.align(if (rail) Alignment.CenterStart else Alignment.BottomCenter))
+                    if (!ime) ToolNavigation(tools, pager, rail, Modifier.align(if (rail) Alignment.CenterStart else Alignment.BottomCenter))
                 }
                 when (overlay) {
                     Overlay.TARGET -> TargetDialog(tools, network, close)
@@ -129,8 +131,7 @@ private fun ToolboxWindow(activity: MainActivity) {
 }
 
 @Composable
-private fun Header(tools: PocketSession, target: () -> Unit, web: () -> Unit, modifier: Modifier, models: () -> Unit) {
-    val ui = tools.ui
+private fun Header(tools: PocketSession, pager: ToolPager, target: () -> Unit, web: () -> Unit, modifier: Modifier, models: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val bg = colors.background
     val targetLabel = stringResource(R.string.osc_target)
@@ -147,20 +148,12 @@ private fun Header(tools: PocketSession, target: () -> Unit, web: () -> Unit, mo
         val tight = readableWidth < 350.dp
         val showTargetText = when {
             !hasTarget -> readableWidth >= if (quest) 310.dp else 282.dp
-            quest || ui.page == Page.CAPTIONS || ui.page == Page.SETTINGS -> readableWidth >= 352.dp
+            quest -> readableWidth >= 352.dp
             else -> readableWidth >= 317.dp
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (tight) 6.dp else 10.dp)) {
-            BoxWithConstraints(Modifier.weight(1f)) {
-                val full = stringResource(ui.page.heading)
-                val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold,
-                    fontSize = (if (tight) 20 else 24).sp, lineHeight = 29.sp)
-                // Adjacent controls can change width independent of the page and language.
-                val fits = rememberTextMeasurer().measure(full, style, maxLines = 1).size.width <= constraints.maxWidth
-                Text(if (fits) full else stringResource(ui.page.label), Modifier.semantics { heading() },
-                    style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            PageTitle(pager, tight, Modifier.weight(1f))
             if (captioning) {
                 RoundButton(Glyph.Mic, stringResource(R.string.voice_stop),
                     Modifier.background(colors.errorContainer, CircleShape), onClick = { tools.stopVoice() })
@@ -193,6 +186,30 @@ private fun Header(tools: PocketSession, target: () -> Unit, web: () -> Unit, mo
                         active = tools.webInfo.isNotBlank() && tools.remote.enabled(), onClick = web)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PageTitle(pager: ToolPager, tight: Boolean, modifier: Modifier) {
+    val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold,
+        fontSize = (if (tight) 20 else 24).sp, lineHeight = 29.sp)
+    val measurer = rememberTextMeasurer()
+    // The hit targets on the right stay anchored throughout a swipe. Only the titles
+    // travel. Inactive headings must not appear as duplicates to screen readers.
+    BoxWithConstraints(modifier.fillMaxHeight().clipToBounds(), contentAlignment = Alignment.CenterStart) {
+        for (page in Page.entries) {
+            val full = stringResource(page.heading)
+            val fits = measurer.measure(full, style, maxLines = 1).size.width <= constraints.maxWidth
+            val title = if (fits) full else stringResource(page.label)
+            val semantics = if (pager.state.currentPage == page.ordinal) Modifier.semantics { heading() }
+                else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+            Text(title, semantics.graphicsLayer {
+                val phase = pager.titleOffset(page.ordinal)
+                alpha = 1f - abs(phase)
+                translationX = abs(phase) * 7.dp.toPx()
+                translationY = phase * size.height * .94f
+            }, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

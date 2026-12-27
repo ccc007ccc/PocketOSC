@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.*
@@ -37,6 +36,8 @@ import io.pocketosc.chat.chatLines
 import io.pocketosc.chat.editProblem
 import io.pocketosc.chat.malformedText
 import io.pocketosc.translation.VoiceDictation
+import io.pocketosc.ui.ActionMenu
+import io.pocketosc.ui.MenuAction
 import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.LocalOpenPhrases
 import io.pocketosc.ui.LocalQuestWindow
@@ -331,36 +332,36 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                         ManualSwitches(chat, Modifier.weight(1f), canStartLive, toggleLive,
                             voice = if (voiceInput) VoiceInputOptions(voiceLive, voiceAuto, recording, ::toggleVoice) else null
                         ) { focus.clearFocus(); languageSettings = true }
-                        Box {
-                            RoundButton(Glyph.More, stringResource(R.string.chat_settings), enabled = unlocked && !recording) {
-                                options = true
-                            }
-                            DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
-                                fun dismiss() { options = false; focus.clearFocus() }
-                                DropdownMenuItem(text = { Text(stringResource(R.string.chat_draft)) },
-                                    leadingIcon = { Symbol(Glyph.Chat) }, enabled = canUseOptions,
-                                    onClick = { options = false; resumeEditing = true; request(Delivery.DRAFT) })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.chat_repeat)) },
-                                    leadingIcon = { Symbol(Glyph.Clock) }, enabled = canUseOptions && chat.automaticChatAvailable,
-                                    onClick = { dismiss(); request(Delivery.REPEAT) })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.chat_clear)) },
-                                    leadingIcon = { Symbol(Glyph.Close) }, enabled = count > 0 || warning.isNotEmpty(),
-                                    onClick = { options = false; warning = ""; edit(TextFieldValue()) })
-                                HorizontalDivider()
-                                DropdownMenuItem(text = {
-                                    Text(stringResource(R.string.chat_language) + " · " + notice(chat.translationLabel))
-                                }, leadingIcon = { Symbol(Glyph.Translate) }, onClick = { dismiss(); languageSettings = true })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.chat_phrase)) },
-                                    leadingIcon = { Symbol(Glyph.Phrases) }, onClick = { dismiss(); phrases() })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.nav_settings)) },
-                                    leadingIcon = { Symbol(Glyph.Settings) }, onClick = { dismiss(); tools.ui.page = Page.SETTINGS })
-                                if (tight && tools.phrases.items.isNotEmpty()) {
-                                    HorizontalDivider()
-                                    for (value in tools.phrases.items) DropdownMenuItem(
-                                        text = { Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        leadingIcon = { Symbol(Glyph.Send) }, onClick = { phrase(value) })
-                                }
-                            }
+                        val actions = mutableListOf(
+                            MenuAction(stringResource(R.string.chat_draft), Glyph.Chat, enabled = canUseOptions) {
+                                resumeEditing = true
+                                request(Delivery.DRAFT)
+                            },
+                            MenuAction(stringResource(R.string.chat_repeat), Glyph.Clock,
+                                enabled = canUseOptions && chat.automaticChatAvailable) {
+                                focus.clearFocus()
+                                request(Delivery.REPEAT)
+                            },
+                            MenuAction(stringResource(R.string.chat_clear), Glyph.Close,
+                                enabled = count > 0 || warning.isNotEmpty(), destructive = true) {
+                                warning = ""
+                                edit(TextFieldValue())
+                            },
+                            MenuAction(stringResource(R.string.chat_language) + " · " + notice(chat.translationLabel),
+                                Glyph.Translate, divider = true) { focus.clearFocus(); languageSettings = true },
+                            MenuAction(stringResource(R.string.chat_phrase), Glyph.Phrases) { focus.clearFocus(); phrases() },
+                            MenuAction(stringResource(R.string.nav_settings), Glyph.Settings) {
+                                focus.clearFocus()
+                                tools.ui.page = Page.SETTINGS
+                            },
+                        )
+                        if (tight) tools.phrases.items.forEachIndexed { index, value ->
+                            actions.add(MenuAction(value.lineSequence().first(), Glyph.Send, divider = index == 0) { phrase(value) })
+                        }
+                        ActionMenu(actions, options, { options = it }, width = 270.dp,
+                            enabled = unlocked && !recording) { open ->
+                            RoundButton(Glyph.More, stringResource(R.string.chat_settings),
+                                enabled = unlocked && !recording, onClick = open)
                         }
                     }
                     Row(Modifier.fillMaxWidth().padding(end = 4.dp, top = 1.dp, bottom = 2.dp),

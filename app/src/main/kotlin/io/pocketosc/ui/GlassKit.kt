@@ -3,18 +3,21 @@ package io.pocketosc.ui
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
+import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.icons.*
 import io.github.neoruaa.glasmio.ui.*
-import io.pocketosc.Page
 
 /**
  * API 31 boundary. Keep Glasmio, its optical renderer and its platform types
@@ -22,14 +25,8 @@ import io.pocketosc.Page
  */
 @RequiresApi(31)
 internal object GlassKit {
-    private val symbols = mapOf(
-        Page.TEXT to SfSymbol.SquareStack, Page.CAPTIONS to SfSymbol.Waveform,
-        Page.QUEST to SfSymbol.RadioWaves, Page.TRACKING to SfSymbol.PersonFilled,
-        Page.SETTINGS to SfSymbol.Settings
-    )
     private val resolver = GlasmioIconResolver { name ->
-        val icon = symbols.entries.firstOrNull { it.value.systemName == name }?.key?.glyph
-        (icon ?: when (name) {
+        (when (name) {
             "xmark", "xmark.circle", "xmark.circle.fill" -> Glyph.Close
             "chevron.backward", "chevron.left" -> Glyph.Back
             "chevron.forward", "chevron.right" -> Glyph.Chevron
@@ -55,13 +52,17 @@ internal object GlassKit {
         }
     }
 
+    private val LocalPopupSource = staticCompositionLocalOf<Backdrop?> { null }
+
     @Composable
     fun Host(body: @Composable () -> Unit, overlay: @Composable BoxScope.() -> Unit) {
         // Page controls must never sample the layer recording the page itself.
-        // The controls use the canvas color. Only the separate bars sample the page.
-        GlasmioBackdropHost(modifier = Modifier.fillMaxSize(), sampledContent = {
+        // Only the bars and menus in a separate popup window may read the page.
+        GlasmioBackdropHost(modifier = Modifier.fillMaxSize(), sampledContent = { page ->
             GlasmioBackdropHost(sampledColor = MaterialTheme.colorScheme.background,
-                modifier = Modifier.fillMaxSize()) { body() }
+                modifier = Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalPopupSource provides page) { body() }
+            }
         }, overlayContent = { overlay() })
     }
 
@@ -71,12 +72,34 @@ internal object GlassKit {
     }
 
     @Composable
-    fun Navigation(selected: Page, choose: (Page) -> Unit, modifier: Modifier) {
-        val items = Page.entries.map { page ->
-            GlasmioTabItem(page, stringResource(page.label), symbols.getValue(page))
+    fun Menu(actions: List<MenuAction>, expanded: Boolean, onExpandedChange: (Boolean) -> Unit,
+             width: Dp, enabled: Boolean, anchor: @Composable (() -> Unit) -> Unit) {
+        GlasmioMenu(
+            expanded = expanded, onExpandedChange = onExpandedChange,
+            backdrop = LocalPopupSource.current ?: LocalBlurBackdrop.current,
+            itemCount = actions.size, separatorCount = actions.count { it.divider },
+            menuWidth = width, anchorEnabled = enabled, anchor = anchor, exportChildBackdrop = false,
+        ) { backdrop, close ->
+            val scroll = rememberScrollState()
+            val colors = LocalGlassColors.current
+            Column(Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0)) {
+                for (action in actions) {
+                    if (action.divider) GlasmioMenuSeparator()
+                    val tint = if (action.checked == true) colors.accent else colors.content
+                    CompositionLocalProvider(LocalGlassColors provides colors.copy(content = tint)) {
+                        GlasmioMenuItem(
+                            title = action.label, checked = action.checked, backdrop = backdrop,
+                            destructive = action.destructive, enabled = action.enabled,
+                            fontWeight = if (action.checked == true) FontWeight.SemiBold else FontWeight.Normal,
+                            icon = action.icon?.let { icon -> {
+                                Symbol(icon, size = 18.dp, tint = if (action.destructive) colors.destructive else tint)
+                            } },
+                            onClick = { close(); action.choose() }
+                        )
+                    }
+                }
+            }
         }
-        GlasmioNavigationBar(items = items, selectedKey = selected, onSelected = choose, onExpand = {},
-            compactProgress = remember { mutableFloatStateOf(0f) }, compactSize = 56.dp, modifier = modifier)
     }
 
     @Composable

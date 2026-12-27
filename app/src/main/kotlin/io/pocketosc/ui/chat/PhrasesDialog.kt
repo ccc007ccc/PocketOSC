@@ -6,7 +6,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.pocketosc.R
 import io.pocketosc.chat.CHAT_LIMIT
 import io.pocketosc.chat.EDITOR_LIMIT

@@ -35,13 +35,14 @@ public final class DeviceChecks extends Instrumentation {
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, questWindow, qnnAsr;
-    private boolean screenProtection, gallery;
+    private boolean screenProtection, gallery, motion;
     private final Bundle results = new Bundle();
     private MainActivity screen;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
+        motion = arguments != null && "yes".equals(arguments.getString("motion"));
         gallery = arguments != null && "yes".equals(arguments.getString("gallery"));
         layout = arguments != null && "yes".equals(arguments.getString("layout"));
         translationOnly = arguments != null && "yes".equals(arguments.getString("translation"));
@@ -127,8 +128,8 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
-            if (gallery || layout || translationOnly) {
-                LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery);
+            if (gallery || layout || translationOnly || motion) {
+                LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion);
                 results.putString("result", "PASS");
                 return;
             }

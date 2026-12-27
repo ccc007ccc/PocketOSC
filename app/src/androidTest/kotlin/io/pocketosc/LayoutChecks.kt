@@ -61,7 +61,7 @@ import kotlinx.coroutines.cancel
 
 /** Draw only our app with synthetic preferences. Do not capture the display, keyboard or camera. */
 internal object LayoutChecks {
-    @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean) {
+    @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean, motion: Boolean) {
         check(Build.VERSION.SDK_INT >= 29 && test.targetContext.packageName == "io.pocketosc.check")
         val context = test.targetContext
         check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock before testing animations" }
@@ -118,13 +118,14 @@ internal object LayoutChecks {
             for (i in 0 until node.childCount) find(label, node.getChild(i), exact, descriptionOnly)?.let { return it }
             return null
         }
-        fun button(label: String, exact: Boolean = false, tree: AccessibilityNodeInfo? = activeWindow()): AccessibilityNodeInfo? {
+        fun button(label: String, exact: Boolean = false, tree: AccessibilityNodeInfo? = activeWindow(),
+                   includeSelected: Boolean = false): AccessibilityNodeInfo? {
             fun visibleButton(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
                 if (node == null || node.packageName != context.packageName) return null
                 if (node.isVisibleToUser && (node.text?.toString() == label || node.contentDescription?.toString() == label ||
                         !exact && node.text?.startsWith(label) == true)) {
                     var parent: AccessibilityNodeInfo? = node
-                    while (parent != null && !parent.isClickable) parent = parent.parent
+                    while (parent != null && !parent.isClickable && !(includeSelected && parent.isSelected)) parent = parent.parent
                     if (parent != null) return parent
                 }
                 for (i in 0 until node.childCount) visibleButton(node.getChild(i))?.let { return it }
@@ -156,6 +157,9 @@ internal object LayoutChecks {
                     }
             }
         }
+        @Suppress("DEPRECATION")
+        fun AccessibilityNodeInfo.isOn() = if (Build.VERSION.SDK_INT >= 36)
+            getChecked() == AccessibilityNodeInfo.CHECKED_STATE_TRUE else isChecked
         fun checkCompactSwitch(label: String, checked: Boolean, enabled: Boolean = true) {
             fun switchNode(): AccessibilityNodeInfo? {
                 var node = find(label, exact = true)
@@ -163,7 +167,7 @@ internal object LayoutChecks {
                 return node
             }
             await("Expected switch $label checked=$checked enabled=$enabled") {
-                switchNode()?.let { it.isChecked == checked && it.isEnabled == enabled } == true
+                switchNode()?.let { it.isOn() == checked && it.isEnabled == enabled } == true
             }
         }
         fun editor(node: AccessibilityNodeInfo? = activeWindow()): AccessibilityNodeInfo? {
@@ -185,12 +189,19 @@ internal object LayoutChecks {
             }
             return null
         }
-        fun windowFrame(window: Window = activity.window): Bitmap {
-            val root = window.decorView
+        fun windowFrame(window: Window? = activity.window, root: View = checkNotNull(window).decorView): Bitmap {
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             val frame = CountDownLatch(1)
             var result = PixelCopy.ERROR_UNKNOWN
-            PixelCopy.request(window, bitmap, { code ->
+            if (Build.VERSION.SDK_INT >= 34) {
+                // Compose Popup owns a ViewRoot but no Dialog Window. Read just this app's
+                // hardware buffer, even when the underlying page is visible through glass.
+                val request = PixelCopy.Request.Builder.ofWindow(root).setDestinationBitmap(bitmap).build()
+                PixelCopy.request(request, context.mainExecutor) {
+                    result = it.status
+                    frame.countDown()
+                }
+            } else PixelCopy.request(checkNotNull(window), bitmap, { code ->
                 result = code
                 frame.countDown()
             }, Handler(Looper.getMainLooper()))
@@ -202,7 +213,8 @@ internal object LayoutChecks {
             check(!activity.ui.cameraOpen && view.isShown && view.hasWindowFocus()) { "$name must be visible" }
             var window: Window? = null
             if (dialog) test.runOnMainSync { window = windowOf(view) }
-            val bitmap = if (window != null) windowFrame(checkNotNull(window))
+            val bitmap = if (Build.VERSION.SDK_INT >= 34) windowFrame(window, view)
+            else if (window != null) windowFrame(checkNotNull(window))
             else if (dialog) Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
                 test.runOnMainSync { view.draw(Canvas(it)) }
             } else windowFrame()
@@ -306,15 +318,147 @@ internal object LayoutChecks {
             await("Swipe did not settle on captions") { activity.ui.page == Page.CAPTIONS }
             settle()
         }
+        fun checkMotion(theme: String) {
+            fun tab(page: Page) = android.graphics.Rect().also { area ->
+                await("Missing ${page.title} tab") {
+                    button(page.title, exact = true, includeSelected = true)?.getBoundsInScreen(area) != null
+                }
+            }
+            val first = tab(Page.TEXT)
+            val second = tab(Page.CAPTIONS)
+            val header = bounds("模型中心", descriptionOnly = true).apply {
+                left = first.left
+                right = second.right
+            }
+            val bar = android.graphics.Rect(first).apply { union(second) }
+            fun difference(a: Bitmap, b: Bitmap, area: android.graphics.Rect, tolerance: Int = 0): Int {
+                var different = 0
+                for (x in area.left until area.right step 3) for (y in area.top until area.bottom step 3) {
+                    val one = a.getPixel(x, y)
+                    val two = b.getPixel(x, y)
+                    if (one != two && (tolerance == 0 || (0..16 step 8).any { shift ->
+                        kotlin.math.abs((one shr shift and 255) - (two shr shift and 255)) > tolerance
+                    })) different++
+                }
+                return different
+            }
+            var down = 0L
+            fun touch(action: Int, x: Float, y: Float) {
+                test.runOnMainSync {
+                    val time = SystemClock.uptimeMillis()
+                    if (action == MotionEvent.ACTION_DOWN) down = time
+                    val event = MotionEvent.obtain(down, time, action, x, y, 0)
+                    try { root.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                SystemClock.sleep(18)
+            }
+            fun drag(from: Float, to: Float, y: Float) {
+                for (step in 1..12) touch(MotionEvent.ACTION_MOVE, from + (to - from) * step / 12f, y)
+            }
+            val before = capture("$theme-rest")
+            val x = root.width * .89f
+            val y = root.height * .32f
+            val mid = root.width * .42f
+            touch(MotionEvent.ACTION_DOWN, x, y)
+            drag(x, mid, y)
+            SystemClock.sleep(290)
+            val half = capture("$theme-swipe")
+            check(activity.ui.page == Page.TEXT) { "A preview committed the page" }
+            val titleChange = difference(before, half, header)
+            val barChange = difference(before, half, bar)
+            check(titleChange > 55 && barChange > 100) { "Stale chrome while swiping: title=$titleChange bar=$barChange" }
+            val rim = android.graphics.Rect(first.left, first.top - first.height() / 5, second.right, first.top - first.height() / 30)
+            if (Build.VERSION.SDK_INT >= 33) {
+                // Both adjacent pages expose plain canvas above the left part of the
+                // bar. An enlarged lens would spill into this strip on a page swipe.
+                check(difference(before, half, rim, tolerance = 5) < 30) { "Swiping the page lifted the navigation lens" }
+            }
+            half.recycle()
+            drag(mid, x, y)
+            touch(MotionEvent.ACTION_UP, x, y)
+            settle()
+            val restored = windowFrame()
+            check(activity.ui.page == Page.TEXT && difference(before, restored, header) < titleChange / 2 &&
+                difference(before, restored, bar) < barChange / 2) { "Reversing a swipe did not restore both bars" }
+            restored.recycle()
+            val start = first.exactCenterX()
+            val target = second.exactCenterX()
+            val row = first.exactCenterY()
+            touch(MotionEvent.ACTION_DOWN, start, row)
+            SystemClock.sleep(430)
+            val pressed = capture("$theme-pressed")
+            if (Build.VERSION.SDK_INT >= 33) {
+                check(difference(before, pressed, rim, tolerance = 5) > 15) { "Press did not lift the glass beyond the resting tab" }
+            }
+            pressed.recycle()
+            // Sample a fast drag and turn around without lifting the finger. Keep
+            // compression and I/O outside the gesture so the springs can run.
+            val third = tab(Page.QUEST).exactCenterX()
+            val samples = mutableListOf<Bitmap>()
+            fun takeStrip() {
+                val frame = windowFrame()
+                val top = (bar.top - bar.height() / 2).coerceAtLeast(0)
+                samples += Bitmap.createBitmap(frame, 0, top, frame.width,
+                    minOf(bar.height() * 2, frame.height - top))
+                frame.recycle()
+            }
+            for (i in 1..10) {
+                touch(MotionEvent.ACTION_MOVE, start + (third - start) * i / 10, row)
+                if (i == 5 || i == 10) takeStrip()
+            }
+            drag(third, target, row)
+            takeStrip()
+            SystemClock.sleep(160)
+            val moved = capture("$theme-scrub")
+            check(difference(before, moved, header) >= titleChange / 2 && activity.ui.page == Page.TEXT) {
+                "Dragging the tab did not preview the heading"
+            }
+            moved.recycle()
+            before.recycle()
+            touch(MotionEvent.ACTION_UP, target, row)
+            await("Tab drag did not commit") { activity.ui.page == Page.CAPTIONS }
+            settle()
+            samples.forEachIndexed { i, frame ->
+                File(output, "$theme-tab-$i.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                frame.recycle()
+            }
+            await("Captions not selected") { button(Page.CAPTIONS.title, exact = true, includeSelected = true)?.isSelected == true }
+            page(Page.TEXT)
+            click("发送选项")
+            await("Chat menu missing") { button("翻译设置") != null }
+            settle()
+            capture("$theme-chat-popup", true).recycle()
+            click(Page.SETTINGS.title, exact = true)
+            await("Menu did not open Settings") { activity.ui.page == Page.SETTINGS && root.hasWindowFocus() }
+            settle()
+            val seconds = activity.chat.input.seconds
+            val other = if (seconds == 3) 5 else 3
+            click("每 $seconds 秒")
+            fun chosen(value: Int) = button("每 $value 秒", true, includeSelected = true)?.let {
+                // Compose exposes menu choices as checked and navigation tabs as selected.
+                it.isSelected || it.isOn()
+            }
+            await("Interval menu missing") { button("每 $other 秒", true) != null }
+            settle()
+            capture("$theme-interval-popup", true).recycle()
+            check(chosen(seconds) == true && chosen(other) == false) { "Wrong checked state in the interval menu" }
+            click("每 $other 秒", true)
+            await("Menu choice not applied") { activity.chat.input.seconds == other && root.hasWindowFocus() }
+            settle()
+            click("每 $other 秒")
+            await("Interval check mark did not move") { chosen(other) == true && chosen(seconds) == false }
+            click("每 $seconds 秒", true)
+            await("Menu choice not restored") { activity.chat.input.seconds == seconds && root.hasWindowFocus() }
+        }
         fun checkTranslation(socket: DatagramSocket, original: OscTarget) {
             val history = activity.chat.history
             checkSwitchRow("实时显示", "翻译", "智能拆分")
-            check(button("智能拆分", exact = true)?.isChecked == false)
+            check(button("智能拆分", exact = true)?.isOn() == false)
             click("智能拆分", exact = true)
-            await("Smart split did not enable") { activity.chat.split && button("智能拆分", exact = true)?.isChecked == true }
+            await("Smart split did not enable") { activity.chat.split && button("智能拆分", exact = true)?.isOn() == true }
             capture("manual-switches-on").recycle()
             click("智能拆分", exact = true)
-            await("Smart split did not disable") { !activity.chat.split && button("智能拆分", exact = true)?.isChecked == false }
+            await("Smart split did not disable") { !activity.chat.split && button("智能拆分", exact = true)?.isOn() == false }
             click("实时显示", exact = true)
             await("Live mode did not start") { activity.chat.live }
             check(find("开启实时显示？", exact = true) == null)
@@ -662,6 +806,15 @@ internal object LayoutChecks {
 
             await("Default text page missing") {
                 activity.ui.page == Page.TEXT && editor() != null && button(Page.QUEST.title) != null
+            }
+            if (motion) {
+                test.runOnMainSync { check(activity.setOscTarget(OscTarget())) }
+                for (theme in listOf("light", "dark")) {
+                    test.runOnMainSync { dark.value = theme == "dark" }
+                    page(Page.TEXT)
+                    checkMotion(theme)
+                }
+                return
             }
             if (translationOnly) {
                 val original = activity.osc.target
