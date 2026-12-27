@@ -39,6 +39,30 @@ internal suspend fun planManual(draft: ManualDraft, translator: Translator?): Pl
     }
 }
 
+/**
+ * A single press owns this cache. Live speech follows the latest page even with splitting off.
+ * A clipped preview cannot be mistaken for a complete message on release.
+ */
+internal class SpeechPreview(private val translator: Translator?) {
+    private var prepared: Pair<ManualDraft, PlannedMessage>? = null
+
+    suspend fun render(draft: ManualDraft): Pair<String, Boolean> {
+        prepared = null
+        val source = recentSpeech(draft.text)
+        if (source.isBlank()) throw ManualProblem("没有可发送的内容。")
+        val message = planManual(draft.copy(text = source, split = true), translator)
+        val clipped = source != draft.text || message.pages.size > 1
+        if (source == draft.text && (draft.split || message.pages.size == 1)) prepared = draft to message
+        return message.pages.last() to clipped
+    }
+
+    fun take(draft: ManualDraft): PlannedMessage? {
+        val result = prepared
+        prepared = null
+        return result?.takeIf { it.first == draft }?.second
+    }
+}
+
 /** Main dispatcher only. A live preview can be superseded, but the final send independently
  * owns the exact inference it claimed. Preparing new input never cancels that inference. */
 internal class ManualDelivery(
@@ -104,13 +128,14 @@ internal class ManualDelivery(
     suspend fun post(
         draft: ManualDraft,
         beforeFirstPage: suspend (PlannedMessage) -> Boolean = { true },
+        speech: SpeechPreview? = null,
         progress: (Int, Int) -> Unit,
     ): PlannedMessage {
-        val reused = candidate?.takeIf { it.draft == draft }?.result
+        val reused = candidate?.takeIf { speech == null && it.draft == draft }?.result
         if (reused != null) candidate = null
         cancelLive()
         lastLive = null
-        val message = try { reused?.await() ?: prepare(draft) } finally { reused?.cancel() }
+        val message = try { speech?.take(draft) ?: reused?.await() ?: prepare(draft) } finally { reused?.cancel() }
         if (!beforeFirstPage(message)) return message
         for ((index, page) in message.pages.withIndex()) {
             currentCoroutineContext().ensureActive()

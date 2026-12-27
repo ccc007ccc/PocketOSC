@@ -191,7 +191,7 @@ internal fun joinSpeech(left: String, right: String): String {
 private fun Char.isSeparator() = isWhitespace() || this in ",，、"
 
 /** No timestamps: only exact, local matches. Prefer a repeat to losing a number, word fragment or reply. */
-private fun removeOverlap(previous: String, current: String): String {
+internal fun removeOverlap(previous: String, current: String): String {
     val max = minOf(previous.length, current.length, MAX_OVERLAP)
     val size = (max downTo 3).firstOrNull {
         previous.regionMatches(previous.length - it, current, 0, it)

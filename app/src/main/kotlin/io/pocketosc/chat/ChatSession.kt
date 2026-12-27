@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 
 internal enum class Delivery { DRAFT, POST, REPEAT }
 internal interface LiveSpeech : AutoCloseable {
+    val preview: SpeechPreview
     fun offer(draft: ManualDraft)
     suspend fun needsFinal(message: PlannedMessage, sound: Boolean): Boolean
 }
@@ -205,6 +206,7 @@ internal class ChatSession(
 
     /** Owns provisional publication for one press, including its final-send handoff. */
     private inner class SpeechPublication(private val active: () -> Boolean, private val update: (String, String) -> Unit) : LiveSpeech {
+        override val preview = SpeechPreview(translator)
         private val current = AtomicBoolean(true)
         private val sendGate = Any()
         // Written at the socket boundary even if cancellation precedes the resume on main.
@@ -216,10 +218,9 @@ internal class ChatSession(
                 if (!publishing() || !maySendSpeech(draft)) continue
                 try {
                     // Allow one translation to finish while the next ASR result replaces the queued one.
-                    val message = planManual(draft, translator)
-                    val page = message.pages.last()
+                    val (page, rolled) = preview.render(draft)
                     if (!publishing() || !maySendSpeech(draft)) continue
-                    update(page, if (message.pages.size > 1) "实时只更新末页 · 其他玩家可见" else "实时显示中 · 其他玩家可见")
+                    update(page, if (rolled) "实时只更新末页 · 其他玩家可见" else "实时显示中 · 其他玩家可见")
                     if (last?.text == page) continue
                     val wait = MANUAL_LIVE_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastSpeechUpdate)
                     if (wait > 0) delay(wait)
@@ -410,7 +411,7 @@ internal class ChatSession(
                         frozenDraftRevision == null -> { awaitRecentSpeechUpdate(); true }
                         else -> true
                     }
-                }) { index, count ->
+                }, speech = speech?.preview) { index, count ->
                     at = index + 1
                     total = count
                     output = "正在发送第 $at/$count 页…"
