@@ -187,7 +187,23 @@ internal object ManualChecks {
                 }
             }
             try {
+                val browser = "e".repeat(32)
                 ui {
+                    chat.editManual("未公开的旧草稿", false)
+                    chat.startWebLive(browser)
+                    check(chat.liveWeb)
+                    chat.edit(chat.input.copy(seconds = 3), realtime = true)
+                }
+                // Enabling a browser or changing only metadata must not emit the old text.
+                udp.soTimeout = 850
+                try {
+                    udp.receive(DatagramPacket(ByteArray(1024), 1024))
+                    error("Web options published an existing draft")
+                } catch (_: SocketTimeoutException) { }
+                ui { chat.edit(chat.input.copy(plain = "新的网页输入"), realtime = true) }
+                check(receive(",sTF") == "新的网页输入")
+                ui {
+                    chat.stopWebLive(browser, chat.webLiveEpoch)
                     chat.edit(chat.input.copy(sound = true))
                     chat.enableSplit(true)
                     chat.editManual("已提交草稿", false)

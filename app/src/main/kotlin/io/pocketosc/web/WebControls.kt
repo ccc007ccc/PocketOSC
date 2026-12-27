@@ -33,7 +33,6 @@ import io.pocketosc.translation.MT_COMPONENT
 import io.pocketosc.translation.SpeechBackend
 import io.pocketosc.translation.TranslationOptions
 import io.pocketosc.translation.mtLanguages
-import io.pocketosc.ui.notice
 import org.json.JSONArray
 import org.json.JSONObject
 

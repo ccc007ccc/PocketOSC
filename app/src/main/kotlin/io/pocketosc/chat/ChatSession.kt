@@ -137,7 +137,10 @@ internal class ChatSession(
         if (value.plain != previous.plain) draftRevision++
         output = ""
         if (live) {
-            if (liveWeb && realtime) refreshLive() else manual.update(null)
+            // Editing a template, a preference or the active editor is never a new
+            // public keystroke, even if a browser submits the entire input snapshot.
+            if (liveWeb && realtime && previous.plain != value.plain) refreshLive()
+            else clearLiveUpdate()
         }
         if (previous.copy(plain = value.plain) != value) prefs.edit {
             putBoolean("useTelemetry", value.telemetry)
@@ -180,7 +183,7 @@ internal class ChatSession(
             draftRevision++
         }
         if (!locked) output = ""
-        if (live && !liveWeb && changed) refreshLive() else if (live) manual.update(null)
+        if (live && !liveWeb && changed) refreshLive() else if (live) clearLiveUpdate()
     }
 
     fun cancelManualComposition() {
@@ -270,6 +273,11 @@ internal class ChatSession(
 
     fun speechPublication(active: () -> Boolean, update: (String, String) -> Unit): LiveSpeech = SpeechPublication(active, update)
 
+    private fun clearLiveUpdate() {
+        pendingLive = false
+        manual.update(null)
+    }
+
     private fun refreshLive() {
         pendingLive = false
         if (!live || composing || input.telemetry || problem.isNotEmpty() || osc.target.endpoint == null) {
@@ -299,7 +307,7 @@ internal class ChatSession(
         if (liveWeb) {
             webLiveTicket = ticket
             keepWebLive(ticket)
-            manual.update(null)
+            clearLiveUpdate()
         } else refreshLive()
     }
 
@@ -340,7 +348,7 @@ internal class ChatSession(
         split = enabled
         prefs.edit { putBoolean("splitManual", split) }
         revision++
-        if (liveWeb) manual.update(null) else if (live) refreshLive()
+        if (liveWeb) clearLiveUpdate() else if (live) refreshLive()
     }
 
     fun enableTranslation(enabled: Boolean) {
@@ -349,7 +357,7 @@ internal class ChatSession(
         if (live && !enabled) setLive(false)
         translate = enabled
         revision++
-        if (liveWeb) manual.update(null) else if (live) refreshLive()
+        if (liveWeb) clearLiveUpdate() else if (live) refreshLive()
     }
 
     fun configureTranslation(language: String, original: Boolean) {
