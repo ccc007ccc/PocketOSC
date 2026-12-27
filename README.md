@@ -111,6 +111,8 @@ For a signed release, configure `POCKETOSC_RELEASE_KEYSTORE` and `POCKETOSC_RELE
 python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.apk
 ```
 
+For a smaller direct download, keep the signing environment set and run `bash tools/compact-apk.sh` after the signed build. Add `--qnn-asr` for builds with the QNN speech adapter. This runs the SDK's Zopfli recompressor, signs the result and checks the certificate, compression methods and uncompressed bytes of every entry. It writes `app/build/outputs/compact/app-release.apk` and preserves the Gradle APK.
+
 On the project's Termux development phone, dependency installation, compilation and verification run inside a real Ubuntu chroot. Reuse an existing session. Android binaries run on Android. See the [project conventions (Chinese)](docs/development.zh-CN.md), [validation steps (Chinese)](docs/validation.zh-CN.md#复验) and [native probe](tools/qnn-probe/README.md).
 
 ## Code map

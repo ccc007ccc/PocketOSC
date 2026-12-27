@@ -111,6 +111,8 @@ bash tools/fetch-translation.sh
 python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.apk
 ```
 
+如需更小的直装包，保留签名环境变量，在签名构建后运行 `bash tools/compact-apk.sh`。含 QNN 语音识别的包加 `--qnn-asr`。脚本调用 SDK 的 Zopfli 重压缩并重新签名，核对证书、存储方式和逐文件内容后才写入 `app/build/outputs/compact/app-release.apk`。Gradle 原包保留。
+
 本项目的手机 Termux 环境使用真实 Ubuntu chroot 安装依赖、编译和校验，已有会话时复用该会话。Android 目标程序在 Android 上运行。见[开发约定](docs/development.zh-CN.md)、[复验步骤](docs/validation.zh-CN.md#复验)和[原生探针](tools/qnn-probe/README.md)。
 
 ## 代码入口
