@@ -3,8 +3,6 @@ package io.pocketosc.ui.chat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -21,7 +19,7 @@ import io.pocketosc.chat.Delivery
 import io.pocketosc.chat.intervals
 import io.pocketosc.ui.ActionMenu
 import io.pocketosc.ui.MenuAction
-import io.pocketosc.ui.BlurDialogBackground
+import io.pocketosc.ui.PocketAlert
 import io.pocketosc.ui.CompactSwitch
 import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.NetworkAccess
@@ -47,7 +45,7 @@ internal fun IntervalMenu(chat: ChatSession) {
                 chat.edit(chat.input.copy(seconds = n))
         }
     }
-    ActionMenu(choices, show, { show = it }, width = 172.dp, enabled = !chat.locked) { open ->
+    ActionMenu(choices, show, { show = it }, width = 298.dp, enabled = !chat.locked) { open ->
         TextButton(onClick = open, enabled = !chat.locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text(stringResource(R.string.chat_interval, seconds), fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(5.dp))
@@ -80,9 +78,9 @@ internal fun deliveryAction(tools: PocketSession, network: NetworkAccess, teleme
     }
     val source = chat.input.copy(telemetry = telemetry)
     if (confirmRepeat && !chat.locked && chat.problemFor(source).isEmpty()) {
-        AlertDialog(onDismissRequest = { confirmRepeat = false }, title = { Text(stringResource(R.string.chat_confirm)) },
-            text = { BlurDialogBackground()
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        PocketAlert(onDismissRequest = { confirmRepeat = false }, title = { Text(stringResource(R.string.chat_confirm)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(source.render(tools.monitor.reading))
                     Note(stringResource(R.string.chat_confirm_detail, notice(target.label), source.seconds))
                 }

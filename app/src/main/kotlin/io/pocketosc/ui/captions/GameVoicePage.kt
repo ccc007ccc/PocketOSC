@@ -11,12 +11,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,7 +43,7 @@ import io.pocketosc.components.Phase
 import io.pocketosc.network.OscTarget
 import io.pocketosc.translation.*
 import io.pocketosc.ui.ActionRow
-import io.pocketosc.ui.BlurDialogBackground
+import io.pocketosc.ui.PocketAlert
 import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.Group
 import io.pocketosc.ui.LocalNight
@@ -162,10 +160,9 @@ private fun rememberCaptionVisit(tools: PocketSession, network: NetworkAccess): 
 private fun ConfirmCaptions(request: CaptionRequest, reason: Int, dismiss: () -> Unit, confirm: () -> Unit) {
     val languages = request.choices.targets.map { notice(mtLanguages.getValue(it)) }.joinToString(" → ")
     val output = if (request.choices.showOriginal) stringResource(R.string.cap_with_original, languages) else languages
-    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.cap_ask)) },
+    PocketAlert(onDismissRequest = dismiss, title = { Text(stringResource(R.string.cap_ask)) },
         text = {
-            BlurDialogBackground()
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp))
                     .padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(request.target.label, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)

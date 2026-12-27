@@ -10,7 +10,6 @@
     <string name="models_pack_install">Get missing models</string>
     <string name="models_pack_info">Dictation needs one recognizer. Captions also use the same translator as Chat.</string>
     <string name="models_recommended">Recommended</string>
-    <string name="models_mobile">NPU acceleration for this device</string>
     <string name="models_cpu">General CPU recognition</string>
     <string name="models_translate">Chat and captions · CPU</string>
     <string name="models_choose">Use</string>

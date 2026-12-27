@@ -10,7 +10,6 @@
     <string name="models_pack_install">필요한 모델 받기</string>
     <string name="models_pack_info">받아쓰기에는 인식 모델 하나가 필요합니다. 자막은 채팅과 같은 번역 모델도 사용합니다.</string>
     <string name="models_recommended">추천</string>
-    <string name="models_mobile">이 기기에 맞는 NPU 가속</string>
     <string name="models_cpu">일반 CPU 인식</string>
     <string name="models_translate">채팅과 자막 공용 · CPU</string>
     <string name="models_choose">사용</string>

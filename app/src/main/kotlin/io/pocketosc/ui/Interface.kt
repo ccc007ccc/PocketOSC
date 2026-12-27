@@ -26,8 +26,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.pocketosc.R
 
 internal val LocalToolHeaderInset = staticCompositionLocalOf { 0.dp }
@@ -39,7 +37,8 @@ internal enum class ModelSection { VOICE, BODY, RUNTIMES }
 @Composable
 internal fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface) {
+        color = MaterialTheme.colorScheme.surface.copy(alpha = if (LocalGlassPanel.current) .80f else 1f),
+        contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(content = content)
     }
 }
@@ -203,18 +202,11 @@ internal fun SheetHeader(title: String, close: () -> Unit) {
 
 @Composable
 internal fun PocketSheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val body: @Composable ColumnScope.() -> Unit = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+    PocketModal(close) { dismiss ->
+        SheetHeader(title, dismiss)
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
             .padding(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
-    }
-    if (Build.VERSION.SDK_INT >= 31 && !LocalQuestWindow.current && !LocalReduced.current) {
-        GlassKit.Sheet(title, close, body)
-    } else Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth(),
-            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.background) {
-            Column { SheetHeader(title, close); body() }
-        }
     }
 }
 

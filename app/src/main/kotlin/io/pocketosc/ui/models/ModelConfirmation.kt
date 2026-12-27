@@ -1,8 +1,6 @@
 package io.pocketosc.ui.models
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -13,25 +11,13 @@ import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.components.DownloadEstimate
-import io.pocketosc.pose.PoseModels
-import io.pocketosc.pose.componentId
-import io.pocketosc.translation.*
-import io.pocketosc.ui.BlurDialogBackground
+import io.pocketosc.components.modelSource
+import io.pocketosc.ui.PocketAlert
 import io.pocketosc.ui.Disclosure
 import io.pocketosc.ui.Note
 import io.pocketosc.ui.settings.rememberOpenLink
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
-
-internal fun modelSource(id: String): String? = when (id) {
-    ASR_COMPONENT -> ASR_SOURCE
-    ASR_QNN_COMPONENT -> ASR_QNN_SOURCE
-    MT_COMPONENT -> MT_SOURCE
-    PoseModels.FULL.componentId, PoseModels.LITE.componentId ->
-        "https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker"
-    PoseModels.FIT1.componentId -> "https://huggingface.co/momolesang/InstantHMR"
-    else -> null
-}
 
 @Composable
 internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, removing: Boolean,
@@ -60,9 +46,8 @@ internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, rem
         ModelAction.CANCEL -> R.string.models_cancel
         ModelAction.REMOVE -> if (state.installed) R.string.models_remove else R.string.models_clear
     })
-    AlertDialog(onDismissRequest = dismiss, title = { Text(label) }, text = {
-        BlurDialogBackground()
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+    PocketAlert(onDismissRequest = dismiss, title = { Text(label) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(ids.joinToString(" + ") { library.catalog[it].title }, fontWeight = FontWeight.SemiBold)
             when {
                 failed || !valid -> Note(stringResource(R.string.models_changed), true)

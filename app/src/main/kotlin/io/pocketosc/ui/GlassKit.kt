@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,7 +64,9 @@ internal object GlassKit {
                 modifier = Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalPopupSource provides page) { body() }
             }
-        }, overlayContent = { overlay() })
+        }, overlayContent = { page ->
+            CompositionLocalProvider(LocalPopupSource provides page) { overlay() }
+        })
     }
 
     @Composable
@@ -74,6 +77,14 @@ internal object GlassKit {
     @Composable
     fun Menu(actions: List<MenuAction>, expanded: Boolean, onExpandedChange: (Boolean) -> Unit,
              width: Dp, enabled: Boolean, anchor: @Composable (() -> Unit) -> Unit) {
+        CompositionLocalProvider(LocalGlassAppearance provides LocalGlassAppearance.current.copy(glassDiffusion = .27f)) {
+            MenuContent(actions, expanded, onExpandedChange, width, enabled, anchor)
+        }
+    }
+
+    @Composable
+    private fun MenuContent(actions: List<MenuAction>, expanded: Boolean, onExpandedChange: (Boolean) -> Unit,
+                            width: Dp, enabled: Boolean, anchor: @Composable (() -> Unit) -> Unit) {
         GlasmioMenu(
             expanded = expanded, onExpandedChange = onExpandedChange,
             backdrop = LocalPopupSource.current ?: LocalBlurBackdrop.current,
@@ -121,10 +132,12 @@ internal object GlassKit {
     }
 
     @Composable
-    fun Sheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-        GlasmioBottomSheet(onDismissRequest = close, fitContent = true, title = title) {
-            SheetHeader(title, close)
-            content()
+    fun Modal(shape: Shape, content: @Composable BoxScope.() -> Unit) {
+        // The dialog has a separate Compose owner. Glasmio maps its layer to the page in screen coordinates.
+        val page = LocalPopupSource.current ?: LocalBlurBackdrop.current
+        CompositionLocalProvider(LocalGlassAppearance provides LocalGlassAppearance.current.copy(glassDiffusion = .34f)) {
+            GlasmioSheetSurface(backdrop = page, shape = shape, applyDragScale = false,
+                interactive = false, glassFraction = 1f, content = content)
         }
     }
 }

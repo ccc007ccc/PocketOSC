@@ -10,7 +10,6 @@
     <string name="models_pack_install">补齐字幕模型</string>
     <string name="models_pack_info">语音输入只需一种识别模型。头顶字幕还需要文字翻译，与聊天共用。</string>
     <string name="models_recommended">推荐</string>
-    <string name="models_mobile">适配本机的 NPU 加速</string>
     <string name="models_cpu">通用 CPU 识别</string>
     <string name="models_translate">聊天与头顶字幕共用 · CPU</string>
     <string name="models_choose">使用</string>

@@ -7,6 +7,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import io.pocketosc.R
+import io.pocketosc.ui.PocketAlert
 import io.pocketosc.chat.CHAT_LIMIT
 import io.pocketosc.chat.EDITOR_LIMIT
 import io.pocketosc.chat.PhraseStore
@@ -72,7 +73,7 @@ internal fun PhrasesDialog(phrases: PhraseStore, close: () -> Unit) {
         }
         Note(stringResource(R.string.phrase_detail))
     }
-    if (remove) AlertDialog(onDismissRequest = { remove = false },
+    if (remove) PocketAlert(onDismissRequest = { remove = false },
         title = { Text(stringResource(R.string.phrase_delete)) },
         text = { Text(original.orEmpty()) }, confirmButton = {
             TextButton(onClick = { original?.let(phrases::remove); remove = false; editing = false }) {

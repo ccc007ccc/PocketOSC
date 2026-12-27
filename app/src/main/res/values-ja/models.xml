@@ -10,7 +10,6 @@
     <string name="models_pack_install">必要なモデルを入手</string>
     <string name="models_pack_info">音声入力に必要な認識モデルは 1 つです。字幕にはチャットと共通の翻訳モデルも必要です。</string>
     <string name="models_recommended">おすすめ</string>
-    <string name="models_mobile">この端末の NPU で高速化</string>
     <string name="models_cpu">汎用 CPU 認識</string>
     <string name="models_translate">チャットと字幕で共用 · CPU</string>
     <string name="models_choose">使用</string>

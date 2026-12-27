@@ -110,8 +110,8 @@ private fun ToolboxWindow(activity: MainActivity) {
                     Overlay.PHRASES -> PhrasesDialog(tools.phrases, close)
                     else -> Unit
                 }
-                if (tools.serviceError.isNotEmpty()) AlertDialog(onDismissRequest = { tools.serviceError = "" },
-                    text = { BlurDialogBackground(); Text(notice(tools.serviceError)) }, confirmButton = {
+                if (tools.serviceError.isNotEmpty()) PocketAlert(onDismissRequest = { tools.serviceError = "" },
+                    text = { Text(notice(tools.serviceError)) }, confirmButton = {
                         TextButton(onClick = { tools.serviceError = "" }) { Text(stringResource(R.string.action_ok)) }
                     })
             }
