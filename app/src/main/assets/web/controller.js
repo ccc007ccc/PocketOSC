@@ -1019,7 +1019,7 @@ function renderHistory(history) {
 function renderSettings(s) {
   set('settingsTarget',addressOf(s));
   set('modelSummary',s.downloading >= 0 ? t('正在下载 · {0}%',s.downloading) : size(s.componentDisk));
-  set('settingsTargetLanguage', s.translationLabel);
+  set('settingsTargetLanguage', s.offline.mtCloud ? t('在线服务')+' · '+s.translationLabel : s.translationLabel);
   set('version',t('版本 {0}',s.version));
   const locked = s.sending || s.publishing || s.busyManual || s.phoneDictation, conflict = !!edit && edit.revision !== s.revision;
   $('delivery').disabled = locked || conflict;
@@ -1274,7 +1274,7 @@ function updateLanguage() {
   const modified = $('manualLanguage').value !== s.translationLanguage || $('manualOriginal').checked !== s.showOriginal;
   $('languageFields').disabled = !!changed || busy || s.offline.mtCloud;
   $('saveLanguage').disabled = $('languageFields').disabled || !modified;
-  set('languageNote', s.offline.mtCloud ? t('在线翻译需在手机上授权和使用。网页可发送原文。') :
+  set('languageNote', s.offline.mtCloud ? t('在线翻译会上传文字，可能产生费用。请在手机上授权和使用。') :
     changed ? t('草稿或翻译设置已变化，请关闭后重新打开。') :
     busy ? t('请先完成输入并停止发送和实时显示。') :
     !s.translationReady ? t('模型尚未就绪。可以先保存偏好，再安装文字翻译模型。') :
@@ -1304,6 +1304,13 @@ function captionChanges(patch) {
 $('captionOriginal').onchange = () => captionChanges({original:$('captionOriginal').checked});
 $('captionLabels').onchange = () => captionChanges({labels:$('captionLabels').checked});
 $('stopVoice').onclick = () => request('stopCaptions',{ticket:snapshot.voice.ticket});
+function captionPrivacyNote(offline) {
+  const {asrCloud, mtCloud} = offline;
+  if (!asrCloud && !mtCloud) return t('开启后，手机会持续收音并离线翻译。网页只接收已发字幕，不接收声音。语音输入请在手机的聊天页按住说话。');
+  const route = asrCloud && mtCloud ? t('在线识别和翻译会上传声音和文字。') :
+    asrCloud ? t('在线识别会上传声音，翻译在手机上完成。') : t('识别在手机上完成，在线翻译只上传文字。');
+  return route+' '+t('服务可能收费。请在手机上授权和开启，网页仅显示已发字幕。');
+}
 function renderCaptions(s) {
   const {active, capturing, caption, preferences} = s.voice;
   const {targets, original, labels} = preferences;
@@ -1312,8 +1319,7 @@ function renderCaptions(s) {
   const missing = !asrCloud && !asr.ready || !mtCloud && !mt.ready;
   set('voiceDevice', addressOf(s));
   set('voiceReady', missing ? t('待安装') : cloud ? t('在线服务') : t('已就绪'));
-  set('captionPrivacy', cloud ? t('在线识别或翻译可能上传声音或文字并产生费用。请在手机上授权和开启，网页只显示已发字幕。') :
-    t('开启后，手机会持续收音并离线翻译。网页只接收已发字幕，不接收声音。语音输入请在手机的聊天页按住说话。'));
+  set('captionPrivacy', captionPrivacyNote(s.offline));
   set('voicePhase', !active ? t('未开启') : capturing ? t('运行中') : t('启动中'));
   set('micState', !active ? t('在手机上开启头顶字幕') :
     capturing ? t('手机正在持续收音和翻译') : t('正在启动手机麦克风…'));
@@ -1381,6 +1387,10 @@ const modelButtons = [...modelModes.querySelectorAll('[role=tab]')];
 const modelPanels = modelButtons.map(tab => $(tab.getAttribute('aria-controls')));
 const modelCards = new Map();
 let modelVisit = 0;
+function modelName(state) {
+  // The QNN runtime is shown with the device, leaving the model name on a single line.
+  return state.device === 'NPU' ? state.title.replace(/ · QNN HTP$/, '') : state.title;
+}
 function populateLibrary(s) {
   // Catalog data arrives once per language. Keep DOM, scroll, focus and open details through all status polls.
   const expanded = new Set([...modelCards].filter(([,node]) => node.querySelector('details').open).map(([id]) => id));
@@ -1389,16 +1399,21 @@ function populateLibrary(s) {
     const node = $('modelItem').content.firstElementChild.cloneNode(true);
     const title = node.querySelector('h4');
     title.id = 'componentName'+modelCards.size;
-    title.textContent = state.title;
+    title.textContent = modelName(state);
+    title.title = state.title;
     node.dataset.component = state.id;
     node.setAttribute('aria-labelledby', title.id);
-    for (const action of node.querySelectorAll('button, a, summary')) action.setAttribute('aria-describedby',title.id);
-    node.querySelector('progress').setAttribute('aria-labelledby',title.id);
-    node.querySelector('.modelDevices').setAttribute('aria-labelledby',title.id);
+    const name = [title.id];
     if (state.backend) {
-      node.dataset.backend = state.backend;
+      const engine = node.querySelector('small');
+      engine.id = 'modelEngine'+modelCards.size;
+      name.push(engine.id);
       node.querySelector('.modelFiles').prepend(node.querySelector('.dependencies'));
     }
+    for (const action of node.querySelectorAll('button, a, summary')) action.setAttribute('aria-describedby',name.join(' '));
+    node.querySelector('progress').setAttribute('aria-labelledby',title.id);
+    node.querySelector('.modelDevices').setAttribute('aria-labelledby',title.id);
+    node.querySelector('[data-device=VULKAN]').setAttribute('aria-describedby',name.join(' ')+' deviceGuide');
     node.querySelector('use').setAttribute('href','#i-'+icon);
     node.querySelector('small').textContent = description;
     node.querySelector('.modelNotice').textContent = notice;
@@ -1454,7 +1469,9 @@ function openModels(kind, task = 'asr') {
   set('modelError','');
   modelModes.dataset.mode = kind;
   // Commit selection immediately. The browser can reverse a transition without a timer or a stale completion.
-  if (modelStack.contains(document.activeElement)) modelButtons[index].focus({preventScroll:true});
+  if (modelStack.contains(document.activeElement) || modelModes.contains(document.activeElement)) {
+    modelButtons[index].focus({preventScroll:true});
+  }
   modelButtons.forEach((tab,i) => {
     const selected = i === index;
     tab.setAttribute('aria-selected',String(selected));
@@ -1559,21 +1576,19 @@ function renderModels(s) {
   for (const key of modelTasks) {
     const engine = offline[key], cloud = offline[key+'Cloud'], speech = key === 'asr';
     const current = offline.models.find(model => speech ? model.backend === offline.backend : model.id === offline.textModel);
-    const device = current?.device || (speech ? offline.speechDevice : offline.textDevice);
-    const chip = device === 'VULKAN' ? 'GPU' : device;
-    const label = (current?.engine || engine.label).replace(/^(?:CPU|GPU|NPU) · /,'');
-    set(key+'Status', cloud ? t('在线服务') : !chip || label === chip ? label : chip + ' · ' + label);
+    set(key+'Status', cloud ? t('在线服务') : current ? modelName(current) : engine.label);
     set(key+'State', cloud ? engine.label : [engine.label, engine.ready ? warmStates[engine.state] : t('模型未就绪'),
       engine.automatic && t('自动预热')].filter(Boolean).join(' · '));
     set(key+'Hint', cloud ? t('请在手机上授权并使用在线服务。切回离线后可在此选用和预热模型。') :
       offline.lowMemory ? t('手机内存有限，建议使用推荐的轻量模型。') :
-      speech ? t('语音输入只需识别模型，头顶字幕还需要文字翻译。') : t('聊天与头顶字幕共用一个翻译模型。'));
+      speech ? t('语音输入只需识别，字幕还需翻译。') : t('聊天与头顶字幕共用一个翻译模型。'));
     const warm = $(key+'Warm');
     warm.hidden = cloud;
     warm.disabled = cloud || !offline.allowed || !s.foreground || offline.blocked || !engine.canWarm ||
       !['COLD','FAILED'].includes(engine.state);
   }
-  set('modelPermission', !offline.allowed ? t('请在手机的网页控制中授权，才能下载、切换和预热离线模型。') :
+  const onlineTask = $('asrChoices').hidden ? offline.mtCloud : offline.asrCloud;
+  set('modelPermission', !offline.allowed ? t('请在手机「网页控制」中授权管理模型。') : onlineTask ? '' :
     offline.blocked ? t('请先结束使用中的任务，再切换或预热模型。') :
     !s.foreground ? t('手动预热时，请将手机应用切到前台。') : '');
   const gpu = offline.gpuSupported ? t('CPU 和 GPU 共用一份 GGUF 模型。Vulkan 加速需在手机上验证。') :
@@ -1621,21 +1636,20 @@ function renderComponent(s, state, index, kind) {
   const key = runtime ? {runtime:state.id} : offline ? {offline:state.id} : {index};
   const remaining = size(state.total-state.bytes);
   const used = pose && selected && s.cameraOpen;
+  const recommended = offline && state.recommended && supported;
   if (offline) {
     const devices = node.querySelector('.modelDevices');
     devices.hidden = !state.gguf || !ready || !supported;
     primary.hidden = !devices.hidden;
-    const caption = [state.recommended && supported && t('推荐'), state.engine,
-      state.experimental && t('实验性')].filter(Boolean).join(' · ');
-    label('small',caption);
-    node.classList.toggle('recommended', state.recommended && supported);
+    const caption = state.device === 'NPU' ? 'NPU · QNN HTP' : state.engine;
+    label('small',state.experimental ? caption+' · '+t('实验性') : caption);
+    node.classList.toggle('recommended',recommended);
     for (const option of devices.children) {
       const device = option.dataset.device, gpu = device === 'VULKAN', current = selected && state.device === device;
       pressed(option,current);
       option.disabled = devices.hidden || !canSelect || current || gpu && !s.offline.gpuSupported;
       option.title = !gpu ? 'CPU' : s.offline.gpuSupported ? t('Vulkan 加速需在手机上验证。') :
         t('这台手机暂不支持 Vulkan 加速。');
-      option.setAttribute('aria-describedby',node.querySelector('h4').id+(gpu ? ' deviceGuide' : ''));
       option.onclick = () => request('selectModel',{...key,device});
     }
   }
@@ -1669,7 +1683,7 @@ function renderComponent(s, state, index, kind) {
   label('.dependents',state.requiredBy ? t('依赖方  {0}',state.requiredBy) : '');
   label('.modelProblem',state.error);
   label('.more',compactTransfer ? transfer : state.disk ? t('本地 {0}',size(state.disk)) : t('文件明细'));
-  label('.inUse',used ? t('相机使用中') : '');
+  label('.inUse',used ? t('相机使用中') : recommended ? t('推荐') : '');
   remove.hidden = offline || used || !state.removable || state.canPause;
   label(remove,state.installed ? t('移除') : t('清除进度'));
   remove.onclick = () => confirmAction(t('移除 {0}？',state.title), '',

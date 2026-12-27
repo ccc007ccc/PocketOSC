@@ -176,7 +176,9 @@ def check(page, url, receiver, quest, screenshots):
                 renderCaptions(snapshot);
                 updateLanguage();
                 const locked = $('sendManual').disabled && $('live').disabled && !$('translate').disabled &&
-                    $('captionPreferences').disabled && $('languageFields').disabled && $('saveLanguage').disabled;
+                    $('captionPreferences').disabled && $('languageFields').disabled && $('saveLanguage').disabled &&
+                    $('captionPrivacy').textContent.includes(t('识别在手机上完成，在线翻译只上传文字。')) &&
+                    $('languageNote').textContent.includes(t('在线翻译会上传文字，可能产生费用。请在手机上授权和使用。'));
                 const blocked = [['post',{}], ['configureTranslation',{}], ['edit',{realtime:true}],
                     ['captionPreferences',{}], ['manualOptions',{translate:true,live:true}]];
                 const safe = [['phrase',{}], ['edit',{}], ['post',{telemetry:true}],
@@ -190,11 +192,14 @@ def check(page, url, receiver, quest, screenshots):
                 renderChat(snapshot);
                 renderCaptions(snapshot);
                 const speech = !$('translate').disabled && $('captionPreferences').disabled &&
-                    requiresPhone(snapshot,'captionPreferences',{});
+                    requiresPhone(snapshot,'captionPreferences',{}) &&
+                    $('captionPrivacy').textContent.includes(t('在线识别会上传声音，翻译在手机上完成。'));
+                renderCaptions({...snapshot,offline:{...snapshot.offline,mtCloud:true}});
+                const both = $('captionPrivacy').textContent.includes(t('在线识别和翻译会上传声音和文字。'));
                 renderCaptions({...snapshot,offline:{...snapshot.offline,mt:{...snapshot.offline.mt,ready:false}}});
                 const mixed = $('voiceReady').textContent === t('待安装') &&
                     $('voiceHint').textContent === t('请在模型中心补齐离线模型。');
-                return {locked,dispatch,plain,speech,mixed};
+                return {locked,dispatch,plain,speech,both,mixed};
             } finally {
                 snapshot = real;
                 renderChat(snapshot);
@@ -217,7 +222,8 @@ def check(page, url, receiver, quest, screenshots):
             const cpu = models.find(m => m.backend === 'CPU');
             const npu = models.find(m => m.backend === 'QNN_LITE');
             const sense = models.find(m => m.backend === 'SENSE_VOICE');
-            const [mt,other] = models.filter(m => m.backend === 'MT');
+            const translators = models.filter(m => m.backend === 'MT');
+            const [mt,...alternatives] = translators;
             mt.selected = true;
             const row = m => modelCards.get(m.id);
             const device = (m,d) => row(m).querySelector('[data-device='+d+']');
@@ -245,30 +251,40 @@ def check(page, url, receiver, quest, screenshots):
                 primary(npu).click();
                 primary(sense).click();
                 showModelTask('mt');
-                const text = device(mt,'CPU').disabled && !device(other,'CPU').disabled &&
-                    !device(mt,'VULKAN').disabled && !$('mtWarm').disabled && validSize();
-                device(other,'CPU').click();
-                device(mt,'VULKAN').click();
+                const text = device(mt,'CPU').disabled && alternatives.every(m => !device(m,'CPU').disabled) &&
+                    translators.every(m => !device(m,'VULKAN').disabled) && !$('mtWarm').disabled && validSize();
+                for (const m of alternatives) device(m,'CPU').click();
+                for (const m of translators) device(m,'VULKAN').click();
+                // Two models may share a quantization. Selection and the task summary follow the full ID.
+                const selection = translators.every(chosen => {
+                    update({textModel:chosen.id, mt:{...setup.mt,label:chosen.engine},
+                        models:models.map(m => m.backend==='MT' ? {...m,selected:m===chosen} : m)});
+                    return $('mtStatus').textContent === chosen.title && validSize() &&
+                        translators.every(m => row(m).classList.contains('current') === (m===chosen) &&
+                            device(m,'CPU').getAttribute('aria-pressed') === String(m===chosen));
+                });
                 const label = 'Provider <cloud> / model-name';
                 update({mtCloud:true,mt:{...setup.mt,label}});
-                const mtLocked = device(other,'CPU').disabled && device(mt,'VULKAN').disabled &&
+                const mtLocked = translators.every(m => device(m,'CPU').disabled && device(m,'VULKAN').disabled) &&
                     $('mtWarm').disabled && !device(cpu,'VULKAN').disabled && $('mtState').textContent === label &&
                     !$('mtState').firstElementChild;
                 update({asrCloud:true});
                 const asrLocked = primary(npu).disabled && primary(sense).disabled &&
-                    device(cpu,'VULKAN').disabled && $('asrWarm').disabled && !device(other,'CPU').disabled;
+                    device(cpu,'VULKAN').disabled && $('asrWarm').disabled &&
+                    alternatives.every(m => !device(m,'CPU').disabled);
                 update({gpuSupported:false});
-                const cpuOnly = device(other,'VULKAN').disabled && !device(other,'CPU').disabled;
+                const cpuOnly = alternatives.every(m => device(m,'VULKAN').disabled && !device(m,'CPU').disabled);
                 update({blocked:true});
-                const blocked = primary(npu).disabled && device(other,'CPU').disabled && $('mtWarm').disabled;
+                const blocked = primary(npu).disabled && $('mtWarm').disabled &&
+                    translators.every(m => device(m,'CPU').disabled && device(m,'VULKAN').disabled);
                 update({models:models.map(m => m===npu ? {...m,phase:'DOWNLOADING',canPause:true} : m)});
                 const queue = !$('modelTransfer').hidden && !$('pauseAllModels').disabled;
                 $('pauseAllModels').click();
                 const expected = [['selectModel',cpu.id,'VULKAN'], ['selectModel',npu.id,'NPU'],
-                    ['selectModel',sense.id,'CPU'], ['selectModel',other.id,'CPU'],
-                    ['selectModel',mt.id,'VULKAN'], ['pauseAllModels',null,null]];
+                    ['selectModel',sense.id,'CPU'], ...alternatives.map(m => ['selectModel',m.id,'CPU']),
+                    ...translators.map(m => ['selectModel',m.id,'VULKAN']), ['pauseAllModels',null,null]];
                 const actions = JSON.stringify(calls) === JSON.stringify(expected);
-                return {choices,text,mtLocked,asrLocked,cpuOnly,blocked,queue,actions};
+                return {choices,text,selection,mtLocked,asrLocked,cpuOnly,blocked,queue,actions};
             } finally {
                 request = original;
                 snapshot = real;
@@ -878,7 +894,7 @@ def check(page, url, receiver, quest, screenshots):
     voices = [m for m in library['models'] if m['backend'] != 'MT']
     translators = [m for m in library['models'] if m['backend'] == 'MT']
     assert {m['backend'] for m in voices} == {'CPU','CPU_LITE','QNN','QNN_LITE','SENSE_VOICE'}
-    assert len(voices) == 5 and len(translators) == 2
+    assert len(voices) == 5 and len(translators) >= 2
     assert library['recommended'] in {m['backend'] for m in voices}
     assert library['textModel'] in {m['id'] for m in translators}
     assert len({m['id'] for m in library['models']}) == len(library['models'])
@@ -947,8 +963,12 @@ def check(page, url, receiver, quest, screenshots):
     assert not shared['offline']['allowed']
     for model in shared['offline']['models']:
         row = element('#translationModels .model[data-component="' + model['id'] + '"]')
-        expect(row).to_contain_text(model['title'])
-        expect(row).to_contain_text(model['engine'])
+        expect(row.locator('h4')).to_have_attribute('title',model['title'])
+        expect(row.locator('h4')).to_have_text(model['title'].removesuffix(' · QNN HTP'))
+        description = 'NPU · QNN HTP' if model['device'] == 'NPU' else model['engine']
+        expect(row.locator('.modelRow small')).to_contain_text(description)
+        if model['recommended'] and model['supported'] and model['phase'] != 'UNSUPPORTED':
+            expect(row.locator('.inUse')).to_have_text('推荐')
         expect(row.locator('.modelAction')).to_be_disabled()
         expect(row.locator('.modelDevices button:enabled')).to_have_count(0)
         assert 'error' in command({'action':'selectModel','offline':model['id'],'device':model['device']})

@@ -141,10 +141,36 @@ const pocketLocale = (() => {
       'Authorize and use cloud translation on the phone. You can send original text here.',
       'クラウド翻訳の許可と利用はスマホで行ってください。ウェブでは原文を送れます。',
       '온라인 번역은 휴대폰에서 허용하고 사용하세요. 웹에서는 원문을 보낼 수 있어요.'],
-    '在线识别或翻译可能上传声音或文字并产生费用。请在手机上授权和开启，网页只显示已发字幕。':[
-      'Cloud services may upload voice or text and incur charges. Authorize and start them on the phone. This page only shows sent captions.',
-      'クラウドでの認識や翻訳では音声や文章が送信され、料金が発生する場合があります。許可と開始はスマホで行ってください。ここには送信済みの字幕だけが表示されます。',
-      '온라인 인식이나 번역은 음성 또는 텍스트를 업로드하며 비용이 들 수 있어요. 휴대폰에서 허용하고 시작하세요. 웹에는 전송한 자막만 표시돼요.'],
+    '当前模型':['Selected models','選択したモデル','선택한 모델'],
+    '字幕已就绪':['Captions ready','字幕の準備完了','자막 준비됨'],
+    '在线翻译会上传文字，可能产生费用。请在手机上授权和使用。':[
+      'Cloud translation sends text to the provider and may incur charges. Authorize and use it on the phone.',
+      'クラウド翻訳では文章を送信し、料金が発生する場合があります。許可と利用はスマホで行ってください。',
+      '온라인 번역은 텍스트를 서버로 보내며 요금이 발생할 수 있어요. 휴대폰에서 허용하고 사용하세요.'],
+    '在线识别和翻译会上传声音和文字。':[
+      'Cloud recognition and translation upload audio and text.',
+      'クラウドでの認識と翻訳では音声と文章が送信されます。',
+      '온라인 인식과 번역은 음성과 텍스트를 업로드해요.'],
+    '在线识别会上传声音，翻译在手机上完成。':[
+      'Cloud recognition uploads audio. Translation runs on the phone.',
+      'クラウド認識では音声が送信され、翻訳はスマホ内で行います。',
+      '온라인 인식은 음성을 업로드하고 번역은 휴대폰에서 처리해요.'],
+    '识别在手机上完成，在线翻译只上传文字。':[
+      'Recognition runs on the phone. Cloud translation uploads text only.',
+      '音声認識はスマホ内で行い、クラウド翻訳には文章だけが送信されます。',
+      '음성은 휴대폰에서 인식하고 온라인 번역에는 텍스트만 업로드해요.'],
+    '服务可能收费。请在手机上授权和开启，网页仅显示已发字幕。':[
+      'Charges may apply. Authorize and start the service on the phone. This page only shows sent captions.',
+      '料金が発生する場合があります。許可と開始はスマホで行ってください。ここには送信済みの字幕だけが表示されます。',
+      '비용이 들 수 있어요. 휴대폰에서 허용하고 시작하세요. 웹에는 전송한 자막만 표시돼요.'],
+    '语音输入只需识别，字幕还需翻译。':[
+      'Dictation uses recognition. Captions also need translation.',
+      '音声入力は認識だけで使えます。字幕には翻訳も必要です。',
+      '받아쓰기에는 음성 인식만 필요해요. 자막에는 번역도 필요해요.'],
+    '请在手机「网页控制」中授权管理模型。':[
+      'Allow model management in Web control on the phone.',
+      'スマホの「ウェブ操作」でモデル管理を許可してください。',
+      '휴대폰의 웹 제어에서 모델 관리를 허용하세요.'],
     '已选在线服务。请在手机上调整字幕设置。':[
       'Cloud service selected. Change caption settings on the phone.',
       'クラウドサービスを選択中です。字幕の設定はスマホで変更してください。',
@@ -157,18 +183,10 @@ const pocketLocale = (() => {
       'Memory is limited. Try the recommended lightweight model.',
       'メモリが限られています。推奨の軽量モデルをお試しください。',
       '메모리가 부족해요. 추천 경량 모델을 사용해 보세요.'],
-    '语音输入只需识别模型，头顶字幕还需要文字翻译。':[
-      'Dictation needs one recognizer. Captions also need a translator.',
-      '音声入力は認識モデルだけで使えます。頭上字幕には翻訳モデルも必要です。',
-      '받아쓰기에는 인식 모델 하나가 필요해요. 머리 위 자막에는 번역 모델도 필요해요.'],
     '聊天与头顶字幕共用一个翻译模型。':[
       'Chat and captions use the same translation model.',
       'チャットと頭上字幕で同じ翻訳モデルを使います。',
       '채팅과 머리 위 자막이 같은 번역 모델을 사용해요.'],
-    '请在手机的网页控制中授权，才能下载、切换和预热离线模型。':[
-      'Allow model management in Web control on your phone to download, select and warm up offline models.',
-      'オフラインモデルの取得、選択、予熱にはスマホのウェブ操作で許可が必要です。',
-      '오프라인 모델을 다운로드하고 선택하거나 예열하려면 휴대폰 웹 제어에서 권한을 허용하세요.'],
     '请先结束使用中的任务，再切换或预热模型。':[
       'End active tasks before switching or warming up models.',
       'モデルの切り替えや予熱の前に実行中の処理を終了してください。',

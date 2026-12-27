@@ -598,6 +598,7 @@ body:has(#modelsDialog[open]) #languageDialog::backdrop {
 .modelSection>div { min-width:0 }
 .modelSection h3,#runtimeTitle { font-size:.94rem; font-weight:640; color:var(--text) }
 .modelSection small { display:block; margin-top:3px; font-size:var(--caption) }
+.modelSection small,#modelPermission,#deviceGuide,#captionPrivacy { text-wrap:pretty }
 #modelStack .modelSection button {
   flex:none; border-radius:20px; color:var(--accent); font-size:.86rem; padding:6px 14px; background:var(--row-surface);
 }
@@ -609,7 +610,10 @@ body:has(#modelsDialog[open]) #languageDialog::backdrop {
 #translationModels .model:last-child { border-radius:0 0 22px 22px }
 #translationModels .model+.model { border-top:1px solid var(--line) }
 #translationModels .model.current { background:color-mix(in srgb,var(--accent) 7%,transparent) }
-#translationModels .recommended .modelRow small { color:var(--accent); font-weight:610 }
+#translationModels .recommended summary .inUse {
+  color:var(--accent); font-weight:630; padding:3px 8px; border-radius:9px;
+  background:color-mix(in srgb,var(--accent) 10%,transparent);
+}
 #translationModels .modelFiles p:not(:empty) { margin-bottom:8px }
 #translationModels summary { min-height:40px; font-size:var(--caption); color:var(--muted) }
 #translationModels summary:hover,#translationModels details[open] summary { color:var(--accent) }
@@ -617,10 +621,13 @@ body:has(#modelsDialog[open]) #languageDialog::backdrop {
   display:flex; flex:none; gap:2px; border-radius:28px; padding:3px;
   background:var(--model-track);
 }
-.modelDevices button { padding:5px 9px; min-width:44px; min-height:42px; background:transparent; color:var(--accent); font-size:.85rem }
-.modelDevices button:enabled:hover { background:var(--card) }
-.modelDevices button:disabled { opacity:1; color:var(--muted) }
-#modelsDialog .modelDevices [aria-pressed=true] { background:var(--accent); color:var(--model-ink) }
+#modelsDialog .modelDevices button {
+  padding:5px 9px; min-width:44px; min-height:42px; background:transparent;
+  color:var(--accent); font-size:.85rem; font-weight:635;
+}
+#modelsDialog .modelDevices button:enabled:hover { background:var(--card) }
+#modelsDialog .modelDevices button:disabled { opacity:1; color:var(--muted) }
+#modelsDialog .modelDevices button[aria-pressed=true] { background:var(--accent); color:var(--model-ink) }
 #runtimeTitle { margin:0 5px 10px }
 progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
 #modelsDialog progress { height:6px; border:0; border-radius:999px; overflow:hidden; background:var(--control) }
@@ -708,7 +715,7 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   #modelTasks svg { height:15px; width:15px }
   #translationModels .model { padding-inline:11px }
   #translationModels .modelRow>svg { display:none }
-  .modelDevices button { padding-inline:6px; font-size:.81rem }
+  #modelsDialog .modelDevices button { padding-inline:6px; font-size:.81rem }
   #modelHeader { gap:9px }
 }
 @media (max-width:350px) {
