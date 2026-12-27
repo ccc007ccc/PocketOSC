@@ -112,6 +112,24 @@ class VoiceTestTest {
         } finally { run.cancel(); owner.cancel() }
     }
 
+    @Test fun releasingBeforeTheCaptureLockIsAvailableDoesNotOpenTheMicrophone() = runBlocking {
+        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val source = Source()
+        val run = VoiceTest(source, Recognizer { error("No audio was captured") },
+            Translator { _, _ -> error("No speech was recognized") }, TranslationOptions())
+        try {
+            voiceCaptureLock.lock()
+            try {
+                run.start(owner)
+                run.finish()
+            } finally { voiceCaptureLock.unlock() }
+            waitUntil { run.stage == VoiceTest.Stage.FAILED }
+            assertEquals(0, source.opened.get())
+            assertEquals(0, source.closed.get())
+            assertTrue(run.notice.contains("时间太短"))
+        } finally { run.cancel(); owner.cancel() }
+    }
+
     companion object {
         private suspend fun waitUntil(condition: () -> Boolean) = withTimeout(3_000) {
             while (!condition()) delay(3)
