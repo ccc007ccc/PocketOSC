@@ -435,6 +435,26 @@ internal object LayoutChecks {
                     (find("按住说话", exact = true) != null || find("离线语音模型", exact = true) != null)
             }
             check(activity.tools.dictation == null && activity.chat.input.plain == "第二条草稿")
+            checkSwitchRow("实时显示", "自动发送", "翻译", "智能拆分")
+            checkCompactSwitch("实时显示", false)
+            checkCompactSwitch("自动发送", false)
+            click("实时显示", exact = true)
+            await("Missing voice live consent") { find("开启语音实时显示？", exact = true) != null }
+            click("取消", exact = true)
+            checkCompactSwitch("实时显示", false)
+            click("实时显示", exact = true)
+            click("开启实时显示", exact = true)
+            checkCompactSwitch("实时显示", true)
+            checkCompactSwitch("自动发送", false)
+            check(!activity.chat.live)
+            click("自动发送", exact = true)
+            await("Missing voice auto-send consent") { find("开启语音自动发送？", exact = true) != null }
+            click("开启自动发送", exact = true)
+            checkCompactSwitch("自动发送", true)
+            capture("manual-voice-switches-on").recycle()
+            click("实时显示", exact = true)
+            checkCompactSwitch("实时显示", false)
+            checkCompactSwitch("自动发送", true)
             click("切换到键盘", exact = true)
             await("Voice input did not restore the keyboard editor") {
                 button("切换到语音输入", exact = true) != null && editor()?.text?.contains("第二条草稿") == true
@@ -445,6 +465,15 @@ internal object LayoutChecks {
                     root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == false
                 }
             }
+            check(find("自动发送", exact = true) == null)
+            test.runOnMainSync { narrow.value = true }
+            click("切换到语音输入", exact = true)
+            checkSwitchRow("实时显示", "自动发送", "翻译", "智能拆分")
+            checkCompactSwitch("实时显示", false)
+            checkCompactSwitch("自动发送", false)
+            capture("narrow-manual-voice").recycle()
+            click("切换到键盘", exact = true)
+            test.runOnMainSync { narrow.value = false; root.windowInsetsController?.hide(WindowInsets.Type.ime()) }
             check(activity.tools.dictation == null && activity.chat.revision == revision && activity.chat.history == history)
         }
         fun checkManual() {

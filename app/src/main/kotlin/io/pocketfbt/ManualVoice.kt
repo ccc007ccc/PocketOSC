@@ -6,11 +6,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +29,36 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.pocketfbt.translation.VoiceDictation
+
+internal enum class VoiceSendOption(val label: String) { LIVE("实时显示"), AUTO("自动发送") }
+
+internal data class VoiceConsent(val target: OscTarget, val translate: Boolean, val language: String, val original: Boolean)
+
+internal data class VoiceInputOptions(val live: Boolean, val auto: Boolean, val recording: Boolean,
+                                      val canEnable: Boolean, val toggle: (VoiceSendOption) -> Unit)
+
+internal data class DictationTake(
+    val recording: VoiceDictation,
+    val draft: DictationDraft,
+    val outbound: ManualDraft?,
+    val live: ChatSession.SpeechPublication?,
+    val auto: Boolean,
+)
+
+@Composable
+internal fun VoicePublishDialog(option: VoiceSendOption, target: OscTarget, translate: String?,
+                                dismiss: () -> Unit, confirm: () -> Unit) {
+    AlertDialog(onDismissRequest = dismiss, title = { Text("开启语音" + option.label + "？") }, text = {
+        BlurDialogBackground()
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("发送至 " + target.label)
+            Text(if (option == VoiceSendOption.LIVE) "按住说话时，识别到的文字会陆续显示在 VRChat 聊天框。其他玩家可见，已发出的文字无法可靠撤回。"
+                else "松开说话按钮后，识别出的完整文字会自动发送到 VRChat 聊天框。其他玩家可见。")
+            if (translate != null) Note("译文语言 · " + translate)
+        }
+    }, confirmButton = { Button(onClick = confirm) { Text("开启" + option.label) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } })
+}
 
 @Composable
 internal fun ManualInputModeButton(voice: Boolean, enabled: Boolean, onClick: () -> Unit) {

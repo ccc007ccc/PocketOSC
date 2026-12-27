@@ -136,6 +136,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focused = LocalWindowInfo.current.isWindowFocused
+    val editorVisible = tools.ui.page == Page.TEXT
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val initialMessage = remember { chat.history.lastOrNull()?.id ?: 0L }
@@ -145,8 +146,15 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
     var options by remember(tools.ui.page) { mutableStateOf(false) }
     var languageSettings by remember(tools.ui.page) { mutableStateOf(false) }
     var voiceInput by rememberSaveable { mutableStateOf(false) }
-    var pendingVoice by remember { mutableStateOf<DictationDraft?>(null) }
+    var pendingVoice by remember { mutableStateOf<DictationTake?>(null) }
     var voiceNotice by remember { mutableStateOf("") }
+    var speechPreview by remember { mutableStateOf("") }
+    var speechStatus by remember { mutableStateOf("") }
+    var showSpeechSendStatus by remember { mutableStateOf(false) }
+    val voiceConsent = VoiceConsent(target, chat.translate, chat.translationLanguage, chat.showOriginal)
+    var voiceLive by remember(voiceConsent, editorVisible, voiceInput) { mutableStateOf(false) }
+    var voiceAuto by remember(voiceConsent, editorVisible, voiceInput) { mutableStateOf(false) }
+    var confirmVoice by remember(voiceConsent, tools.ui.page) { mutableStateOf<VoiceSendOption?>(null) }
     val dictation = tools.dictation
     val recording = dictation?.busy == true
     if (languageSettings) TranslationDialog(tools) { languageSettings = false }
@@ -202,11 +210,13 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
         }
     }
     fun cancelVoice() {
+        pendingVoice?.live?.close()
         pendingVoice = null
         tools.cancelDictation()
     }
     fun switchInput() {
         voiceNotice = ""
+        showSpeechSendStatus = false
         if (voiceInput) {
             cancelVoice()
             voiceInput = false
@@ -219,32 +229,95 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
             chat.cancelManualComposition()
             if (chat.live && !chat.liveWeb) {
                 chat.setLive(false)
-                voiceNotice = "已关闭实时显示，语音只写入草稿。"
+                voiceNotice = "已关闭键盘实时显示。"
             }
             voiceInput = true
         }
     }
-    val editorVisible = tools.ui.page == Page.TEXT
+    val canEnableVoice = unlocked && editorVisible && voiceInput && !chat.live && chat.automaticChatAvailable &&
+        !tools.benchmarkRunning && (!chat.translate || chat.translationReady)
+    val consentToken = remember(voiceConsent, editorVisible, voiceInput) { Any() }
+    val currentVoiceConsent by rememberUpdatedState(consentToken)
+    var editorAttached by remember { mutableStateOf(false) }
+    val currentlyCanEnableVoice by rememberUpdatedState(canEnableVoice)
+    val currentDictation by rememberUpdatedState(dictation)
+    if (editorVisible && voiceInput) confirmVoice?.let { option ->
+        VoicePublishDialog(option, target, chat.translationLabel.takeIf { chat.translate },
+            dismiss = { confirmVoice = null }) {
+            confirmVoice = null
+            network.request(notifications = false) {
+                if (editorAttached && currentVoiceConsent === consentToken && currentlyCanEnableVoice &&
+                    currentDictation?.busy != true && tools.ui.page == Page.TEXT && tools.osc.target == target &&
+                    chat.translate == voiceConsent.translate && chat.translationLanguage == voiceConsent.language &&
+                    chat.showOriginal == voiceConsent.original && tools.lanGranted) {
+                    if (option == VoiceSendOption.LIVE) voiceLive = true else voiceAuto = true
+                }
+            }
+        }
+    }
+    fun toggleVoice(option: VoiceSendOption) {
+        when {
+            option == VoiceSendOption.LIVE && voiceLive -> {
+                voiceLive = false
+                pendingVoice?.live?.close()
+            }
+            option == VoiceSendOption.AUTO && voiceAuto -> voiceAuto = false
+            canEnableVoice && !recording -> if (target.endpoint == null) openTarget() else confirmVoice = option
+        }
+    }
     LaunchedEffect(tools, focused) {
         if (!focused && tools.dictation != null) cancelVoice()
     }
     if (editorVisible && voiceInput) DisposableEffect(tools) {
-        onDispose { cancelVoice() }
+        editorAttached = true
+        onDispose { editorAttached = false; cancelVoice() }
+    }
+    LaunchedEffect(dictation, pendingVoice) {
+        if (dictation == null && pendingVoice != null) cancelVoice()
+    }
+    val partial = dictation?.partial.orEmpty()
+    val take = pendingVoice
+    val liveSnapshot = take?.outbound?.takeIf {
+        editorVisible && focused && voiceLive && voiceInput && take.live != null && dictation === take.recording &&
+            take.recording.isHeld && take.recording.stage == VoiceDictation.Stage.RECORDING && chat.maySendSpeech(it)
+    }
+    LaunchedEffect(take, liveSnapshot, partial) {
+        if (liveSnapshot != null && partial.isNotBlank() && editProblem(partial).isEmpty()) {
+            take?.live?.offer(liveSnapshot.copy(text = partial))
+        }
     }
     LaunchedEffect(dictation, dictation?.stage) {
         val take = pendingVoice ?: return@LaunchedEffect
-        if (dictation == null || tools.dictation !== dictation || !editorVisible || !voiceInput || !focused) return@LaunchedEffect
+        if (dictation !== take.recording || tools.dictation !== dictation || tools.ui.page != Page.TEXT ||
+            !voiceInput || tools.screen?.hasWindowFocus() != true) return@LaunchedEffect
         when (dictation.stage) {
             VoiceDictation.Stage.COMPLETE -> {
-                val next = take.insert(chat.draftRevision, chat.input.plain, dictation.original)
+                val spoken = dictation.original.trim()
+                val next = take.draft.insert(chat.draftRevision, chat.input.plain, spoken)
+                val auto = voiceAuto && take.auto && take.outbound != null
+                val submitted = auto && chat.postSpeech(checkNotNull(take.outbound), spoken, take.live) {
+                    val fallback = take.draft.insert(chat.draftRevision, chat.input.plain, spoken)
+                    if (!chat.live && !chat.composing && !chat.input.telemetry && fallback != null &&
+                        editProblem(fallback.text).isEmpty()) {
+                        chat.editManual(fallback.text, composing = false)
+                        if (editorVisible && voiceInput) {
+                            field = TextFieldValue(fallback.text, TextRange(fallback.cursor))
+                            voiceNotice = "发送未完成，文字已保留在草稿。"
+                        }
+                        true
+                    } else false
+                }
+                showSpeechSendStatus = submitted
                 voiceNotice = when {
+                    submitted -> dictation.notice
                     chat.live -> "实时显示已开启，本次识别未写入草稿。"
                     !unlocked || chat.composing || next == null -> "草稿已变更，本次识别未写入。"
                     malformedText(next.text) -> "识别结果包含无效字符，本次未写入。"
                     editProblem(next.text).isNotEmpty() -> editProblem(next.text)
                     else -> {
                         edit(TextFieldValue(next.text, TextRange(next.cursor)))
-                        dictation.notice.ifEmpty { "已转成文字，确认后发送。" }
+                        if (auto) "未能自动发送，文字已保留在草稿。"
+                        else dictation.notice.ifEmpty { "已转成文字，确认后发送。" }
                     }
                 }
                 cancelVoice()
@@ -275,14 +348,16 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
         val tight = available < 300.dp
         val inline = available < 126.dp && maxWidth / scale >= 440.dp
         val switches: @Composable (Modifier) -> Unit = { modifier ->
-            ManualSwitches(chat, modifier, canStartLive, toggleLive) { languageSettings = true }
+            ManualSwitches(chat, modifier, canStartLive, toggleLive,
+                voice = if (voiceInput) VoiceInputOptions(voiceLive, voiceAuto, recording, canEnableVoice, ::toggleVoice) else null
+            ) { languageSettings = true }
         }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 6.dp)) {
             if (available >= 190.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 modes()
                 if (chat.publishing) TextButton(onClick = chat::stop) { Text("停止广播") }
                 else Box {
-                    TextButton(onClick = { options = true }, enabled = unlocked,
+                    TextButton(onClick = { options = true }, enabled = unlocked && !recording,
                         contentPadding = PaddingValues(horizontal = 4.dp)) { Text("发送选项") }
                     DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
                         DropdownMenuItem(text = { Text("填入草稿") }, enabled = canUseOptions,
@@ -344,7 +419,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
                     Note("常用语")
                     LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(tools.phrases.items, key = { it }) { value ->
-                            SuggestionChip(onClick = { phrase(value) }, enabled = unlocked,
+                            SuggestionChip(onClick = { phrase(value) }, enabled = unlocked && !recording,
                                 modifier = Modifier.widthIn(max = 220.dp),
                                 label = { Text(value.lineSequence().first(), maxLines = 1, overflow = TextOverflow.Ellipsis) })
                         }
@@ -359,22 +434,28 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
                     Modifier.fillMaxWidth().clickable(enabled = unlocked && chat.translate) { languageSettings = true },
                     style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            if (voiceInput && available >= 142.dp && field.text.isNotBlank()) {
+            if (voiceInput && available >= 142.dp && (field.text.isNotBlank() || speechPreview.isNotBlank())) {
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Text(field.text, Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    Text(speechPreview.ifBlank { field.text }, Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         maxLines = if (tight) 1 else 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (voiceInput && voiceNotice.isNotEmpty()) Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                Text(voiceNotice, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            val voiceStatus = voiceNotice.ifEmpty {
+                if (showSpeechSendStatus && tight) chat.output else speechStatus.takeIf { recording }.orEmpty()
+            }
+            if (voiceInput && voiceStatus.isNotEmpty()) Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                Text(voiceStatus, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (inline) switches(Modifier.wrapContentWidth().align(Alignment.CenterVertically))
                 ManualInputModeButton(voiceInput, enabled = !chat.publishing, onClick = ::switchInput)
                 if (voiceInput) ManualDictationField(Modifier.weight(1f), tools, editorVisible && focused && unlocked,
-                    dictation, notice = { voiceNotice = it }, finish = tools::finishDictation, cancel = {
+                    dictation, notice = { voiceNotice = it }, finish = {
+                        tools.finishDictation()
+                        pendingVoice?.live?.close()
+                    }, cancel = {
                         if (pendingVoice != null) voiceNotice = "已取消语音输入。"
                         cancelVoice()
                     }) {
@@ -384,9 +465,21 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
                     } else if (chat.composing || field.text != chat.input.plain) {
                         voiceNotice = "草稿正在更新，请重新按住说话。"
                         false
-                    } else if (tools.startDictation()) {
-                        pendingVoice = DictationDraft(chat.draftRevision, field.text, field.selection.start, field.selection.end)
+                    } else if (tools.startDictation(live = voiceLive)) {
+                        val run = checkNotNull(tools.dictation)
+                        val snapshot = chat.speechDraft("")
+                        val live = if (voiceLive && snapshot != null) chat.speechPublication(active = {
+                            run.isHeld && tools.dictation === run && tools.ui.page == Page.TEXT && voiceInput && voiceLive
+                        }) { text, status ->
+                            speechPreview = text
+                            speechStatus = status
+                        } else null
+                        pendingVoice = DictationTake(
+                            run,
+                            DictationDraft(chat.draftRevision, field.text, field.selection.start, field.selection.end),
+                            snapshot, live, voiceAuto)
                         voiceNotice = ""
+                        showSpeechSendStatus = false
                         true
                     } else {
                         voiceNotice = "当前无法录音，请检查麦克风权限和语音会话。"

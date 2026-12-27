@@ -73,6 +73,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (translate && !chat.translationReady) return error("请先在手机上安装离线翻译模型。")
             if (live) {
                 if (!chat.automaticChatAvailable) return error("请先在手机上停止 VRChat 头顶字幕。")
+                if (dictation?.busy == true) return error("请先结束手机上的语音输入。")
                 if (!lanGranted || target.endpoint == null) return error("请先设置 OSC 目标并允许局域网访问。")
                 if (liveTicket == null || !chat.mayStartWebLive(liveTicket, q.optLong("liveEpoch", -1)))
                     return error("实时显示会话已变化，请重新确认。")
@@ -85,6 +86,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (chat.live != live) return error("请先在手机上完成当前输入。")
         }
         "edit", "draft", "post", "repeat" -> {
+            if (action != "edit" && dictation?.busy == true) return error("请先结束手机上的语音输入。")
             if (action == "repeat" && !chat.automaticChatAvailable) return error("请先在手机上停止 VRChat 头顶字幕。")
             if (chat.locked) return error("正在发送，请先停止广播。")
             if (chat.composing) return error("请先在手机上完成输入法组字。")
@@ -107,7 +109,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (action != "edit" && !chat.send(Delivery.valueOf(action.uppercase())))
                 return error(chat.problem.ifEmpty { "请先设置 OSC 目标。" })
         }
-        "mute" -> chat.stop()
+        "mute" -> { cancelDictation(); chat.stop() }
         "preferences" -> {
             if (chat.locked) return error("正在发送，请先停止广播。")
             if (q.getLong("revision") != chat.revision) return error("手机上的发送设置已变化，请重试。")

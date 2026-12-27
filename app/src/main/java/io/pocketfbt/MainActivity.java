@@ -113,6 +113,11 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         return tools.setTarget(target);
     }
 
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused && tools != null) tools.cancelDictation();
+    }
+
     void onModelsChanged() {
         if (models.getChecking()) return;
         if (!models.ready(ui.getModel())) {

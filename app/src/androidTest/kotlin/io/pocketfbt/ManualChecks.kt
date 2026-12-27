@@ -18,9 +18,97 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Real CPU inference. No downloading, no microphone and no destination other than loopback. */
 internal object ManualChecks {
+    /** Exercises the production send path with synthetic transcripts and no activity or microphone. */
+    @JvmStatic fun voice(test: Instrumentation, settings: String, results: Bundle) {
+        val app = test.targetContext
+        check(app.packageName == "io.pocketfbt.check")
+        fun <T> ui(block: () -> T): T = FutureTask(block).also { test.runOnMainSync(it) }.get()
+        DatagramSocket(0, InetAddress.getByName(LOCAL_OSC_HOST)).use { udp ->
+            val sessionName = "$settings.manual-speech"
+            val prefs = app.getSharedPreferences(sessionName, Context.MODE_PRIVATE)
+            prefs.edit().clear().putString("address", LOCAL_OSC_HOST).putString("port", udp.localPort.toString()).commit()
+            val tools = ui { PocketSession.get(app, sessionName) }
+            check(ui { tools.screen == null && tools.osc.target == OscTarget(LOCAL_OSC_HOST, udp.localPort) })
+            val chat = tools.chat
+            fun receive(ms: Int = 4_000): List<String>? {
+                udp.soTimeout = ms
+                val packet = DatagramPacket(ByteArray(1024), 1024)
+                return try {
+                    udp.receive(packet)
+                    String(packet.data, 0, packet.length, Charsets.UTF_8).split('\u0000').filter { it.isNotEmpty() }
+                } catch (_: SocketTimeoutException) { null }
+            }
+            fun expect(text: String, sound: Boolean = false) =
+                check(receive() == listOf("/chatbox/input", if (sound) ",sTT" else ",sTF", text)) { "Unexpected packet for $text" }
+            fun idle() {
+                val deadline = SystemClock.elapsedRealtime() + 4_000
+                while (ui { chat.locked }) {
+                    check(SystemClock.elapsedRealtime() < deadline) { "Timed out waiting for a voice post" }
+                    SystemClock.sleep(20)
+                }
+            }
+            try {
+                ui { chat.editManual("保留现有草稿", false) }
+                val initial = ui { chat.speechDraft("")!! }
+                val held = AtomicBoolean(true)
+                val live = ui {
+                    chat.speechPublication(held::get) { _, _ -> }.also { it.offer(initial.copy(text = "请在这")) }
+                }
+                expect("请在这")
+                ui {
+                    live.offer(initial.copy(text = "此结果不应外发"))
+                    held.set(false)
+                    live.close()
+                    check(chat.postSpeech(initial, "请在这里等我。", live) { error("Unexpected failure") })
+                }
+                expect("请在这里等我。")
+                idle()
+                check(ui { chat.input.plain == "保留现有草稿" && chat.history.single().text == "请在这里等我。" })
+
+                val same = ui {
+                    chat.speechPublication({ true }) { _, _ -> }.also { it.offer(initial.copy(text = "同一句")) }
+                }
+                expect("同一句")
+                ui { check(chat.postSpeech(initial, "同一句", same) { error("Unexpected failure") }) }
+                idle()
+                check(receive(420) == null) { "Identical final text was sent again" }
+                check(ui { chat.history.last().text == "同一句" })
+
+                val newer = ui {
+                    chat.edit(chat.input.copy(sound = true))
+                    val snapshot = chat.speechDraft("")!!
+                    live.offer(initial.copy(text = "上一次的录音"))
+                    val current = chat.speechPublication({ true }) { _, _ -> }
+                    current.offer(snapshot.copy(text = "下一次"))
+                    current to snapshot
+                }
+                expect("下一次")
+                ui { check(chat.postSpeech(newer.second, "下一次", newer.first) { error("Unexpected failure") }) }
+                expect("下一次", sound = true)
+                idle()
+
+                ui {
+                    val snapshot = chat.speechDraft("")!!
+                    val cancelled = chat.speechPublication({ false }) { _, _ -> }
+                    cancelled.offer(snapshot.copy(text = "录音已撤销"))
+                    cancelled.close()
+                    chat.editManual("网页的新草稿", false)
+                    check(!chat.postSpeech(snapshot, "配置已失效", null) { error("Unexpected failure callback") })
+                }
+                check(receive(350) == null) { "Cancelled or stale content escaped" }
+                check(ui { chat.history.size == 3 && chat.input.plain == "网页的新草稿" })
+                results.putString("manualSpeech", "PASS")
+            } finally {
+                ui { tools.stopAll() }
+                prefs.edit().clear().commit()
+            }
+        }
+    }
+
     /** Explicit local opt-in: pre-stage one PCM fixture, do not print or persist its contents. */
     @JvmStatic fun speech(test: Instrumentation, results: Bundle) {
         val app = test.targetContext

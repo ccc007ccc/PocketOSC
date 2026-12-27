@@ -88,7 +88,7 @@ internal class ManualDelivery(
                 ensureActive()
                 if (!mayPublishLive()) return@launch
                 emit(draft, page, false)
-                nextUpdate = now() + 1_500L
+                nextUpdate = now() + MANUAL_LIVE_INTERVAL_MS
                 lastLive = draft.address to page
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -101,12 +101,17 @@ internal class ManualDelivery(
     }
 
     /** Called before the first suspension in a confirmed send. */
-    suspend fun post(draft: ManualDraft, progress: (Int, Int) -> Unit): PlannedMessage {
+    suspend fun post(
+        draft: ManualDraft,
+        beforeFirstPage: suspend (PlannedMessage) -> Boolean = { true },
+        progress: (Int, Int) -> Unit,
+    ): PlannedMessage {
         val reused = candidate?.takeIf { it.draft == draft }?.result
         if (reused != null) candidate = null
         cancelLive()
         lastLive = null
         val message = try { reused?.await() ?: prepare(draft) } finally { reused?.cancel() }
+        if (!beforeFirstPage(message)) return message
         for ((index, page) in message.pages.withIndex()) {
             currentCoroutineContext().ensureActive()
             progress(index, message.pages.size)
@@ -117,3 +122,5 @@ internal class ManualDelivery(
         return message
     }
 }
+
+internal const val MANUAL_LIVE_INTERVAL_MS = 1_500L

@@ -72,11 +72,17 @@ internal fun liveAction(tools: PocketSession, network: NetworkAccess, openTarget
 }
 @Composable
 internal fun ManualSwitches(chat: ChatSession, modifier: Modifier, canStartLive: Boolean,
-                            toggleLive: () -> Unit, settings: () -> Unit) {
-    val enabled = !chat.locked && !chat.busyManual
+                            toggleLive: () -> Unit, voice: VoiceInputOptions? = null,
+                            settings: () -> Unit) {
+    val enabled = !chat.locked && !chat.busyManual && voice?.recording != true
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        CompactSwitch("实时显示", chat.live, chat.live || canStartLive, toggleLive)
+        if (voice == null) CompactSwitch("实时显示", chat.live, chat.live || canStartLive, toggleLive)
+        else {
+            val canEnable = voice.canEnable && !voice.recording
+            CompactSwitch("实时显示", voice.live, voice.live || canEnable) { voice.toggle(VoiceSendOption.LIVE) }
+            CompactSwitch("自动发送", voice.auto, voice.auto || canEnable) { voice.toggle(VoiceSendOption.AUTO) }
+        }
         CompactSwitch("翻译", chat.translate, enabled) {
             if (!chat.translate && !chat.translationReady) settings() else chat.enableTranslation(!chat.translate)
         }

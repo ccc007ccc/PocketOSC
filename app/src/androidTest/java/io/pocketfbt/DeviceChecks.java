@@ -28,7 +28,7 @@ public final class DeviceChecks extends Instrumentation {
     private String review, quest, downloads;
     private int stance = -1;
     private int stride = 1;
-    private boolean headless, translationOnly, manualMt, speechCpu, voiceCapture, questWindow, qnnAsr;
+    private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, questWindow, qnnAsr;
     private boolean screenProtection;
     private final Bundle results = new Bundle();
     private MainActivity screen;
@@ -39,6 +39,7 @@ public final class DeviceChecks extends Instrumentation {
         layout = arguments != null && "yes".equals(arguments.getString("layout"));
         translationOnly = arguments != null && "yes".equals(arguments.getString("translation"));
         manualMt = arguments != null && "yes".equals(arguments.getString("manualMt"));
+        manualSpeech = arguments != null && "yes".equals(arguments.getString("manualSpeech"));
         speechCpu = arguments != null && "yes".equals(arguments.getString("speechCpu"));
         voiceCapture = arguments != null && "yes".equals(arguments.getString("voiceCapture"));
         qnnAsr = arguments != null && "yes".equals(arguments.getString("qnnAsr"));
@@ -68,6 +69,11 @@ public final class DeviceChecks extends Instrumentation {
         int code = Activity.RESULT_OK;
         Activity preview = null;
         try {
+            if (manualSpeech) {
+                ManualChecks.voice(this, TEST_SETTINGS, results);
+                results.putString("result", "PASS");
+                return;
+            }
             if (screenProtection) {
                 ScreenProtectionChecks.run(this, TEST_SETTINGS);
                 results.putString("result", "PASS");

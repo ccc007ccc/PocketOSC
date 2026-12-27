@@ -75,7 +75,7 @@ internal class PocketSession private constructor(private val app: Application, v
     private var benchmarkJob: Job? = null
     val chat = ChatSession(prefs, scope, monitor, osc, translator = translator,
         installed = { components[MT_COMPONENT].ready }, allowed = { lanGranted },
-        inferenceReserved = { benchmarkRunning }, voiceActive = { voice != null },
+        inferenceReserved = { benchmarkRunning }, voiceActive = { voice != null }, dictationActive = { dictation?.busy == true },
         manualPriority = { captionDelivery?.yieldToManual(it) }, changed = ::updateService)
     var webInfo by mutableStateOf("")
         private set
@@ -142,9 +142,10 @@ internal class PocketSession private constructor(private val app: Application, v
         saveTracking()
     }
 
-    val targetLocked get() = ui.active || chat.locked || chat.live || micProbe.running || voice != null
+    val targetLocked get() = ui.active || chat.locked || chat.live || micProbe.running || voice != null || dictation?.busy == true
     val targetLockHint get() = when {
         voice != null -> "请先停止语音翻译，再修改目标。"
+        dictation?.busy == true -> "请结束语音输入，再修改目标。"
         micProbe.running -> "请先在手机上停止检查开麦，再修改目标。"
         chat.live -> "请先关闭实时显示，再修改目标。"
         chat.sending -> "请先结束当前发送，再修改目标。"
@@ -267,14 +268,14 @@ internal class PocketSession private constructor(private val app: Application, v
             .also { if (!it) reconcileWarmup() }
     }
 
-    fun startDictation(): Boolean {
+    @JvmOverloads fun startDictation(live: Boolean = false): Boolean {
         val activity = screen ?: return false
         if (benchmarkRunning || voice != null || dictation?.busy == true || ui.page != Page.TEXT ||
             chat.input.telemetry || chat.locked || chat.composing || chat.live || !dictationReady ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         dictation?.cancel()
-        dictation = VoiceDictation(AndroidAudioSource(timestamped = false), recognizer)
+        dictation = VoiceDictation(AndroidAudioSource(timestamped = false), recognizer, live = live)
             .also { it.start(scope) }
         return true
     }
