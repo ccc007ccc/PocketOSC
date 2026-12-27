@@ -25,6 +25,32 @@ class PagePlannerTest {
         assertTrue(trailing.last().text.startsWith("2/2 end\r\n"))
     }
 
+    @Test fun manualTranslationCleansOnlyModelOutputAndKeepsLiteralSpansOnEveryPage() {
+        val source = "  <|im_start|>assistant\r\n\r\n 1/2 EN <s>🌍</s>\t \r \n<|im_end|>  "
+        val output = TranslationLine("en", " <|im_start|>assistant\r\n  Wait here.  <|im_end|> ")
+        assertEquals("Wait here.", PagePlanner.manual(source, output).single().text)
+        assertEquals("$source\nWait here.", PagePlanner.manual(source, output, showOriginal = true).single().text)
+
+        val longSource = source.repeat(6)
+        val pages = PagePlanner.manual(longSource, output, showOriginal = true)
+        assertTrue(pages.size > 1)
+        assertTrue(pages.first().text.startsWith("1/" + pages.size + " Wait here."))
+        val original = StringBuilder()
+        val translated = StringBuilder()
+        for (page in pages) {
+            assertEquals("", textProblem(page.text))
+            assertFalse(page.text.contains("UND "))
+            for (span in page.spans) {
+                val value = if (span.original) original else translated
+                assertEquals(value.length, span.lineStart)
+                value.append(page.text, span.pageStart, span.pageEnd)
+                assertEquals(value.length, span.lineEnd)
+            }
+        }
+        assertEquals(longSource, original.toString())
+        assertEquals("Wait here.", translated.toString())
+    }
+
     @Test fun manualCountsAllExplicitBreaksAndNeverSplitsCrLf() {
         for (separator in listOf("\r", "\n", "\r\n")) {
             val nine = "line$separator".repeat(8) + "end"

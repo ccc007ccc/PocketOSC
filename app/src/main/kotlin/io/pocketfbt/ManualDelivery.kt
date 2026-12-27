@@ -24,8 +24,7 @@ internal suspend fun planManual(draft: ManualDraft, translator: Translator?): Pl
     currentCoroutineContext().ensureActive()
     return withContext(Dispatchers.Default) {
         val pages = try {
-            if (translation == null) PagePlanner.manual(draft.text)
-            else PagePlanner.plan(listOf(TranslatedSentence(source, listOf(translation))), draft.original, false)
+            PagePlanner.manual(draft.text, translation, showOriginal = draft.original)
         } catch (_: IllegalArgumentException) {
             throw ManualProblem("文字含无效字符或单个字素太长，无法安全拆分。")
         }

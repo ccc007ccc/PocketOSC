@@ -29,12 +29,20 @@ internal data class TranslationPage(val text: String, val spans: List<Translatio
 
 /** Plans one batch of ready sentences from the same session and display configuration. */
 internal object PagePlanner {
-    /** Literal editor text: neither model cleanup nor a language tag, even on continuation pages. */
-    fun manual(text: String): List<TranslationPage> {
+    /** Keep the editor text literal, including when it accompanies cleaned model output. */
+    fun manual(text: String, translation: TranslationLine? = null, showOriginal: Boolean = false): List<TranslationPage> {
         require(text.isNotBlank()) { textProblem(text) }
         requireValidCharacters(text)
-        val row = Row(sentence = 0, language = "", original = true, text = text, tag = "", labeled = false)
-        return layout(listOf(Group("", listOf(row))))
+        val rows = buildList {
+            if (translation == null || showOriginal) add(Row(0, "", true, text, "", false))
+            if (translation != null) {
+                val language = translation.language
+                languageKey(language)
+                val tag = language.substringBefore('-').uppercase()
+                add(Row(0, language, false, normalize(translation.text), "$tag ", false))
+            }
+        }
+        return layout(listOf(Group("", rows)))
     }
 
     fun plan(sentences: List<TranslatedSentence>, showOriginal: Boolean, labels: Boolean): List<TranslationPage> {
