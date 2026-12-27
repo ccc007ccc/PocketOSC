@@ -7,7 +7,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -31,15 +30,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.pocketfbt.translation.VoiceTest
+import io.pocketfbt.translation.VoiceDictation
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun HoldToSpeak(enabled: Boolean, test: VoiceTest?, start: () -> Boolean,
+internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> Boolean,
                         finish: () -> Unit, cancel: () -> Unit, modifier: Modifier = Modifier,
-                        tag: String = "holdToSpeak", height: Dp = 60.dp, dictation: Boolean = false) {
+                        tag: String = "holdToSpeak", height: Dp = 60.dp) {
     // Updating the label or the result must not restart the active pointer handler.
     val begin by rememberUpdatedState(start)
     val release by rememberUpdatedState(finish)
@@ -59,7 +58,7 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceTest?, start: () -> Boolea
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(18.dp)
     val stage = test?.stage
-    val recording = stage == VoiceTest.Stage.RECORDING
+    val recording = stage == VoiceDictation.Stage.RECORDING
     val pressing = !busy && (heldKey != null || heldPointer)
     val fill by animateColorAsState(when {
         cancelArmed -> colors.errorContainer
@@ -111,7 +110,7 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceTest?, start: () -> Boolea
             }
             true
         }.focusable(enabled = enabled, interactionSource = interaction).hoverable(interaction, enabled)
-        .pointerInput(dictation) {
+        .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 if (heldKey != null || !acceptsPress) return@awaitEachGesture
@@ -123,26 +122,20 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceTest?, start: () -> Boolea
                     if (!acceptsPress || !begin()) return@awaitEachGesture
                     started = true
                     longPress.consume()
-                    if (dictation) {
-                        val cancelDistance = 36.dp.toPx()
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (pointer.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
-                            cancelArmed = down.position.y - pointer.position.y >= cancelDistance
-                            pointer.consume()
-                            if (!pointer.pressed) {
-                                if (!cancelArmed) {
-                                    released = true
-                                    release()
-                                }
-                                break
+                    val cancelDistance = 36.dp.toPx()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (pointer.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
+                        cancelArmed = down.position.y - pointer.position.y >= cancelDistance
+                        pointer.consume()
+                        if (!pointer.pressed) {
+                            if (!cancelArmed) {
+                                released = true
+                                release()
                             }
+                            break
                         }
-                    } else waitForUpOrCancellation()?.let {
-                        it.consume()
-                        released = true
-                        release()
                     }
                 } finally {
                     cancelArmed = false
@@ -151,19 +144,16 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceTest?, start: () -> Boolea
                 }
             }
         }.then(outline), shape = shape, color = fill, contentColor = foreground) {
-        Box(Modifier.padding(horizontal = 10.dp, vertical = if (dictation) 8.dp else 12.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
             Text(when {
                 cancelArmed -> "松开取消"
-                stage == VoiceTest.Stage.STARTING -> "正在打开麦克风"
-                dictation && recording && test?.limitReached == true -> "已到上限 · 松开转文字"
-                dictation && recording && heldPointer -> "录音中 · 上滑取消"
-                dictation && recording -> "录音中 · 松开转文字"
-                recording -> "请说话，松开翻译"
-                dictation && stage == VoiceTest.Stage.PROCESSING -> "正在转文字…"
-                stage == VoiceTest.Stage.PROCESSING -> "正在试译"
+                stage == VoiceDictation.Stage.STARTING -> "正在打开麦克风"
+                recording && test?.limitReached == true -> "已到上限 · 松开转文字"
+                recording && heldPointer -> "录音中 · 上滑取消"
+                recording -> "录音中 · 松开转文字"
+                stage == VoiceDictation.Stage.PROCESSING -> "正在转文字…"
                 enabled && pressing -> "继续按住…"
-                dictation -> "按住说话"
-                else -> "长按说话"
+                else -> "按住说话"
             }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

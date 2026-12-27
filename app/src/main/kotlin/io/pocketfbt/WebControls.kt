@@ -72,6 +72,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (chat.composing) return error("请先在手机上完成输入法组字。")
             if (translate && !chat.translationReady) return error("请先在手机上安装离线翻译模型。")
             if (live) {
+                if (!chat.automaticChatAvailable) return error("请先在手机上停止 VRChat 头顶字幕。")
                 if (!lanGranted || target.endpoint == null) return error("请先设置 OSC 目标并允许局域网访问。")
                 if (liveTicket == null || !chat.mayStartWebLive(liveTicket, q.optLong("liveEpoch", -1)))
                     return error("实时显示会话已变化，请重新确认。")
@@ -84,6 +85,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (chat.live != live) return error("请先在手机上完成当前输入。")
         }
         "edit", "draft", "post", "repeat" -> {
+            if (action == "repeat" && !chat.automaticChatAvailable) return error("请先在手机上停止 VRChat 头顶字幕。")
             if (chat.locked) return error("正在发送，请先停止广播。")
             if (chat.composing) return error("请先在手机上完成输入法组字。")
             if (q.getLong("revision") != chat.revision) return error("文字已在手机上修改，请重新载入后确认。")

@@ -145,6 +145,13 @@ internal class MicGate(
     /** Drive timeouts even if no signal arrives and the source is blocked. */
     @Synchronized fun tick() = expire(nowMs())
 
+    /** Serialize the final packet with a change of generation. Normal mute can finish its tail. */
+    @Synchronized fun deliver(expectedGeneration: Long, send: () -> Boolean): Boolean {
+        expire(nowMs())
+        if (expectedGeneration != generation || state != State.OPEN && state != State.MUTED) return false
+        return send()
+    }
+
     private fun expire(now: Long) {
         if (state == State.OPEN && now >= deadlineMs) invalidate()
     }

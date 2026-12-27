@@ -8,6 +8,8 @@ import io.pocketfbt.translation.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
 
 internal enum class Delivery { DRAFT, POST, REPEAT }
 internal data class SentMessage(val id: Long, val text: String)
@@ -23,6 +25,8 @@ internal class ChatSession(
     private val installed: () -> Boolean = { false },
     private val allowed: () -> Boolean = { true },
     private val inferenceReserved: () -> Boolean = { false },
+    private val voiceActive: () -> Boolean = { false },
+    private val manualPriority: (Long) -> Unit = {},
     private val changed: () -> Unit
 ) {
     var input by mutableStateOf(ChatText(
@@ -78,12 +82,15 @@ internal class ChatSession(
                 ensureActive()
                 Chatbox.send(draft.address, page, true, sound)
             }
+            recordReadingTime(page)
         }
     }, { text, status ->
         livePreview = text
         if (!locked) output = status
     }, mayPublishLive = { live && (!liveWeb || SystemClock.elapsedRealtime() < webLiveUntil) })
     val locked get() = publishing || sending
+    val automaticChatAvailable get() = !voiceActive()
+    private var chatReadableUntil = 0L
     val singlePageOptions get() = input.telemetry || !live && !translate && textProblem(input.plain).isEmpty()
     val preview get() = input.render(monitor.reading)
     val problem get() = problemFor(input)
@@ -164,7 +171,7 @@ internal class ChatSession(
 
     private fun setLive(enabled: Boolean, ticket: String?) {
         if (enabled == live) return
-        if (enabled && (locked || inferenceReserved() || input.telemetry || osc.target.endpoint == null || !allowed() ||
+        if (enabled && (!automaticChatAvailable || locked || inferenceReserved() || input.telemetry || osc.target.endpoint == null || !allowed() ||
                 translate && !translationReady || composing)) return
         liveEnabled = enabled
         liveWeb = enabled && ticket != null
@@ -256,6 +263,7 @@ internal class ChatSession(
         val frozenDraftRevision = draftRevision
         busyManual = true
         sending = true
+        manualPriority(0)
         pendingLive = false
         output = if (translate) "正在本机翻译…" else "正在发送…"
         var at = 0
@@ -298,6 +306,7 @@ internal class ChatSession(
     }
 
     private fun send(source: ChatText, mode: Delivery, consumeDraft: Boolean): Boolean {
+        if (mode == Delivery.REPEAT && !automaticChatAvailable) return false
         if (locked || (if (consumeDraft) problemFor(source) else textProblem(source.plain)).isNotEmpty()) return false
         val address = osc.target.endpoint ?: return false
         manual.update(null)
@@ -305,6 +314,7 @@ internal class ChatSession(
         sendingTelemetry = source.telemetry
         publishing = mode == Delivery.REPEAT
         sending = true
+        manualPriority(0)
         changed()
         if (!sending) return false
         job = scope.launch(start = CoroutineStart.LAZY) {
@@ -329,6 +339,7 @@ internal class ChatSession(
                                 ensureActive()
                                 Chatbox.send(address, text, mode != Delivery.DRAFT, source.sound)
                             }
+                            recordReadingTime(text)
                         }
                         if (mode == Delivery.POST && !source.telemetry) {
                             history = (history + SentMessage(System.nanoTime(), text)).takeLast(100)
@@ -373,6 +384,39 @@ internal class ChatSession(
         stop()
         output = if (repeating) "头显连接中断，监控广播已停止。恢复连接后请手动开启。"
             else "头显连接中断，请重新确认发送结果。"
+    }
+
+    private fun recordReadingTime(text: String, manualMessage: Boolean = true) {
+        val reading = pageDurationMs(text)
+        chatReadableUntil = SystemClock.elapsedRealtime() + reading
+        if (manualMessage) manualPriority(reading)
+    }
+
+    /** Share the wire and the last message's reading window with manual text and broadcasts. */
+    suspend fun awaitChatReadingWindow() {
+        while (true) {
+            val wait = chatReadableUntil - SystemClock.elapsedRealtime()
+            if (wait <= 0) return
+            delay(wait)
+        }
+    }
+
+    suspend fun sendVoice(address: InetSocketAddress, text: String, bind: (DatagramSocket) -> Unit,
+                          sendIfCurrent: (() -> Unit) -> Boolean): Boolean = wire.withLock {
+        if (locked || live || !voiceActive() || !allowed() || address != osc.target.endpoint ||
+            SystemClock.elapsedRealtime() < chatReadableUntil) return@withLock false
+        val sent = withContext(Dispatchers.IO) {
+            Chatbox.send(address, text, true, false, bind) { send ->
+                ensureActive()
+                sendIfCurrent {
+                    ensureActive()
+                    check(allowed())
+                    send()
+                }
+            }
+        }
+        if (sent) recordReadingTime(text, manualMessage = false)
+        sent
     }
 
     fun stop() {

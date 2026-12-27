@@ -21,7 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.pocketfbt.translation.VoiceTest
+import io.pocketfbt.translation.VoiceDictation
 
 @Composable
 internal fun ManualInputModeButton(voice: Boolean, enabled: Boolean, onClick: () -> Unit) {
@@ -32,7 +32,7 @@ internal fun ManualInputModeButton(voice: Boolean, enabled: Boolean, onClick: ()
 }
 
 @Composable
-internal fun ManualDictationField(modifier: Modifier, tools: PocketSession, enabled: Boolean, test: VoiceTest?,
+internal fun ManualDictationField(modifier: Modifier, tools: PocketSession, enabled: Boolean, test: VoiceDictation?,
                                   notice: (String) -> Unit, finish: () -> Unit, cancel: () -> Unit,
                                   start: () -> Boolean) {
     val context = LocalContext.current
@@ -52,7 +52,7 @@ internal fun ManualDictationField(modifier: Modifier, tools: PocketSession, enab
             permission.launch(Manifest.permission.RECORD_AUDIO)
             false
         } else start()
-    }, finish = finish, cancel = cancel, modifier = modifier, tag = "holdToDictate", height = 54.dp, dictation = true)
+    }, finish = finish, cancel = cancel, modifier = modifier, tag = "holdToDictate", height = 54.dp)
 }
 
 /** Freeze the text and caret at the start of capture. A remote edit also advances the draft revision. */

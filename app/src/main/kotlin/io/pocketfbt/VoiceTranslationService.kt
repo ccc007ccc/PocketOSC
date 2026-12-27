@@ -60,8 +60,8 @@ class VoiceTranslationService : Service() {
         val stop = PendingIntent.getService(this, ticket.toInt(), Intent(this, VoiceTranslationService::class.java)
             .setAction(STOP).putExtra(TICKET, ticket), flags)
         return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_status)
-            .setContentTitle("PocketOSC · 离线语音预览")
-            .setContentText("手机麦克风会在会话内开启，只有游戏开麦时才识别。")
+            .setContentTitle("PocketOSC · VRChat 头顶字幕")
+            .setContentText("游戏开麦时用手机收音，译文自动发往 VRChat。")
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_SERVICE)
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }

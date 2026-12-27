@@ -10,25 +10,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal fun interface Recognizer {
-    suspend fun recognize(segment: AudioSegment): TranslationLine
-}
-
-internal fun interface Translator {
-    suspend fun translate(source: TranslationLine, target: String): String
-}
-
-internal data class TranslationOptions(
-    val targets: List<String> = listOf("en"),
-    val showOriginal: Boolean = false,
-    val labels: Boolean = false,
-) {
-    init {
-        require(targets.isNotEmpty() && targets.none { it.isBlank() })
-        require(targets.distinctBy { it.lowercase() }.size == targets.size)
-    }
-}
-
 internal data class SentenceResult(val sentence: TranslatedSentence, val missing: List<String>)
 
 /** A bounded, already captured turn for local preview. Each invocation owns all child jobs.

@@ -107,7 +107,7 @@ internal object PagePlanner {
         }
     }
 
-    private fun normalize(raw: String): String {
+    internal fun normalize(raw: String): String {
         requireValidCharacters(raw)
         val text = protocol.replace(raw, "").lineSequence().map { it.trim() }
             .filter { it.isNotEmpty() }.joinToString("\n")

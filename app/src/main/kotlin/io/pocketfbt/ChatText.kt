@@ -96,10 +96,17 @@ internal object Chatbox {
     }
 
     fun send(destination: InetSocketAddress, message: String, publish: Boolean, sound: Boolean = false) {
+        send(destination, message, publish, sound, {}, { write -> write(); true })
+    }
+
+    fun send(destination: InetSocketAddress, message: String, publish: Boolean, sound: Boolean,
+             bind: (DatagramSocket) -> Unit, sendIfCurrent: (() -> Unit) -> Boolean): Boolean {
         val data = packet(message, publish, sound)
-        DatagramSocket().use { socket ->
+        return DatagramSocket(null).use { socket ->
             socket.broadcast = false
-            socket.send(DatagramPacket(data, data.size, destination))
+            bind(socket)
+            val packet = DatagramPacket(data, data.size, destination)
+            sendIfCurrent { socket.send(packet) }
         }
     }
 }

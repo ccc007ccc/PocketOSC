@@ -75,7 +75,8 @@ internal class PocketSession private constructor(private val app: Application, v
     private var benchmarkJob: Job? = null
     val chat = ChatSession(prefs, scope, monitor, osc, translator = translator,
         installed = { components[MT_COMPONENT].ready }, allowed = { lanGranted },
-        inferenceReserved = { benchmarkRunning }, changed = ::updateService)
+        inferenceReserved = { benchmarkRunning }, voiceActive = { voice != null },
+        manualPriority = { captionDelivery?.yieldToManual(it) }, changed = ::updateService)
     var webInfo by mutableStateOf("")
         private set
     var peer by mutableStateOf("")
@@ -83,9 +84,10 @@ internal class PocketSession private constructor(private val app: Application, v
     var serviceError by mutableStateOf("")
     var voice by mutableStateOf<VoiceTranslation?>(null)
         private set
-    var voiceTest by mutableStateOf<VoiceTest?>(null)
+    var lastVoiceCaption by mutableStateOf("")
         private set
-    var dictation by mutableStateOf<VoiceTest?>(null)
+    private var captionDelivery: VoiceCaptionDelivery? = null
+    var dictation by mutableStateOf<VoiceDictation?>(null)
         private set
     var voiceNotice by mutableStateOf("")
         private set
@@ -98,7 +100,6 @@ internal class PocketSession private constructor(private val app: Application, v
     private val foregroundVoiceObserver = LifecycleEventObserver { owner, event ->
         if (screen === owner && event == Lifecycle.Event.ON_PAUSE) {
             benchmarkJob?.cancel()
-            cancelVoiceTest()
             cancelDictation()
         }
     }
@@ -131,7 +132,6 @@ internal class PocketSession private constructor(private val app: Application, v
         if (screen === owner) {
             warmForeground = false
             reconcileWarmup()
-            cancelVoiceTest()
             cancelDictation()
             if (!chat.liveWeb) chat.setLive(false)
             if (voice == null) micProbe.stop()
@@ -175,7 +175,7 @@ internal class PocketSession private constructor(private val app: Application, v
     val dictationReady get() = !switchingSpeechBackend && backendReady(speechBackend)
     val speechReady get() = dictationReady && translationModelReady
     val translationModelReady get() = CpuNative.available && components[MT_COMPONENT].ready
-    val offlineBenchmarkBlocked get() = benchmarkRunning || switchingSpeechBackend || voice != null || voiceTest?.busy == true || dictation?.busy == true ||
+    val offlineBenchmarkBlocked get() = benchmarkRunning || switchingSpeechBackend || voice != null || dictation?.busy == true ||
         chat.live || chat.locked || chat.composing || ui.active
     private val modelWorkActive get() = offlineBenchmarkBlocked
 
@@ -269,12 +269,12 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun startDictation(): Boolean {
         val activity = screen ?: return false
-        if (benchmarkRunning || voice != null || voiceTest?.busy == true || dictation?.busy == true || ui.page != Page.TEXT ||
+        if (benchmarkRunning || voice != null || dictation?.busy == true || ui.page != Page.TEXT ||
             chat.input.telemetry || chat.locked || chat.composing || chat.live || !dictationReady ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         dictation?.cancel()
-        dictation = VoiceTest(AndroidAudioSource(timestamped = false), recognizer, null, TranslationOptions())
+        dictation = VoiceDictation(AndroidAudioSource(timestamped = false), recognizer)
             .also { it.start(scope) }
         return true
     }
@@ -286,38 +286,43 @@ internal class PocketSession private constructor(private val app: Application, v
         dictation = null
     }
 
-    fun startVoiceTest(options: TranslationOptions): Boolean {
-        val activity = screen ?: return false
-        if (benchmarkRunning || voice != null || voiceTest?.busy == true || dictation?.busy == true || ui.page != Page.TEXT || !speechReady ||
-            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
-            app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
-        voiceTest?.cancel() // Keep the model warm when repeating a completed test.
-        voiceTest = VoiceTest(AndroidAudioSource(timestamped = false), recognizer, translator, options).also { it.start(scope) }
-        return true
-    }
-
-    fun finishVoiceTest() { voiceTest?.finish() }
-
-    fun cancelVoiceTest() {
-        val test = voiceTest ?: return
-        voiceTest = null
-        test.cancel()
-    }
-
     fun startVoice(expectedTarget: OscTarget, choices: TranslationOptions) {
         val activity = screen ?: return
-        if (benchmarkRunning || voice != null || voiceTest?.busy == true || dictation?.busy == true || osc.target != expectedTarget ||
-            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-        val peer = expectedTarget.endpoint?.address as? Inet4Address ?: return
+        if (voice != null || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (benchmarkRunning || dictation?.busy == true || chat.locked || chat.live || osc.target != expectedTarget) {
+            voiceNotice = "请结束当前发送、实时显示或测速，并确认 VRChat 目标后重试。"
+            return
+        }
+        val address = expectedTarget.endpoint ?: return
+        val peer = address.address as? Inet4Address ?: return
         if (!speechReady || !lanGranted || app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             voiceNotice = "无法开始录音，请检查录音和局域网权限，并安装两个离线模型。"
             return
         }
         val detected = discovery.devices.singleOrNull { it.target == expectedTarget }
         val ticket = voiceTickets.incrementAndGet()
-        val run = VoiceTranslation(scope, AndroidAudioSource(), recognizer, translator, choices) {
+        val run = VoiceTranslation(scope, AndroidAudioSource(), recognizer, translator, choices,
+            onCaption = { generation, block, pages ->
+                if (voiceTicket == ticket && !chat.locked) captionDelivery?.offer(generation, block, pages)
+            }, onCaptionInvalidated = { generation ->
+                if (voiceTicket == ticket) {
+                    lastVoiceCaption = ""
+                    captionDelivery?.invalidate(generation)
+                }
+            }) {
             if (voiceTicket == ticket) stopVoice(it)
         }
+        captionDelivery = VoiceCaptionDelivery(scope, emit = { generation, page, isLatest ->
+            if (voiceTicket != ticket) false else {
+                val network = micProbe.network
+                check(network != null || peer.isLoopbackAddress)
+                chat.sendVoice(address, page, { socket -> network?.bindSocket(socket) }) { send ->
+                    run.sendIfCurrent(generation, isLatest, send)
+                }
+            }
+        }, onSent = { lastVoiceCaption = it }, onFailure = {
+            if (voiceTicket == ticket) stopVoice("发往 VRChat 的 OSC 消息失败，已停止翻译。请检查连接后重试。")
+        }, awaitWire = chat::awaitChatReadingWindow)
         voiceNotice = "正在启动麦克风服务…"
         voiceTicket = ticket
         voice = run
@@ -349,13 +354,16 @@ internal class PocketSession private constructor(private val app: Application, v
     fun stopVoice(reason: String = "", stopService: Boolean = true) {
         val active = voice ?: return
         voiceTicket = 0L
+        captionDelivery?.stop()
+        captionDelivery = null
+        lastVoiceCaption = ""
+        active.stop()
         voice = null
         voiceNotice = reason
         startVoiceCapture = null
         voiceStartup?.cancel()
         voiceStartup = null
         micProbe.stop()
-        active.stop()
         if (stopService) app.stopService(Intent(app, VoiceTranslationService::class.java))
         if (screen == null && !remote.enabled()) discovery.stop()
     }
@@ -442,7 +450,6 @@ internal class PocketSession private constructor(private val app: Application, v
         cpuWarmup.clear()
         qnnWarmup.clear()
         mtWarmup.clear()
-        cancelVoiceTest()
         cancelDictation()
         stopVoice()
         micProbe.stop()

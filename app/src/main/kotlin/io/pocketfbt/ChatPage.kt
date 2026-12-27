@@ -42,7 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.pocketfbt.translation.VoiceTest
+import io.pocketfbt.translation.VoiceDictation
 
 @Composable
 internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, network: NetworkAccess) {
@@ -58,7 +58,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     }
     ChatModeContent(mode) {
         if (translation) {
-            TranslationPreview(tools, wide, network, openTarget, { switch(false) }) {
+            GameVoicePage(tools, wide, network, openTarget, { switch(false) }) {
                 modeControl(Modifier.weight(1f), mode, switch)
             }
         } else {
@@ -160,7 +160,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
     }
     val unlocked = !chat.locked && !chat.busyManual
     val committed = field.composition == null && !chat.composing && field.text == chat.input.plain && warning.isEmpty()
-    val canStartLive = unlocked && committed && !voiceInput && (!chat.translate || chat.translationReady)
+    val canStartLive = chat.automaticChatAvailable && unlocked && committed && !voiceInput && (!chat.translate || chat.translationReady)
     val toggleLive = liveAction(tools, network, openTarget, canStartLive)
     val problem = chat.problem
     val valid = unlocked && committed && !recording && problem.isEmpty()
@@ -235,7 +235,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
         val take = pendingVoice ?: return@LaunchedEffect
         if (dictation == null || tools.dictation !== dictation || !editorVisible || !voiceInput || !focused) return@LaunchedEffect
         when (dictation.stage) {
-            VoiceTest.Stage.COMPLETE -> {
+            VoiceDictation.Stage.COMPLETE -> {
                 val next = take.insert(chat.draftRevision, chat.input.plain, dictation.original)
                 voiceNotice = when {
                     chat.live -> "实时显示已开启，本次识别未写入草稿。"
@@ -249,7 +249,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
                 }
                 cancelVoice()
             }
-            VoiceTest.Stage.FAILED -> {
+            VoiceDictation.Stage.FAILED -> {
                 voiceNotice = dictation.notice
                 cancelVoice()
             }
@@ -287,7 +287,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
                     DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
                         DropdownMenuItem(text = { Text("填入草稿") }, enabled = canUseOptions,
                             onClick = { options = false; resumeEditing = true; request(Delivery.DRAFT) })
-                        DropdownMenuItem(text = { Text("定时广播") }, enabled = canUseOptions,
+                        DropdownMenuItem(text = { Text("定时广播") }, enabled = canUseOptions && chat.automaticChatAvailable,
                             onClick = { options = false; request(Delivery.REPEAT) })
                         DropdownMenuItem(text = { Text("清空草稿") }, enabled = count > 0 || warning.isNotEmpty(),
                             onClick = { options = false; warning = ""; edit(TextFieldValue()) })
@@ -529,7 +529,7 @@ private fun PreviewPanel(tools: PocketSession, openTarget: () -> Unit, request: 
                 modifier = Modifier.weight(1f), contentPadding = padding) { Text("填入草稿") }
             OutlinedButton(onClick = { request(Delivery.POST) }, enabled = valid,
                 modifier = Modifier.weight(1f), contentPadding = padding) { Text("发送一次") }
-            Button(onClick = { request(Delivery.REPEAT) }, enabled = valid && chat.singlePageOptions,
+            Button(onClick = { request(Delivery.REPEAT) }, enabled = valid && chat.singlePageOptions && chat.automaticChatAvailable,
                 modifier = Modifier.weight(1f), contentPadding = padding) { Text("定时广播") }
         }
         val status = chat.output.ifEmpty { chat.problem }

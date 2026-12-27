@@ -65,7 +65,8 @@ internal class RollingVoiceCaption(private val options: TranslationOptions) {
             // Keep each sentence and its language lines together when all lines fit.
             val split = localized.map { (language, text) ->
                 val label = if (options.labels) language.uppercase() + " " else ""
-                splitSentences(text).ifEmpty { listOf(text) }.map { label + it }
+                val clean = PagePlanner.normalize(text)
+                splitSentences(clean).ifEmpty { listOf(clean) }.map { label + it }
             }
             if (split.size == 1) split.single()
             else if (split.all { it.size == 1 }) listOf(split.joinToString("\n") { it.single() })

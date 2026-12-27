@@ -45,6 +45,8 @@ internal class MicProbe(context: Context) {
     var info by mutableStateOf("")
         private set
     val running get() = ports != null
+    var network: Network? = null
+        private set
 
     fun start(peer: Inet4Address, discovered: OscDevice? = null,
               onSignal: ((List<MicSignal>, Long) -> Unit)? = null, onFailure: ((String) -> Unit)? = null) {
@@ -62,6 +64,7 @@ internal class MicProbe(context: Context) {
                 fail("目标与手机不在同一可用的 Wi-Fi 或以太网子网。")
                 return
             }
+            network = link?.network
             synchronized(batchLock) { activeTicket = ticket }
             val opened = MicOscReceiver.open(address, peer, { events, time ->
                 if (onSignal == null) receive(ticket, events, (time - started) / 1_000_000L)
@@ -114,6 +117,7 @@ internal class MicProbe(context: Context) {
         }
         receiver?.close()
         receiver = null
+        network = null
         source = null
         for (item in registrations) runCatching { nsd?.unregisterService(item) }
         registrations.clear()

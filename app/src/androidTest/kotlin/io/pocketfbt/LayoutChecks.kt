@@ -372,15 +372,14 @@ internal object LayoutChecks {
             val loopback = activity.osc.target
             test.runOnMainSync { check(activity.setOscTarget(OscTarget())) }
             click("语音翻译", exact = true)
-            await("Local test missing with no OSC device") {
-                find("本机试译") != null && find("长按说话") != null && find("试译结果") != null
+            await("Missing VRChat voice setup") {
+                find("VRChat 语音翻译", exact = true) != null && button("选择目标设备", exact = true)?.isEnabled == true
             }
-            check(find("检查开麦") == null && find("Wait for me") == null)
-            check(activity.osc.target.endpoint == null && activity.tools.voiceTest == null)
-            for (action in listOf("离线模型", "查看固定样例")) {
-                await("Expected an action button for $action") {
-                    button(action, exact = true)?.let { it.isEnabled && !it.isCheckable } == true
-                }
+            check(find("本机试译") == null && find("长按说话") == null && find("查看固定样例") == null)
+            check(find("检查开麦") == null && button("开启头顶字幕", exact = true) == null)
+            check(activity.osc.target.endpoint == null && activity.tools.voice == null)
+            await("Offline models should be an ordinary action") {
+                button("离线模型", exact = true)?.let { it.isEnabled && !it.isCheckable } == true
             }
             SystemClock.sleep(300)
             capture("voice-no-target").recycle()
@@ -388,16 +387,6 @@ internal object LayoutChecks {
             await("Offline voice model dialog did not open") { find("语音翻译 · 离线模型", exact = true) != null }
             click("返回", exact = true)
             await("Offline voice model dialog did not close") { root.hasWindowFocus() }
-            fun showSample(length: Int) {
-                click("查看固定样例", exact = true)
-                await("Unexpected sample length, expected $length") { find("第 1 / 1 页 · $length / 144") != null }
-            }
-            fun closeSample() {
-                click("完成", exact = true)
-                await("Sample dialog did not close") { root.hasWindowFocus() && find("固定样例", exact = true) == null }
-            }
-            showSample(35)
-            closeSample()
             scrollContent(up = true)
             checkSwitchRow("英语", "日语", "韩语")
             checkSwitchRow("显示原文", "语种标签")
@@ -409,22 +398,9 @@ internal object LayoutChecks {
             checkCompactSwitch("语种标签", checked = false)
             click("日语", exact = true)
             checkCompactSwitch("日语", checked = true)
-            scrollContent(up = false)
-            showSample(44)
-            closeSample()
-            scrollContent(up = true)
             click("显示原文")
             checkCompactSwitch("显示原文", checked = true)
-            await("Game integration should offer setup only") { button("设置 VRChat 设备")?.isEnabled == true }
-            check(find("检查开麦") == null && find("启动开麦联动") == null)
-            scrollContent(up = false)
-            showSample(52)
-            click("长句", exact = true)
-            click("下一页译文")
-            await("Numbered continuation") { find("第 2 /") != null }
-            capture("translation-long", true).recycle()
-            closeSample()
-            check(activity.tools.voiceTest == null && activity.tools.voice == null && !activity.tools.targetLocked)
+            check(activity.tools.voice == null && !activity.tools.targetLocked)
             // Exercise the read-only receiver directly. The user-facing flow has no diagnostic page.
             val probe = activity.tools.micProbe
             test.runOnMainSync {

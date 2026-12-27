@@ -53,6 +53,25 @@ class MicGateTest {
         }
     }
 
+    @Test fun deliveryRechecksTheGenerationAfterNormalMuteAndTimeout() = Rig().run {
+        gate.start()
+        val generation = gate.generation
+        assertFalse(gate.deliver(generation) { error("Unsynced") })
+        syncAndOpen()
+        assertTrue(gate.deliver(generation) { true })
+        gate.signal(MicSignal.MUTED)
+        assertTrue(gate.deliver(generation) { true })
+        gate.signal(MicSignal.OPEN)
+        ms += 12_000
+        assertFalse(gate.deliver(generation) { error("Expired") })
+        assertEquals(MicGate.State.WAITING_FOR_MUTE, gate.state)
+        syncAndOpen()
+        assertFalse(gate.deliver(generation) { error("Old generation") })
+        assertTrue(gate.deliver(gate.generation) { true })
+        gate.signal(MicSignal.AVATAR_CHANGED)
+        assertFalse(gate.deliver(gate.generation) { error("Must resync") })
+    }
+
     @Test fun onlyTheUserStartsCaptureAndOnlySyncedTurnsReachVad() = Rig().run {
         syncAndOpen()
         read(1, 99)

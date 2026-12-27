@@ -3,6 +3,7 @@ package io.pocketfbt.translation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.pocketfbt.VoiceCaptionDelivery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -22,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
-/** Owns just one explicitly started recording. All displayed text stays on the phone. */
+/** Owns one explicitly started recording and produces captions for its locked game target. */
 internal class VoiceTranslation(
     private val scope: CoroutineScope,
     private val source: AudioSource,
@@ -30,6 +31,8 @@ internal class VoiceTranslation(
     private val translator: Translator,
     private val options: TranslationOptions,
     gateMode: MicGate.Mode = MicGate.Mode.CHANGES_ONLY,
+    private val onCaption: (Long, Long, List<String>) -> Unit = { _, _, _ -> },
+    private val onCaptionInvalidated: (Long) -> Unit = {},
     private val onFailure: (String) -> Unit,
 ) {
     var state by mutableStateOf(MicGate.State.STOPPED)
@@ -77,6 +80,7 @@ internal class VoiceTranslation(
             if (translationGeneration == cancelled) translationWork?.cancel()
             pending.values.removeAll { it.generation == cancelled }
             if (publishedGeneration == cancelled) clearCaption()
+            onCaptionInvalidated(cancelled)
             showResync()
         }
     }, mode = gateMode,
@@ -135,6 +139,12 @@ internal class VoiceTranslation(
         if (!accepting.get()) return
         gate.signals(signals, receivedMs)
     }
+
+    /** Invoked on IO after encoding and binding the game packet. */
+    fun sendIfCurrent(generation: Long, isLatest: () -> Boolean, send: () -> Unit): Boolean =
+        accepting.get() && gate.deliver(generation) {
+            if (!accepting.get() || !isLatest()) false else { send(); true }
+        }
 
     fun stop() {
         accepting.set(false)
@@ -309,9 +319,22 @@ internal class VoiceTranslation(
         val result = runCatching { PagePlanner.plan(sentences, options.showOriginal, options.labels) }.getOrNull()
         if (!current(generation)) return
         if (publishedGeneration != generation) clearCaption()
+        val translatable = sentences.filter { sentence -> sentence.translations.isNotEmpty() ||
+            options.showOriginal && options.targets.any { it.equals(sentence.source.language, true) }
+        }
         if (!result.isNullOrEmpty()) {
-            caption.update(block, sentences)
             pages = result
+        }
+        if (translatable.isNotEmpty()) {
+            val ready = if (translatable == sentences) result else runCatching {
+                PagePlanner.plan(translatable, options.showOriginal, options.labels)
+            }.getOrNull()
+            if (!ready.isNullOrEmpty()) {
+                caption.update(block, translatable)
+                val outgoing = if (phase == VoiceStreamPhase.FINAL && translatable.size == 1 &&
+                    ready.size in 2..VoiceCaptionDelivery.MAX_PAGES) ready.map { it.text } else listOf(caption.text)
+                onCaption(generation, block, outgoing)
+            }
         }
         publishedGeneration = generation
         stream = VoiceStreamView(caption.text, phase)
@@ -321,7 +344,7 @@ internal class VoiceTranslation(
             result.isNullOrEmpty() -> "没有生成可显示的译文。"
             sentences.any { part -> options.targets.any { it != part.source.language && part.translations.none { line -> line.language == it } } } ->
                 "部分目标语种没有生成译文。"
-            else -> "离线结果仅在这台手机上显示。"
+            else -> ""
         }
     }
 

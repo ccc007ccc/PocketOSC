@@ -62,5 +62,3 @@ private val sampleRecognizer = Recognizer { segment ->
 private val sampleTranslator = Translator { source, target ->
     phrases.single { it[source.language] == source.text }.getValue(target)
 }
-
-internal fun pageDurationMs(text: String): Long = (2_000L + text.length * 1_000L / 30).coerceIn(3_000L, 7_000L)
