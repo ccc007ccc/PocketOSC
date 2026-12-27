@@ -201,7 +201,7 @@ Fit1 对一个人的**单个裁剪区域**推理，用网络估计的 2D 关键�
 
 校准头显中心与人体头部参考点的偏移，估算两个时钟的差值，把头腕历史数据插值到图像采集时刻。包时间戳的含义和时差要实测。头显能帮助约束整个人的位置，手腕能辅助判断身体朝向。双脚被遮住时，头显无法直接测到脚。每次只让一端负责全局平移和朝向校正，避免手机和 VRChat 同时纠偏。反向数据中断时沿用最近有效的空间变换并提示用户。
 
-**最后完成游戏内校准。** 在 [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) 看数据，启用 `Tracker: System` 检查三个追踪器的位置。核对身高与地面，按 [VRChat 全身追踪校准指南](https://docs.vrchat.com/docs/full-body-tracking)站直、双脚略分、目视前方并确认校准。空间对齐解决房间与游戏坐标的关系，FBT 校准解决追踪器与当前角色骨骼的对应。
+**最后完成游戏内校准。** 在 [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) 看数据，启用 `Tracker: System` 检查三个追踪器的位置。核对身高与地面，按 [VRChat 全身追踪校准指南](https://docs.vrchat.com/docs/full-body-tracking)站直、双脚略分、目视前方并确认校准。空间对齐解决房间与游戏坐标的关系，全身追踪校准解决追踪器与当前角色骨骼的对应。
 
 ## 7　什么时候需要第二个视角
 

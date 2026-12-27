@@ -32,15 +32,19 @@ set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
 set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
-# Do not run unoptimized CPU kernels even in the isolated debug app.
-add_compile_options(-Os -fvisibility=hidden -ffunction-sections -fdata-sections)
+# Optimize graph/model code for size. Keep CPU hot loops optimized for throughput
+# in both build types so isolated benchmark runs exercise the shipping kernels.
+add_compile_options(-Oz -flto=thin -fvisibility=hidden -ffunction-sections -fdata-sections
+    "$<$<COMPILE_LANGUAGE:CXX>:-fvisibility-inlines-hidden>")
+add_link_options(-flto=thin -Wl,--icf=safe -Wl,--thinlto-jobs=8
+    -Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,--strip-all -Wl,-z,max-page-size=16384)
 add_compile_definitions(NDEBUG)
 add_subdirectory("${upstream}" engine EXCLUDE_FROM_ALL)
 target_compile_options(ggml-cpu PRIVATE -O3)
+target_compile_options(ggml-base PRIVATE -Os)
 add_library(pocketosc_mt SHARED translation.cpp)
 target_compile_features(pocketosc_mt PRIVATE cxx_std_17)
 target_link_libraries(pocketosc_mt PRIVATE mtmd)
-target_link_options(pocketosc_mt PRIVATE -Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,--strip-all -Wl,-z,max-page-size=16384)
 
 set(POCKETOSC_QNN_INCLUDE "" CACHE PATH "Optional Qualcomm QAIRT SDK include/QNN directory")
 if(POCKETOSC_QNN_INCLUDE)
@@ -52,5 +56,4 @@ if(POCKETOSC_QNN_INCLUDE)
     target_include_directories(pocketosc_qnn_asr SYSTEM PRIVATE "${POCKETOSC_QNN_INCLUDE}")
     target_compile_options(pocketosc_qnn_asr PRIVATE -O3)
     target_link_libraries(pocketosc_qnn_asr PRIVATE dl log)
-    target_link_options(pocketosc_qnn_asr PRIVATE -Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,--strip-all -Wl,-z,max-page-size=16384)
 endif()
