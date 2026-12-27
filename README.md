@@ -44,6 +44,8 @@ Choose **监控模板** for a saved template with live fields. Tap a field to in
 
 The sound toggle is independent of delivery mode. [ChatText](app/src/main/kotlin/io/pocketfbt/ChatText.kt) provides an asynchronous `TextProcessor` hook before validation and OSC encoding. No translation service is connected.
 
+On the phone, **OSC 文本 → 语音翻译** previews fixed Chinese samples with English, Japanese and Korean translations. Choose a primary translation, show the original or language labels, and page through longer text. **检查开麦** checks incoming OSC microphone status from the selected VRChat device on a trusted LAN while the app is in front. The target stays locked during this check. Neither tool records audio, invokes translation services or sends chat messages.
+
 ## Background and lock screen
 
 Quest monitoring, repeated posts and the web controller use a foreground service. Allow notifications to access **停止广播** (mute) or **全部停止** (stop all). Switching tool tabs keeps active tracking running. Leaving the app or locking the screen closes the camera and stops tracking. Preview may resume when you return. Recalibrate before sending poses again.
