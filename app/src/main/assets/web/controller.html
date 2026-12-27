@@ -256,10 +256,10 @@
             <h2 id="trackingTitle">追踪设置</h2>
             <p id="status" role="status"></p><progress id="meter" max="100" value="0" hidden></progress>
             <div class="row" id="actions"><button id="start" class="primary">开始校准</button><button id="restart" hidden>重新校准</button><button class="danger" id="stop" hidden>停止追踪</button></div>
-            <div class="pair"><label>追踪点<select id="points"><option value="3">3 点 · 腰和双脚</option><option value="5">5 点 · 加双膝</option><option value="6">6 点 · 再加胸口</option></select></label>
+            <div class="pair"><div class="selectField"><label for="points">追踪点</label><select id="points"><option value="3">3 点 · 腰和双脚</option><option value="5">5 点 · 加双膝</option><option value="6">6 点 · 再加胸口</option></select></div>
               <label>身高 cm<input id="height" maxlength="3" inputmode="numeric" placeholder="50–300"></label></div>
             <div class="between" id="heightActions" hidden><small id="heightTip"></small><button id="saveHeight" class="quiet">保存身高</button></div>
-            <label>镜头<select id="lens"></select></label>
+            <div class="selectField"><label for="lens">镜头</label><select id="lens"></select></div>
             <div><p>防抖强度</p><div class="segments" id="profiles"></div></div>
           </section>
           <div class="group">
@@ -272,13 +272,13 @@
             <div>
               <h2 class="sectionTitle">连接与模型</h2>
               <div class="group">
-                <label class="line">网页语言<select id="interfaceLanguage">
+                <div class="line"><label for="interfaceLanguage">网页语言</label><select id="interfaceLanguage">
                   <option value="">跟随浏览器</option>
                   <option value="zh" lang="zh-CN">简体中文</option>
                   <option value="en" lang="en">English</option>
                   <option value="ja" lang="ja">日本語</option>
                   <option value="ko" lang="ko">한국어</option>
-                </select></label>
+                </select></div>
                 <button class="line" id="settingsChooseTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>OSC 目标<b id="settingsTarget"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
                 <button class="line" id="settingsModels" data-models="voice"><svg class="glyph blue" aria-hidden="true"><use href="#i-down"/></svg>模型中心<b id="modelSummary"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
                 <button class="line" id="settingsLanguage"><svg class="glyph orange" aria-hidden="true"><use href="#i-language"/></svg>手动翻译<b id="settingsTargetLanguage"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
@@ -288,7 +288,7 @@
               <h2 class="sectionTitle">发送偏好</h2>
               <fieldset class="group" id="delivery">
                 <label class="switch line">发送提示音<input id="sound" type="checkbox" role="switch"><span></span></label>
-                <label class="line">定时广播间隔<select id="seconds"></select></label>
+                <div class="line"><label for="seconds">定时广播间隔</label><select id="seconds"></select></div>
               </fieldset>
               <p class="footnote" id="deliveryHint"></p>
             </div>
@@ -358,7 +358,7 @@
     <div class="sheetHead"><h2 id="languageTitle">手动翻译</h2><button type="button" data-cancel class="glass round" aria-label="关闭翻译设置"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <div class="sheetBody">
       <fieldset class="group" id="languageFields">
-        <label class="line">目标语言<select id="manualLanguage"></select></label>
+        <div class="line"><label for="manualLanguage">目标语言</label><select id="manualLanguage"></select></div>
         <label class="switch line">随译文显示原文<input type="checkbox" role="switch" id="manualOriginal"><span></span></label>
       </fieldset>
       <p class="footnote" id="languageNote"></p>
@@ -402,6 +402,15 @@
   <h2 id="confirmTitle"></h2><div id="confirmPreview" dir="auto"></div><p id="confirmInfo"></p>
   <div class="dialogActions"><button data-cancel>取消</button><button class="primary" id="accept"></button></div>
 </dialog>
+<dialog id="picker" class="glass">
+  <div id="choices" role="listbox" tabindex="0" autofocus></div>
+</dialog>
+<template id="pickerTrigger">
+  <button type="button" class="pickerTrigger" aria-haspopup="listbox" aria-controls="choices" aria-expanded="false">
+    <span></span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5-5 5 5M7 15l5 5 5-5" stroke-width="2.5"/></svg>
+  </button>
+</template>
 <template id="gauge"><div class="gauge">
   <svg viewBox="0 0 100 100" aria-hidden="true"><g transform="rotate(138 50 50)">
     <circle cx="50" cy="50" r="43" pathLength="360" stroke-dasharray="264 360"/>

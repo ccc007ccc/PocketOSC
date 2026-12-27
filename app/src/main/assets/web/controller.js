@@ -44,6 +44,156 @@ let targetDirty = false, chosenDevice, originalPhrase;
 let lastPhrases, lastDevices;
 let composing = false, liveConsent, liveTimer, pendingLive = false, postedDraft, liveVisit = 0;
 
+// The five settings keep their native values, labels and change handlers.
+// A single modal list prevents a tap outside from reaching a send or delete action.
+const picker = $('picker'), choices = $('choices');
+const pickers = new Map();
+let menu, restorePickerFocus;
+for (const select of document.querySelectorAll('select')) {
+  const label = select.labels[0];
+  const trigger = $('pickerTrigger').content.firstElementChild.cloneNode(true);
+  trigger.id = select.id+'Button';
+  trigger.firstElementChild.id = select.id+'Value';
+  label.id = select.id+'Label';
+  label.htmlFor = trigger.id;
+  trigger.setAttribute('aria-labelledby', label.id+' '+trigger.firstElementChild.id);
+  trigger.onclick = () => openPicker(select);
+  trigger.onkeydown = event => {
+    if (event.repeat && ['Enter',' '].includes(event.key)) return event.preventDefault();
+    if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    openPicker(select);
+    if (event.key === 'Home' || event.key === 'End') moveChoice(event.key === 'Home' ? 0 : select.length-1);
+  };
+  select.hidden = true;
+  select.after(trigger);
+  pickers.set(select,{trigger,label});
+}
+function syncPickers() {
+  for (const [select, {trigger}] of pickers) {
+    const option = select.selectedOptions[0];
+    set(trigger.firstElementChild.id, option?.label || '—');
+    trigger.firstElementChild.lang = option?.lang || document.documentElement.lang;
+    trigger.disabled = select.disabled || !select.length;
+  }
+  if (menu && !currentMenu()) closePicker();
+}
+function pickerKey(select) {
+  // A poll may replace lens indices, lock preferences or advance the draft revision.
+  return JSON.stringify([select.selectedIndex, select.id === 'seconds' && snapshot.revision,
+    [...select.options].map(item => [item.value,item.label,item.disabled])]);
+}
+function currentMenu() {
+  return online && !document.hidden && !menu.select.matches(':disabled') &&
+    menu.trigger.getClientRects().length && menu.key === pickerKey(menu.select);
+}
+function positionPicker() {
+  if (!menu || !picker.open) return;
+  const rect = menu.trigger.getBoundingClientRect(), viewport = window.visualViewport;
+  const left = (viewport?.offsetLeft || 0)+10, top = (viewport?.offsetTop || 0)+10;
+  const width = (viewport?.width || innerWidth)-20, height = (viewport?.height || innerHeight)-20;
+  const below = top+height-rect.bottom-6, above = rect.top-top-6;
+  picker.style.width = Math.min(width,Math.max(rect.width,210))+'px';
+  const up = below < Math.min(choices.scrollHeight+12,380) && above > below;
+  const room = up ? above : below;
+  // In a short landscape viewport the menu may cover the trigger.
+  picker.style.maxHeight = Math.min(380,room < 150 ? height : room)+'px';
+  const x = rect.right-picker.offsetWidth, y = up ? rect.top-6-picker.offsetHeight : rect.bottom+6;
+  picker.style.left = Math.max(left,Math.min(x,left+width-picker.offsetWidth))+'px';
+  picker.style.top = Math.max(top,Math.min(y,top+height-picker.offsetHeight))+'px';
+  picker.style.transformOrigin = (x < left ? 'left ' : 'right ')+(up ? 'bottom' : 'top');
+}
+function moveChoice(index) {
+  if (!menu) return;
+  const row = choices.children[index];
+  if (!row || row.getAttribute('aria-disabled') === 'true') return;
+  choices.children[menu.index]?.classList.remove('active');
+  menu.index = index;
+  row.classList.add('active');
+  choices.setAttribute('aria-activedescendant',row.id);
+  if (row.offsetTop < choices.scrollTop) choices.scrollTop = row.offsetTop;
+  else if (row.offsetTop+row.offsetHeight > choices.scrollTop+choices.clientHeight) {
+    choices.scrollTop = row.offsetTop+row.offsetHeight-choices.clientHeight;
+  }
+}
+function openPicker(select) {
+  if (!online || menu || select.matches(':disabled') || !select.length) return;
+  const {trigger,label} = pickers.get(select);
+  menu = {select,trigger,key:pickerKey(select),index:select.selectedIndex,search:'',typed:0};
+  for (const node of [picker,choices]) node.setAttribute('aria-label',label.textContent);
+  choices.replaceChildren(...[...select.options].map((item,index) => {
+    const row = document.createElement('div');
+    row.id = 'choice-'+index;
+    row.setAttribute('role','option');
+    row.setAttribute('aria-selected',String(item.selected));
+    if (item.disabled) row.setAttribute('aria-disabled','true');
+    if (item.lang) row.lang = item.lang;
+    row.textContent = item.label;
+    row.onclick = () => chooseOption(index);
+    return row;
+  }));
+  trigger.setAttribute('aria-expanded','true');
+  picker.showModal();
+  positionPicker();
+  moveChoice(Math.max(0,select.selectedIndex));
+}
+function closePicker() {
+  if (!menu) return;
+  const {trigger} = menu;
+  trigger.setAttribute('aria-expanded','false');
+  menu = null;
+  if (picker.open) {
+    picker.close();
+    // Some browsers don't focus buttons on a pointer click before showModal().
+    if (online && !document.hidden && document.activeElement !== trigger) trigger.focus({preventScroll:true});
+  }
+  choices.removeAttribute('aria-activedescendant');
+  choices.replaceChildren();
+}
+function chooseOption(index) {
+  if (!menu || !currentMenu()) return closePicker();
+  const {select} = menu;
+  if (!select.options[index] || select.options[index].disabled) return;
+  closePicker();
+  if (select.selectedIndex === index) return;
+  select.selectedIndex = index;
+  syncPickers();
+  select.dispatchEvent(new Event('change',{bubbles:true}));
+}
+picker.oncancel = event => { event.preventDefault(); closePicker() };
+picker.onclose = () => { if (!picker.open) closePicker() };
+picker.onclick = event => {
+  if (event.target !== picker) return;
+  const rect = picker.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closePicker();
+};
+picker.onkeydown = event => {
+  if (!menu || event.isComposing || event.ctrlKey || event.metaKey) return;
+  if (event.key === 'Tab') return closePicker();
+  const items = [...menu.select.options];
+  const index = menu.index;
+  if (['Enter',' '].includes(event.key)) {
+    event.preventDefault();
+    if (!event.repeat) chooseOption(index);
+    return;
+  }
+  const directions = {ArrowDown:index+1, ArrowUp:index-1, Home:0, End:items.length-1};
+  if (Object.hasOwn(directions,event.key)) {
+    event.preventDefault();
+    if (event.altKey && event.key === 'ArrowUp') return closePicker();
+    moveChoice(directions[event.key]);
+  } else if (event.key.length === 1 && !event.altKey) {
+    event.preventDefault();
+    const now = performance.now();
+    menu.search = (now-menu.typed < 700 ? menu.search : '')+event.key.toLocaleLowerCase();
+    menu.typed = now;
+    moveChoice(items.findIndex(item => item.label.toLocaleLowerCase().startsWith(menu.search) ||
+      item.value.toLocaleLowerCase().startsWith(menu.search)));
+  }
+};
+window.addEventListener('resize',positionPicker);
+window.visualViewport?.addEventListener('resize',positionPicker);
+
 // Only state requests are retried. A timed-out public send may already have arrived.
 function schedule(delay) {
   clearTimeout(timer);
@@ -78,10 +228,15 @@ function waiting(title, message, stop = false) {
   set('retry', stop ? t('重新连接') : t('刷新状态'));
 }
 function lockControls(locked) {
+  if (locked && document.activeElement?.matches('.pickerTrigger')) restorePickerFocus = document.activeElement;
   $('controls').disabled = $('target').disabled = $('exit').disabled = $('quickStop').disabled =
     $('modelHub').disabled = locked;
   // Forms and sheets live outside #controls. The active request still owns the controls.
   for (const node of document.querySelectorAll('dialog')) node.inert = locked && node.open;
+  if (!locked && restorePickerFocus) {
+    if (document.activeElement === document.body) restorePickerFocus.focus({preventScroll:true});
+    restorePickerFocus = null;
+  }
 }
 function api(body, signal, keepalive = false) {
   return fetch('/api', {method:'POST', cache:'no-store', signal, keepalive,
@@ -203,6 +358,7 @@ $('retry').onclick = () => { paused = false; request('state') };
 document.addEventListener('visibilitychange', () => {
   clearTimeout(timer);
   if (document.hidden) {
+    closePicker();
     if ($('confirm').open) $('confirm').close();
     leaveLive();
   }
@@ -230,13 +386,45 @@ $('confirm').onclose = () => {
   }
 };
 $('exit').onclick = $('shutdown').onclick = () => confirmAction(t('关闭网页控制？'), '', t('手机将撤销本次授权。监控、广播和追踪会继续运行。'), t('关闭网页'), () => request('closeWeb'), true);
-function animateIn(nodes, direction = 1) {
+reducedMotion.addEventListener('change', () => {
+  if (reducedMotion.matches) {
+    for (const motion of document.getAnimations()) if (motion.id === 'tool-switch') motion.cancel();
+  }
+});
+// Use the same clock as the navigation glass. Only the old heading remains
+// for the crossfade. Outgoing inputs and message panels disappear immediately.
+function switchAnimation(node, frames) {
+  const style = getComputedStyle(document.documentElement);
+  return node.animate(frames, {
+    id:'tool-switch',duration:parseFloat(style.getPropertyValue('--switch-duration')),
+    easing:style.getPropertyValue('--switch-curve')
+  });
+}
+function animateIn(nodes, direction, opacity = .42) {
   if (reducedMotion.matches) return;
   for (const node of nodes) {
     for (const animation of node.getAnimations()) animation.cancel();
-    node.animate([{opacity:.42, transform:'translateX('+direction * 14+'px)'}, {opacity:1, transform:'none'}],
-      {duration:265, easing:'cubic-bezier(.2,.8,.2,1)'});
+    switchAnimation(node,[{opacity,transform:'translateX('+direction * 12+'px)'},{opacity:1,transform:'none'}]);
   }
+}
+function fadeTitle(direction) {
+  const title = $('pageTitle');
+  document.querySelector('.outgoingTitle')?.remove();
+  if (reducedMotion.matches || !direction || !title.getClientRects().length) return;
+  const rect = title.getBoundingClientRect();
+  const opacity = getComputedStyle(title).opacity;
+  if (rect.top < 0 || Number(opacity) === 0) return;
+  const outgoing = document.createElement('h1');
+  outgoing.className = 'outgoingTitle';
+  outgoing.inert = true;
+  outgoing.setAttribute('aria-hidden','true');
+  outgoing.textContent = title.textContent;
+  outgoing.style.left = rect.left+'px';
+  outgoing.style.top = rect.top+'px';
+  title.after(outgoing);
+  const motion = switchAnimation(outgoing,[{opacity,transform:'none'},
+    {opacity:0,transform:'translateX('+direction * -12+'px)',offset:.6},{opacity:0}]);
+  motion.onfinish = motion.oncancel = () => outgoing.remove();
 }
 function pageTitle() {
   if (page === 'tracking') return t('身体追踪');
@@ -248,6 +436,7 @@ function selectPage(next) {
   if (page === 'text') leaveLive();
   const index = name => tabs.findIndex(tab => tab.dataset.page === name);
   const direction = page ? Math.sign(index(next) - index(page)) : 0;
+  fadeTitle(direction);
   page = next;
   editorError = '';
   refocusAfterPost = false;
@@ -263,7 +452,10 @@ function selectPage(next) {
   $('modePicker').hidden = page !== 'quest';
   updateQuestMode();
   if (snapshot) render(snapshot);
-  if (direction) animateIn(document.querySelectorAll('.layout > :not([hidden])'), direction);
+  if (direction) {
+    animateIn([$('pageTitle')],direction,0);
+    animateIn(document.querySelectorAll('#modePicker:not([hidden]), .layout > :not([hidden])'),direction);
+  }
   window.scrollTo(0,0);
 }
 function updateQuestMode() {
@@ -301,8 +493,8 @@ function directionalSelection(root, buttons) {
 const nav = document.querySelector('nav');
 let gesture;
 nav.onpointerdown = event => {
-  if (event.button !== 0 || !event.isPrimary || gesture) return;
-  gesture = {id:event.pointerId, x:event.clientX, dragging:false};
+  if (event.button !== 0 || !event.isPrimary || gesture || composing) return;
+  gesture = {id:event.pointerId, x:event.clientX, y:event.clientY, dragging:false};
 };
 function tabPosition(x) {
   const first = tabs[0].getBoundingClientRect(), last = tabs.at(-1).getBoundingClientRect();
@@ -313,16 +505,21 @@ function tabPosition(x) {
 nav.onpointermove = event => {
   if (gesture?.id !== event.pointerId) return;
   if (!gesture.dragging) {
-    if (Math.abs(event.clientX - gesture.x) < 4) return;
+    const dx = Math.abs(event.clientX-gesture.x), dy = Math.abs(event.clientY-gesture.y);
+    if (dx < 6) return;
+    if (dy > dx) { gesture = null; return }
     gesture.dragging = true;
     nav.setPointerCapture(event.pointerId);
     nav.classList.add('dragging');
   }
-  nav.style.setProperty('--drag', tabPosition(event.clientX).offset + 'px');
+  const {offset,index} = tabPosition(event.clientX);
+  nav.style.setProperty('--drag',offset+'px');
+  tabs.forEach((tab,i) => tab.classList.toggle('preview',index === i));
 };
 function finishGesture(event) {
   if (gesture?.id !== event.pointerId) return;
-  const select = gesture.dragging && event.type === 'pointerup';
+  const select = gesture.dragging && event.type === 'pointerup' && Math.abs(event.clientY-gesture.y) <= nav.offsetHeight;
+  tabs.forEach(tab => tab.classList.remove('preview'));
   gesture = null;
   nav.classList.remove('dragging');
   nav.style.removeProperty('--drag');
@@ -359,6 +556,7 @@ function render(s) {
   if ($('languageDialog').open) updateLanguage();
   if ($('modelsDialog').open) renderModels(s);
   if (page === 'tracking') renderTracking(s);
+  syncPickers();
 }
 
 // Settings use one OSC endpoint. The independent ADB endpoint is never changed here.
@@ -920,6 +1118,7 @@ $('language').onclick = $('settingsLanguage').onclick = () => {
   $('manualLanguage').value = snapshot.translationLanguage;
   $('manualOriginal').checked = snapshot.showOriginal;
   updateLanguage();
+  syncPickers();
   $('languageDialog').showModal();
 };
 $('manualLanguage').onchange = $('manualOriginal').onchange = updateLanguage;
@@ -992,7 +1191,9 @@ function initialize(s) {
   }));
   $('seconds').replaceChildren(...s.intervals.map(n => new Option(t('每 {0} 秒',n),n)));
   $('profiles').replaceChildren(...s.profiles.map((title,index) => button(title, () => request('smoothing',{index}))));
+  const pendingLanguage = $('manualLanguage').value;
   $('manualLanguage').replaceChildren(...s.languages.map(([code,title]) => new Option(title,code)));
+  if ($('languageDialog').open) $('manualLanguage').value = pendingLanguage;
   $('captionLanguages').replaceChildren(...s.languages.map(([code,title]) => {
     const node = button(title, () => {
       const targets = snapshot.voice.preferences.targets;
@@ -1016,6 +1217,8 @@ const modelButtons = [...$('modelModes').querySelectorAll('button')];
 directionalSelection($('modelModes'), modelButtons);
 function openModels(kind) {
   set('modelError','');
+  const index = name => modelButtons.findIndex(tab => tab.dataset.kind === name);
+  const direction = Math.sign(index(kind)-index($('modelModes').dataset.mode));
   $('modelModes').dataset.mode = kind;
   for (const tab of modelButtons) pressed(tab,tab.dataset.kind === kind);
   const panels = {voice:'voiceModels', pose:'poseModelsPanel', runtime:'shared'};
@@ -1023,7 +1226,7 @@ function openModels(kind) {
   renderModels(snapshot);
   const dialog = $('modelsDialog');
   if (!dialog.open) dialog.showModal();
-  else animateIn([$(panels[kind])]);
+  else if (direction) animateIn([$(panels[kind])],direction);
   dialog.querySelector('.sheetBody').scrollTop = 0;
 }
 for (const tab of modelButtons) tab.onclick = () => openModels(tab.dataset.kind);
@@ -1140,7 +1343,7 @@ function renderTracking(s) {
   $('start').disabled = !s.ready || !validHeight();
   if (document.activeElement !== $('points')) $('points').value = s.points;
   $('lens').disabled = !s.cameraOpen || s.lenses.length < 2;
-  options($('lens'),$('lens').disabled ? [t('自动选镜')] : s.lenses,s.lens);
+  options($('lens'),$('lens').disabled ? [t('自动选镜')] : s.lenses,$('lens').disabled ? 0 : s.lens);
   [...$('profiles').children].forEach((node,i) => pressed(node,i === s.smoothing));
   set('trackingNote',(s.approximate ? t('焦距使用估计值。') : '')+t('旋转手机或切换镜头、模型后需重新校准。手机切到后台后，相机和追踪会停止。'));
   $('profiles').dataset.mode = s.smoothing;

@@ -26,13 +26,35 @@ def check(page, url, receiver, quest, screenshots):
         template = name == 'quest' and element('#modePicker').get_attribute('data-mode') == 'telemetry'
         expect(element('#text' if template else '#' + name)).to_be_visible()
 
+    def open_picker(name):
+        trigger = element(f'#{name}Button')
+        expect(trigger).to_be_enabled()
+        trigger.click()
+        expect(trigger).to_have_attribute('aria-expanded', 'true')
+        expect(element('#choices')).to_be_focused()
+        expect(element('#choices')).to_have_accessible_name(element(f'#{name}Label').inner_text())
+        selected = element('#choices [aria-selected=true]')
+        expect(selected).to_have_count(1)
+        expect(selected).to_have_text(trigger.inner_text())
+        assert selected.evaluate("el => getComputedStyle(el,'::after').content !== 'none'")
+
+    def choose(name, value):
+        open_picker(name)
+        index = element(f'#{name}').evaluate('(el, value) => [...el.options].findIndex(o => o.value === value)', value)
+        assert index >= 0
+        click(f'#choice-{index}')
+        expect(element('#picker')).to_be_hidden()
+        expect(element(f'#{name}Button')).to_have_attribute('aria-expanded', 'false')
+        expect(element(f'#{name}')).to_have_value(value)
+
     def capture(name):
         page.wait_for_timeout(360 if screenshots else 300)
         overflow = page.evaluate('''() => {
             // Pills, field groups and buttons can clip text even when the page fits.
             // The quick-phrase strip and editable text explicitly allow scrolling.
             const controls = 'nav button, .segments button, #captionLanguages button, .model button, ' +
-                '#modelWarmup button, #destination, .compact-switch span, .compact-action';
+                '#modelWarmup button, #destination, .compact-switch span, .compact-action, ' +
+                '.pickerTrigger, #choices [role=option]';
             const roots = document.querySelectorAll('html, dialog[open], dialog[open] .sheetBody, nav, header, ' +
                 '.segments, .card, .line, .model, .voiceBanner, .readout, .pair, #manualCount, #composer, ' +
                 '#captionLanguages, #syncEditor, #sendActions, .editHeader, .dialogActions, ' + controls);
@@ -124,7 +146,17 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('nav')).to_have_attribute('data-current', 'text')
     assert element('nav button').all_text_contents() == ['聊天', '字幕', 'Quest', '追踪', '设置']
     expect(element('html')).to_have_attribute('lang', 'zh-CN')
+    assert element('nav [data-page=captions]').evaluate('''button => {
+        button.click();
+        const nav = button.closest('nav');
+        const lens = getComputedStyle(nav,'::before');
+        return lens.backgroundColor === 'rgb(20, 62, 52)' && lens.transitionDuration === '0.28s' &&
+            ['.outgoingTitle','#pageTitle','#captions'].every(selector =>
+                document.querySelector(selector)?.getAnimations().some(a => a.effect.getTiming().duration === 280));
+    }'''), 'The old title, new title, active page and navigation glass should move together'
+    element('nav [data-page=captions]').press('ArrowLeft')
     element('nav [data-page=text]').press('ArrowRight')
+    expect(element('#pageTitle')).to_have_text('字幕')
     expect(element('#captions')).to_be_visible()
     expect(element('#stopVoice')).to_be_hidden()
     assert set(initial['voice']) == {'active', 'mic', 'ticket', 'finishing', 'caption', 'preferences'}
@@ -167,7 +199,9 @@ def check(page, url, receiver, quest, screenshots):
     page.mouse.move(second['x'] + second['width'] / 3, y, steps=8)
     assert element('nav').evaluate("el => el.classList.contains('dragging') && parseFloat(el.style.getPropertyValue('--drag')) > 0")
     expect(element('#text')).to_be_visible()
+    expect(element('nav .preview')).to_have_attribute('data-page','quest')
     page.mouse.up()
+    expect(element('nav .preview')).to_have_count(0)
     expect(element('#quest')).to_be_visible()
     expect(element('nav')).to_have_attribute('data-current', 'quest')
     page.set_viewport_size({'width':390, 'height':530})
@@ -223,7 +257,14 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#modePicker')).to_be_hidden()
     click('#language')
     expect(element('#saveLanguage')).to_be_disabled()
-    element('#manualLanguage').select_option('ja')
+    open_picker('manualLanguage')
+    capture('translation-language-menu')
+    page.keyboard.press('End')
+    page.keyboard.press('Escape')
+    expect(element('#languageDialog')).to_be_visible()
+    expect(element('#manualLanguageButton')).to_be_focused()
+    expect(element('#saveLanguage')).to_be_disabled()
+    choose('manualLanguage','ja')
     click('#manualOriginal')
     capture('text-translation')
     click('#saveLanguage')
@@ -232,7 +273,7 @@ def check(page, url, receiver, quest, screenshots):
                                'language':'en','showOriginal':False})
     click('#language')
     expect(element('#manualLanguage')).to_have_value('ja')
-    element('#manualLanguage').select_option('en')
+    choose('manualLanguage','en')
     click('#manualOriginal')
     click('#saveLanguage')
     wait_for_state(lambda state: state['translationLanguage'] == 'en' and not state['showOriginal'])
@@ -307,15 +348,35 @@ def check(page, url, receiver, quest, screenshots):
     page.set_viewport_size({'width':1190,'height':780})
     page.emulate_media(color_scheme='dark')
     editor.fill(text)
+    title_left = element('#pageTitle').bounding_box()['x']
     tab('settings')
     assert element('#settingsChooseTarget').bounding_box()['height'] >= 44
-    expect(element('#seconds')).to_have_css('border-radius', '24px')
-    element('#seconds').select_option('3')
+    expect(element('#secondsButton')).to_have_css('border-radius', '24px')
+    open_picker('seconds')
+    capture('interval-menu')
+    assert abs(element('#pageTitle').bounding_box()['x'] - title_left) <= 1
+    # A click on the backdrop over the phrase editor must only close the menu.
+    rect = element('#addPhrase').bounding_box()
+    page.mouse.click(rect['x'] + rect['width']/2, rect['y'] + rect['height']/2)
+    expect(element('#picker')).to_be_hidden()
+    expect(element('#phraseDialog')).to_be_hidden()
+    expect(element('#secondsButton')).to_be_focused()
+    element('#secondsButton').press('ArrowDown')
+    page.keyboard.press('End')
+    expect(element('#choices')).to_have_attribute('aria-activedescendant','choice-5')
+    page.keyboard.press('Escape')
+    expect(element('#seconds')).to_have_value(str(initial['seconds']))
+    element('#secondsButton').press('Space')
+    page.keyboard.press('3')
+    expect(element('#choices')).to_have_attribute('aria-activedescendant','choice-0')
+    page.keyboard.press('Enter')
+    expect(element('#secondsButton')).to_be_focused()
+    expect(element('#seconds')).to_have_value('3')
     expect(element('#sound')).to_be_enabled()
     expect(element('#sound+span')).to_have_css('width', '63px')
     expect(element('#sound+span')).to_have_css('height', '28px')
     expect(element('#sound+span')).to_have_css('background-color', 'rgb(48, 53, 60)')
-    element('#seconds').press('Shift+Tab')
+    element('#secondsButton').press('Shift+Tab')
     expect(element('#sound')).to_be_focused()
     expect(element('#sound+span')).to_have_css('outline-width', '3px')
     element('#sound').press('Space')
@@ -371,6 +432,7 @@ def check(page, url, receiver, quest, screenshots):
     packet(',sTT', text)
     started = monotonic()
     expect(element('#editor')).to_be_disabled()
+    expect(element('#secondsButton')).to_be_disabled()
     click('#target')
     expect(element('#address')).to_be_disabled()
     click('#addressDialog [data-cancel]')
@@ -442,7 +504,15 @@ def check(page, url, receiver, quest, screenshots):
     element('#height').fill('175')
     click('#saveHeight')
     expect(element('#heightActions')).to_be_hidden()
-    element('#points').select_option('6')
+    expect(element('#lensButton')).to_be_disabled()
+    expect(element('#lensButton')).to_have_text('自动选镜')
+    open_picker('points')
+    # An external change invalidates the open choices before they can be applied.
+    changed_points = 3 if element('#points').input_value() != '3' else 5
+    assert 'error' not in command({'action':'points','points':changed_points})
+    expect(element('#picker')).to_be_hidden()
+    expect(element('#points')).to_have_value(str(changed_points))
+    choose('points','6')
     expect(element('.readout span')).to_have_count(6)
     click('#profiles button:nth-child(2)')
     expect(element('#profiles button:nth-child(2)')).to_have_attribute('aria-pressed','true')
@@ -505,7 +575,11 @@ def check(page, url, receiver, quest, screenshots):
     print('PASS tracking settings, model selection, concurrent edits and stale destination rejection', flush=True)
     page.emulate_media(reduced_motion='reduce')
     tab('tracking')
-    assert page.evaluate("document.querySelector('nav').getAnimations({subtree:true}).length === 0")
+    assert page.evaluate("""() => ['nav','#pageTitle','#tracking','#skeleton'].every(selector =>
+        document.querySelector(selector).getAnimations({subtree:true}).length === 0)""")
+    open_picker('points')
+    assert element('#picker').evaluate('el => el.getAnimations({subtree:true}).length === 0')
+    page.keyboard.press('Escape')
     page.emulate_media(reduced_motion='no-preference')
     tab('quest')
     element('#host').fill('172.32.0.1')
@@ -595,13 +669,18 @@ def check(page, url, receiver, quest, screenshots):
     for language, labels in [('ja',['チャット','字幕','Quest','追跡','設定']),
                              ('ko',['채팅','자막','Quest','트래킹','설정']),
                              ('en',['Chat','Captions','Quest','Body','Settings'])]:
-        element('#interfaceLanguage').select_option(language)
+        choose('interfaceLanguage',language)
         expect(element('html')).to_have_attribute('lang', language)
         page.wait_for_function('code => snapshot.uiLanguage === code', arg=language)
         assert element('nav button').all_text_contents() == labels
         assert element('#destination').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
         expect(element('#savedPhrases')).to_contain_text(phrase)
         capture(f'settings-{language}')
+        if language == 'en':
+            open_picker('seconds')
+            capture('interval-320-en')
+            can_reach('#choices [aria-selected=true]',scroll=False)
+            page.keyboard.press('Escape')
         can_reach('#shutdown')
         capture(f'settings-bottom-{language}')
         click('#modelHub')
@@ -635,7 +714,7 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#console')).to_be_visible()
     expect(element('html')).to_have_attribute('lang', 'en')
     tab('settings')
-    element('#interfaceLanguage').select_option('')
+    choose('interfaceLanguage','')
     expect(element('html')).to_have_attribute('lang', 'zh-CN')
     page.wait_for_function("snapshot.uiLanguage === 'zh'")
     page.reload()

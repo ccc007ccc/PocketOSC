@@ -3,13 +3,14 @@
   color-scheme:light;
   --bg:#f3f4f8; --card:#fff; --text:#172028; --muted:#626d79; --line:#1826371c;
   --accent:#007963; --soft:#eff1f5; --control:#e9edf2; --tint:#dff5ee; --danger:#b32b32; --danger-bg:#ffe7e9;
-  --prominent:#007963; --surface:#ffffffed; --lens:#e9ebef; --frost:#ffffffab;
+  --prominent:#007963; --surface:#ffffffed; --lens:#d3f5e9; --frost:#ffffffab;
   --gleam:#ffffffed; --edge:#1e26330d; --drop:0 6px 26px #192b4214,0 1px 4px #192b420a;
   --gap:clamp(14px,1.8vw,22px); --pad:clamp(16px,2.2vw,24px);
   --caption:max(12px,.8rem); --tab-label:max(11px,.75rem);
   --top:calc(76px + env(safe-area-inset-top,0px));
   --bottom:calc(104px + env(safe-area-inset-bottom,0px));
   --spring:cubic-bezier(.24,.96,.32,1.16);
+  --switch-duration:280ms; --switch-curve:cubic-bezier(.4,0,.2,1);
   font:96.875%/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,"Noto Sans CJK SC","Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;
 }
 @media (prefers-color-scheme:dark) {
@@ -17,7 +18,7 @@
     color-scheme:dark;
     --bg:#0b0d10; --card:#1b1e23; --text:#f4f6fa; --muted:#a8b0bc; --line:#ffffff25;
     --accent:#66e6bb; --soft:#282c32; --control:#30353c; --tint:#153f37; --danger:#ff9093; --danger-bg:#4f2329;
-    --prominent:#007963; --surface:#1b1e23f5; --lens:#ffffff21; --frost:#262a31b8;
+    --prominent:#007963; --surface:#1b1e23f5; --lens:#143e34; --frost:#262a31b8;
     --gleam:#ffffff2a; --edge:#ffffff0f; --drop:0 6px 26px #0004,0 1px 4px #0002;
   }
 }
@@ -129,6 +130,7 @@ header {
 #quickStop { flex:none; font-size:.88rem }
 #exit { color:var(--muted) }
 .pageHead { min-height:64px; padding:2px 5px 14px }
+.outgoingTitle { position:fixed; white-space:nowrap; pointer-events:none; opacity:0 }
 #modePicker { width:min(48%,302px) }
 #console::after {
   content:""; position:fixed; inset:auto 0 0; height:var(--bottom); z-index:2; pointer-events:none;
@@ -143,7 +145,7 @@ nav {
 nav::before,.segments::before {
   content:""; position:absolute; inset:var(--inset) auto var(--inset) var(--inset); z-index:-1;
   width:calc((100% - 2 * var(--inset))/5); border-radius:999px;
-  background:var(--lens); transform:translateX(0); transition:transform .34s var(--spring);
+  background:var(--lens); transform:translateX(0); transition:transform var(--switch-duration) var(--switch-curve);
 }
 nav[data-current=captions]::before { transform:translateX(100%) }
 nav[data-current=quest]::before { transform:translateX(200%) }
@@ -155,19 +157,20 @@ nav button {
   gap:3px; font-size:var(--tab-label); font-weight:550; line-height:1.2; color:var(--text); background:none;
 }
 nav button.live::after { position:absolute; top:6px; left:calc(50% + 14px); color:var(--accent) }
-nav svg { width:26px; height:26px; stroke-width:1.9; transition:transform .28s var(--spring) }
+nav svg { width:26px; height:26px; stroke-width:1.9; transition:transform var(--switch-duration) var(--switch-curve) }
 nav button:enabled:hover,.segments button:enabled:hover { background:none; color:var(--accent) }
-nav button[aria-pressed=true] { color:var(--accent); font-weight:670 }
-nav button[aria-pressed=true] svg { stroke-width:2.4; transform:scale(1.055) }
-nav button[aria-pressed=true]:is([data-page=text],[data-page=quest],[data-page=settings]) svg { fill:currentColor; stroke-width:1.55; --inset-color:var(--card) }
+nav.dragging button.preview,nav:not(.dragging) button[aria-pressed=true] { color:var(--accent); font-weight:670 }
+nav.dragging button.preview svg,nav:not(.dragging) button[aria-pressed=true] svg { stroke-width:2.4; transform:scale(1.055) }
+nav.dragging button.preview:is([data-page=text],[data-page=quest],[data-page=settings]) svg,
+nav:not(.dragging) button[aria-pressed=true]:is([data-page=text],[data-page=quest],[data-page=settings]) svg { fill:currentColor; stroke-width:1.55; --inset-color:var(--card) }
 .inset { stroke:var(--inset-color,currentColor); fill:var(--inset-color,none) }
 .segments { --inset:3px; position:relative; isolation:isolate; border-radius:999px; gap:0; background:var(--control); padding:var(--inset) }
-.segments::before { width:calc((100% - 2 * var(--inset))/3); background:var(--card); box-shadow:0 1px 5px #18232b18 }
+.segments::before { width:calc((100% - 2 * var(--inset))/3); background:var(--lens); box-shadow:0 1px 5px #18232b18 }
 #modePicker::before { width:calc((100% - 2 * var(--inset))/2) }
 .segments[data-mode=telemetry]::before,.segments[data-mode=pose]::before,.segments[data-mode="1"]::before { transform:translateX(100%) }
 .segments[data-mode=runtime]::before,.segments[data-mode="2"]::before { transform:translateX(200%) }
 .segments button { flex:1; font-size:.86rem; background:transparent; padding:6px 3px; min-height:34px; font-weight:500; white-space:nowrap }
-.segments button[aria-pressed=true] { font-weight:640 }
+.segments button[aria-pressed=true] { color:var(--accent); font-weight:640 }
 @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)) {
   header {
     background:color-mix(in srgb,var(--bg) 76%,transparent);
@@ -181,7 +184,7 @@ nav button[aria-pressed=true]:is([data-page=text],[data-page=quest],[data-page=s
 }
 
 /* The chat log scrolls independently while the editor stays just above navigation. */
-#controls[data-page=text] { max-width:790px; margin:auto }
+#controls[data-page=text] .layout { max-width:790px; margin:auto }
 #text.manual {
   display:flex; flex-direction:column; gap:10px;
   height:calc(100vh - var(--top) - var(--bottom) - 64px);
@@ -354,6 +357,46 @@ details p { margin-top:6px }
 #savedPhrases button { flex:none; color:var(--accent); background:none }
 #aboutLinks { justify-content:space-between; font-size:.88rem; flex-wrap:wrap }
 #aboutLinks a { padding:8px 0 }
+
+/* One anchored menu for settings, body tracking and nested sheets. */
+.line label { color:inherit; font:inherit }
+.selectField label { display:block }
+.pickerTrigger {
+  justify-content:space-between; text-align:start; width:100%; border-radius:16px; margin-top:6px;
+  font-size:max(14px,.94rem); font-weight:500; padding:8px 12px; gap:8px;
+}
+.pickerTrigger svg { color:var(--accent); width:17px; height:17px }
+.line .pickerTrigger {
+  flex:0 1 auto; max-width:62%; width:auto; margin-top:0; padding:6px 12px 6px 14px;
+  font-size:.93rem; border-radius:24px;
+}
+.pickerTrigger[aria-expanded=true] { color:var(--accent); box-shadow:inset 0 0 0 1.5px var(--accent) }
+#picker {
+  position:fixed; inset:auto; margin:0; padding:6px; border-radius:23px; overflow:hidden;
+  box-shadow:inset 0 0 0 1px var(--gleam),0 0 0 1px var(--edge),0 10px 42px #061a2930;
+}
+#picker[open] { animation:show-picker .19s cubic-bezier(.16,.8,.3,1) }
+#picker::backdrop { background:#07172218; backdrop-filter:none; -webkit-backdrop-filter:none }
+#choices {
+  position:relative; overflow:auto; min-height:0; overscroll-behavior:contain;
+  outline:0; scrollbar-width:thin; border-radius:18px;
+}
+#choices [role=option] {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:9px 16px; min-height:46px; border-radius:17px;
+  font-size:.95rem; font-weight:500; cursor:pointer; user-select:none;
+}
+@media (hover:hover) {
+  #choices [role=option][aria-selected=false]:hover { background:var(--soft) }
+}
+#choices [aria-selected=true] { background:var(--lens); color:var(--accent); font-weight:650 }
+#choices [aria-selected=true]::after {
+  content:""; width:6px; height:12px; margin:0 3px 3px 0; flex:none;
+  border:solid currentColor; border-width:0 2.5px 2.5px 0; transform:rotate(45deg);
+}
+#choices [aria-disabled=true] { opacity:.5; cursor:default }
+#choices:focus-visible .active { outline:2px solid var(--accent); outline-offset:-2px }
+@keyframes show-picker { from { opacity:0; transform:scale(.95) } }
 
 /* Sheets keep the title and completion action within reach while details scroll. */
 html:has(dialog[open]) { overflow:hidden }
@@ -541,11 +584,11 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   #macros { margin-top:1px }
   #tokens { margin:5px 0 9px }
   #settings .line { min-height:46px; padding-block:1px }
-  #settings .line select { min-height:40px }
+  #settings .line :is(select,.pickerTrigger) { min-height:40px }
   #settings .sectionTitle { margin-bottom:4px }
   #bodyArt { height:155px }
   #tracking .card { gap:7px }
-  #tracking input,#tracking select { margin-top:3px }
+  #tracking :is(input,select,.pickerTrigger) { margin-top:3px }
   #empty { padding:9px }
   #empty svg { margin-bottom:5px }
   .readout span { padding-block:6px }
@@ -569,4 +612,6 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
 @media (forced-colors:active) {
   button,input,select,textarea,nav,.switch span,.compact-switch span { border:1px solid ButtonText }
   button[aria-pressed=true],input:checked+span { outline:2px solid Highlight }
+  #picker { border:1px solid ButtonText }
+  #choices:focus-visible .active { outline-color:Highlight }
 }
