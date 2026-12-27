@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.runtime.*
 import androidx.core.content.edit
+import io.pocketfbt.translation.MicProbe
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.solve.PoseSolver.Smoothing
 import kotlinx.coroutines.*
@@ -45,6 +46,7 @@ internal class PocketSession private constructor(private val app: Application, v
     val osc = OscSettings(prefs)
     val discovery = OscDiscovery(app, scope, ::applyDiscoveredTarget)
     val phrases = PhraseStore(prefs)
+    val micProbe = MicProbe(app)
     val monitor = QuestMonitor(app, prefs, scope, ::connectionChanged)
     val chat = ChatSession(prefs, scope, monitor, osc, changed = ::updateService)
     var webInfo by mutableStateOf("")
@@ -71,21 +73,27 @@ internal class PocketSession private constructor(private val app: Application, v
     }
 
     fun detach(owner: MainActivity) {
-        if (screen === owner) activity.clear()
+        if (screen === owner) {
+            micProbe.stop()
+            activity.clear()
+        }
         refreshDiscovery()
         monitor.save()
         saveTracking()
     }
 
-    val targetLocked get() = ui.active || chat.locked
+    val targetLocked get() = ui.active || chat.locked || micProbe.running
+    val targetLockHint get() = if (micProbe.running) "请先在手机上停止检查开麦，再修改目标。" else "请先停止追踪和广播，再修改目标。"
     val lanGranted get() = Build.VERSION.SDK_INT < 37 ||
         app.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
 
     fun refreshDiscovery() {
+        if (!lanGranted) micProbe.stop()
         if (lanGranted && (screen != null || remote.enabled())) discovery.start() else discovery.stop()
     }
 
     private fun applyDiscoveredTarget() {
+        micProbe.checkSource(discovery.devices)
         if (targetLocked || !osc.automatic || discovery.searching) return
         osc.applyDiscovery(osc.preferred(discovery.devices))
     }
@@ -158,6 +166,7 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun stopAll() {
         stopping = true
+        micProbe.stop()
         components.pauseAll()
         chat.stop()
         monitor.stop()

@@ -176,7 +176,7 @@ internal class OscDiscovery(context: Context, private val scope: CoroutineScope,
             return
         }
         if (key.type == OscService.UDP) {
-            record.device = OscDevice(key.name, OscTarget(address.hostAddress!!, info.port), key.type)
+            record.device = OscDevice(key.name, OscTarget(address.hostAddress!!, info.port), key.type, key.network)
             publish(true)
             return
         }
@@ -184,7 +184,7 @@ internal class OscDiscovery(context: Context, private val scope: CoroutineScope,
         record.query = scope.launch {
             val port = withContext(Dispatchers.IO) { oscQueryPort(key.network, address, info.port) }
             if (records[key] !== record || record.revision != revision) return@launch
-            record.device = port?.let { OscDevice(key.name, OscTarget(address.hostAddress!!, it), key.type) }
+            record.device = port?.let { OscDevice(key.name, OscTarget(address.hostAddress!!, it), key.type, key.network, info.port) }
             publish(true)
         }
     }

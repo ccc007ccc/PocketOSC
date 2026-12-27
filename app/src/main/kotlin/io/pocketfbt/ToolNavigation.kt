@@ -70,7 +70,7 @@ internal fun Tabs(tools: PocketSession, pager: PagerState) {
     val label: @Composable (Page, Boolean) -> Unit = { page, selected ->
         val live = when (page) {
             Page.QUEST -> tools.monitor.running
-            Page.TEXT -> tools.chat.publishing
+            Page.TEXT -> tools.chat.publishing || tools.micProbe.running
             Page.TRACKING -> ui.cameraOpen
             Page.SETTINGS -> false
         }

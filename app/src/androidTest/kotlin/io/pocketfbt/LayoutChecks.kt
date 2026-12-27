@@ -26,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import io.pocketfbt.translation.MUTE_ADDRESS
+import io.pocketfbt.translation.MicSignal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -333,6 +335,27 @@ internal object LayoutChecks {
                 check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)
                 SystemClock.sleep(420)
                 capture("manual-history").recycle()
+                click("发送选项")
+                click("语音翻译 · 检查开麦")
+                click("检查开麦", exact = true)
+                val probe = activity.tools.micProbe
+                await("Mic probe failed to start") { probe.running }
+                val ports = checkNotNull(probe.ports)
+                check(ports.address == LOCAL_OSC_HOST)
+                test.runOnMainSync {
+                    check(!activity.setOscTarget(original) && !activity.tools.useAutomaticTarget())
+                    check(activity.tools.webRequest(org.json.JSONObject().put("action", "state")).getBoolean("targetLocked"))
+                }
+                for ((index, tag) in listOf("T", "F", "T").withIndex()) {
+                    val bytes = (MUTE_ADDRESS + "\u0000".repeat(4 - MUTE_ADDRESS.length % 4) + ",$tag\u0000\u0000").toByteArray()
+                    socket.send(DatagramPacket(bytes, bytes.size, socket.localAddress, ports.udp))
+                    await("Missed mic status $index") { probe.readings.size == index + 1 }
+                }
+                check(probe.readings.map { it.event } == listOf(MicSignal.MUTED, MicSignal.OPEN, MicSignal.MUTED))
+                capture("mic-probe").recycle()
+                click("返回 OSC 文本")
+                await("Probe remained active after exit") { !activity.tools.targetLocked && probe.lastSignal == null }
+                check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)
                 click("监控模板")
                 SystemClock.sleep(590)
                 capture("input-to-template").recycle()

@@ -77,7 +77,7 @@ private fun TargetCard(activity: MainActivity, network: NetworkAccess, close: ()
             }
             if (locked) {
                 Text(target.label, fontWeight = FontWeight.SemiBold, color = colors.primary)
-                Note("请先停止追踪和广播，再更改目标。")
+                Note(tools.targetLockHint)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Field(stringResource(R.string.host), host, true, ip = true, hint = "局域网 IPv4") {

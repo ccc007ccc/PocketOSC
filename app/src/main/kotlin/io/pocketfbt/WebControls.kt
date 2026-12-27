@@ -31,19 +31,19 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
         "target" -> {
             if (!targetUnchanged()) return error("手机上的 OSC 目标已变化，请重新设置。")
             if (!setTarget(OscTarget(q.getString("address").trim(), q.getInt("port"))))
-                return error("请先停止追踪和广播，再修改目标。")
+                return error(targetLockHint)
         }
         "automaticTarget" -> {
             if (!targetUnchanged()) return error("手机上的 OSC 目标已变化，请重新设置。")
             if (!lanGranted) return error("请先在手机上允许局域网访问。")
-            if (!useAutomaticTarget()) return error("请先停止追踪和广播，再修改目标。")
+            if (!useAutomaticTarget()) return error(targetLockHint)
         }
         "discoveredTarget" -> {
             if (!targetUnchanged()) return error("手机上的 OSC 目标已变化，请重新设置。")
             val device = discovery.devices.find { it.name == q.getString("name") &&
                 it.target.host == q.getString("address") && it.target.port == q.getInt("port") }
                 ?: return error("此设备已离线或地址已变化，请重新选择。")
-            if (!selectTarget(device)) return error("请先停止追踪和广播，再修改目标。")
+            if (!selectTarget(device)) return error(targetLockHint)
         }
         "connect" -> {
             require(!monitor.running)
@@ -172,6 +172,7 @@ private fun PocketSession.webState(full: Boolean): JSONObject {
     val sample = monitor.reading
     val hardware = sample?.hardware
     result.put("address", osc.target.host).put("port", osc.target.port)
+        .put("targetLocked", targetLocked).put("targetLockHint", if (targetLocked) targetLockHint else "")
         .put("oscAutomatic", osc.automatic).put("oscSearching", discovery.searching)
         .put("oscSearchFailed", discovery.failed).put("lanGranted", lanGranted)
         .put("oscDevices", JSONArray(discovery.devices.map {

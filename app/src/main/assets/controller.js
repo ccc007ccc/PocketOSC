@@ -259,7 +259,7 @@ function previousTarget() {
   return {previousAddress:originalTarget.address, previousPort:originalTarget.port, previousAutomatic:originalTarget.automatic};
 }
 function updateTarget() {
-  const s = snapshot, locked = s.active || s.publishing || s.sending;
+  const s = snapshot, locked = s.targetLocked;
   if (!targetDirty && (originalTarget.address !== s.address || originalTarget.port !== s.port ||
       originalTarget.automatic !== s.oscAutomatic)) resetTarget(s);
   const stale = originalTarget.address !== s.address || originalTarget.port !== s.port || originalTarget.automatic !== s.oscAutomatic;
@@ -274,7 +274,7 @@ function updateTarget() {
   $('address').setAttribute('aria-invalid', String(!hostOK));
   $('port').setAttribute('aria-invalid', String(!portOK));
   $('targetTip').classList.toggle('warn', stale || !!lost || !hostOK || !portOK);
-  set('targetTip', stale ? '目标已变化，请关闭后重新打开设置。' : locked ? '停止追踪和广播后即可修改目标。' :
+  set('targetTip', stale ? '目标已变化，请关闭后重新打开设置。' : locked ? s.targetLockHint :
     lost ? '此设备已离线或地址已变化，请重新选择。' :
     !portOK ? 'UDP 端口应在 1 到 65535 之间。' : !hostOK ? '请填写有效的局域网 IPv4 地址。' :
     !host ? '只在手机上校准和预览，暂停 OSC 输出。' : host.startsWith('127.') ? 'OSC 只发送到这部手机。' :

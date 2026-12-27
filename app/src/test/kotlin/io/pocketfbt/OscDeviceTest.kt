@@ -30,4 +30,13 @@ class OscDeviceTest {
         assertEquals(pc, preferredOscDevice(devices, null, pc.target))
         assertEquals(quest, preferredOscDevice(devices, quest.name, quest.target.copy(host = "192.168.1.9")))
     }
+
+    @Test fun queryMetadataStaysWithMatchingInstance() {
+        val query = pc.copy(queryPort = 9400)
+        val udp = pc.copy(target = pc.target.copy(port = 9200), service = OscService.UDP)
+        assertEquals(udp.copy(queryPort = 9400), oscDevices(listOf(query, udp)).single())
+        val other = query.copy(name = "VRChat-Client-Other")
+        assertTrue(udp in oscDevices(listOf(other, udp)))
+        assertNull(oscDevices(listOf(udp, query, query.copy(queryPort = 9500))).single().queryPort)
+    }
 }

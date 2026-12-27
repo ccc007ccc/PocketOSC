@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -38,12 +39,19 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, network: NetworkAccess) {
+    var micCheck by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val checkMic = { focus.clearFocus(); micCheck = true }
+    if (micCheck) {
+        MicCheckPage(tools, openTarget, network) { tools.micProbe.stop(); micCheck = false }
+        return
+    }
     val request = deliveryAction(tools, network)
     val chat = tools.chat
     if (!chat.input.telemetry) {
-        ManualChat(tools, openTarget, network, request)
+        ManualChat(tools, openTarget, network, request, checkMic)
     } else {
-        val editor: @Composable () -> Unit = { Panel { TelemetryEditor(chat) } }
+        val editor: @Composable () -> Unit = { Panel { TelemetryEditor(chat, checkMic) } }
         val preview: @Composable () -> Unit = { PreviewPanel(tools, openTarget, request, compact = false) }
         val scroll = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 14.dp)
         val gap = Arrangement.spacedBy(12.dp)
@@ -73,7 +81,8 @@ private fun ModeSwitch(chat: ChatSession, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: NetworkAccess, request: (Delivery) -> Unit) {
+private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: NetworkAccess,
+                       request: (Delivery) -> Unit, checkMic: () -> Unit) {
     val chat = tools.chat
     val target = tools.osc.target
     val focus = LocalFocusManager.current
@@ -140,6 +149,8 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
                         DropdownMenuItem(text = { Text("发送偏好与常用语设置") }, onClick = {
                             options = false; focus.clearFocus(); tools.ui.page = Page.SETTINGS
                         })
+                        DropdownMenuItem(text = { Text("语音翻译 · 检查开麦") },
+                            onClick = { options = false; checkMic() })
                         if (tight && tools.phrases.items.isNotEmpty()) {
                             HorizontalDivider()
                             for (value in tools.phrases.items) DropdownMenuItem(
@@ -229,7 +240,7 @@ private fun ManualChat(tools: PocketSession, openTarget: () -> Unit, network: Ne
 }
 
 @Composable
-private fun TelemetryEditor(chat: ChatSession) {
+private fun TelemetryEditor(chat: ChatSession, checkMic: () -> Unit) {
     val input = chat.input
     val enabled = !chat.locked
     val focus = remember { FocusRequester() }
@@ -251,6 +262,7 @@ private fun TelemetryEditor(chat: ChatSession) {
             enabled = enabled && (value.text.isNotEmpty() || warning.isNotEmpty()),
             contentPadding = PaddingValues(horizontal = 4.dp)) { Text("清空") }
     }
+    TextButton(onClick = checkMic) { Text("语音翻译 · 检查开麦") }
     OutlinedTextField(value, ::edit, enabled = !chat.publishing, readOnly = chat.sending,
         modifier = Modifier.fillMaxWidth().focusRequester(focus), minLines = 3, maxLines = 7,
         shape = RoundedCornerShape(14.dp), label = { Text("编辑监控模板") },
