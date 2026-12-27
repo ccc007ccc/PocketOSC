@@ -42,9 +42,11 @@ Choose **监控模板** for a saved template with live fields. Tap a field to in
 | **定时广播** | Confirm and post immediately, then repeat every 3, 5, 10, 15, 30 or 60 seconds (default 5) |
 | **停止广播** | Stop repeating from the app or notification while keeping monitoring and web control active |
 
-The sound toggle is independent of delivery mode. [ChatText](app/src/main/kotlin/io/pocketfbt/ChatText.kt) provides an asynchronous `TextProcessor` hook before validation and OSC encoding. No translation service is connected.
+The editor has independent switches for **实时显示** (live display), **翻译** (translation) and **智能拆分** (smart splitting). Live display requires consent because edits can appear publicly in VRChat. With live display off, translation starts after you press send. Smart splitting keeps complete graphemes and follows sentence, punctuation and word boundaries where possible. Each page still fits within 144 UTF-16 code units and nine lines.
 
-On the phone, **OSC 文本 → 语音翻译** previews fixed Chinese samples with English, Japanese and Korean translations. Choose a primary translation, show the original or language labels, and page through longer text. **检查开麦** checks incoming OSC microphone status from the selected VRChat device on a trusted LAN while the app is in front. The target stays locked during this check. Neither tool records audio, invokes translation services or sends chat messages.
+Manual translation runs Hy-MT3 1.8B on your phone's CPU. Download the 1.26 GiB model from **发送选项 → 翻译设置** to enable translation into Chinese, English, Japanese or Korean. Manual translation needs no microphone permission or online translation service. If inference fails, the draft remains available to retry.
+
+On the phone, **OSC 文本 → 语音翻译** offers fixed samples and an offline microphone preview. The samples require no recording. **检查开麦** listens for the selected VRChat device's microphone status on a trusted LAN. **开始本机预览** requires the two offline models, microphone permission and an OSC destination. During the session, the phone's microphone stays on. First mute in VRChat to synchronize, then unmute to speak. Incoming audio is discarded while the game state is unknown. Live speech results stay on the phone. See the [implementation plan](docs/translation-plan.zh-CN.md) for details.
 
 ## Background and lock screen
 
