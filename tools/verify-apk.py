@@ -16,6 +16,10 @@ SOURCE_ASSETS = {'assets/runtimes.txt', 'assets/runtimes.sig', 'assets/runtimes.
                  'assets/controller.html', 'assets/controller.js', 'assets/controller.css',
                  'assets/THIRD_PARTY_NOTICES.txt', 'assets/FIT1-NOTICES.md'}
 PROFILES = {'assets/dexopt/baseline.prof', 'assets/dexopt/baseline.profm'}
+BENCHMARK_PCM = 'res/raw/offline_benchmark_speech.pcm'
+BENCHMARK_PCM_SHA256 = 'c2bc16d40d5ea85099cf630bebf936a39784425746b4ad6f2c9a5cad449c20fa'
+BENCHMARK_PCM_BYTES = 94_560
+MEDIA = ('.aac', '.aif', '.aiff', '.amr', '.flac', '.m4a', '.mp3', '.oga', '.ogg', '.opus', '.pcm', '.wav')
 PRIVATE = ('.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.3gp', '.jpg', '.jpeg', '.heic',
            '.ass', '.srt', '.tsv', '.bin', '.log', '.jks', '.keystore', '.p12', '.pfx', '.pem', '.key', '.pass')
 
@@ -42,7 +46,11 @@ def check(apk):
         actual = {s for s in entries if s.startswith('assets/') and not s.endswith('/')} - PROFILES
         if private or actual != assets:
             raise ValueError(f'private, unexpected or missing files {sorted(private | (actual ^ assets))}')
-        models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite', '.gguf', '.wav'))}
+        fixtures = {s for s in entries if s.lower().endswith(MEDIA)}
+        if fixtures != {BENCHMARK_PCM} or archive.getinfo(BENCHMARK_PCM).file_size != BENCHMARK_PCM_BYTES:
+            raise ValueError(f'unexpected or missing benchmark audio {sorted(fixtures)}')
+        expected[BENCHMARK_PCM] = BENCHMARK_PCM_SHA256
+        models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite', '.gguf'))}
         runtime = {s for s in entries if s.lower().endswith(('.so', '.aar', '.task', '.apk'))}
         if models or runtime != required:
             raise ValueError(f'unexpected or missing entries {sorted(models | (runtime ^ required))}')
