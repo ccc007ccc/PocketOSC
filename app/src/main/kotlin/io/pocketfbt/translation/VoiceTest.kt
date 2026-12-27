@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,7 +23,7 @@ internal val voiceCaptureLock = Mutex()
 internal class VoiceTest(
     private val source: AudioSource,
     private val recognizer: Recognizer,
-    private val translator: Translator,
+    private val translator: Translator?,
     private val options: TranslationOptions,
 ) {
     enum class Stage { STARTING, RECORDING, PROCESSING, COMPLETE, FAILED }
@@ -36,8 +37,11 @@ internal class VoiceTest(
         private set
     var notice by mutableStateOf("")
         private set
+    var limitReached by mutableStateOf(false)
+        private set
 
     private val held = AtomicBoolean(true)
+    private val released = CompletableDeferred<Unit>()
     private var work: Job? = null
 
     fun start(scope: CoroutineScope) {
@@ -60,10 +64,28 @@ internal class VoiceTest(
                     fail("没有听清声音。请靠近麦克风再试一次。")
                     return@launch
                 }
+                val truncated = translator == null && held.get()
+                if (truncated) {
+                    // The microphone is already closed. Keep the gesture cancelable at the cap.
+                    limitReached = true
+                    released.await()
+                }
                 stage = Stage.PROCESSING
                 val clip = pcm.copyOf(size).also { spoken = it }
                 pcm.fill(0)
                 val audio = AudioSegment(0, 0, 0, size * 1000L / AndroidAudioSource.RATE, clip, 0, AudioSegment.End.MUTED)
+                if (translator == null) {
+                    val transcript = withTimeoutOrNull(45_000) { recognizer.recognize(audio) }
+                    ensureActive()
+                    if (transcript == null || transcript.text.isBlank()) {
+                        fail("未能识别清楚，或离线识别超时。试一段较短、清晰的话。")
+                        return@launch
+                    }
+                    original = transcript.text
+                    if (truncated || size == MAX_SAMPLES) notice = "已识别前 $MAX_SECONDS 秒。"
+                    stage = Stage.COMPLETE
+                    return@launch
+                }
                 val results = withTimeoutOrNull(45_000) {
                     TranslationBatch(recognizer, translator, timeoutMs = 20_000).preview(listOf(audio), options)
                 }
@@ -87,7 +109,8 @@ internal class VoiceTest(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
-                fail("离线试译未完成，请检查模型状态后重试。")
+                fail(if (translator == null) "离线语音识别未完成，请检查模型状态后重试。"
+                     else "离线试译未完成，请检查模型状态后重试。")
             } finally {
                 pcm.fill(0)
                 spoken?.fill(0)
@@ -95,7 +118,10 @@ internal class VoiceTest(
         }
     }
 
-    fun finish() { held.set(false) }
+    fun finish() {
+        held.set(false)
+        released.complete(Unit)
+    }
 
     fun cancel() {
         held.set(false)

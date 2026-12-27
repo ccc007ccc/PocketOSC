@@ -67,6 +67,8 @@ internal class PocketSession private constructor(private val app: Application, v
         private set
     var voiceTest by mutableStateOf<VoiceTest?>(null)
         private set
+    var dictation by mutableStateOf<VoiceTest?>(null)
+        private set
     var voiceNotice by mutableStateOf("")
         private set
     var voiceTicket = 0L
@@ -76,7 +78,10 @@ internal class PocketSession private constructor(private val app: Application, v
     private var activity = WeakReference<MainActivity>(null)
     val screen get() = activity.get()
     private val foregroundVoiceObserver = LifecycleEventObserver { owner, event ->
-        if (screen === owner && event == Lifecycle.Event.ON_PAUSE) cancelVoiceTest()
+        if (screen === owner && event == Lifecycle.Event.ON_PAUSE) {
+            cancelVoiceTest()
+            cancelDictation()
+        }
     }
     val remote = RemotePanel(app, ::onWebChanged, ::request)
     val ongoing get() = monitor.running || remote.enabled() || chat.publishing
@@ -100,6 +105,7 @@ internal class PocketSession private constructor(private val app: Application, v
         owner.lifecycle.removeObserver(foregroundVoiceObserver)
         if (screen === owner) {
             cancelVoiceTest()
+            cancelDictation()
             if (!chat.liveWeb) chat.setLive(false)
             if (voice == null) micProbe.stop()
             activity.clear()
@@ -129,11 +135,31 @@ internal class PocketSession private constructor(private val app: Application, v
         if (lanGranted && (screen != null || remote.enabled() || voice != null)) discovery.start() else discovery.stop()
     }
 
-    val speechReady get() = CpuNative.available && components[ASR_COMPONENT].ready && components[MT_COMPONENT].ready
+    val dictationReady get() = CpuNative.available && components[ASR_COMPONENT].ready
+    val speechReady get() = dictationReady && components[MT_COMPONENT].ready
+
+    fun startDictation(): Boolean {
+        val activity = screen ?: return false
+        if (voice != null || voiceTest?.busy == true || dictation?.busy == true || ui.page != Page.TEXT ||
+            chat.input.telemetry || chat.locked || chat.composing || chat.live || !dictationReady ||
+            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
+            app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+        dictation?.cancel()
+        dictation = VoiceTest(AndroidAudioSource(timestamped = false), recognizer, null, TranslationOptions())
+            .also { it.start(scope) }
+        return true
+    }
+
+    fun finishDictation() { dictation?.finish() }
+
+    fun cancelDictation() {
+        dictation?.cancel()
+        dictation = null
+    }
 
     fun startVoiceTest(options: TranslationOptions): Boolean {
         val activity = screen ?: return false
-        if (voice != null || voiceTest?.busy == true || ui.page != Page.TEXT || !speechReady ||
+        if (voice != null || voiceTest?.busy == true || dictation?.busy == true || ui.page != Page.TEXT || !speechReady ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         voiceTest?.cancel() // Keep the model warm when repeating a completed test.
@@ -152,7 +178,7 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun startVoice(expectedTarget: OscTarget, choices: TranslationOptions) {
         val activity = screen ?: return
-        if (voice != null || voiceTest?.busy == true || osc.target != expectedTarget ||
+        if (voice != null || voiceTest?.busy == true || dictation?.busy == true || osc.target != expectedTarget ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val peer = expectedTarget.endpoint?.address as? Inet4Address ?: return
         if (!speechReady || !lanGranted || app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -285,6 +311,7 @@ internal class PocketSession private constructor(private val app: Application, v
     fun stopAll() {
         stopping = true
         cancelVoiceTest()
+        cancelDictation()
         stopVoice()
         micProbe.stop()
         components.pauseAll()

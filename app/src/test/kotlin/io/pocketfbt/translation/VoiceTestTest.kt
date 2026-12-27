@@ -130,6 +130,49 @@ class VoiceTestTest {
         } finally { run.cancel(); owner.cancel() }
     }
 
+    @Test fun dictationTranscribesAfterReleaseWithoutRunningTranslation() = runBlocking {
+        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val source = Source()
+        val captured = CompletableDeferred<ShortArray>()
+        val run = VoiceTest(source, Recognizer { audio ->
+            check(source.closed.get() == 1)
+            captured.complete(audio.pcm)
+            TranslationLine("zh", "写进草稿。")
+        }, translator = null, TranslationOptions())
+        try {
+            run.start(owner)
+            source.recordTen(1100)
+            assertFalse(captured.isCompleted)
+            run.finish()
+            source.give(1900)
+            waitUntil { run.stage == VoiceTest.Stage.COMPLETE }
+            assertEquals("写进草稿。", run.original)
+            assertTrue(run.pages.isEmpty())
+            assertTrue(captured.await().all { it == 0.toShort() })
+        } finally { run.cancel(); owner.cancel() }
+    }
+
+    @Test fun dictationAtTheCapClosesTheMicrophoneButStillAllowsSwipeCancellation() = runBlocking {
+        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val source = Source()
+        val calls = AtomicInteger()
+        val run = VoiceTest(source, Recognizer {
+            calls.incrementAndGet()
+            TranslationLine("zh", "不应写入。")
+        }, translator = null, TranslationOptions())
+        try {
+            repeat(VoiceTest.MAX_SECONDS * 1000 / Segmenter.FRAME_MS) { source.give(1300) }
+            run.start(owner)
+            waitUntil { run.limitReached }
+            assertEquals(1, source.closed.get())
+            assertEquals(0, calls.get())
+            run.cancel()
+            delay(10)
+            assertTrue(run.original.isEmpty())
+            assertEquals(0, calls.get())
+        } finally { run.cancel(); owner.cancel() }
+    }
+
     companion object {
         private suspend fun waitUntil(condition: () -> Boolean) = withTimeout(3_000) {
             while (!condition()) delay(3)

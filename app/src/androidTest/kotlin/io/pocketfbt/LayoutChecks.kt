@@ -453,6 +453,23 @@ internal object LayoutChecks {
             await("Manual editor did not return") { editor()?.text?.contains("第二条草稿") == true }
             check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)
             check(history == activity.chat.history)
+            click("切换到语音输入", exact = true)
+            await("Voice input did not replace the editor") {
+                button("切换到键盘", exact = true) != null && editor() == null &&
+                    (find("按住说话", exact = true) != null || find("离线语音模型", exact = true) != null)
+            }
+            check(activity.tools.dictation == null && activity.chat.input.plain == "第二条草稿")
+            click("切换到键盘", exact = true)
+            await("Voice input did not restore the keyboard editor") {
+                button("切换到语音输入", exact = true) != null && editor()?.text?.contains("第二条草稿") == true
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                test.runOnMainSync { root.windowInsetsController?.hide(WindowInsets.Type.ime()) }
+                await("Keyboard stayed open after input-mode check") {
+                    root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == false
+                }
+            }
+            check(activity.tools.dictation == null && activity.chat.revision == revision && activity.chat.history == history)
         }
         fun checkManual() {
             check(!activity.chat.input.telemetry && !activity.monitor.running)
