@@ -11,7 +11,7 @@ from zipfile import ZipFile
 LICENSES = {'SAM-LICENSE.txt', 'QNN-LICENSE.pdf', 'QNN-NOTICE.txt',
             'ONNXRuntime-LICENSE.txt', 'ONNXRuntime-ThirdPartyNotices.txt',
             'ONNXRuntime-QNN-LICENSE.txt', 'ONNXRuntime-QNN-ThirdPartyNotices.txt'}
-BASE_LIBRARIES = {'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so', 'libsurface_util_jni.so'}
+BASE_LIBRARIES = {'libpocket_mt.so', 'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so', 'libsurface_util_jni.so'}
 SOURCE_ASSETS = {'assets/runtimes.txt', 'assets/runtimes.sig', 'assets/runtimes.pub',
                  'assets/controller.html', 'assets/controller.js', 'assets/controller.css',
                  'assets/THIRD_PARTY_NOTICES.txt', 'assets/FIT1-NOTICES.md'}
@@ -42,7 +42,7 @@ def check(apk):
         actual = {s for s in entries if s.startswith('assets/') and not s.endswith('/')} - PROFILES
         if private or actual != assets:
             raise ValueError(f'private, unexpected or missing files {sorted(private | (actual ^ assets))}')
-        models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite'))}
+        models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite', '.gguf', '.wav'))}
         runtime = {s for s in entries if s.lower().endswith(('.so', '.aar', '.task', '.apk'))}
         if models or runtime != required:
             raise ValueError(f'unexpected or missing entries {sorted(models | (runtime ^ required))}')

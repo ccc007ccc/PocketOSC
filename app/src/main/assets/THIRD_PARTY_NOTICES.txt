@@ -1,10 +1,10 @@
 PocketOSC · Third-party notices / 第三方组件说明
 
 The APK includes Java bindings, a signed runtime catalog, FIT1-NOTICES.md and
-the additional terms in the licenses directory. Models and native inference
+the additional terms in the licenses directory. Models and native tracking
 libraries are downloaded on demand from their upstream sources. The Java
 bindings for MediaPipe and ONNX Runtime use PocketOSC's verified library loader.
-APK 内含 Java 接口、签名清单和许可文件。模型与原生推理库按需从上游下载。
+APK 内含 Java 接口、签名清单和许可文件。模型与原生追踪库按需从上游下载。
 MediaPipe 和 ONNX Runtime 的 Java 接口改用应用的校验加载器。
 各项许可仅适用于相应的第三方组件和模型。
 
@@ -126,3 +126,32 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Offline translation / 离线翻译
+The APK contains PocketOSC's CPU adapter, statically linked to llama.cpp / ggml
+https://github.com/ggml-org/llama.cpp/tree/5ddea817bd72a4963cc769c8c81ca11a7e0a6b40
+The optional, separately downloaded Hy-MT3-1.8B-GGUF Q4_K_M model is provided
+by Tencent. 模型由用户选择后从腾讯仓库下载，不随 APK 分发。
+https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/blob/02969629feae5b30a9c084179517a5de188f8862/LICENSE.txt
+
+MIT License
+
+Copyright (c) 2023-2026 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

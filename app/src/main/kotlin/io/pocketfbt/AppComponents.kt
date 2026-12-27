@@ -5,6 +5,7 @@ import android.os.Build
 import android.util.Log
 import io.pocketfbt.components.*
 import io.pocketfbt.pose.poseComponents
+import io.pocketfbt.translation.translationComponents
 import java.io.File
 
 /** Application composition root. New tools contribute catalog entries and their own session adapters. */
@@ -14,10 +15,12 @@ internal object AppComponents {
     @Synchronized fun get(context: Context): ComponentRepository {
         instance?.let { return it }
         val app = context.applicationContext
-        val models = poseComponents()
+        val abiSupported = android.os.Process.is64Bit() && "arm64-v8a" in Build.SUPPORTED_64_BIT_ABIS
+        val models = poseComponents() + translationComponents().map {
+            if (abiSupported) it else it.copy(incompatibility = "离线翻译需要 ARM64 手机和 64 位应用。")
+        }
         val catalog = try {
             val runtimes = RuntimeCatalog.read { name -> app.assets.open(name).use { it.readBytes() } }
-            val abiSupported = android.os.Process.is64Bit() && "arm64-v8a" in Build.SUPPORTED_64_BIT_ABIS
             val manufacturer = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER.lowercase() else ""
             val knownOther = manufacturer.isNotBlank() && manufacturer != "unknown" &&
                 !manufacturer.contains("qualcomm") && manufacturer != "qti"
@@ -30,8 +33,11 @@ internal object AppComponents {
             } + models)
         } catch (error: Exception) {
             Log.e("PocketOSC", "Invalid runtime catalog", error)
-            // A packaging failure must not prevent use of OSC text or Quest monitoring.
-            Catalog(models.map { it.copy(requires = emptyList(), incompatibility = "运行库清单验证失败，请重新安装应用。") })
+            // Only models relying on the signed runtime catalog must be disabled.
+            Catalog(models.map {
+                if (it.requires.isEmpty()) it
+                else it.copy(requires = emptyList(), incompatibility = "运行库清单验证失败，请重新安装应用。")
+            })
         }
         return ComponentRepository(catalog, File(app.noBackupFilesDir, "components"),
             File(app.noBackupFilesDir, "models")).also { instance = it }

@@ -105,3 +105,5 @@ abstract class BindingLoader implements AsmClassVisitorFactory<InstrumentationPa
 androidComponents.onVariants(androidComponents.selector().all()) { variant ->
     variant.instrumentation.transformClassesWith(BindingLoader, InstrumentationScope.ALL) {}
 }
+
+apply from: 'translation.gradle'
