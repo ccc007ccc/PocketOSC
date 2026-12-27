@@ -38,6 +38,7 @@ import kotlinx.coroutines.cancel
 import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -366,17 +367,38 @@ internal object LayoutChecks {
             click("返回", exact = true)
             await("Model settings did not close") { root.hasWindowFocus() }
             val revision = activity.chat.revision
+            val loopback = activity.osc.target
+            test.runOnMainSync { check(activity.setOscTarget(OscTarget())) }
             click("语音翻译", exact = true)
-            await("Default English preview") { find("35 / 144") != null }
-            checkSwitchRow("英语", "日语", "韩语")
-            checkSwitchRow("显示原文", "语种标签")
-            // Open the model catalog at the bottom without starting a download or recording.
-            scrollContent(up = true)
+            await("Local test missing with no OSC device") {
+                find("本机试译") != null && find("长按说话") != null && find("试译结果") != null
+            }
+            check(find("检查开麦") == null && find("Wait for me") == null)
+            check(activity.osc.target.endpoint == null && activity.tools.voiceTest == null)
+            for (action in listOf("离线模型", "查看固定样例")) {
+                await("Expected an action button for $action") {
+                    button(action, exact = true)?.let { it.isEnabled && !it.isCheckable } == true
+                }
+            }
+            SystemClock.sleep(300)
+            capture("voice-no-target").recycle()
             click("离线模型", exact = true)
             await("Offline voice model dialog did not open") { find("语音翻译 · 离线模型", exact = true) != null }
             click("返回", exact = true)
             await("Offline voice model dialog did not close") { root.hasWindowFocus() }
-            scrollContent(up = false)
+            fun showSample(length: Int) {
+                click("查看固定样例", exact = true)
+                await("Unexpected sample length, expected $length") { find("第 1 / 1 页 · $length / 144") != null }
+            }
+            fun closeSample() {
+                click("完成", exact = true)
+                await("Sample dialog did not close") { root.hasWindowFocus() && find("固定样例", exact = true) == null }
+            }
+            showSample(35)
+            closeSample()
+            scrollContent(up = true)
+            checkSwitchRow("英语", "日语", "韩语")
+            checkSwitchRow("显示原文", "语种标签")
             checkCompactSwitch("英语", checked = true, enabled = false)
             checkCompactSwitch("语种标签", checked = false)
             click("语种标签", exact = true)
@@ -384,34 +406,49 @@ internal object LayoutChecks {
             click("语种标签", exact = true)
             checkCompactSwitch("语种标签", checked = false)
             click("日语", exact = true)
-            await("Multilingual preview") { find("44 / 144") != null }
+            checkCompactSwitch("日语", checked = true)
+            scrollContent(up = false)
+            showSample(44)
+            closeSample()
+            scrollContent(up = true)
             click("显示原文")
-            await("Original and translations") { find("52 / 144") != null }
+            checkCompactSwitch("显示原文", checked = true)
+            await("Game integration should offer setup only") { button("设置 VRChat 设备")?.isEnabled == true }
+            check(find("检查开麦") == null && find("启动开麦联动") == null)
+            scrollContent(up = false)
+            showSample(52)
             click("长句", exact = true)
-            click("下一页")
-            await("Numbered continuation") { find("2/") != null }
-            capture("translation-long").recycle()
-            click("检查开麦", exact = true)
-            await("Mic diagnostics not visible") { find("语音翻译 · 检查开麦") != null }
-            click("检查开麦", exact = true)
+            click("下一页译文")
+            await("Numbered continuation") { find("第 2 /") != null }
+            capture("translation-long", true).recycle()
+            closeSample()
+            check(activity.tools.voiceTest == null && activity.tools.voice == null && !activity.tools.targetLocked)
+            // Exercise the read-only receiver directly. The user-facing flow has no diagnostic page.
             val probe = activity.tools.micProbe
-            await("Mic probe failed to start") { probe.running }
-            val ports = checkNotNull(probe.ports)
-            check(ports.address == LOCAL_OSC_HOST)
             test.runOnMainSync {
-                check(!activity.setOscTarget(original) && !activity.tools.useAutomaticTarget())
-                check(activity.tools.webRequest(org.json.JSONObject().put("action", "state")).getBoolean("targetLocked"))
+                check(activity.setOscTarget(loopback))
+                probe.start(socket.localAddress as Inet4Address)
             }
-            for ((index, tag) in listOf("T", "F", "T").withIndex()) {
-                val bytes = (MUTE_ADDRESS + "\u0000".repeat(4 - MUTE_ADDRESS.length % 4) + ",$tag\u0000\u0000").toByteArray()
-                socket.send(DatagramPacket(bytes, bytes.size, socket.localAddress, ports.udp))
-                await("Missed mic status $index") { probe.readings.size == index + 1 }
+            try {
+                await("Mic probe failed to start") { probe.running }
+                val ports = checkNotNull(probe.ports)
+                check(ports.address == LOCAL_OSC_HOST)
+                test.runOnMainSync {
+                    check(!activity.setOscTarget(original) && !activity.tools.useAutomaticTarget())
+                    check(activity.tools.webRequest(org.json.JSONObject().put("action", "state")).getBoolean("targetLocked"))
+                }
+                for ((index, tag) in listOf("T", "F", "T").withIndex()) {
+                    val bytes = (MUTE_ADDRESS + "\u0000".repeat(4 - MUTE_ADDRESS.length % 4) + ",$tag\u0000\u0000").toByteArray()
+                    socket.send(DatagramPacket(bytes, bytes.size, socket.localAddress, ports.udp))
+                    await("Missed mic status $index") { probe.readings.size == index + 1 }
+                }
+                check(probe.readings.map { it.event } == listOf(MicSignal.MUTED, MicSignal.OPEN, MicSignal.MUTED))
+            } finally {
+                test.runOnMainSync { probe.stop() }
             }
-            check(probe.readings.map { it.event } == listOf(MicSignal.MUTED, MicSignal.OPEN, MicSignal.MUTED))
-            capture("mic-probe").recycle()
-            click("返回语音翻译")
             await("Probe remained active after exit") { !activity.tools.targetLocked && probe.lastSignal == null }
             click("手动输入", exact = true)
+            await("Manual editor did not return") { editor()?.text?.contains("第二条草稿") == true }
             check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)
             check(history == activity.chat.history)
         }
