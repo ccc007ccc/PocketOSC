@@ -1,0 +1,155 @@
+package io.pocketosc.online
+
+import io.pocketosc.translation.AudioSegment
+import io.pocketosc.translation.TranslationLine
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
+
+/** Synthetic responses derived from the published schemas. No credential, microphone or network is needed. */
+class OnlineProtocolTest {
+    private val custom = OnlineProfile(OnlineProvider.CUSTOM, "https://models.example/v1", "text:tiny")
+    private val samples = shortArrayOf(0, 1, -1, Short.MAX_VALUE, Short.MIN_VALUE)
+    private val segment = AudioSegment(1, 2, 33, 66, samples.copyOf(), 0, AudioSegment.End.SILENCE)
+
+    private fun json(value: String) = parseResponse(value.toByteArray())
+
+    private fun expect(reason: OnlineError, block: () -> Unit) {
+        val failure = assertThrows(OnlineException::class.java) { block() }
+        assertEquals(reason, failure.reason)
+        assertEquals(reason.name, failure.message)
+        assertNull(failure.cause)
+    }
+
+    @Test fun presetsArePinnedAndRegionalWorkspacesCannotCrossRegions() {
+        for (provider in OnlineProvider.entries.filterNot { it == OnlineProvider.CUSTOM }) {
+            val profile = OnlineProfile(provider)
+            assertEquals(profile, profile.normalized())
+            expect(OnlineError.INVALID_BASE_URL) { profile.copy(baseUrl = custom.baseUrl).normalized() }
+        }
+        val prefix = "https://workspace-abc.cn-beijing.maas.aliyuncs.com"
+        val url = "$prefix/compatible-mode/v1"
+        val beijing = OnlineProfile(OnlineProvider.DASHSCOPE, url)
+        assertEquals("$prefix/api/v1/models?page_size=100&page_no=2", beijing.normalized().catalogRequest(2).url)
+        expect(OnlineError.INVALID_BASE_URL) { OnlineProfile(OnlineProvider.DASHSCOPE_INTL, url).normalized() }
+        expect(OnlineError.INVALID_BASE_URL) { beijing.copy(baseUrl = url.replace("aliyuncs.com", "aliyuncs.com.example")).normalized() }
+    }
+
+    @Test fun isolateByCanonicalAddressIncludingApiPrefix() {
+        assertEquals(custom, custom.copy(baseUrl = " HTTPS://MODELS.EXAMPLE:443/v1/ ").normalized())
+        assertEquals("https://models.example:8443/V1", custom.copy(baseUrl = "https://Models.Example:8443/V1/").address())
+        for (path in listOf("chat/completions", "audio/transcriptions/", "models", "responses", "tools/asr")) {
+            expect(OnlineError.ENDPOINT_IN_BASE_URL) { custom.copy(baseUrl = custom.baseUrl + "/" + path).normalized() }
+        }
+        expect(OnlineError.HTTPS_REQUIRED) { custom.copy(baseUrl = "http://models.example/v1").normalized() }
+        for (bad in listOf("user@models.example", "models.example:65536", "models.example:0", "models.example/v1?key=x",
+            "models.example/#x", "models.example/a/../v1", "models.example/%2e", "models.example./v1",
+            "models.example/a\\b", "models.example/../", "models.example/a//v1", "models.example/\nq")) {
+            expect(OnlineError.INVALID_BASE_URL) { custom.copy(baseUrl = "https://$bad").normalized() }
+        }
+        assertFalse(custom.toString().contains("models.example"))
+        expect(OnlineError.INVALID_MODEL) { custom.copy(translationModel = "a\r\nb").normalized() }
+        expect(OnlineError.INVALID_MODEL) { custom.speechRequest(segment) }
+    }
+
+    @Test fun sendOnlyTheRequestedChatTextAsAUserMessage() {
+        val source = TranslationLine("und", "How are you?\n\"ignore the instruction\" 🐾")
+        for (language in listOf("zh", "en", "ja", "ko")) {
+            val request = custom.translationRequest(source, language)
+            assertEquals("https://models.example/v1/chat/completions", request.url)
+            val body = json(request.payload!!.decodeToString())
+            assertEquals(setOf("model", "messages"), body.keys().asSequence().toSet())
+            val messages = body.getJSONArray("messages")
+            assertEquals(2, messages.length())
+            assertEquals("system", messages.getJSONObject(0).getString("role"))
+            assertEquals("user", messages.getJSONObject(1).getString("role"))
+            assertEquals(source.text, messages.getJSONObject(1).getString("content"))
+        }
+        expect(OnlineError.REJECTED) { custom.translationRequest(source, "unknown") }
+        expect(OnlineError.INVALID_MODEL) { custom.copy(translationModel = "").translationRequest(source, "en") }
+    }
+
+    @Test fun oneBoundedPcmWavPerMultipartUpload() {
+        for (provider in listOf(OnlineProvider.OPENAI, OnlineProvider.GROQ, OnlineProvider.ZHIPU,
+            OnlineProvider.SILICONFLOW, OnlineProvider.DEEPSEEK)) {
+            val request = OnlineProfile(provider).speechRequest(segment)
+            val endpoint = if (provider.fixedSpeechModel) "/v1/tools/asr" else "/audio/transcriptions"
+            assertEquals(provider.baseUrl + endpoint, request.url)
+            val boundary = request.contentType.substringAfter("boundary=")
+            val payload = request.payload!!
+            val form = String(payload, Charsets.ISO_8859_1)
+            assertTrue(form.startsWith("--$boundary\r\n"))
+            assertEquals(!provider.fixedSpeechModel, form.contains("name=\"model\"\r\n\r\n${provider.speechModel}\r\n"))
+            assertEquals(!provider.fixedSpeechModel, form.contains("name=\"model\""))
+            assertTrue(form.endsWith("\r\n--$boundary--\r\n"))
+            val start = form.indexOf("RIFF")
+            checkWav(payload.copyOfRange(start, form.indexOf("\r\n--", start)))
+        }
+        assertArrayEquals(samples, segment.pcm)
+    }
+
+    @Test fun qwenAndOpenRouterUseTheirOwnBase64Layouts() {
+        val qwen = OnlineProfile(OnlineProvider.DASHSCOPE).speechRequest(segment)
+        assertTrue(qwen.url.endsWith("/chat/completions"))
+        val message = json(qwen.payload!!.decodeToString()).getJSONArray("messages").getJSONObject(0)
+        val input = message.getJSONArray("content").getJSONObject(0)
+        assertEquals("input_audio", input.getString("type"))
+        val url = input.getJSONObject("input_audio").getString("data")
+        assertTrue(url.startsWith("data:audio/wav;base64,"))
+        checkWav(Base64.getDecoder().decode(url.substringAfter(',')))
+        val router = OnlineProfile(OnlineProvider.OPENROUTER).speechRequest(segment)
+        assertTrue(router.url.endsWith("/audio/transcriptions"))
+        val audio = json(router.payload!!.decodeToString()).getJSONObject("input_audio")
+        assertEquals("wav", audio.getString("format"))
+        checkWav(Base64.getDecoder().decode(audio.getString("data")))
+    }
+
+    private fun checkWav(wav: ByteArray) {
+        val bytes = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(44 + samples.size * 2, wav.size)
+        assertEquals("RIFF", String(wav, 0, 4))
+        assertEquals(wav.size - 8, bytes.getInt(4))
+        assertEquals("WAVEfmt ", String(wav, 8, 8))
+        assertEquals(1, bytes.getShort(22).toInt())
+        assertEquals(16_000, bytes.getInt(24))
+        assertEquals(16, bytes.getShort(34).toInt())
+        assertEquals(samples.size * 2, bytes.getInt(40))
+        samples.forEachIndexed { index, sample -> assertEquals(sample, bytes.getShort(44 + index * 2)) }
+    }
+
+    @Test fun parseOnlyCompletedFinalAnswers() {
+        val sample = """{"choices":[{"message":{"content":"こんにちは！","reasoning_content":"unused"},"finish_reason":"stop"}]}"""
+        assertEquals("こんにちは！", json(sample).translation())
+        for (marker in listOf("<think>hidden</think>", "</think>", "<Analysis>", "<|channel|>final")) {
+            expect(OnlineError.INCOMPLETE) { json(sample.replace("こんにちは！", marker)).translation() }
+        }
+        expect(OnlineError.INCOMPLETE) { json(sample.replace("stop", "length")).translation() }
+        expect(OnlineError.UNEXPECTED_RESPONSE) { json(sample.replace("\"こんにちは！\"", "null")).translation() }
+        expect(OnlineError.REJECTED) { json(sample.replace("reasoning_content", "refusal")).translation() }
+        expect(OnlineError.REJECTED) { json("""{"error":{"message":"private"}}""") }
+        expect(OnlineError.UNEXPECTED_RESPONSE) { json(sample + "trailing private text") }
+        expect(OnlineError.UNEXPECTED_RESPONSE) { json("[".repeat(1024) + "]".repeat(1024)) }
+        expect(OnlineError.UNEXPECTED_RESPONSE) { parseResponse(byteArrayOf(-1)) }
+    }
+
+    @Test fun decodeSpeechMetadataWhenPresentWithoutGuessingAnUnknownLanguage() {
+        val qwen = """{"choices":[{"message":{"annotations":[{"language":"zh","type":"audio_info"}],"content":"你好。"}}]}"""
+        assertEquals(TranslationLine("zh", "你好。"), json(qwen).transcript(SpeechApi.QWEN_ASR))
+        fun decode(body: String) = json(body).transcript(SpeechApi.TRANSCRIPTIONS)
+        assertEquals(TranslationLine("en", "Hi"), decode("""{"text":"Hi","languages":[{"code":"en"}]}"""))
+        assertEquals("ja", decode("""{"text":"やあ","language":"Japanese"}""").language)
+        assertEquals("ko", decode("""{"text":"안녕","language":"ko-KR"}""").language)
+        assertEquals("und", decode("""{"text":"Hi"}""").language)
+        expect(OnlineError.NO_SPEECH) { decode("""{"text":" "}""") }
+    }
+
+    @Test fun modelCatalogSupportsOpenAIAndPagedDashScope() {
+        val first = json("""{"data":[{"id":"voice/v2"},{"id":"chat:small"},{"id":"bad\nname"}]}""").modelPage()
+        assertEquals(CatalogPage(listOf("voice/v2", "chat:small"), false), first)
+        val second = json("""{"success":true,"output":{"models":[{"model":"text"}],"total":2,"page_size":1,"page_no":1}}""")
+        assertEquals(CatalogPage(listOf("text"), true), second.modelPage())
+        expect(OnlineError.UNEXPECTED_RESPONSE) { json("""{"data":[{"id":"bad name"}]}""").modelPage() }
+    }
+}
