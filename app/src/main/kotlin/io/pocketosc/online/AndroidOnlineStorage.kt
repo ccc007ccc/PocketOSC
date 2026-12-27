@@ -5,14 +5,20 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import org.json.JSONObject
 import java.security.KeyStore
+import java.util.UUID
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
-internal fun androidOnlineVault(context: Context): OnlineVault = OnlineVault(Preferences(context), AndroidKeys())
+internal fun androidOnlineVault(context: Context, checkId: UUID? = null): OnlineVault {
+    // Device checks use real Keystore operations, with fresh names for every run.
+    if (checkId != null) check(context.applicationContext.packageName == "io.pocketosc.check")
+    val suffix = if (checkId == null) "" else ".instrumentation.$checkId"
+    return OnlineVault(Preferences(context, "online-models$suffix"), AndroidKeys("io.pocketosc.online.v1$suffix"))
+}
 
 /** Replace a single per-provider record, so an address update cannot retain another address's key. */
-private class Preferences(context: Context) : OnlineRecords {
-    private val prefs = context.applicationContext.getSharedPreferences("online-models", Context.MODE_PRIVATE)
+private class Preferences(context: Context, name: String) : OnlineRecords {
+    private val prefs = context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE)
 
     override fun read(provider: OnlineProvider): OnlineRecord? {
         return try {
@@ -41,7 +47,7 @@ private class Preferences(context: Context) : OnlineRecords {
 }
 
 /** AES keys are generated in Android Keystore, never imported from or exported to a preferences file. */
-private class AndroidKeys : OnlineKeys {
+private class AndroidKeys(private val namespace: String) : OnlineKeys {
     private val store by lazy { KeyStore.getInstance(KEYSTORE).apply { load(null) } }
 
     override fun key(provider: OnlineProvider, create: Boolean): SecretKey {
@@ -64,7 +70,7 @@ private class AndroidKeys : OnlineKeys {
         if (store.containsAlias(name)) store.deleteEntry(name)
     }
 
-    private fun alias(provider: OnlineProvider) = "io.pocketosc.online.v1.${provider.name}"
+    private fun alias(provider: OnlineProvider) = "$namespace.${provider.name}"
 
     private companion object {
         const val KEYSTORE = "AndroidKeyStore"

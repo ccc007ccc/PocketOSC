@@ -1,0 +1,288 @@
+package io.pocketosc
+
+import android.app.Instrumentation
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.os.Build
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import io.pocketosc.online.*
+import io.pocketosc.translation.AudioSegment
+import io.pocketosc.translation.TranslationLine
+import io.pocketosc.ui.GlassKit
+import io.pocketosc.ui.ToolboxTheme
+import io.pocketosc.ui.models.OnlineAccounts
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.URL
+import java.security.KeyStore
+import java.security.cert.Certificate
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.HttpsURLConnection
+
+/** Isolated account UI and actual Android Keystore. No socket, microphone, screen capture or clipboard. */
+internal object OnlineChecks {
+    @JvmStatic fun run(test: Instrumentation) {
+        val context = test.targetContext
+        check(context.packageName == "io.pocketosc.check")
+        check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock the check device" }
+        val id = UUID.randomUUID()
+        val suffix = ".instrumentation.$id"
+        val prefsName = "online-models$suffix"
+        val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        fun alias(provider: OnlineProvider) = "io.pocketosc.online.v1$suffix.${provider.name}"
+        val custom = OnlineProfile(OnlineProvider.CUSTOM, "https://fixture.example/v1",
+            "fixture-text", "fixture-asr", SpeechApi.TRANSCRIPTIONS)
+        val second = OnlineProfile(OnlineProvider.DASHSCOPE, translationModel = "qwen-mt-flash")
+        val calls = AtomicInteger()
+        val fake = OnlineHttp { url ->
+            calls.incrementAndGet()
+            SyntheticConnection(url)
+        }
+        fun reopen() = OnlineModels(androidOnlineVault(context, id), fake)
+        check(prefs.all.isEmpty() && OnlineProvider.entries.none { store.containsAlias(alias(it)) })
+        try {
+            runBlocking {
+                val models = reopen()
+                check(!models.hasKey(custom))
+                models.save(custom, TEST_CUSTOM)
+                models.save(second, TEST_SECOND)
+                check(calls.get() == 0)
+                for (profile in listOf(custom, second)) {
+                    val name = alias(profile.provider)
+                    check(store.containsAlias(name) && store.getKey(name, null).encoded == null)
+                    check(models.profile(profile.provider) == profile && models.hasKey(profile))
+                }
+                check(prefs.all.values.none { it.toString().contains(TEST_CUSTOM) || it.toString().contains(TEST_SECOND) })
+                val restored = reopen()
+                check(restored.listModels(custom) == listOf("fixture-asr", "fixture-text-v2"))
+                val firstText = TranslationLine("zh", "你好")
+                val translated = restored.translator(custom).translate(firstText, "en")
+                check(translated == "Hello")
+                check(restored.translator(second).translate(firstText, "en") == "Hello")
+                val segment = AudioSegment(1, 1, 0, 20, ShortArray(320), 0, AudioSegment.End.SILENCE)
+                check(restored.recognizer(custom).recognize(segment) == firstText)
+                check(restored.recognizer(second).recognize(segment) == firstText)
+                val changed = custom.copy(baseUrl = "https://another.example/v1")
+                check(!restored.hasKey(changed))
+                expect(OnlineError.KEY_REQUIRED) { restored.listModels(changed) }
+                expect(OnlineError.KEY_REQUIRED) { restored.save(changed) }
+
+                // Even a transplanted record cannot authorize a different endpoint.
+                val field = custom.provider.name
+                val record = checkNotNull(prefs.getString(field, null))
+                check(prefs.edit().putString(field, JSONObject(record).put("baseUrl", changed.baseUrl).toString()).commit())
+                expect(OnlineError.STORAGE) { reopen().listModels(changed) }
+                check(prefs.edit().putString(field, record).commit())
+                check(calls.get() == 5)
+                restored.deleteKey(second.provider)
+                check(!store.containsAlias(alias(second.provider)))
+                check(restored.hasKey(custom))
+            }
+            val models = reopen()
+            val existing = models.translator(custom)
+            editAccount(test, models)
+            check(calls.get() == 6) { "Unexpected transport activity while editing" }
+            check(!store.containsAlias(alias(custom.provider)) && !models.hasKey(custom))
+            check(models.profile(custom.provider).translationModel == "fixture-text-v2")
+            runBlocking {
+                expect(OnlineError.KEY_REQUIRED) { existing.translate(TranslationLine("zh", "你好"), "en") }
+            }
+            check(calls.get() == 6)
+        } finally {
+            try {
+                for (provider in OnlineProvider.entries) {
+                    val name = alias(provider)
+                    if (store.containsAlias(name)) store.deleteEntry(name)
+                }
+            } finally {
+                context.deleteSharedPreferences(prefsName)
+            }
+        }
+    }
+
+    private const val TEST_CUSTOM = "synthetic-device-only-custom"
+    private const val TEST_SECOND = "synthetic-device-only-second"
+
+    private suspend fun expect(reason: OnlineError, block: suspend () -> Unit) {
+        try {
+            block()
+            error("Expected $reason")
+        } catch (e: OnlineException) {
+            check(e.reason == reason && e.cause == null && e.message == reason.name)
+        }
+    }
+
+    private class SyntheticConnection(url: URL) : HttpsURLConnection(url) {
+        private val body = ByteArrayOutputStream()
+        private var authorized = false
+        override fun connect() = Unit
+        override fun disconnect() = Unit
+        override fun usingProxy() = false
+        override fun getCipherSuite() = "synthetic"
+        override fun getServerCertificates() = emptyArray<Certificate>()
+        override fun getLocalCertificates() = emptyArray<Certificate>()
+        override fun getOutputStream() = body
+        override fun getContentLengthLong() = -1L
+        override fun setRequestProperty(name: String, value: String) {
+            if (name == "Authorization") {
+                val expected = when (url.host) {
+                    "fixture.example" -> TEST_CUSTOM
+                    "dashscope.aliyuncs.com" -> TEST_SECOND
+                    else -> error("Unexpected fixture host")
+                }
+                authorized = value == "Bearer $expected"
+            } else super.setRequestProperty(name, value)
+        }
+
+        override fun getResponseCode(): Int {
+            check(authorized && !instanceFollowRedirects && !useCaches)
+            return 200
+        }
+
+        override fun getInputStream(): InputStream {
+            val payload = body.toString("UTF-8")
+            check(TEST_CUSTOM !in payload && TEST_SECOND !in payload)
+            val response = when (url.path) {
+                "/v1/models" -> {
+                    check(requestMethod == "GET" && body.size() == 0)
+                    """{"data":[{"id":"fixture-text-v2"},{"id":"fixture-asr"}]}"""
+                }
+                "/v1/audio/transcriptions" -> {
+                    check(requestMethod == "POST" && "filename=\"speech.wav\"" in payload && "RIFF" in payload)
+                    """{"text":"你好","languages":[{"code":"zh"}]}"""
+                }
+                "/v1/chat/completions", "/compatible-mode/v1/chat/completions" -> {
+                    check(requestMethod == "POST")
+                    val input = JSONObject(payload)
+                    val messages = input.getJSONArray("messages")
+                    when (input.getString("model")) {
+                        "qwen3-asr-flash" -> {
+                            val data = messages.getJSONObject(0).getJSONArray("content").getJSONObject(0)
+                                .getJSONObject("input_audio").getString("data")
+                            check(data.startsWith("data:audio/wav;base64,UklG"))
+                            """{"choices":[{"message":{"annotations":[{"language":"zh"}],"content":"你好"}}]}"""
+                        }
+                        "qwen-mt-flash" -> {
+                            check(messages.length() == 1 && input.getJSONObject("translation_options")
+                                .getString("target_lang") == "English")
+                            """{"choices":[{"message":{"content":"Hello"}}]}"""
+                        }
+                        else -> {
+                            check(messages.length() == 2 && messages.getJSONObject(1).getString("content") == "你好")
+                            """{"choices":[{"finish_reason":"stop","message":{"content":"Hello","reasoning_content":"ignore"}}]}"""
+                        }
+                    }
+                }
+                else -> error("Unexpected fixture path")
+            }
+            return response.byteInputStream()
+        }
+    }
+
+    private fun editAccount(test: Instrumentation, models: OnlineModels) {
+        val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        val changed = AtomicInteger()
+        val shown = mutableStateOf(true)
+        val enabled = mutableStateOf(false)
+        try {
+            test.runOnMainSync {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                activity.setContent {
+                    ToolboxTheme(activity) {
+                        val panel: @Composable () -> Unit = {
+                            if (shown.value) OnlineAccounts(models, enabled.value, { provider ->
+                                check(provider == OnlineProvider.CUSTOM)
+                                changed.incrementAndGet()
+                            }, { shown.value = false })
+                        }
+                        if (Build.VERSION.SDK_INT >= 31) GlassKit.Host(body = {
+                            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+                        }) { panel() } else panel()
+                    }
+                }
+            }
+            val automation = test.uiAutomation
+            fun root(): AccessibilityNodeInfo? {
+                if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+                return automation.rootInActiveWindow
+            }
+            fun await(step: String, condition: () -> Boolean) {
+                val deadline = SystemClock.uptimeMillis() + 8_000
+                while (!condition()) {
+                    check(SystemClock.uptimeMillis() < deadline) { "Online account check timed out at $step" }
+                    SystemClock.sleep(50)
+                }
+            }
+            fun find(node: AccessibilityNodeInfo?, matches: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+                if (node == null || node.packageName != activity.packageName) return null
+                if (node.isVisibleToUser && matches(node)) return node
+                for (index in 0 until node.childCount) find(node.getChild(index), matches)?.let { return it }
+                return null
+            }
+            fun button(label: String): AccessibilityNodeInfo? {
+                val tree = root()
+                var node = find(tree) { it.text?.toString() == label || it.contentDescription?.toString() == label }
+                    ?: find(tree) { it.text?.startsWith(label) == true }
+                while (node != null && !node.isClickable) node = node.parent
+                return node
+            }
+            fun click(label: String) {
+                await(label) { button(label)?.let { it.isEnabled && it.performAction(AccessibilityNodeInfo.ACTION_CLICK) } == true }
+            }
+            fun clickResource(resource: Int) = click(activity.getString(resource))
+            val custom = activity.getString(R.string.online_account_custom)
+            val lookup = activity.getString(R.string.online_account_fetch)
+            val delete = activity.getString(R.string.online_account_delete)
+            click(custom)
+            await("read only") {
+                button(activity.getString(R.string.action_back)) != null && button(lookup)?.isEnabled != true
+            }
+            test.runOnMainSync { enabled.value = true }
+            await("masked field") { find(root()) { it.isPassword && it.isEditable } != null }
+            check(find(root()) {
+                it.text?.contains(TEST_CUSTOM) == true || it.contentDescription?.contains(TEST_CUSTOM) == true
+            } == null) { "Saved key was exposed to semantics" }
+            click(lookup)
+            click("fixture-text-v2")
+            clickResource(R.string.action_save)
+            await("saved model") { changed.get() == 1 && models.profile(OnlineProvider.CUSTOM).translationModel == "fixture-text-v2" }
+            click(custom)
+            await("editor reopened") { button(lookup)?.isEnabled == true }
+            var nextScroll = 0L
+            await("delete control") {
+                if (button(delete) != null) true
+                else {
+                    if (SystemClock.uptimeMillis() >= nextScroll) {
+                        find(root()) { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                        nextScroll = SystemClock.uptimeMillis() + 400
+                    }
+                    false
+                }
+            }
+            click(delete)
+            clickResource(R.string.action_delete)
+            await("deletion callback") { changed.get() == 2 }
+            clickResource(R.string.action_close)
+            await("closed") { !shown.value }
+        } finally {
+            test.runOnMainSync { activity.finish() }
+            test.waitForIdleSync()
+        }
+    }
+}
