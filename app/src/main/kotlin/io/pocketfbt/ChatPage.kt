@@ -43,14 +43,9 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, network: NetworkAccess) {
-    var micCheck by rememberSaveable { mutableStateOf(false) }
     var translation by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val switch: (Boolean) -> Unit = { focus.clearFocus(); translation = it }
-    if (micCheck) {
-        MicCheckPage(tools, openTarget, network) { tools.micProbe.stop(); micCheck = false }
-        return
-    }
     val chat = tools.chat
     val mode = if (translation) 2 else if (chat.input.telemetry) 1 else 0
     val modeControl = remember(chat) {
@@ -60,7 +55,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     }
     ChatModeContent(mode) {
         if (translation) {
-            TranslationPreview(tools, wide, network, openTarget, { micCheck = true }, { switch(false) }) {
+            TranslationPreview(tools, wide, network, openTarget, { switch(false) }) {
                 modeControl(Modifier.weight(1f), mode, switch)
             }
         } else {
