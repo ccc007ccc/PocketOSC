@@ -50,7 +50,8 @@ import io.pocketosc.ui.Symbol
 import io.pocketosc.ui.notice
 
 @Composable
-internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, network: NetworkAccess) {
+internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Unit, network: NetworkAccess,
+                      startDictation: ((VoiceDictation.Cue) -> Unit) -> Boolean = { tools.startDictation(it) }) {
     val chat = tools.chat
     val target = tools.osc.target
     val focus = LocalFocusManager.current
@@ -58,11 +59,13 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     val focused = LocalWindowInfo.current.isWindowFocused
     val editorVisible = tools.ui.page == Page.TEXT
     val strings = LocalResources.current
+    val view = LocalView.current
     val request = deliveryAction(tools, network, telemetry = false)
     val phrases = LocalOpenPhrases.current
     var field by remember { mutableStateOf(TextFieldValue(chat.input.plain, TextRange(chat.input.plain.length))) }
     var warning by remember(chat.revision) { mutableStateOf("") }
     var options by remember(tools.ui.page) { mutableStateOf(false) }
+    var splitHelp by remember(tools.ui.page) { mutableStateOf(false) }
     var languageSettings by remember(tools.ui.page) { mutableStateOf(false) }
     var voiceInput by rememberSaveable { mutableStateOf(false) }
     var pendingVoice by remember { mutableStateOf<DictationTake?>(null) }
@@ -70,11 +73,13 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     var speechPreview by remember { mutableStateOf("") }
     var speechStatus by remember { mutableStateOf("") }
     var showSpeechSendStatus by remember { mutableStateOf(false) }
-    val voiceDeliverySettings = VoiceDeliverySettings(target, chat.translate, chat.translationLanguage, chat.showOriginal)
+    val voiceDeliverySettings = VoiceDeliverySettings(target, chat.translate, chat.translationLanguage, chat.showOriginal,
+        chat.split, chat.splitSeconds, chat.splitCycles)
     var voiceLive by remember(voiceDeliverySettings, editorVisible, voiceInput) { mutableStateOf(false) }
     var voiceAuto by remember(voiceDeliverySettings, editorVisible, voiceInput) { mutableStateOf(false) }
     val dictation = tools.dictation
     val recording = dictation?.busy == true
+    if (splitHelp) SplitSettings(chat) { splitHelp = false }
     if (languageSettings) TranslationDialog(tools) { languageSettings = false }
     val editorFocus = remember { FocusRequester() }
     var resumeEditing by remember { mutableStateOf(false) }
@@ -84,9 +89,9 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
             if (!voiceInput && editorFocus.requestFocus()) keyboard?.show()
         }
     }
-    val unlocked = !chat.locked && !chat.busyManual
+    val unlocked = !chat.blocksInput
     val committed = field.composition == null && !chat.composing && field.text == chat.input.plain && warning.isEmpty()
-    val canStartLive = chat.automaticChatAvailable && unlocked && committed && !voiceInput && (!chat.translate || chat.translationReady)
+    val canStartLive = chat.automaticChatAvailable && !chat.locked && committed && !voiceInput && (!chat.translate || chat.translationReady)
     val toggleLive = liveAction(tools, network, openTarget, canStartLive)
     val problem = chat.problemFor(chat.input.copy(telemetry = false))
     val valid = unlocked && committed && !recording && problem.isEmpty()
@@ -95,7 +100,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     val formatted = chat.translate || chat.split
     val issue = warning.ifEmpty { if (chat.input.plain.isBlank()) "" else problem }
     val canSend = valid && target.endpoint != null
-    val canUseOptions = canSend && chat.singlePageOptions
+    val canUseOptions = canSend && !chat.locked && chat.singlePageOptions
     fun edit(next: TextFieldValue) {
         if (chat.locked && !chat.busyManual ||
             field.composition == null && field.text != chat.input.plain) return
@@ -124,7 +129,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
         options = false
         if (target.endpoint == null) { openTarget(); return }
         network.request(notifications = false) {
-            if (tools.ui.page == Page.TEXT && tools.osc.target == target && value in tools.phrases.items && !chat.busyManual) chat.sendPhrase(value)
+            if (tools.ui.page == Page.TEXT && tools.osc.target == target && value in tools.phrases.items && !chat.blocksInput) chat.sendPhrase(value)
         }
     }
     fun cancelVoice() {
@@ -176,8 +181,10 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     val take = pendingVoice
     val liveSnapshot = take?.outbound?.takeIf {
         editorVisible && focused && voiceLive && voiceInput && take.live != null && dictation === take.recording &&
-            take.recording.isHeld && take.recording.stage == VoiceDictation.Stage.RECORDING && chat.maySendSpeech(it)
+            take.recording.isHeld && !take.recording.incomplete && take.recording.stage == VoiceDictation.Stage.RECORDING && chat.maySendSpeech(it)
     }
+    val canPublishSpeech = if (recording) take?.outbound?.let(chat::maySendSpeech) == true &&
+        !dictation.incomplete else target.endpoint != null && tools.lanGranted && (!chat.translate || chat.translationReady)
     LaunchedEffect(take, liveSnapshot, partial) {
         if (liveSnapshot != null && partial.isNotBlank() && editProblem(partial).isEmpty()) {
             take.live?.offer(liveSnapshot.copy(text = partial))
@@ -191,30 +198,38 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
             VoiceDictation.Stage.COMPLETE -> {
                 val spoken = dictation.original.trim()
                 val next = take.draft.insert(chat.draftRevision, chat.input.plain, spoken)
-                val auto = voiceAuto && take.auto && take.outbound != null
+                val auto = voiceAuto && take.auto && take.outbound != null && !dictation.incomplete
                 val submitted = auto && chat.postSpeech(checkNotNull(take.outbound), spoken, take.live) {
+                    view.dictationFeedback(VoiceDictation.Cue.FAILED)
                     val fallback = take.draft.insert(chat.draftRevision, chat.input.plain, spoken)
                     if (!chat.live && !chat.composing && !chat.input.telemetry && fallback != null &&
                         editProblem(fallback.text).isEmpty()) {
                         chat.editManual(fallback.text, composing = false)
                         if (editorVisible && voiceInput) {
                             field = TextFieldValue(fallback.text, TextRange(fallback.cursor))
-                            voiceNotice = strings.getString(R.string.dictation_saved)
+                            voiceNotice = strings.getString(if (fallback.clipped) R.string.dictation_clipped else R.string.dictation_saved)
                         }
                         true
                     } else false
                 }
+                if (!submitted && (auto || next == null || next.clipped)) view.dictationFeedback(VoiceDictation.Cue.WARNING)
                 showSpeechSendStatus = submitted
                 voiceNotice = when {
                     submitted -> dictation.notice
                     chat.live -> strings.getString(R.string.dictation_live)
+                    next == null && take.draft.revision == chat.draftRevision -> strings.getString(R.string.dictation_full)
                     !unlocked || chat.composing || next == null -> strings.getString(R.string.dictation_conflict)
                     malformedText(next.text) -> strings.getString(R.string.dictation_invalid)
                     editProblem(next.text).isNotEmpty() -> editProblem(next.text)
                     else -> {
                         edit(TextFieldValue(next.text, TextRange(next.cursor)))
-                        if (auto) strings.getString(R.string.dictation_saved)
-                        else dictation.notice.ifEmpty { strings.getString(R.string.dictation_ready) }
+                        when {
+                            next.clipped -> strings.getString(R.string.dictation_clipped)
+                            dictation.incomplete -> strings.getString(R.string.dictation_skipped)
+                            auto && !chat.split -> strings.getString(R.string.dictation_needs_split)
+                            auto -> strings.getString(R.string.dictation_saved)
+                            else -> dictation.notice.ifEmpty { strings.getString(R.string.dictation_ready) }
+                        }
                     }
                 }
                 cancelVoice()
@@ -244,11 +259,11 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
         } else if (chat.composing || field.text != chat.input.plain) {
             voiceNotice = strings.getString(R.string.chat_updating)
             false
-        } else if (tools.startDictation(live = voiceLive)) {
+        } else if (startDictation(view::dictationFeedback)) {
             val run = checkNotNull(tools.dictation)
             val snapshot = chat.speechDraft("")?.takeIf(chat::maySendSpeech)
             val live = if (voiceLive && snapshot != null) chat.speechPublication(active = {
-                run.isHeld && tools.dictation === run && tools.ui.page == Page.TEXT && voiceInput && voiceLive
+                run.isHeld && !run.incomplete && tools.dictation === run && tools.ui.page == Page.TEXT && voiceInput && voiceLive
             }) { text, status ->
                 speechPreview = text
                 speechStatus = status
@@ -261,6 +276,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
             showSpeechSendStatus = false
             true
         } else {
+            view.dictationFeedback(VoiceDictation.Cue.FAILED)
             voiceNotice = strings.getString(R.string.chat_mic_error)
             false
         }
@@ -299,16 +315,19 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                     Symbol(Glyph.Chevron, size = 13.dp, tint = colors.primary)
                 }
             }
-            val spoken = speechPreview.ifBlank { partial }.ifBlank { field.text }
-            if (voiceInput && !tight && spoken.isNotBlank()) {
-                Text(spoken, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), maxLines = 3,
-                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            if (voiceInput && available > 165.dp) {
+                val spoken = if (recording) partial else field.text
+                if (spoken.isNotBlank()) SpeechTail(spoken, if (tight) 1 else 3)
+                if (recording && chat.translate && !tight && speechPreview.isNotBlank() && speechPreview != spoken)
+                    SpeechTail(speechPreview, 2, translated = true)
             }
             val voiceHint = when {
                 !voiceInput -> ""
                 voiceNotice.isNotEmpty() -> notice(voiceNotice)
                 showSpeechSendStatus -> notice(chat.output)
-                recording -> notice(speechStatus)
+                recording && dictation.notice.isNotBlank() -> notice(dictation.notice)
+                recording && speechStatus.isNotBlank() -> notice(speechStatus)
+                recording && !voiceLive && !voiceAuto -> stringResource(R.string.dictation_local)
                 !chat.automaticChatAvailable -> stringResource(R.string.dictation_captions)
                 !voiceLive && !voiceAuto -> ""
                 target.endpoint == null -> stringResource(R.string.dictation_target)
@@ -318,7 +337,11 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                 voiceLive -> stringResource(R.string.dictation_show)
                 else -> stringResource(R.string.dictation_auto)
             }
-            val status = voiceHint.ifBlank { notice(issue.ifBlank { chat.output }) }
+            val needsSplit = !chat.split && !chat.translate && (count > CHAT_LIMIT || lines > LINE_LIMIT)
+            val status = if (voiceInput && voiceNotice.isNotBlank()) voiceHint
+                else if (needsSplit && !recording && !chat.locked) stringResource(R.string.chat_split_needed)
+                else if (chat.interruptible && !recording) notice(issue)
+                else voiceHint.ifBlank { notice(issue.ifBlank { chat.output }) }
             if (status.isNotBlank() && !tight) Box(Modifier.padding(horizontal = 10.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text(status, color = if (issue.isNotBlank() || chat.output.contains("失败")) colors.error else colors.onSurfaceVariant,
@@ -347,6 +370,8 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                                 warning = ""
                                 edit(TextFieldValue())
                             },
+                            MenuAction(stringResource(R.string.chat_split_settings), Glyph.Clock,
+                                enabled = !chat.locked) { focus.clearFocus(); splitHelp = true },
                             MenuAction(stringResource(R.string.chat_language) + " · " + notice(chat.translationLabel),
                                 Glyph.Translate, divider = true) { focus.clearFocus(); languageSettings = true },
                             MenuAction(stringResource(R.string.chat_phrase), Glyph.Phrases) { focus.clearFocus(); phrases() },
@@ -364,12 +389,17 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                                 enabled = unlocked && !recording, onClick = open)
                         }
                     }
+                    if (chat.split && !recording && !compressed) {
+                        SplitSummary(chat, tight) { focus.clearFocus(); splitHelp = true }
+                    }
                     Row(Modifier.fillMaxWidth().padding(end = 4.dp, top = 1.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         ManualInputModeButton(voiceInput, enabled = !chat.publishing, onClick = ::switchInput)
                         if (voiceInput) ManualDictationField(Modifier.weight(1f), tools,
                             editorVisible && focused && unlocked && chat.automaticChatAvailable,
-                            dictation, notice = { voiceNotice = it }, finish = {
+                            dictation, live = voiceLive && canPublishSpeech && (!recording || take?.live != null),
+                            auto = voiceAuto && canPublishSpeech && (!recording || take?.auto == true),
+                            notice = { voiceNotice = it }, finish = {
                                 tools.finishDictation()
                                 pendingVoice?.live?.close()
                             }, cancel = {
@@ -400,7 +430,9 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                                     }
                                 })
                         }
-                        val stop = chat.busyManual || chat.publishing
+                        val stop = chat.busyManual && !chat.interruptible || chat.publishing
+                        if (compressed && chat.interruptible) RoundButton(Glyph.Stop,
+                            stringResource(R.string.chat_split_stop), onClick = { chat.cancelPages() })
                         val sendColor = when { stop -> colors.error; valid -> colors.primary; else -> colors.surfaceVariant }
                         val ink = when { stop -> colors.onError; valid -> colors.onPrimary; else -> colors.outline }
                         val sendLabel = stringResource(when {
@@ -432,7 +464,8 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                         if (lines > 1 && !formatted) Text(stringResource(R.string.chat_lines, lines, LINE_LIMIT),
                             Modifier.padding(horizontal = 7.dp), fontSize = 11.5.sp,
                             color = if (lines > LINE_LIMIT) colors.error else colors.onSurfaceVariant)
-                        Text(if (formatted) stringResource(R.string.chat_pages, count, EDITOR_LIMIT, CHAT_LIMIT)
+                        Text(if (recording) "${partial.length} / $EDITOR_LIMIT"
+                            else if (formatted) stringResource(R.string.chat_pages, count, EDITOR_LIMIT, CHAT_LIMIT)
                             else "$count / $CHAT_LIMIT", fontSize = 11.5.sp,
                             color = if (!formatted && count > CHAT_LIMIT) colors.error else colors.onSurfaceVariant)
                     }
@@ -440,6 +473,16 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
             }
         }
     }
+}
+
+/** Anchor to the end even when the newest sentence wraps or is longer than the panel. */
+@Composable
+private fun SpeechTail(text: String, lines: Int, translated: Boolean = false) {
+    val type = if (translated) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
+    val height = with(LocalDensity.current) { type.lineHeight.toDp() * lines }
+    Text(text, Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+        .heightIn(max = height).verticalScroll(rememberScrollState(), enabled = false, reverseScrolling = true),
+        color = if (translated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = type)
 }
 
 @Composable

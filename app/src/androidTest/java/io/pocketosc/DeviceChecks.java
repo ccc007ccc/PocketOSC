@@ -35,7 +35,7 @@ public final class DeviceChecks extends Instrumentation {
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, questWindow, qnnAsr;
-    private boolean screenProtection, gallery, motion;
+    private boolean screenProtection, gallery, motion, glass;
     private final Bundle results = new Bundle();
     private MainActivity screen;
 
@@ -43,6 +43,7 @@ public final class DeviceChecks extends Instrumentation {
         super.onCreate(arguments);
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
         motion = arguments != null && "yes".equals(arguments.getString("motion"));
+        glass = arguments != null && "yes".equals(arguments.getString("glass"));
         gallery = arguments != null && "yes".equals(arguments.getString("gallery"));
         layout = arguments != null && "yes".equals(arguments.getString("layout"));
         translationOnly = arguments != null && "yes".equals(arguments.getString("translation"));
@@ -128,8 +129,8 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
-            if (gallery || layout || translationOnly || motion) {
-                LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion);
+            if (gallery || layout || translationOnly || motion || glass) {
+                LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion, glass);
                 results.putString("result", "PASS");
                 return;
             }

@@ -71,6 +71,10 @@ internal object ManualChecks {
                     chat.speechPublication(held::get) { _, _ -> }.also { it.offer(initial.copy(text = "请在这")) }
                 }
                 expect("请在这")
+                ui { live.offer(initial.copy(text = "旧的节流页")) }
+                SystemClock.sleep(250)
+                ui { live.offer(initial.copy(text = "最新的实时内容")) }
+                expect("最新的实时内容")
                 ui {
                     live.offer(initial.copy(text = "此结果不应外发"))
                     held.set(false)
@@ -365,9 +369,12 @@ internal object ManualChecks {
                         awaitPages()
                         ui {
                             check(chat.locked && !chat.blocksInput && tools.targetLocked)
+                            check(chat.input.plain.isEmpty() && chat.pageRestoreRevision == chat.revision)
+                            check(!chat.send(Delivery.POST)) { "The first page left the entire old message in the editor" }
                             check(!tools.setTarget(OscTarget()) && !chat.send(Delivery.REPEAT))
                             check(configure(chat.revision, 15, 5).has("error"))
                             chat.editManual("保留我的下一条", false)
+                            check(chat.pageRestoreRevision < 0)
                         }
                     }
                 }
@@ -381,6 +388,7 @@ internal object ManualChecks {
                 check(receive(",sTT") == pages.first())
                 awaitPages()
                 ui {
+                    check(chat.input.plain.isEmpty() && chat.pageRestoreRevision == chat.revision)
                     check(webPost("过期的网页草稿", chat.revision - 1).has("error") && chat.interruptible)
                     check(!webPost("网页打断", chat.revision).has("error"))
                 }
@@ -416,7 +424,7 @@ internal object ManualChecks {
                     val reply = cancel(ticket)
                     check(!reply.getBoolean("interruptible") && reply.getString("pageTicket").isEmpty())
                     check(reply.getBoolean("live") && chat.liveWeb && !chat.locked)
-                    check(chat.input.plain == longText && chat.history.size == 7)
+                    check(chat.input.plain == longText && chat.history.size == 7 && chat.pageRestoreRevision < 0)
                     chat.setLive(false)
                 }
                 udp.soTimeout = 3_300

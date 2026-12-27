@@ -51,7 +51,7 @@ class StatusTextTest {
             assertTrue(problem.endsWith(statusText(" 已保留语音草稿。", language)))
             assertFalse(problem.contains("失败"))
         }
-        assertEquals("Transcribed the first 20 seconds.", statusText("已识别前 20 秒。", "en"))
+        assertEquals("Keeping the latest speech as you continue.", statusText("已滚动，仅保留最近的语音文字。", "en"))
         assertEquals("Broadcasting every 15 s · Continues in the background",
             statusText("每 15 秒广播 · 后台继续发送", "en"))
     }

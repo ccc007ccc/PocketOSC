@@ -21,6 +21,7 @@ import io.pocketosc.chat.intervals
 import io.pocketosc.chat.splitCycleRange
 import io.pocketosc.chat.splitIntervals
 import io.pocketosc.chat.textProblem
+import io.pocketosc.components.modelSource
 import io.pocketosc.i18n.statusText
 import io.pocketosc.network.OscTarget
 import io.pocketosc.pose.PoseModels
@@ -339,7 +340,8 @@ private fun PocketSession.offlineState(component: (String) -> JSONObject): JSONO
         .put("label", if (speech) speechBackend.title else "CPU")
     return JSONObject().put("allowed", webModelControl)
         .put("captionPack", JSONArray(captionPack()))
-        .put("backend", speechBackend.name).put("blocked", offlineBenchmarkBlocked)
+        .put("backend", speechBackend.name).put("recommended", offline.recommended.name)
+        .put("blocked", offlineBenchmarkBlocked)
         .put("asr", engine(true)).put("mt", engine(false))
         .put("models", JSONArray(offlineModelIds.map { id ->
             val backend = SpeechBackend.entries.find { it.component == id }
@@ -385,6 +387,7 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
         .put("split", chat.split).put("translationReady", chat.translationReady)
         .put("splitSeconds", chat.splitSeconds).put("splitCycles", chat.splitCycles)
         .put("interruptible", chat.interruptible).put("pageTicket", chat.pageTicket)
+        .put("pageRestoreRevision", chat.pageRestoreRevision)
         .put("translationLanguage", chat.translationLanguage).put("translationLabel", notice(chat.translationLabel))
         .put("showOriginal", chat.showOriginal).put("livePreview", chat.livePreview).put("busyManual", chat.busyManual)
         .put("values", JSONObject(fields.keys.associateWith { fieldValue(it, sample) }))
@@ -420,7 +423,17 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
         val bones = JSONArray()
         for (edge in PoseOverlay.bones()) bones.put(JSONArray().put(edge[0].ordinal).put(edge[1].ordinal)
             .put(edge[0].name.startsWith("RIGHT_")))
+        // Metadata only comes from the bundled catalog. Never expose the user's storage paths.
+        val files = JSONObject()
+        val sources = JSONObject()
+        for (spec in components.catalog.components) {
+            files.put(spec.id, JSONArray(spec.files.map { JSONArray().put(it.name).put(it.bytes) }))
+            modelSource(spec.id)?.let { sources.put(spec.id, it) }
+        }
         result.put("bones", bones).put("uiLanguage", language)
+            .put("componentFiles", files).put("componentSources", sources)
+            .put("poseDescriptions", JSONArray(PoseModels.values().map { notice(it.description) }))
+            .put("poseNotices", JSONArray(PoseModels.values().map { notice(it.hardwareNotice) }))
             .put("profiles", JSONArray(resources.getStringArray(R.array.profiles).toList()))
             .put("names", JSONArray(resources.getStringArray(R.array.tracker_names).toList()))
             .put("models", JSONArray(PoseModels.values().map { it.label }))

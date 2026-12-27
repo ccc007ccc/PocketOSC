@@ -58,7 +58,7 @@ import kotlinx.coroutines.cancel
 
 /** Draw only our app with synthetic preferences. Do not capture the display, keyboard or camera. */
 internal object LayoutChecks {
-    @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean, motion: Boolean) {
+    @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean, motion: Boolean, glass: Boolean) {
         check(Build.VERSION.SDK_INT >= 29 && test.targetContext.packageName == "io.pocketosc.check")
         val context = test.targetContext
         check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock before testing animations" }
@@ -90,8 +90,8 @@ internal object LayoutChecks {
             if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
             return automation.rootInActiveWindow
         }
-        fun await(step: String, ready: () -> Boolean) {
-            val deadline = SystemClock.uptimeMillis() + 6000
+        fun await(step: String, timeoutMs: Long = 6000, ready: () -> Boolean) {
+            val deadline = SystemClock.uptimeMillis() + timeoutMs
             while (!ready()) {
                 check(SystemClock.uptimeMillis() < deadline) {
                     val labels = mutableListOf<String>()
@@ -447,6 +447,115 @@ internal object LayoutChecks {
             click("每 $seconds 秒", true)
             await("Menu choice not restored") { activity.chat.input.seconds == seconds && root.hasWindowFocus() }
         }
+        // Dispatch actual pointer sequences to our own window, including while a list is still settling.
+        fun modalTouch(x: Float, y: Float, endY: Float = y, steps: Int = 1, endX: Float = x) {
+            val view = modal()
+            check(view.context.packageName == context.packageName)
+            val origin = IntArray(2)
+            test.runOnMainSync { view.getLocationOnScreen(origin) }
+            val time = SystemClock.uptimeMillis()
+            for (i in 0..steps) {
+                val action = when (i) { 0 -> MotionEvent.ACTION_DOWN; steps -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+                test.runOnMainSync {
+                    check(view.isShown && view.hasWindowFocus())
+                    val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action,
+                        x - origin[0] + (endX - x) * i / steps, y - origin[1] + (endY - y) * i / steps, 0)
+                    try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                SystemClock.sleep(14)
+            }
+        }
+        fun tapModal(label: String) {
+            val rect = bounds(label)
+            modalTouch(rect.exactCenterX(), rect.exactCenterY())
+        }
+        fun checkLibrary(theme: String) {
+            page(Page.TRACKING)
+            check(!activity.ui.cameraOpen)
+            click(activity.ui.model.label, true)
+            await("Tracking did not open the model library") { find("运行库", exact = true) != null }
+            settle()
+            val labels = listOf("语音翻译", "身体追踪", "运行库")
+            val tabs = labels.map { bounds(it) }
+            fun selected(index: Int): Boolean {
+                var node = find(labels[index], exact = true)
+                while (node != null) {
+                    if (node.isSelected) return true
+                    node = node.parent
+                }
+                return false
+            }
+            fun verify(index: Int) {
+                await("Tab ${labels[index]} is unreachable after a real touch") { selected(index) }
+                SystemClock.sleep(310)
+                check(tabs == labels.map { bounds(it) }) { "Library controls moved on ${labels[index]}" }
+            }
+            fun tap(index: Int) {
+                val rect = tabs[index]
+                modalTouch(rect.exactCenterX(), rect.exactCenterY())
+                verify(index)
+            }
+            val window = modal()
+            val origin = IntArray(2)
+            test.runOnMainSync { window.getLocationOnScreen(origin) }
+            val x = tabs[1].exactCenterX()
+            val top = tabs[0].bottom + (origin[1] + window.height - tabs[0].bottom) * .12f
+            val bottom = origin[1] + window.height * .81f
+            fun scroll(up: Boolean) {
+                modalTouch(x, if (up) bottom else top, if (up) top else bottom, 16)
+            }
+            verify(1)
+            capture("$theme-library-body", true).recycle()
+            val speech = tabs[0]
+            modalTouch(speech.exactCenterX(), speech.exactCenterY())
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                SystemClock.sleep(86)
+                capture("$theme-library-motion", true).recycle()
+            }
+            verify(0)
+            capture("$theme-library-voice", true).recycle()
+            // Expand a row so even tall screens have a real scrolling work area.
+            button("本地 ")?.let {
+                val rect = android.graphics.Rect().also(it::getBoundsInScreen)
+                modalTouch(rect.exactCenterX(), rect.exactCenterY())
+                await("File details did not open") { find("收起明细") != null }
+            }
+            scroll(true)
+            SystemClock.sleep(260)
+            capture("$theme-library-voice-bottom", true).recycle()
+            scroll(false)
+            tap(1)
+            tap(2)
+            capture("$theme-library-runtimes", true).recycle()
+            scroll(true)
+            SystemClock.sleep(280)
+            check(find("QNN HTP") != null || find("ONNX Runtime") != null) { "Runtime list did not scroll" }
+            val runtimeAtBottom = find("LiteRT", exact = true) == null
+            tap(0)
+            check(find("头顶字幕", exact = true) != null)
+            tap(2)
+            if (runtimeAtBottom) check(find("LiteRT", exact = true) == null) { "Runtime scroll position lost" }
+            scroll(false)
+            tap(0)
+            scroll(true)
+            scroll(false)
+            tap(2)
+            tap(1)
+            // Interleave a horizontal swipe and taps much faster than the selection animation.
+            val center = (top + bottom) * .5f
+            modalTouch(tabs[0].exactCenterX(), center, steps = 12, endX = tabs[2].exactCenterX())
+            verify(0)
+            for (index in listOf(2, 1, 0, 2, 0, 1)) {
+                val rect = tabs[index]
+                modalTouch(rect.exactCenterX(), rect.exactCenterY())
+            }
+            verify(1)
+            check(find("MediaPipe Full") != null) { "Last tap lost while changing categories" }
+            tapModal("关闭")
+            await("Library still held focus") { root.hasWindowFocus() }
+            check(activity.ui.page == Page.TRACKING && !activity.ui.cameraOpen)
+        }
+
         fun checkTranslation(socket: DatagramSocket) {
             val history = activity.chat.history
             checkSwitchRow("实时显示", "翻译", "智能拆分")
@@ -454,6 +563,18 @@ internal object LayoutChecks {
             click("智能拆分", exact = true)
             await("Smart split did not enable") { activity.chat.split && button("智能拆分", exact = true)?.isOn() == true }
             capture("manual-switches-on").recycle()
+            click("长消息轮播")
+            await("Split controls missing") { find("播放次数") != null }
+            settle()
+            tapModal("7 秒")
+            await("Page duration did not change") { activity.chat.splitSeconds == 7 }
+            tapModal("3")
+            await("Cycle count did not change") { activity.chat.splitCycles == 3 }
+            capture("split-options", true).recycle()
+            tapModal("5 秒")
+            tapModal("1")
+            await("Split defaults could not be restored") { activity.chat.splitSeconds == 5 && activity.chat.splitCycles == 1 }
+            closeSheet()
             click("智能拆分", exact = true)
             await("Smart split did not disable") { !activity.chat.split && button("智能拆分", exact = true)?.isOn() == false }
             click("实时显示", exact = true)
@@ -787,6 +908,39 @@ internal object LayoutChecks {
 
             await("Default text page missing") {
                 activity.ui.page == Page.TEXT && editor() != null && button(Page.QUEST.title) != null
+            }
+            if (glass) {
+                await("Model inventory unavailable", timeoutMs = 60_000) { !activity.models.checking }
+                for (theme in listOf("light", "dark", "reduced")) {
+                    test.runOnMainSync {
+                        dark.value = theme == "dark"
+                        activity.tools.setAppearance(reduce = theme == "reduced")
+                    }
+                    settle()
+                    checkLibrary(theme)
+                }
+                test.runOnMainSync {
+                    activity.tools.setAppearance(reduce = false)
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                }
+                await("Model library landscape") { root.width > root.height }
+                settle()
+                click("模型中心", true)
+                await("Missing landscape library") { find("运行库", exact = true) != null }
+                settle()
+                val tabs = listOf("语音翻译", "身体追踪", "运行库")
+                val initial = tabs.map { bounds(it) }
+                for (index in listOf(0, 2, 1)) {
+                    tapModal(tabs[index])
+                    await("Library landscape tab ${tabs[index]}") {
+                        button(tabs[index], true, includeSelected = true)?.isSelected == true
+                    }
+                    SystemClock.sleep(350)
+                    check(initial == tabs.map { bounds(it) })
+                    capture("landscape-library-$index", true).recycle()
+                }
+                closeSheet()
+                return
             }
             if (motion) {
                 test.runOnMainSync { check(activity.setOscTarget(OscTarget())) }

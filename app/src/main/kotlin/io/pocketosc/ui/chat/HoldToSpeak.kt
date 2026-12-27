@@ -1,6 +1,9 @@
 package io.pocketosc.ui.chat
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent as AndroidKeyEvent
+import android.view.View
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -24,6 +27,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -40,10 +44,23 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** Respect Android's touch feedback preference. No vibration permission or private audio is needed. */
+internal fun View.dictationFeedback(cue: VoiceDictation.Cue) {
+    val modern = Build.VERSION.SDK_INT >= 30
+    performHapticFeedback(when (cue) {
+        VoiceDictation.Cue.LISTENING -> HapticFeedbackConstants.LONG_PRESS
+        VoiceDictation.Cue.RELEASED -> if (modern) HapticFeedbackConstants.GESTURE_END else HapticFeedbackConstants.VIRTUAL_KEY_RELEASE
+        VoiceDictation.Cue.CANCELLED -> if (modern) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.VIRTUAL_KEY
+        VoiceDictation.Cue.WARNING -> HapticFeedbackConstants.CLOCK_TICK
+        VoiceDictation.Cue.FAILED -> if (modern) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+    })
+}
+
 @Composable
 internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> Boolean,
                         finish: () -> Unit, cancel: () -> Unit, modifier: Modifier = Modifier,
-                        tag: String = "holdToSpeak", height: Dp = 60.dp) {
+                        tag: String = "holdToSpeak", height: Dp = 60.dp,
+                        live: Boolean = false, auto: Boolean = false) {
     // Updating the label or the result must not restart the active pointer handler.
     val begin by rememberUpdatedState(start)
     val release by rememberUpdatedState(finish)
@@ -51,11 +68,13 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> B
     val busy = test?.busy == true
     val acceptsPress by rememberUpdatedState(enabled && !busy)
     val scope = rememberCoroutineScope()
+    val view = LocalView.current
     val holdTimeout = LocalViewConfiguration.current.longPressTimeoutMillis
     var heldKey by remember { mutableStateOf<Int?>(null) }
     var keyHold by remember { mutableStateOf<Job?>(null) }
     var keyRecording by remember { mutableStateOf(false) }
     var heldPointer by remember { mutableStateOf(false) }
+    var waiting by remember { mutableStateOf(false) }
     var cancelArmed by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
@@ -64,7 +83,7 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> B
     val shape = RoundedCornerShape(18.dp)
     val stage = test?.stage
     val recording = stage == VoiceDictation.Stage.RECORDING
-    val pressing = !busy && (heldKey != null || heldPointer)
+    val pressing = !busy && waiting
     val fill by animateColorAsState(when {
         cancelArmed -> colors.errorContainer
         recording -> colors.tertiaryContainer
@@ -83,6 +102,7 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> B
         keyHold?.cancel()
         keyHold = null
         heldKey = null
+        waiting = false
         return keyRecording.also { keyRecording = false }
     }
     val outline = if (focused && enabled) Modifier.border(2.dp, colors.primary, shape) else Modifier
@@ -103,8 +123,10 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> B
                 AndroidKeyEvent.ACTION_DOWN -> {
                     if (key.repeatCount == 0 && heldKey == null && !heldPointer && acceptsPress) {
                         heldKey = key.keyCode
+                        waiting = true
                         keyHold = scope.launch {
                             delay(holdTimeout)
+                            waiting = false
                             if (acceptsPress) keyRecording = begin()
                         }
                     }
@@ -120,19 +142,28 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> B
                 val down = awaitFirstDown()
                 if (heldKey != null || !acceptsPress) return@awaitEachGesture
                 heldPointer = true
+                waiting = true
                 var started = false
                 var released = false
                 try {
                     val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    waiting = false
                     if (!acceptsPress || !begin()) return@awaitEachGesture
                     started = true
                     longPress.consume()
                     val cancelDistance = 36.dp.toPx()
+                    val returnDistance = 28.dp.toPx()
                     while (true) {
                         val event = awaitPointerEvent()
                         val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (pointer.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
-                        cancelArmed = down.position.y - pointer.position.y >= cancelDistance
+                        val distance = down.position.y - pointer.position.y
+                        val armed = distance >= if (cancelArmed) returnDistance else cancelDistance
+                        if (armed != cancelArmed) {
+                            cancelArmed = armed
+                            view.performHapticFeedback(if (armed) HapticFeedbackConstants.VIRTUAL_KEY
+                                else HapticFeedbackConstants.CLOCK_TICK)
+                        }
                         pointer.consume()
                         if (!pointer.pressed) {
                             if (!cancelArmed) {
@@ -145,6 +176,7 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> B
                 } finally {
                     cancelArmed = false
                     heldPointer = false
+                    waiting = false
                     if (started && !released) abort()
                 }
             }
@@ -166,11 +198,16 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> B
             Text(stringResource(when {
                 cancelArmed -> R.string.chat_abandon
                 stage == VoiceDictation.Stage.STARTING -> R.string.chat_hearing
-                recording && test.limitReached -> R.string.chat_limit
+                recording && heldPointer && live -> R.string.dictation_holding_live
+                recording && heldPointer && auto -> R.string.dictation_holding_auto
                 recording && heldPointer -> R.string.chat_listening
+                recording && live -> R.string.dictation_key_live
+                recording && auto -> R.string.dictation_key_auto
                 recording -> R.string.chat_release
                 stage == VoiceDictation.Stage.PROCESSING -> R.string.chat_converting
                 enabled && pressing -> R.string.chat_holding
+                enabled && live -> R.string.dictation_press_live
+                enabled && auto -> R.string.dictation_press_auto
                 else -> R.string.chat_hold
             }), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

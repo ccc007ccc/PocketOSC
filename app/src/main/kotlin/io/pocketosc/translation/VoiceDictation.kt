@@ -4,32 +4,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
-// Serialize hardware capture across the manual dictation and game-linked sessions, including teardown.
+// Serialize hardware capture across manual dictation and caption sessions, including teardown.
 internal val voiceCaptureLock = Mutex()
 
-/** One foreground press, with optional provisional recognition and a final full-clip pass. */
+/** One foreground press. Audio is bounded by segment count, never by the duration of the press. */
 internal class VoiceDictation(
     private val source: AudioSource,
     private val recognizer: Recognizer,
-    private val live: Boolean = false,
+    private val live: Boolean = true,
+    private val feedback: (Cue) -> Unit = {},
 ) {
     enum class Stage { STARTING, RECORDING, PROCESSING, COMPLETE, FAILED }
+    enum class Cue { LISTENING, RELEASED, CANCELLED, WARNING, FAILED }
 
     var stage by mutableStateOf(Stage.STARTING)
         private set
@@ -40,176 +32,218 @@ internal class VoiceDictation(
         private set
     var notice by mutableStateOf("")
         private set
-    var limitReached by mutableStateOf(false)
+    var incomplete by mutableStateOf(false)
         private set
     private var captureLevel by mutableFloatStateOf(0f)
-    val level get() = if (stage == Stage.RECORDING && isHeld && !limitReached) captureLevel else 0f
+    val level get() = if (stage == Stage.RECORDING && isHeld) captureLevel else 0f
 
     private val held = AtomicBoolean(true)
     val isHeld get() = held.get()
-    private val released = CompletableDeferred<Unit>()
-    private val snapshots = if (live) Channel<ShortArray>(Channel.CONFLATED, onUndeliveredElement = { it.fill(0) }) else null
-    private var preview: Job? = null
     private var work: Job? = null
+    private var preview: Job? = null
+    private val text = DictationText()
+    private val queue = Channel<AudioSegment>(4, onUndeliveredElement = { it.pcm.fill(0) })
+    private val recognizing = AtomicBoolean(false)
+    private val overrun = AtomicBoolean(false)
 
     fun start(scope: CoroutineScope) {
         check(work == null)
         work = scope.launch {
-            val pcm = ShortArray(MAX_SAMPLES)
-            var spoken: ShortArray? = null
             try {
-                val snapshots = snapshots
-                if (snapshots != null) preview = launch {
-                    for (clip in snapshots) try {
-                        if (!held.get()) break
-                        val candidate = try { recognize(clip, 12_000, AudioSegment.End.PAUSE) }
-                        catch (cancel: CancellationException) { throw cancel }
-                        catch (_: Exception) { null }
-                        ensureActive()
-                        if (held.get() && !candidate.isNullOrBlank()) partial = candidate
-                    } finally { clip.fill(0) }
+                // A failed recorder cancels the reader, including any inference in progress.
+                coroutineScope {
+                    val reader = launch { consume() }
+                    val duration = record(this)
+                    ensureActive()
+                    stopPreview(keepText = true)
+                    stage = Stage.PROCESSING
+                    queue.close()
+                    reader.join()
+                    ensureActive()
+                    val result = text.value
+                    when {
+                        duration < MIN_MS -> fail("说话时间太短。请长按按钮说完一句，再松开。")
+                        result.isBlank() && !sawSegment -> fail("没有听清声音。请靠近麦克风再试一次。")
+                        result.isBlank() -> fail("未能识别清楚，或离线识别超时。试一段较短、清晰的话。")
+                        else -> {
+                            original = result
+                            stage = Stage.COMPLETE
+                        }
+                    }
                 }
-                val (size, heardSpeech) = try { record(pcm) }
-                catch (cancellation: CancellationException) { throw cancellation }
-                catch (_: Exception) {
-                    fail("麦克风不可用。请检查权限、系统麦克风开关或其他正在录音的应用。")
-                    return@launch
-                }
-                if (size < MIN_SAMPLES) {
-                    fail("说话时间太短。请长按按钮说完一句，再松开。")
-                    return@launch
-                }
-                if (!heardSpeech) {
-                    fail("没有听清声音。请靠近麦克风再试一次。")
-                    return@launch
-                }
-                val truncated = held.get()
-                if (truncated) {
-                    // The microphone is already closed. Keep the gesture cancelable at the cap.
-                    limitReached = true
-                    released.await()
-                }
-                stage = Stage.PROCESSING
-                stopPreview()
-                // Wait for native inference to release any PCM it still owns before the final pass.
-                preview?.cancelAndJoin()
-                val clip = pcm.copyOf(size).also { spoken = it }
-                pcm.fill(0)
-                val transcript = recognize(clip, 45_000, AudioSegment.End.MUTED)
-                ensureActive()
-                if (transcript.isNullOrBlank()) {
-                    fail("未能识别清楚，或离线识别超时。试一段较短、清晰的话。")
-                    return@launch
-                }
-                original = transcript
-                if (truncated || size == MAX_SAMPLES) notice = "已识别前 $MAX_SECONDS 秒。"
-                stage = Stage.COMPLETE
-            } catch (cancellation: CancellationException) {
-                throw cancellation
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (_: Exception) {
-                fail("离线语音识别未完成，请检查模型状态后重试。")
+                fail("麦克风不可用。请检查权限、系统麦克风开关或其他正在录音的应用。")
             } finally {
+                queue.cancel()
                 stopPreview()
-                pcm.fill(0)
-                spoken?.fill(0)
+                text.reset()
             }
         }
     }
 
     fun finish() {
-        held.set(false)
-        stopPreview()
-        released.complete(Unit)
+        if (!held.getAndSet(false)) return
+        if (stage == Stage.RECORDING) feedback(Cue.RELEASED)
+        stopPreview(keepText = true)
     }
 
     fun cancel() {
-        held.set(false)
+        val wasHeld = held.getAndSet(false)
+        if (busy && (wasHeld || stage == Stage.PROCESSING)) feedback(Cue.CANCELLED)
         stopPreview()
         work?.cancel()
         original = ""
         notice = ""
     }
 
-    private fun stopPreview() {
-        snapshots?.cancel()
+    private fun stopPreview(keepText: Boolean = false) {
         preview?.cancel()
-        partial = ""
+        if (!keepText) partial = ""
         captureLevel = 0f
     }
 
-    private suspend fun recognize(clip: ShortArray, timeoutMs: Long, end: AudioSegment.End): String? {
-        val audio = AudioSegment(0, 0, 0, clip.size * 1000L / AndroidAudioSource.RATE, clip, 0, end)
-        return try {
-            withTimeoutOrNull(timeoutMs) {
-                val text = cleanTranscript(recognizer.recognize(audio).text)
-                if (text.isBlank()) null else PagePlanner.normalize(text).takeIf { it.hasSpeech() }
+    private fun fail(message: String) {
+        held.set(false)
+        notice = message
+        stage = Stage.FAILED
+        feedback(Cue.FAILED)
+    }
+
+    private fun warnGap() {
+        if (!incomplete) {
+            incomplete = true
+            notice = "部分语音未能识别，已暂停公开更新。松手后请检查草稿。"
+            feedback(Cue.WARNING)
+        }
+    }
+
+    private var sawSegment = false
+
+    private suspend fun consume() = coroutineScope {
+        for (audio in queue) {
+            if (audio.reason == AudioSegment.End.PAUSE) {
+                // Only the current, unfinished segment may have a speculative reading.
+                preview = launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        if (isHeld) recognize(audio)?.let { candidate ->
+                            ensureActive()
+                            if (isHeld) partial = text.append(candidate, audio.overlapMs > 0, provisional = true)
+                        }
+                    } finally { audio.pcm.fill(0) }
+                }
+                continue
             }
-        } catch (_: CancellationException) {
-            // A cancelled engine request must not keep an otherwise active press busy.
-            // A gesture or session cancellation still cancels the whole operation.
+            recognizing.set(true)
+            try {
+                preview?.cancelAndJoin()
+                preview = null
+                sawSegment = true
+                if (overrun.getAndSet(false)) {
+                    text.reset()
+                    warnGap()
+                }
+                val candidate = recognize(audio)
+                ensureActive()
+                if (candidate == null) {
+                    // A stable voiced span with no usable transcript is a gap, not a safe join.
+                    warnGap()
+                    text.gap()
+                    if (isHeld) partial = text.value
+                    continue
+                }
+                val rolled = text.rolled
+                val joined = text.append(candidate, audio.overlapMs > 0, provisional = false)
+                if (text.rolled && !rolled && !incomplete) {
+                    notice = "已滚动，仅保留最近的语音文字。"
+                    feedback(Cue.WARNING)
+                }
+                if (isHeld) partial = joined
+            } finally {
+                recognizing.set(false)
+                audio.pcm.fill(0)
+            }
+        }
+    }
+
+    private suspend fun recognize(audio: AudioSegment): String? {
+        val provisional = audio.reason == AudioSegment.End.PAUSE
+        return try {
+            val result = withTimeoutOrNull(if (provisional) 4_000L else 15_000L) {
+                cleanTranscript(recognizer.recognize(audio).text)
+            }
+            if (result == null && !provisional) warnGap()
+            result?.takeIf { it.hasSpeech() }?.let(PagePlanner::normalize)?.takeIf { it.hasSpeech() }
+        } catch (_: Exception) {
+            // Propagate gesture cancellation, but don't stop capture for a failed model request.
             currentCoroutineContext().ensureActive()
+            if (!provisional) warnGap()
             null
         }
     }
 
-    private fun fail(message: String) {
-        notice = message
-        stage = Stage.FAILED
+    /** Never block AudioRecord on inference. Drop stale queued segments together on overload. */
+    private fun offer(owner: CoroutineScope, audio: AudioSegment) {
+        if (queue.trySend(audio).isSuccess) return
+        if (audio.reason != AudioSegment.End.PAUSE) {
+            if (!overrun.getAndSet(true)) owner.launch { warnGap() }
+            while (true) (queue.tryReceive().getOrNull() ?: break).pcm.fill(0)
+            if (queue.trySend(audio).isSuccess) return
+        }
+        audio.pcm.fill(0)
     }
 
-    private data class Recording(val size: Int, val heardSpeech: Boolean)
-
-    private suspend fun record(pcm: ShortArray): Recording = withContext(Dispatchers.IO) {
+    private suspend fun record(owner: CoroutineScope): Long = withContext(Dispatchers.IO) {
         voiceCaptureLock.withLock {
-            if (!held.get()) return@withLock Recording(0, false)
+            if (!isHeld) return@withLock 0L
+            val meter = SpeechMeter()
+            val segmenter = Segmenter(0, 0, streaming = true, vad = meter::accept)
+            var ms = 0L
+            var previewed = false
             try {
-                source.open()
-                val deadline = System.nanoTime() + MAX_SECONDS * 1_000_000_000L
-                var position = 0
-                var nextPreview = PREVIEW_STEP
-                val meter = SpeechMeter()
-                var votes = 0
-                var heardSpeech = false
-                var newVoice = false
-                if (held.get()) stage = Stage.RECORDING
-                while (held.get() && position < pcm.size && System.nanoTime() < deadline) {
+                try {
+                    source.open()
                     ensureActive()
-                    val frame = source.read()
-                    try {
-                        if (!held.get() || System.nanoTime() >= deadline) break
-                        check(frame != null && frame.size == Segmenter.FRAME_SAMPLES)
-                        frame.copyInto(pcm, position)
-                        position += frame.size
-                        val voice = meter.accept(frame)
-                        if (position % (4 * Segmenter.FRAME_SAMPLES) == 0) captureLevel = meter.level
-                        // One spike from touching the button must not trigger automatic posting.
-                        votes = ((votes shl 1) and 31) or if (voice != Vad.SILENCE) 1 else 0
-                        if (votes.countOneBits() >= 3) {
-                            heardSpeech = true
-                            newVoice = true
-                        }
-                        val snapshots = snapshots
-                        if (snapshots != null && position >= nextPreview && newVoice) {
-                            val clip = pcm.copyOf(position)
-                            if (snapshots.trySend(clip).isFailure) clip.fill(0)
-                            nextPreview = position + PREVIEW_STEP
-                            votes = 0
-                            newVoice = false
-                        }
-                    } finally { frame?.fill(0) }
+                    while (isHeld) {
+                        ensureActive()
+                        val frame = source.read()
+                        try {
+                            if (!isHeld) break
+                            check(frame != null && frame.size == Segmenter.FRAME_SAMPLES)
+                            if (ms == 0L) owner.launch {
+                                if (isHeld) {
+                                    stage = Stage.RECORDING
+                                    feedback(Cue.LISTENING)
+                                }
+                            }
+                            val segment = segmenter.push(frame, ms)
+                            ms += Segmenter.FRAME_MS
+                            if (ms % 80 == 0L) captureLevel = meter.level
+                            if (segment != null) {
+                                offer(owner, segment)
+                                previewed = false
+                            } else if (live && !previewed && !recognizing.get()) {
+                                segmenter.preview(PREVIEW_MS)?.let {
+                                    offer(owner, it)
+                                    previewed = true
+                                }
+                            }
+                        } finally { frame?.fill(0) }
+                    }
+                } finally {
+                    captureLevel = 0f
+                    source.close()
                 }
-                Recording(position, heardSpeech)
-            } finally {
-                captureLevel = 0f
-                source.close()
-            }
+                ensureActive()
+                if (ms >= MIN_MS) segmenter.finish()?.let { offer(owner, it) }
+                ms
+            } finally { segmenter.clear() }
         }
     }
 
-    companion object {
-        const val MAX_SECONDS = 8
-        private const val MAX_SAMPLES = AndroidAudioSource.RATE * MAX_SECONDS
-        private const val MIN_SAMPLES = AndroidAudioSource.RATE / 5
-        private const val PREVIEW_STEP = AndroidAudioSource.RATE * 12 / 10
+    private companion object {
+        const val MIN_MS = 200
+        const val PREVIEW_MS = 1_200
     }
 }

@@ -12,4 +12,15 @@
     <string name="dictation_both">说话时实时显示，松手后自动发送至 VRChat。</string>
     <string name="dictation_show">说话时在 VRChat 实时显示。</string>
     <string name="dictation_auto">松手后自动发送至 VRChat。</string>
+    <string name="dictation_holding_live">公开中 · 上滑取消</string>
+    <string name="dictation_holding_auto">松开发送 · 上滑取消</string>
+    <string name="dictation_key_live">正在公开显示</string>
+    <string name="dictation_key_auto">松开发送</string>
+    <string name="dictation_press_live">按住公开说话</string>
+    <string name="dictation_press_auto">按住说话 · 松开发送</string>
+    <string name="dictation_local">正在本机听写，松手后可编辑。</string>
+    <string name="dictation_full">草稿已满，未写入本次语音。</string>
+    <string name="dictation_clipped">保留了原草稿和能放下的最近几句，请核对。</string>
+    <string name="dictation_skipped">部分语音未识别，未自动发送。请检查草稿。</string>
+    <string name="dictation_needs_split">没有自动发送，文字已存入草稿。长消息可开启智能拆分。</string>
 </resources>

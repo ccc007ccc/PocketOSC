@@ -12,4 +12,15 @@
     <string name="dictation_both">発話中はライブ表示。離すと VRChat に送信します。</string>
     <string name="dictation_show">発話中に VRChat にライブ表示します。</string>
     <string name="dictation_auto">離すと VRChat に送信します。</string>
+    <string name="dictation_holding_live">公開中・上にスライドで取消</string>
+    <string name="dictation_holding_auto">離すと送信・上にスライドで取消</string>
+    <string name="dictation_key_live">ライブ公開中</string>
+    <string name="dictation_key_auto">離すと送信</string>
+    <string name="dictation_press_live">長押しでライブ表示</string>
+    <string name="dictation_press_auto">長押しで話す・離すと送信</string>
+    <string name="dictation_local">端末で文字起こし中です。離すと編集できます。</string>
+    <string name="dictation_full">下書きがいっぱいで音声を追加できませんでした。</string>
+    <string name="dictation_clipped">元の下書きに収まる分だけ最新の発話を追加しました。確認してください。</string>
+    <string name="dictation_skipped">一部を認識できず自動送信しませんでした。下書きを確認してください。</string>
+    <string name="dictation_needs_split">自動送信せず下書きに保存しました。長文は自動分割をオンにしてください。</string>
 </resources>

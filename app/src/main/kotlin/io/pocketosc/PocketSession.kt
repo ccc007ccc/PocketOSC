@@ -213,15 +213,16 @@ internal class PocketSession private constructor(private val app: Application, v
         if (lanGranted && (screen != null || remote.enabled() || voice != null)) discovery.start() else discovery.stop()
     }
 
-    @JvmOverloads fun startDictation(live: Boolean = false): Boolean {
+    fun startDictation(feedback: (VoiceDictation.Cue) -> Unit,
+                       source: AudioSource = AndroidAudioSource(timestamped = false)): Boolean {
         val activity = screen ?: return false
         if (benchmarkRunning || voice != null || dictation?.busy == true || ui.page != Page.TEXT ||
-            chat.locked || chat.composing || chat.live || !dictationReady ||
+            chat.blocksInput || chat.composing || chat.live || !dictationReady ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         if (!chat.takeEditor(false)) return false
         dictation?.cancel()
-        dictation = VoiceDictation(AndroidAudioSource(timestamped = false), offline.recognizer, live = live)
+        dictation = VoiceDictation(source, offline.recognizer, feedback = feedback)
             .also { it.start(scope) }
         return true
     }

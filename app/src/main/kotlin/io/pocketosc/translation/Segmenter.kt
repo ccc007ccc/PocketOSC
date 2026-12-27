@@ -66,6 +66,13 @@ internal class Segmenter(
         return result
     }
 
+    /** Copy a provisional reading without moving the next stable segment's cut point. */
+    fun preview(minMs: Int): AudioSegment? {
+        if (speechStart < 0 || (frames.size - overlap) * FRAME_MS < minMs ||
+            silentFrames > 0 || !hasVoice(frames.size)) return null
+        return copyAudio(frames.size, AudioSegment.End.PAUSE)
+    }
+
     /** Flush only a finite dictation or fixture. Stopping live captions always calls clear(). */
     fun finish(): AudioSegment? {
         if (speechStart >= 0) return split(AudioSegment.End.MUTED)
@@ -114,15 +121,17 @@ internal class Segmenter(
         return weakMs >= 180
     }
 
+    private fun copyAudio(end: Int, reason: AudioSegment.End): AudioSegment {
+        val pcm = ShortArray(end * FRAME_SAMPLES)
+        for (i in 0 until end) frames[i].pcm.copyInto(pcm, i * FRAME_SAMPLES)
+        return AudioSegment(generation, turnId, frames.first().startMs, frames[end - 1].startMs + FRAME_MS,
+            pcm, overlap * FRAME_MS, reason)
+    }
+
     private fun split(reason: AudioSegment.End): AudioSegment? {
         val hard = reason == AudioSegment.End.HARD_LIMIT
         val end = if (hard) quietCut() else frames.size - maxOf(0, silentFrames - TAIL)
-        val segment = if (hasVoice(end)) {
-            val pcm = ShortArray(end * FRAME_SAMPLES)
-            for (i in 0 until end) frames[i].pcm.copyInto(pcm, i * FRAME_SAMPLES)
-            AudioSegment(generation, turnId, frames.first().startMs, frames[end - 1].startMs + FRAME_MS,
-                pcm, overlap * FRAME_MS, reason)
-        } else null
+        val segment = if (hasVoice(end)) copyAudio(end, reason) else null
 
         if (hard) {
             // Keep the overlap AND everything already read after the selected cut.

@@ -12,4 +12,15 @@
     <string name="dictation_both">말하는 동안 실시간으로 표시하고 놓으면 VRChat에 보내요.</string>
     <string name="dictation_show">말하는 동안 VRChat에 실시간으로 표시해요.</string>
     <string name="dictation_auto">놓으면 VRChat에 자동으로 보내요.</string>
+    <string name="dictation_holding_live">공개 중 · 위로 밀어 취소</string>
+    <string name="dictation_holding_auto">놓으면 전송 · 위로 밀어 취소</string>
+    <string name="dictation_key_live">실시간 공개 중</string>
+    <string name="dictation_key_auto">놓으면 전송</string>
+    <string name="dictation_press_live">길게 눌러 실시간 공개</string>
+    <string name="dictation_press_auto">길게 눌러 말하고 놓아 전송</string>
+    <string name="dictation_local">기기에서 받아쓰는 중이에요. 놓으면 편집할 수 있어요.</string>
+    <string name="dictation_full">초안이 가득 차서 음성을 추가하지 못했어요.</string>
+    <string name="dictation_clipped">원래 초안과 남은 공간에 맞는 최근 음성을 유지했어요. 확인해 주세요.</string>
+    <string name="dictation_skipped">일부 음성을 인식하지 못해 자동으로 보내지 않았어요. 초안을 확인해 주세요.</string>
+    <string name="dictation_needs_split">자동 전송 대신 초안에 저장했어요. 긴 메시지는 스마트 분할을 켜 주세요.</string>
 </resources>

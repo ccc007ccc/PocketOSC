@@ -12,4 +12,15 @@
     <string name="dictation_both">Live while speaking. Release to post in VRChat.</string>
     <string name="dictation_show">Shows live in VRChat as you speak.</string>
     <string name="dictation_auto">Release to post in VRChat.</string>
+    <string name="dictation_holding_live">Live · Slide up to cancel</string>
+    <string name="dictation_holding_auto">Release to post · Slide up to cancel</string>
+    <string name="dictation_key_live">Live in VRChat</string>
+    <string name="dictation_key_auto">Release to post</string>
+    <string name="dictation_press_live">Hold to go live</string>
+    <string name="dictation_press_auto">Hold to talk · Release to post</string>
+    <string name="dictation_local">Transcribing locally. Release to edit.</string>
+    <string name="dictation_full">Draft full. Speech was not added.</string>
+    <string name="dictation_clipped">Kept the old draft and the latest speech that fits. Check the text.</string>
+    <string name="dictation_skipped">Some speech was missed. Auto-send skipped. Check the draft.</string>
+    <string name="dictation_needs_split">Auto-send skipped. Draft saved. Turn on Split for long posts.</string>
 </resources>

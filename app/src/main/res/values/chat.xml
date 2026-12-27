@@ -35,7 +35,6 @@
     <string name="chat_hearing">正在打开麦克风</string>
     <string name="chat_listening">录音中 · 上滑取消</string>
     <string name="chat_release">松开转文字</string>
-    <string name="chat_limit">已达上限 · 松开转文字</string>
     <string name="chat_converting">正在转文字…</string>
     <string name="chat_abandon">松开取消</string>
     <string name="chat_mic_ok">已授权麦克风，请重新按住说话。</string>
@@ -45,4 +44,14 @@
     <string name="chat_end_live">请先关闭实时显示，再进行语音输入。</string>
     <string name="chat_updating">草稿正在更新，请重新按住说话。</string>
     <string name="chat_mic_error">当前无法录音，请检查麦克风权限和语音会话。</string>
+    <string name="chat_split_live">实时显示只更新最近一页。按住说话可持续收音，草稿最多保留最近 512 个单元。</string>
+    <string name="chat_split_needed">一页放不下，开启「智能拆分」即可逐页发送。</string>
+    <string name="chat_split_settings">分页与轮播</string>
+    <string name="chat_split_hint">长消息轮播 · 每页 %1$d 秒 · 共 %2$d 遍</string>
+    <string name="chat_split_detail">超过 144 个 UTF-16 单元或 9 行时，尽量按句子分成带页码的消息。</string>
+    <string name="chat_split_cycle">点发送后，每页停留 %1$d 秒，按顺序播 %2$d 遍。发新消息会停止上一条轮播。单页只发一次。</string>
+    <string name="chat_split_seconds">每页停留</string>
+    <string name="chat_split_duration">%1$d 秒</string>
+    <string name="chat_split_cycles">播放次数</string>
+    <string name="chat_split_stop">停止轮播</string>
 </resources>

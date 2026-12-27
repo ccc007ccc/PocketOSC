@@ -35,7 +35,6 @@
     <string name="chat_hearing">マイクを起動中</string>
     <string name="chat_listening">上にスワイプで中止</string>
     <string name="chat_release">離して文字変換</string>
-    <string name="chat_limit">上限です。離してください</string>
     <string name="chat_converting">文字起こし中…</string>
     <string name="chat_abandon">離して中止</string>
     <string name="chat_mic_ok">マイクを許可しました。もう一度長押ししてください。</string>
@@ -45,4 +44,14 @@
     <string name="chat_end_live">音声入力にはライブ表示をオフにしてください。</string>
     <string name="chat_updating">下書きの更新後、もう一度長押ししてください。</string>
     <string name="chat_mic_error">録音できません。マイクの権限と使用状況を確認してください。</string>
+    <string name="chat_split_live">ライブ表示は最新ページのみ更新します。押したまま話し続けると、下書きには最新の 512 単位までを残します。</string>
+    <string name="chat_split_needed">1 ページに収まりません。自動分割をオンにすると順番に送れます。</string>
+    <string name="chat_split_settings">ページ表示と繰り返し</string>
+    <string name="chat_split_hint">ページ表示 · 各 %1$d 秒 · 計 %2$d 回</string>
+    <string name="chat_split_detail">144 UTF-16 単位または 9 行を超えると、文の区切りを優先してページ番号付きで分割します。</string>
+    <string name="chat_split_cycle">送信後は 1 ページ %1$d 秒で計 %2$d 回、順番に表示します。新しいメッセージを送ると停止します。1 ページだけの場合は 1 回送信します。</string>
+    <string name="chat_split_seconds">1 ページの表示時間</string>
+    <string name="chat_split_duration">%1$d 秒</string>
+    <string name="chat_split_cycles">合計回数</string>
+    <string name="chat_split_stop">停止</string>
 </resources>

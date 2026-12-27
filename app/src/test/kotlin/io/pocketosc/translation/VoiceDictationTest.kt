@@ -131,25 +131,111 @@ class VoiceDictationTest {
         } finally { run.cancel(); owner.cancel() }
     }
 
-    @Test fun dictationAtTheCapClosesTheMicrophoneButStillAllowsSwipeCancellation() = runBlocking {
-        val owner = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+    @Test fun twentySecondsKeepStreamingAndReleaseOnlyRecognizesTheRemainder() = runBlocking {
         val source = Source()
-        val calls = AtomicInteger()
-        val run = VoiceDictation(source, Recognizer {
-            calls.incrementAndGet()
-            TranslationLine("zh", "不应写入。")
-        })
+        val clips = mutableListOf<AudioSegment>()
+        val cues = mutableListOf<VoiceDictation.Cue>()
+        val run = VoiceDictation(source, Recognizer { audio ->
+            check(audio.pcm.size <= 3 * AndroidAudioSource.RATE)
+            clips += audio
+            TranslationLine("zh", "第${clips.size}段。")
+        }, live = false, feedback = cues::add)
         try {
-            repeat(VoiceDictation.MAX_SECONDS * 1000 / Segmenter.FRAME_MS) { source.give(1300) }
-            run.start(owner)
-            waitUntil { run.limitReached }
+            run.start(this)
+            var given = 0
+            for (i in 1..7) {
+                val n = if (i == 1) 150 else 140
+                source.record(n, 1200, given)
+                given += n
+                waitUntil { run.partial.endsWith("第${i}段。") }
+                assertEquals(VoiceDictation.Stage.RECORDING, run.stage)
+                assertTrue(run.isHeld && run.original.isEmpty())
+                assertEquals(0, source.closed.get())
+                assertEquals(if (i == 1) 0 else 200, clips.last().overlapMs)
+            }
+            source.record(45, 1200, given)
+            run.finish()
+            source.give(0)
+            waitUntil { run.stage == VoiceDictation.Stage.COMPLETE }
+            assertEquals((1..8).joinToString("") { "第${it}段。" }, run.original)
+            assertEquals(8, clips.size)
+            assertEquals(20_700L, clips.last().endMs)
+            assertEquals(AudioSegment.End.MUTED, clips.last().reason)
+            assertTrue(clips.all { sample -> sample.pcm.all { it.toInt() == 0 } })
+            assertEquals(listOf(VoiceDictation.Cue.LISTENING, VoiceDictation.Cue.RELEASED), cues)
             assertEquals(1, source.closed.get())
-            assertEquals(0, calls.get())
+        } finally { run.cancel() }
+    }
+
+    @Test fun longPressKeepsNewestSentencesAndWarnsOnlyOnFirstRollover() = runBlocking {
+        val source = Source()
+        val cues = mutableListOf<VoiceDictation.Cue>()
+        var i = 0
+        val run = VoiceDictation(source, Recognizer {
+            TranslationLine("zh", "第${++i}句" + "最近".repeat(46) + "。")
+        }, live = false, feedback = cues::add)
+        try {
+            run.start(this)
+            repeat(10) { n ->
+                val base = n * 66
+                source.record(50, 1200, base)
+                source.record(16, 0, base + 50)
+                waitUntil { run.partial.contains("第${n + 1}句") }
+                assertTrue(run.partial.length <= 512)
+            }
+            assertFalse(run.partial.contains("第1句"))
+            assertTrue(run.partial.contains("第10句"))
+            assertEquals(1, cues.count { it == VoiceDictation.Cue.WARNING })
+            assertTrue(run.notice.contains("最近"))
             run.cancel()
-            delay(10)
-            assertTrue(run.original.isEmpty())
-            assertEquals(0, calls.get())
-        } finally { run.cancel(); owner.cancel() }
+            source.give(0)
+            waitUntil { source.closed.get() == 1 }
+            assertTrue(run.partial.isEmpty() && run.original.isEmpty())
+            assertEquals(VoiceDictation.Cue.CANCELLED, cues.last())
+        } finally { run.cancel() }
+    }
+
+    @Test fun stalledModelCannotGrowTheQueueOrAutoPostAnIncompleteRecording() = runBlocking {
+        val source = Source()
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        var calls = 0
+        val run = VoiceDictation(source, Recognizer { audio ->
+            if (++calls == 1) { started.complete(Unit); resume.await() }
+            TranslationLine("zh", "片段${audio.endMs}。")
+        }, live = false)
+        try {
+            run.start(this)
+            source.record(150, 1200)
+            withTimeout(1_000) { started.await() }
+            source.record(140 * 9, 1200, 150)
+            resume.complete(Unit)
+            waitUntil { run.partial.contains("片段28200") }
+            assertTrue(run.incomplete)
+            assertTrue(run.notice.isNotBlank())
+            assertTrue(calls in 2..5)
+            assertFalse(run.partial.contains("片段3000"))
+            run.finish()
+            source.give(0)
+            waitUntil { run.stage == VoiceDictation.Stage.COMPLETE }
+            assertTrue(run.original.contains("片段28200"))
+        } finally { run.cancel() }
+    }
+
+    @Test fun actualCaptureFailureIsReportedEvenBeforeTheUserLetsGo() = runBlocking {
+        var closed = false
+        val source = object : AudioSource {
+            override fun read(): ShortArray? = null
+            override fun close() { closed = true }
+        }
+        val cues = mutableListOf<VoiceDictation.Cue>()
+        val run = VoiceDictation(source, Recognizer { error("No speech") }, feedback = cues::add)
+        run.start(this)
+        waitUntil { run.stage == VoiceDictation.Stage.FAILED }
+        assertFalse(run.isHeld || run.busy)
+        assertTrue(closed)
+        assertEquals(listOf(VoiceDictation.Cue.FAILED), cues)
+        assertTrue(run.original.isEmpty() && run.partial.isEmpty())
     }
 
     @Test fun livePressPublishesPartialBeforeReleaseAndFinalPassIncludesNewFrames() = runBlocking {
@@ -185,7 +271,7 @@ class VoiceDictationTest {
             assertTrue(preview.await().all { it == 0.toShort() })
             source.record(20, 1500, alreadyRecorded = 60)
             run.finish()
-            assertTrue(run.partial.isEmpty())
+            assertEquals("正在说。", run.partial)
             source.give(2000)
             waitUntil { run.stage == VoiceDictation.Stage.COMPLETE }
             assertEquals("我说完了。", run.original)
@@ -209,7 +295,7 @@ class VoiceDictationTest {
             run.start(owner)
             source.record(60, 1200)
             val clip = withTimeout(1_000) { captured.await() }
-            source.record(120, 1500, alreadyRecorded = 60)
+            source.record(60, 1500, alreadyRecorded = 60)
             run.cancel()
             source.give(2000)
             withTimeout(1_000) { cancelled.await() }
@@ -280,6 +366,29 @@ class VoiceDictationTest {
                 assertTrue(run.original.isEmpty())
             } finally { run.cancel(); owner.cancel() }
         }
+    }
+
+    @Test fun anUnrecognizedVoicedSpanCannotBeSkippedInAnAutomaticPost() = runBlocking {
+        val source = Source()
+        val cues = mutableListOf<VoiceDictation.Cue>()
+        val phrases = ArrayDeque(listOf("我今天。", "[noise]", "能来。"))
+        val run = VoiceDictation(source, Recognizer {
+            TranslationLine("zh", phrases.removeFirst())
+        }, live = false, feedback = cues::add)
+        try {
+            run.start(this)
+            repeat(3) { n ->
+                source.record(50, 1200, n * 66)
+                source.record(16, 0, n * 66 + 50)
+                waitUntil { phrases.size == 2 - n }
+            }
+            assertTrue(run.incomplete)
+            run.finish()
+            source.give(0)
+            waitUntil { run.stage == VoiceDictation.Stage.COMPLETE }
+            assertEquals("我今天。能来。", run.original)
+            assertEquals(1, cues.count { it == VoiceDictation.Cue.WARNING })
+        } finally { run.cancel() }
     }
 
     @Test fun aCancelledModelRequestDoesNotLeaveDictationProcessingForever() = runBlocking {

@@ -23,7 +23,10 @@ internal fun StatusMessages.voiceMessages() {
         "音声を聞き取れませんでした。マイクに近づいてもう一度お試しください。", "소리가 잘 들리지 않아요. 마이크에 가까이 대고 다시 시도해 주세요.")
     text("未能识别清楚，或离线识别超时。试一段较短、清晰的话。", "Recognition was unclear or timed out. Try a shorter, clearer phrase.",
         "音声が不明瞭か、認識がタイムアウトしました。短くはっきりと話してください。", "인식이 불분명하거나 시간이 초과됐어요. 짧고 또렷하게 말해 주세요.")
-    text("已识别前 # 秒。", "Transcribed the first # seconds.", "最初の # 秒を文字にしました。", "처음 #초를 텍스트로 변환했어요.")
+    text("已滚动，仅保留最近的语音文字。", "Keeping the latest speech as you continue.",
+        "最新の発話を残してスクロールしました。", "계속 말하면 최근 음성만 남아요.")
+    text("部分语音未能识别，已暂停公开更新。松手后请检查草稿。", "Some speech was missed. Live updates paused. Check your draft on release.",
+        "一部を認識できず、ライブ更新を停止しました。離して下書きを確認してください。", "일부 음성을 인식하지 못해 실시간 공개를 멈췄어요. 손을 떼고 초안을 확인해 주세요.")
     text("离线语音识别未完成，请检查模型状态后重试。", "Speech recognition didn't finish. Check the model and try again.",
         "音声認識が完了しませんでした。モデルの状態を確認して再試行してください。", "음성 인식을 완료하지 못했어요. 모델 상태를 확인하고 다시 시도해 주세요.")
     text("录音已中断或输入设备已变化，请重新启动。", "Recording stopped or the input device changed. Start again.",

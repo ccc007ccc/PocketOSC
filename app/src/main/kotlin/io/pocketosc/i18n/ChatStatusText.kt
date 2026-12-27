@@ -58,6 +58,10 @@ internal fun StatusMessages.chatMessages() {
         "#/# ページの送信に失敗しました。自動再送せずに停止しました。", "#/#페이지 전송에 실패해 중지했어요. 자동으로 다시 보내지 않아요.")
     text("采样中断，已暂停发送。", "Sampling interrupted. Sending paused.",
         "データ取得が途切れたため送信を一時停止しました。", "측정이 끊겨 전송을 일시 중지했어요.")
+    text("正在发送第 #/# 轮 · 第 #/# 页…", "Cycle #/# · Sending page #/#…",
+        "#/# 周目・#/# ページを送信中…", "#/#회차 · #/#페이지 전송 중…")
+    text("不支持的分页间隔或轮数。", "Invalid page duration or cycle count.",
+        "ページの表示時間または繰り返し回数が無効です。", "페이지 표시 시간 또는 반복 횟수가 잘못됐어요.")
     text("每 # 秒广播 · 后台继续发送", "Broadcasting every # s · Continues in the background",
         "# 秒ごとに配信 · バックグラウンドでも継続", "#초마다 방송 · 백그라운드에서도 계속 전송")
     text("文字处理或发送失败，请检查网络和 OSC 目标。", "Couldn't process or send the text. Check the network and OSC target.",

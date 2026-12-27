@@ -35,7 +35,6 @@
     <string name="chat_hearing">Starting mic…</string>
     <string name="chat_listening">Slide up to cancel</string>
     <string name="chat_release">Release to transcribe</string>
-    <string name="chat_limit">Limit reached · Release</string>
     <string name="chat_converting">Transcribing…</string>
     <string name="chat_abandon">Release to cancel</string>
     <string name="chat_mic_ok">Mic allowed. Hold again to talk.</string>
@@ -45,4 +44,14 @@
     <string name="chat_end_live">Turn off live typing to use the mic.</string>
     <string name="chat_updating">Draft updating. Hold again to talk.</string>
     <string name="chat_mic_error">Cannot record. Check mic access and active sessions.</string>
+    <string name="chat_split_live">Live display follows the latest page. Hold to keep speaking. The draft retains up to the latest 512 units.</string>
+    <string name="chat_split_needed">Too long for one page. Turn on Split to send it in order.</string>
+    <string name="chat_split_settings">Page playback</string>
+    <string name="chat_split_hint">Page playback · %1$d s/page · ×%2$d</string>
+    <string name="chat_split_detail">Over 144 UTF-16 units or 9 lines, messages split into numbered pages at sentence breaks when possible.</string>
+    <string name="chat_split_cycle">Send shows each page for %1$d s and plays the sequence ×%2$d. A new message stops playback. Single pages post once.</string>
+    <string name="chat_split_seconds">Time per page</string>
+    <string name="chat_split_duration">%1$d s</string>
+    <string name="chat_split_cycles">Total cycles</string>
+    <string name="chat_split_stop">Stop</string>
 </resources>
