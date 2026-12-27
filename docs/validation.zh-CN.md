@@ -1,5 +1,12 @@
 # PocketOSC 验收记录
 
+## 2026-12-27 · 0.4.3 正式版与手动语音实时显示
+
+- Ubuntu chroot 的 core 30 项、app 164 项单测通过。Debug、Release 与仪器测试 APK 构建通过。两种 Lint 均为 0 错误、4 条既有警告。
+- 一加 PJZ110 的隔离包通过手动语音 UDP 回环。使用合成文本经应用发送路径，验证阶段字幕、最终文字、同文复用、提示音、已取消和已失效内容不外发，以及保留原有草稿。前台布局检查覆盖两个小开关默认关闭、分别确认、独立开关和 320 dp 窄窗。测试未打开麦克风或向真实 VRChat 发送消息。
+- 手机使用原发布证书覆盖安装 0.4.3（版本码 9）。APK 内容、16 KiB 对齐、签名及装机摘要已核对，5 份偏好与 32 个组件文件摘要保持一致。已移除隔离检查包及其仪器测试包，仅保留正式版 `io.pocketfbt`。
+- 语音按住时的实际出字延迟，以及 PC、Quest 和旁观者的游戏内显示，仍需实测。
+
 ## 2026-12-27 · 0.4.2 正式版与 VRChat 头顶字幕
 
 - 本轮语音页移除本机试译和固定样例，保留手动输入中的长按语音转草稿。语音翻译改为用户确认后向选定的 VRChat 设备发送头顶字幕。离线模型入口和字幕语种仍在语音页。
@@ -189,6 +196,7 @@ Quest 窗口模拟同样使用隔离包。它在手机上缩窄应用内容，�
     su -c 'am instrument -w -e questWindow yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
     su -c 'am instrument -w -e translation yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
     su -c 'am instrument -w -e manualMt yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
+    su -c 'am instrument -w -e manualSpeech yes io.pocketfbt.check.test/io.pocketfbt.DeviceChecks'
 
 网页检查在手机上运行下面的命令，获得临时的本机地址。保持该测试运行，在同一台手机的 Ubuntu chroot 内使用已安装 Playwright 和 Chromium 的 Python 环境执行 `python3 tools/check-controller.py http://127.0.0.1:<端口>`。用输出的实际端口替换占位符。测试使用独立偏好和本机 UDP 接收器。
 

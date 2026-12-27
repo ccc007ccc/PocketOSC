@@ -46,9 +46,13 @@ The editor has independent switches for **实时显示** (live display), **翻�
 
 Manual translation runs Hy-MT3 1.8B on your phone's CPU. Download the 1.26 GiB model from **发送选项 → 翻译设置** to enable translation into Chinese, English, Japanese or Korean. Manual translation needs no microphone permission or online translation service. If inference fails, the draft remains available to retry.
 
-### Dictate into a draft
+### Voice input in Manual Input
 
-In **OSC 文本 → 手动输入**, tap the microphone icon beside the input field. Hold to speak and release to transcribe into your editable draft. Slide up before releasing to cancel. Tap the keyboard icon to switch back. Dictation only needs the offline speech recognition model and works without a VRChat device. Keep **实时显示** off while dictating.
+In **OSC 文本 → 手动输入**, tap the microphone icon beside the input field. Hold to speak for up to eight seconds and release to transcribe the full clip into your editable draft. Slide up before releasing to cancel. Tap the keyboard icon to switch back. Dictation into a draft only needs the offline speech recognition model and works without a VRChat device.
+
+- **实时显示** (Live display) asks you to confirm public delivery to the selected VRChat device. While you hold the button, provisional results update the chatbox over your avatar. With live display alone, the full transcript still goes into your draft on release.
+- **自动发送** (Auto-send) posts the final result for the current utterance when you release. It keeps your existing draft. Both switches can be used together and respect the translation and smart splitting settings.
+- Both switches start off. Leaving Manual Input, switching back to the keyboard, or changing the destination or translation settings resets them. Cancelling stops future updates. Other players may already have seen a published update, which cannot reliably be recalled.
 
 ### Show translated speech above your VRChat avatar
 
