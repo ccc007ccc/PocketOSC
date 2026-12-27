@@ -8,18 +8,20 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.runtime.*
 import androidx.core.content.edit
-import io.pocketfbt.translation.MicProbe
-import io.pocketfbt.translation.HyTranslator
-import io.pocketfbt.translation.MT_COMPONENT
+import androidx.lifecycle.Lifecycle
+import io.pocketfbt.translation.*
 import io.pocketfbt.pose.PoseModels
 import io.pocketfbt.solve.PoseSolver.Smoothing
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.lang.ref.WeakReference
+import java.net.Inet4Address
+import java.util.concurrent.atomic.AtomicLong
 
 /** One main-thread session shared by the phone, notification and local Wi-Fi controller. */
 internal class PocketSession private constructor(private val app: Application, val name: String) {
     companion object {
+        private val voiceTickets = AtomicLong()
         var current: PocketSession? = null
             private set
         @JvmStatic fun get(context: Context, name: String): PocketSession {
@@ -50,7 +52,9 @@ internal class PocketSession private constructor(private val app: Application, v
     val phrases = PhraseStore(prefs)
     val micProbe = MicProbe(app)
     val monitor = QuestMonitor(app, prefs, scope, ::connectionChanged)
-    private val translator = HyTranslator(AppComponents.get(app), scope)
+    private val repository = AppComponents.get(app)
+    private val translator = HyTranslator(repository, scope)
+    private val recognizer = QwenRecognizer(repository, scope)
     val chat = ChatSession(prefs, scope, monitor, osc, translator = translator,
         installed = { components[MT_COMPONENT].ready }, allowed = { lanGranted }, changed = ::updateService)
     var webInfo by mutableStateOf("")
@@ -58,6 +62,14 @@ internal class PocketSession private constructor(private val app: Application, v
     var peer by mutableStateOf("")
         private set
     var serviceError by mutableStateOf("")
+    var voice by mutableStateOf<VoiceTranslation?>(null)
+        private set
+    var voiceNotice by mutableStateOf("")
+        private set
+    var voiceTicket = 0L
+        private set
+    private var startVoiceCapture: (() -> Unit)? = null
+    private var voiceStartup: Job? = null
     private var activity = WeakReference<MainActivity>(null)
     val screen get() = activity.get()
     val remote = RemotePanel(app, ::onWebChanged, ::request)
@@ -79,7 +91,7 @@ internal class PocketSession private constructor(private val app: Application, v
     fun detach(owner: MainActivity) {
         if (screen === owner) {
             if (!chat.liveWeb) chat.setLive(false)
-            micProbe.stop()
+            if (voice == null) micProbe.stop()
             activity.clear()
         }
         refreshDiscovery()
@@ -87,8 +99,9 @@ internal class PocketSession private constructor(private val app: Application, v
         saveTracking()
     }
 
-    val targetLocked get() = ui.active || chat.locked || chat.live || micProbe.running
+    val targetLocked get() = ui.active || chat.locked || chat.live || micProbe.running || voice != null
     val targetLockHint get() = when {
+        voice != null -> "请先停止语音翻译，再修改目标。"
         micProbe.running -> "请先在手机上停止检查开麦，再修改目标。"
         chat.live -> "请先关闭实时显示，再修改目标。"
         chat.sending -> "请先结束当前发送，再修改目标。"
@@ -99,10 +112,69 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun refreshDiscovery() {
         if (!lanGranted) {
+            stopVoice("已失去局域网权限，录音已停止。")
             micProbe.stop()
             chat.setLive(false)
         }
-        if (lanGranted && (screen != null || remote.enabled())) discovery.start() else discovery.stop()
+        if (lanGranted && (screen != null || remote.enabled() || voice != null)) discovery.start() else discovery.stop()
+    }
+
+    val speechReady get() = CpuNative.available && components[ASR_COMPONENT].ready && components[MT_COMPONENT].ready
+
+    fun startVoice(expectedTarget: OscTarget, choices: TranslationOptions) {
+        val activity = screen ?: return
+        if (voice != null || osc.target != expectedTarget || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val peer = expectedTarget.endpoint?.address as? Inet4Address ?: return
+        if (!speechReady || !lanGranted || app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            voiceNotice = "无法开始录音，请检查录音和局域网权限，并安装两个离线模型。"
+            return
+        }
+        val detected = discovery.devices.singleOrNull { it.target == expectedTarget }
+        val ticket = voiceTickets.incrementAndGet()
+        val run = VoiceTranslation(scope, AndroidAudioSource(), recognizer, translator, choices) {
+            if (voiceTicket == ticket) stopVoice(it)
+        }
+        voiceNotice = "正在启动麦克风服务…"
+        voiceTicket = ticket
+        voice = run
+        startVoiceCapture = {
+            micProbe.start(peer, detected, run::signal) { if (voiceTicket == ticket) stopVoice(it) }
+            if (voiceTicket == ticket) {
+                if (micProbe.running) { voiceNotice = ""; run.start() }
+                else stopVoice("无法启动游戏开麦监听。")
+            }
+        }
+        try {
+            app.startForegroundService(Intent(app, VoiceTranslationService::class.java).putExtra(VoiceTranslationService.TICKET, ticket))
+            voiceStartup = scope.launch {
+                delay(4_000)
+                if (voiceTicket == ticket && startVoiceCapture != null) stopVoice("麦克风服务未能启动。")
+            }
+        } catch (_: RuntimeException) { stopVoice("无法启动麦克风服务，请在手机前台重新开启。") }
+    }
+
+    fun voiceForeground(ticket: Long) {
+        if (voiceTicket != ticket) return
+        val start = startVoiceCapture ?: return
+        startVoiceCapture = null
+        voiceStartup?.cancel()
+        voiceStartup = null
+        start()
+    }
+
+    fun stopVoice(reason: String = "", stopService: Boolean = true) {
+        val active = voice ?: return
+        voiceTicket = 0L
+        voice = null
+        voiceNotice = reason
+        startVoiceCapture = null
+        voiceStartup?.cancel()
+        voiceStartup = null
+        micProbe.stop()
+        active.stop()
+        recognizer.unload()
+        if (stopService) app.stopService(Intent(app, VoiceTranslationService::class.java))
+        if (screen == null && !remote.enabled()) discovery.stop()
     }
 
     private fun applyDiscoveredTarget() {
@@ -182,6 +254,7 @@ internal class PocketSession private constructor(private val app: Application, v
 
     fun stopAll() {
         stopping = true
+        stopVoice()
         micProbe.stop()
         components.pauseAll()
         chat.stop()

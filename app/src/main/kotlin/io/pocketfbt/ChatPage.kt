@@ -51,7 +51,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     }
     val chat = tools.chat
     if (translation) {
-        TranslationPreview(tools, wide, { micCheck = true }, { switch(false) }) {
+        TranslationPreview(tools, wide, network, openTarget, { micCheck = true }, { switch(false) }) {
             ModeSwitch(chat, Modifier.weight(1f), true, switch)
         }
         return

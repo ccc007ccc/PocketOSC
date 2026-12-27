@@ -10,6 +10,12 @@ class MicGateTest {
         var reads = 0
         var frame: ShortArray? = null
         var duringRead: (() -> Unit)? = null
+        var hardwareTime: ((Long) -> CaptureTime?)? = null
+
+        override fun captureTime(readStartedMs: Long): CaptureTime? {
+            val clock = hardwareTime ?: return super.captureTime(readStartedMs)
+            return clock(readStartedMs)
+        }
 
         override fun open() { check(opens == closes); opens++ }
         override fun close() { check(opens == closes + 1); closes++ }
@@ -120,6 +126,35 @@ class MicGateTest {
         assertTrue(segments.last().pcm.all { it.toInt() == 3 })
         assertEquals(gate.generation, segments.last().generation)
         assertEquals(1, source.opens)
+    }
+
+    @Test fun bufferedOrUntimedFramesNeverReachVadAfterOpen() = Rig().run {
+        gate.start()
+        gate.signal(MicSignal.MUTED)
+        ms = 1000
+        gate.signal(MicSignal.OPEN, receivedMs = 1000)
+        source.hardwareTime = { CaptureTime(995, 1015) }
+        read(1, 99)
+        source.hardwareTime = { null }
+        read(1, 99)
+        source.hardwareTime = { CaptureTime(it - 30, it - 10) }
+        read(3, 1)
+        gate.signal(MicSignal.MUTED)
+        assertEquals(listOf(1, 1, 1), seen)
+        assertEquals(1010L, segments.single().startMs)
+    }
+
+    @Test fun receiverTimeCannotReopenNewerMute() = Rig().run {
+        gate.start()
+        ms = 100
+        gate.signal(MicSignal.MUTED, receivedMs = 100)
+        ms = 140
+        gate.signal(MicSignal.OPEN, receivedMs = 99)
+        assertEquals(MicGate.State.MUTED, gate.state)
+        gate.signal(MicSignal.OPEN, receivedMs = 141)
+        assertEquals(MicGate.State.MUTED, gate.state)
+        gate.signal(MicSignal.OPEN, receivedMs = 139)
+        assertEquals(MicGate.State.OPEN, gate.state)
     }
 
     @Test fun avatarChangeCancelsAndStaleSignalsCannotResyncOrReopen() = Rig().run {

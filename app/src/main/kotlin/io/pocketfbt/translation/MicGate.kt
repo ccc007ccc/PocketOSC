@@ -5,7 +5,10 @@ internal fun interface AudioSource {
     fun open() {}
     fun read(): ShortArray?
     fun close() {}
+    fun captureTime(readStartedMs: Long): CaptureTime? = CaptureTime(readStartedMs, readStartedMs + Segmenter.FRAME_MS)
 }
+
+internal data class CaptureTime(val startMs: Long, val endMs: Long)
 
 /**
  * User actions own the source; game events only gate processing. The capture clock is
@@ -19,6 +22,8 @@ internal class MicGate(
     private val onCancel: (Long) -> Unit = {},
     private val mode: Mode = Mode.CHANGES_ONLY,
     private val cancelOnMute: Boolean = false,
+    private val onTurnClosed: (Long, Long) -> Unit = { _, _ -> },
+    private val ownsSource: Boolean = true,
 ) {
     enum class State { STOPPED, WAITING_FOR_MUTE, MUTED, OPEN }
     enum class Mode { CHANGES_ONLY, VERIFIED }
@@ -32,10 +37,11 @@ internal class MicGate(
     private var segmenter: Segmenter? = null
     private var lastSignalMs = 0L
     private var deadlineMs = 0L
+    private var openedMs = 0L
 
     @Synchronized fun start() {
         if (state != State.STOPPED) return
-        try {
+        if (ownsSource) try {
             source.open()
         } catch (e: Exception) {
             source.close()
@@ -52,16 +58,17 @@ internal class MicGate(
      * before dispatch. An old reply must never reopen a turn after a newer mute.
      * VERIFIED assumes fresh, trusted updates; a changes-only duplicate is not a heartbeat.
      */
-    @Synchronized fun signal(event: MicSignal, expectedGeneration: Long? = null, observedMs: Long? = null) {
+    @Synchronized fun signal(event: MicSignal, expectedGeneration: Long? = null, observedMs: Long? = null, receivedMs: Long? = null) {
         val now = nowMs()
         expire(now)
         if (state == State.STOPPED || expectedGeneration != null && expectedGeneration != generation) return
+        if (receivedMs != null && receivedMs !in lastSignalMs..now) return
         if (observedMs != null) {
             if (observedMs !in lastSignalMs..now) return
             // A millisecond tie is ambiguous: a delayed OPEN must never beat a mute.
             if (observedMs == lastSignalMs && event == MicSignal.OPEN) return
         }
-        lastSignalMs = observedMs ?: now
+        lastSignalMs = observedMs ?: receivedMs ?: now
         when (event) {
             MicSignal.AVATAR_CHANGED -> invalidate()
             MicSignal.MUTED -> {
@@ -73,10 +80,13 @@ internal class MicGate(
                 segmenter = null
                 state = State.MUTED
                 closing?.finish()?.let(onSegment)
+                if (closing != null) onTurnClosed(generation, turnId)
             }
             MicSignal.OPEN -> {
                 if (state == State.MUTED) {
                     segmenter = Segmenter(generation, ++turnId, vad)
+                    // Network timestamps are truncated to milliseconds. Reject the ambiguous first millisecond.
+                    openedMs = lastSignalMs + if (receivedMs == null) 0 else 1
                     deadlineMs = lastSignalMs + 12_000
                     state = State.OPEN
                 }
@@ -84,6 +94,11 @@ internal class MicGate(
                 expire(now)
             }
         }
+    }
+
+    /** A single OSC packet can contain several transitions. Never admit audio in between them. */
+    @Synchronized fun signals(events: List<MicSignal>, receivedMs: Long) {
+        events.forEach { signal(it, receivedMs = receivedMs) }
     }
 
     /** Only the source read runs outside the state lock, so even close + reopen is visible. */
@@ -100,8 +115,8 @@ internal class MicGate(
             readGeneration = generation
             readTurn = turnId
         }
-        val pcm = try {
-            source.read()
+        val (pcm, capture) = try {
+            source.read() to source.captureTime(started)
         } catch (e: Exception) {
             synchronized(this) {
                 if (session != readSession || state == State.STOPPED) return
@@ -117,8 +132,8 @@ internal class MicGate(
             }
             expire(nowMs())
             if (state != State.OPEN || generation != readGeneration || turnId != readTurn) return
-            if (started + Segmenter.FRAME_MS > deadlineMs) return
-            segmenter?.push(pcm, started)?.let(onSegment)
+            if (capture == null || capture.startMs < openedMs || capture.endMs > deadlineMs) return
+            segmenter?.push(pcm, capture.startMs)?.let(onSegment)
         }
     }
 
@@ -138,7 +153,7 @@ internal class MicGate(
         try {
             cancel(State.STOPPED)
         } finally {
-            source.close()
+            if (ownsSource) source.close()
         }
     }
 

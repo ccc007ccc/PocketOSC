@@ -6,6 +6,7 @@ internal class SentenceAssembler {
 
     private var pending: Pending? = null
     private var previousTail = ""
+    val awaitingFragment get() = pending != null
 
     /** [overlapsPrevious] is audio provenance, not a guess based on similar transcripts. */
     fun accept(text: String, nowMs: Long, overlapsPrevious: Boolean = false): List<String> {

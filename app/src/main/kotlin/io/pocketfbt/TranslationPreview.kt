@@ -1,7 +1,11 @@
 package io.pocketfbt
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,10 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import io.pocketfbt.translation.MicGate
 import io.pocketfbt.translation.PreviewSample
 import io.pocketfbt.translation.TranslationOptions
 import io.pocketfbt.translation.TranslationPage
 import io.pocketfbt.translation.pageDurationMs
+import java.net.Inet4Address
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -26,7 +32,8 @@ private val languages = mapOf("en" to "英语", "ja" to "日语", "ko" to "韩�
 
 /** Only display choices persist. Sample playback has no destination, microphone or network access. */
 @Composable
-internal fun TranslationPreview(tools: PocketSession, wide: Boolean, check: () -> Unit, back: () -> Unit,
+internal fun TranslationPreview(tools: PocketSession, wide: Boolean, network: NetworkAccess,
+                                openTarget: () -> Unit, check: () -> Unit, back: () -> Unit,
                                 modes: @Composable RowScope.() -> Unit) {
     BackHandler(enabled = tools.ui.page == Page.TEXT, onBack = back)
     val prefs = LocalContext.current.getSharedPreferences(tools.name, Context.MODE_PRIVATE)
@@ -48,7 +55,7 @@ internal fun TranslationPreview(tools: PocketSession, wide: Boolean, check: () -
     val settings: @Composable () -> Unit = {
         Panel {
             Text("离线翻译 · 固定样例", style = MaterialTheme.typography.titleMedium)
-            Note("模拟游戏开关麦和手机收音。不录音、不联网、不发送 OSC。实际识别和翻译模型尚未接入。")
+            Note("固定样例模拟开关麦和收音。演示不录音、不联网，也不发送 OSC。")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (item in PreviewSample.entries) {
                     FilterChip(sample == item, { sample = item }, { Text(item.title) })
@@ -86,16 +93,97 @@ internal fun TranslationPreview(tools: PocketSession, wide: Boolean, check: () -
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             modes()
-            TextButton(check) { Text("检查开麦") }
+            TextButton(check, enabled = tools.voice == null) { Text("检查开麦") }
         }
         val gap = Arrangement.spacedBy(10.dp)
         val scroll = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 14.dp)
         if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = gap) {
-            Column(Modifier.weight(1f).then(scroll)) { settings() }
+            Column(Modifier.weight(1f).then(scroll), verticalArrangement = gap) {
+                if (tools.voice != null) VoicePreview(tools, options, network, openTarget)
+                settings()
+                if (tools.voice == null) VoicePreview(tools, options, network, openTarget)
+            }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 14.dp)) { preview() }
         } else Column(Modifier.fillMaxSize().then(scroll), verticalArrangement = gap) {
+            if (tools.voice != null) VoicePreview(tools, options, network, openTarget)
             preview()
             settings()
+            if (tools.voice == null) VoicePreview(tools, options, network, openTarget)
+        }
+    }
+}
+
+@Composable
+private fun VoicePreview(tools: PocketSession, options: TranslationOptions, network: NetworkAccess, openTarget: () -> Unit) {
+    val active = tools.voice
+    val context = LocalContext.current
+    var showModels by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<OscTarget?>(null) }
+    var pending by remember { mutableStateOf<Pair<OscTarget, TranslationOptions>?>(null) }
+    var error by remember { mutableStateOf("") }
+    fun start(target: OscTarget, choices: TranslationOptions) {
+        network.request(notifications = true) { tools.startVoice(target, choices) }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        val request = pending
+        pending = null
+        if (allowed && request != null) start(request.first, request.second)
+        else if (!allowed) error = "未授予录音权限。"
+    }
+    if (showModels) SpeechModelsDialog(tools) { showModels = false }
+    val target = tools.osc.target
+    confirm?.let { expected -> AlertDialog(onDismissRequest = { confirm = null }, title = { Text("开始本机语音预览？") },
+        text = {
+            BlurDialogBackground()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("开麦信号来源  " + expected.label)
+                Text("会话期间手机麦克风保持开启，锁屏后也继续。只有游戏开麦时才处理声音。手机只在本机显示结果，不上传录音或发送聊天消息。")
+                Note("当前使用限时开麦。未收到关麦时，最多在本机处理 12 秒，超时会丢弃待处理内容。启动后请先在游戏中关麦。")
+            }
+        }, confirmButton = {
+            Button(onClick = {
+                confirm = null
+                error = ""
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    start(expected, options)
+                } else {
+                    pending = expected to options
+                    permission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }, enabled = expected == target) { Text("开启麦克风") }
+        }, dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } }) }
+    Panel {
+        Text("手机麦克风 · 本机预览", style = MaterialTheme.typography.titleMedium)
+        if (active == null) {
+            Note("先安装离线模型并选定 VRChat 设备。仅在手机上显示语音翻译结果。")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { showModels = true }) { Text("离线模型") }
+                if (target.endpoint?.address !is Inet4Address) OutlinedButton(onClick = openTarget) { Text("设置 VRChat 设备") }
+                else Button(onClick = { confirm = target }, enabled = tools.speechReady && pending == null) { Text("开始本机预览") }
+            }
+            val notice = error.ifEmpty { tools.voiceNotice }
+            if (notice.isNotEmpty()) Note(notice, error = true)
+        } else {
+            Text(when (active.state) {
+                MicGate.State.STOPPED -> "正在启动手机麦克风"
+                MicGate.State.WAITING_FOR_MUTE -> "手机麦克风已开启 · 等待游戏关麦同步"
+                MicGate.State.MUTED -> "游戏已关麦 · 丢弃新音频"
+                MicGate.State.OPEN -> "游戏已开麦 · 已允许本机处理新音频"
+            })
+            Note("本次会话使用启动时选择的语种和排版。")
+            val status = active.status.ifEmpty { tools.voiceNotice }
+            if (status.isNotEmpty()) Note(status)
+            OutlinedButton(onClick = { tools.stopVoice() }) { Text("停止翻译") }
+            val pages = active.pages
+            var index by remember(pages) { mutableIntStateOf(0) }
+            if (pages.isNotEmpty()) {
+                Text(pages[index].text)
+                Note("第 " + (index + 1) + "/" + pages.size + " 页")
+                if (pages.size > 1) FlowRow {
+                    TextButton(onClick = { index-- }, enabled = index > 0) { Text("上一页译文") }
+                    TextButton(onClick = { index++ }, enabled = index < pages.lastIndex) { Text("下一页译文") }
+                }
+            }
         }
     }
 }

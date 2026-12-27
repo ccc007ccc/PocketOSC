@@ -20,7 +20,7 @@ import java.net.Inet4Address
 internal data class ProbeReading(val event: MicSignal, val ms: Long)
 internal data class ProbePorts(val address: String, val udp: Int, val tcp: Int)
 
-/** Diagnostic only. Exists with the app in front and never opens a microphone. */
+/** Receives OSC microphone status. The diagnostic path never opens the microphone. */
 internal class MicProbe(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val nsd = context.getSystemService(NsdManager::class.java)
@@ -35,6 +35,7 @@ internal class MicProbe(context: Context) {
     private var pending = false
     private var overflow = false
     private var activeTicket = 0
+    private var onFailure: ((String) -> Unit)? = null
     var ports by mutableStateOf<ProbePorts?>(null)
         private set
     var lastSignal by mutableStateOf<MicSignal?>(null)
@@ -45,11 +46,16 @@ internal class MicProbe(context: Context) {
         private set
     val running get() = ports != null
 
-    fun start(peer: Inet4Address, discovered: OscDevice? = null) {
+    fun start(peer: Inet4Address, discovered: OscDevice? = null,
+              onSignal: ((List<MicSignal>, Long) -> Unit)? = null, onFailure: ((String) -> Unit)? = null) {
         stop()
         source = discovered
+        this.onFailure = onFailure
         val started = System.nanoTime()
         val ticket = generation
+        var window = started
+        var signalCount = 0
+        var limited = false
         try {
             val link = if (peer.isLoopbackAddress) null else selectLink(peer, discovered?.network)
             val address = link?.address ?: if (peer.isLoopbackAddress) peer else {
@@ -58,8 +64,25 @@ internal class MicProbe(context: Context) {
             }
             synchronized(batchLock) { activeTicket = ticket }
             val opened = MicOscReceiver.open(address, peer, { events, time ->
-                receive(ticket, events, (time - started) / 1_000_000L)
-            }, { main.post { if (generation == ticket) fail("监听中断，请重新检查。") } })
+                if (onSignal == null) receive(ticket, events, (time - started) / 1_000_000L)
+                else if (!limited) {
+                    if (time - window >= 1_000_000_000L) {
+                        signalCount = 0
+                        window = time
+                    }
+                    signalCount += events.size
+                    if (signalCount <= 128) onSignal(events, time / 1_000_000L)
+                    else {
+                        limited = true
+                        // Invalidate before posting the failure so speech intake closes immediately.
+                        onSignal(listOf(MicSignal.AVATAR_CHANGED), time / 1_000_000L)
+                        main.post { if (generation == ticket) fail("开麦回传过于频繁，已停止录音。") }
+                    }
+                }
+            }, {
+                onSignal?.invoke(listOf(MicSignal.AVATAR_CHANGED), System.nanoTime() / 1_000_000L)
+                main.post { if (generation == ticket) fail("监听中断，请重新检查。") }
+            })
             receiver = opened
             ports = ProbePorts(address.hostAddress.orEmpty(), opened.udpPort, opened.queryPort)
             if (link == null) {
@@ -82,6 +105,7 @@ internal class MicProbe(context: Context) {
 
     fun stop() {
         generation++
+        onFailure = null
         synchronized(batchLock) {
             activeTicket = generation
             batch.clear()
@@ -102,8 +126,10 @@ internal class MicProbe(context: Context) {
     }
 
     private fun fail(reason: String) {
+        val failed = onFailure
         stop()
         info = reason
+        failed?.invoke(reason)
     }
 
     private fun receive(ticket: Int, events: List<MicSignal>, ms: Long) {
