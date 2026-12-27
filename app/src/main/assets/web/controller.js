@@ -338,7 +338,7 @@ async function request(action, extra = {}, background = false) {
     if (activeRequest === ticket) {
       activeRequest = null;
       lockControls(!online);
-      if (refocusAfterPost && online && !snapshot.sending && !snapshot.busyManual) {
+      if (refocusAfterPost && online && (snapshot.interruptible || !snapshot.sending && !snapshot.busyManual)) {
         refocusAfterPost = false;
         if (page === 'text' && !edit && document.activeElement === document.body) $('editor').focus();
       }
@@ -811,7 +811,9 @@ function acceptInput(action, sent, result, background) {
     }
   } else if (['edit','post','draft','repeat'].includes(action)) {
     edit = null;
-    if (action === 'post' && !sent.telemetry && result.busyManual) postedDraft = {...inputFrom(result), draftRevision:result.draftRevision};
+    if (action === 'post' && !sent.telemetry && result.busyManual) {
+      postedDraft = {...inputFrom(result), plain:sent.plain, draftRevision:result.draftRevision};
+    }
   } else if (['preferences','manualOptions','configureTranslation','configureSplit'].includes(action) && edit && edit.revision === sent.revision) {
     edit.revision = result.revision;
     edit.seconds = result.seconds;
@@ -819,15 +821,26 @@ function acceptInput(action, sent, result, background) {
   } else if (action === 'mute' && edit && edit.revision === snapshot.revision && sameInput(result, snapshot)) {
     edit.revision = result.revision;
   }
-  // The phone consumes our frozen post on completion. Don't discard the next draft or treat
-  // that specific clear as a concurrent phone edit. All other revision changes still conflict.
-  if (postedDraft && !result.busyManual) {
-    if (edit?.revision === postedDraft.revision && result.draftRevision === postedDraft.draftRevision + 1 &&
-        sameInput(result, {...postedDraft, plain:''}) && result.history.at(-1)?.id !== snapshot.history.at(-1)?.id) {
+  // Rebase only across the phone's own first-page clear, successful final clear or exact restoration.
+  // A genuine phone edit still requires the user to choose a draft.
+  const firstPage = result.interruptible && result.pageRestoreRevision === result.revision;
+  if (!postedDraft && firstPage && snapshot?.plain && result.revision === snapshot.revision + 1 &&
+      result.draftRevision === snapshot.draftRevision + 1 && sameInput(result,{...snapshot,plain:''})) {
+    postedDraft = {...inputFrom(snapshot), draftRevision:snapshot.draftRevision};
+  }
+  if (postedDraft) {
+    const cleared = result.draftRevision === postedDraft.draftRevision + 1 &&
+      sameInput(result,{...postedDraft,plain:''}) && (firstPage && result.revision === postedDraft.revision + 1 ||
+        !result.busyManual && result.history.at(-1)?.id !== snapshot.history.at(-1)?.id);
+    const restored = !result.busyManual && snapshot.interruptible && snapshot.pageRestoreRevision === snapshot.revision &&
+      result.revision === snapshot.revision + 1 && result.draftRevision === snapshot.draftRevision + 1 &&
+      sameInput(result,postedDraft);
+    if (restored) cancelLiveEdit();
+    if (edit && (cleared && edit.revision === postedDraft.revision || restored && edit.revision === snapshot.revision)) {
       edit.revision = result.revision;
       if (!composing && sameInput(edit, result)) { edit = null; cancelLiveEdit() }
     }
-    postedDraft = null;
+    if (!result.busyManual) postedDraft = null;
   }
 }
 function manualOptions(s) {
@@ -1010,6 +1023,7 @@ function renderSettings(s) {
     $('phraseButtons').replaceChildren(...s.phrases.map(phrase => {
       const node = button(phrase, () => {
         if (!snapshot.address) return openTarget();
+        if (snapshot.interruptible) cancelLiveEdit();
         request('phrase',{phrase,...destination(snapshot),revision:snapshot.revision});
       });
       node.title = phrase;

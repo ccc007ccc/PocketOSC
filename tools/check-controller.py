@@ -1327,19 +1327,24 @@ def check(page, url, receiver, quest, screenshots):
         expect(element('#quickStop')).to_have_text('停止轮播')
         expect(element('#mute')).to_have_text('停止轮播')
         expect(element('#chatStatus')).to_contain_text('1/2 轮')
+        expect(editor).to_have_value('')
+        expect(element('#conflict')).to_be_hidden()
         expect(element('#sendManual')).to_have_accessible_name('打断并发送')
-        expect(element('#sendManual')).to_be_enabled()
+        expect(element('#sendManual')).to_be_disabled()
         return sent_at
 
     started = start_pages()
     playing = command({'action':'state'})
     assert playing['busyManual'] and playing['interruptible'] and not playing['publishing']
     assert isinstance(playing['pageTicket'], str) and playing['pageTicket'].isdigit()
+    assert playing['plain'] == '' and playing['pageRestoreRevision'] == playing['revision']
     for selector in ('#split', '#splitSecondsButton', '#splitCyclesButton', '#draft', '#repeat'):
         expect(element(selector)).to_be_disabled()
     expect(element('#phraseButtons button')).to_be_enabled()
     assert 'error' in command({'action':'configureSplit','revision':playing['revision'],'seconds':5,'cycles':1})
     editor.fill('下一条网页草稿')
+    expect(element('#sendManual')).to_be_enabled()
+    expect(element('#conflict')).to_be_hidden()
     for tags, body in [(',sTF',pages[1]), (',sTT',pages[0]), (',sTF',pages[1])]:
         packet(tags, body, timeout=6)
         interval = monotonic() - started
@@ -1359,6 +1364,8 @@ def check(page, url, receiver, quest, screenshots):
     start_pages()
     replacement = '新消息立即打断轮播'
     editor.fill(replacement)
+    expect(element('#sendManual')).to_be_enabled()
+    expect(element('#conflict')).to_be_hidden()
     click('#sendManual')
     packet(',sTT', replacement, timeout=2)
     history += 1
@@ -1378,18 +1385,43 @@ def check(page, url, receiver, quest, screenshots):
     expect(editor).to_have_value(first + second)
     expect(element('#quickStop')).to_be_hidden()
 
+    # Syncing a replacement draft never sends it or stops playback. Stop must keep that new version.
+    start_pages()
+    saved_next = '保留这条已同步的新草稿'
+    editor.fill(saved_next)
+    click('#save')
+    expect(element('#edited')).to_have_text('与手机同步')
+    synced = command({'action':'state'})
+    assert synced['interruptible'] and synced['plain'] == saved_next and synced['pageRestoreRevision'] == -1
+    click('#mute')
+    expect(element('#quickStop')).to_be_hidden()
+    expect(editor).to_have_value(saved_next)
+    expect(element('#conflict')).to_be_hidden()
+    assert_no_chat('Saving an upcoming draft must not publish it')
+    start_pages()
+    click('#mute')
+    expect(element('#quickStop')).to_be_hidden()
+    expect(editor).to_have_value(first + second)
+    expect(element('#conflict')).to_be_hidden()
+
     # Stop only the selected page sequence. A live web session remains active until explicitly stopped.
     click('#live')
     click('#accept')
     expect(element('#live')).to_be_checked()
     start_pages()
     assert 'error' in command({'action':'cancelPages','ticket':playing['pageTicket']})
-    assert command({'action':'state'})['interruptible']
+    local_next = '保留这条还没同步的网页草稿'
+    editor.fill(local_next)
+    page.wait_for_timeout(300)  # The live debounce expired, but explicit pages still have priority.
+    expect(element('#sendManual')).to_be_enabled()
+    queued = command({'action':'state'})
+    assert queued['interruptible'] and queued['plain'] == ''
+    assert_no_chat('Typing in Live mode must never interrupt queued pages')
     click('#mute')
     expect(element('#mute')).to_be_hidden()
     expect(element('#quickStop')).to_have_text('停止实时')
     expect(element('#live')).to_be_checked()
-    expect(editor).to_have_value(first + second)
+    expect(editor).to_have_value(local_next)
     expect(element('#conflict')).to_be_hidden()
     expect(element('#sendManual')).to_have_accessible_name('发送消息')
     page.wait_for_timeout(3300)
@@ -1399,9 +1431,14 @@ def check(page, url, receiver, quest, screenshots):
     assert (stopped['splitSeconds'], stopped['splitCycles']) == (3, 2)
     assert stopped['live'] and stopped['liveWeb'] and stopped['pageTicket'] == ''
     assert stopped['plain'] == first + second and len(stopped['history']) == history
+    assert stopped['pageRestoreRevision'] == -1
+    expect(editor).to_have_value(local_next)
+    expect(element('#conflict')).to_be_hidden()
     click('#quickStop')
     expect(element('#quickStop')).to_be_hidden()
     expect(element('#live')).not_to_be_checked()
+    expect(editor).to_have_value(local_next)
+    expect(element('#conflict')).to_be_hidden()
     click('#splitHelp summary')
     choose('splitSeconds','5')
     choose('splitCycles','1')
