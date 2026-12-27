@@ -106,6 +106,89 @@ def check(page, url, receiver, quest, screenshots):
         if active:
             expect(control).to_have_css('color', 'rgb(255, 255, 255)')
 
+    def lens():
+        return element('nav').evaluate('''el => {
+            const style = getComputedStyle(el,'::before');
+            const m = new DOMMatrixReadOnly(style.transform);
+            return {x:m.e/parseFloat(style.width), width:m.a, height:m.d, animation:style.animationName};
+        }''')
+
+    def touch_navigation():
+        # Dispatch browser input so implicit touch capture, cancellation, and native
+        # scrolling run through Chromium instead of invoking our handlers directly.
+        page.set_viewport_size({'width':390,'height':844})
+        page.evaluate('window.scrollTo(0,0)')
+        session = page.context.new_cdp_session(page)
+        session.send('Emulation.setTouchEmulationEnabled', {'enabled':True, 'maxTouchPoints':2})
+
+        def touch(kind, x=None, y=None):
+            points = [] if x is None else [{'x':x,'y':y,'id':1}]
+            session.send('Input.dispatchTouchEvent', {'type':'touch'+kind, 'touchPoints':points})
+
+        def slide(y, *xs):
+            touch('Start',xs[0],y)
+            for x in xs[1:]:
+                touch('Move',x,y)
+
+        try:
+            y = element('#deviceCard').bounding_box()['y']+55
+            slide(y,270,225,140)
+            expect(element('nav.swiping .preview')).to_have_attribute('data-page','tracking')
+            expect(element('nav')).to_have_attribute('data-current','quest')
+            expect(element('#pageTitle')).to_have_text('Quest')
+            expect(element('.outgoingTitle')).to_have_text('身体追踪')
+            expect(element('#tracking')).to_be_hidden()
+            cursor = lens()
+            assert 2.5 < cursor['x'] < 2.9 and cursor['width'] == cursor['height'] == 1, cursor
+            if screenshots:
+                page.screenshot(path=screenshots/'swipe-preview.png')
+            touch('Cancel')
+            expect(element('nav.swiping, nav.rebounding, .outgoingTitle')).to_have_count(0)
+            expect(element('nav')).to_have_attribute('data-current','quest')
+            slide(y,270,210,135,237)
+            touch('End')
+            expect(element('nav')).to_have_attribute('data-current','quest')
+            slide(y,270,210,135)
+            touch('End')
+            expect(element('nav')).to_have_attribute('data-current','tracking')
+            cursor = lens()
+            assert cursor['width'] == cursor['height'] == 1 and cursor['animation'] == 'none', cursor
+            slide(86,20,75,190)  # Leave system edge gestures alone.
+            touch('End')
+            expect(element('nav')).to_have_attribute('data-current','tracking')
+            rect = element('#height').bounding_box()
+            slide(rect['y']+15,rect['x']+40,190,115)
+            touch('End')
+            expect(element('nav')).to_have_attribute('data-current','tracking')
+            tab('text')
+            element('#editor').fill('手势测试草稿')
+            element('#editor').blur()
+            # A long strip should scroll independently, without dispatching a phrase.
+            element('#phraseButtons').evaluate('''strip => {
+                const spacer = document.createElement('span');
+                spacer.id = 'scrollProbe';
+                spacer.style.minWidth = '700px';
+                spacer.style.height = '36px';
+                strip.append(spacer);
+            }''')
+            rect = element('#phraseButtons').bounding_box()
+            slide(rect['y']+16,rect['x']+155,rect['x']+105,rect['x']+25)
+            touch('End')
+            page.wait_for_function("document.querySelector('#phraseButtons').scrollLeft > 0")
+            expect(element('nav')).to_have_attribute('data-current','text')
+            element('#scrollProbe').evaluate('el => el.remove()')
+            history = element('#history').bounding_box()
+            slide(history['y']+30,270,190,115)
+            touch('End')
+            expect(element('nav')).to_have_attribute('data-current','captions')
+            tab('text')
+            expect(element('#editor')).to_have_value('手势测试草稿')
+            click('#clear')
+            tab('quest')
+        finally:
+            session.send('Emulation.setTouchEmulationEnabled', {'enabled':False})
+            session.detach()
+
     def packet(tags, text=None, timeout=5):
         deadline = monotonic() + timeout
         while True:
@@ -197,10 +280,21 @@ def check(page, url, receiver, quest, screenshots):
     page.mouse.move(first['x'] + first['width'] / 2, y)
     page.mouse.down()
     page.mouse.move(second['x'] + second['width'] / 3, y, steps=8)
+    moving = lens()
+    assert moving['width'] > moving['height'] and abs(moving['width']*moving['height']-1.05**2) < .01, moving
     assert element('nav').evaluate("el => el.classList.contains('dragging') && parseFloat(el.style.getPropertyValue('--drag')) > 0")
     expect(element('#text')).to_be_visible()
     expect(element('nav .preview')).to_have_attribute('data-page','quest')
+    expect(element('.outgoingTitle')).to_have_text('Quest')
+    expect(element('#pageTitle')).to_have_text('聊天')
+    page.wait_for_function("""() => {
+        const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('nav'),'::before').transform);
+        return Math.abs(m.a-m.d) < .005;
+    }""")
     page.mouse.up()
+    assert lens()['animation'] == 'release-lens'
+    expect(element('nav.rebounding')).to_have_count(0)
+    assert abs(lens()['x'] - 2) < .01
     expect(element('nav .preview')).to_have_count(0)
     expect(element('#quest')).to_be_visible()
     expect(element('nav')).to_have_attribute('data-current', 'quest')
@@ -216,10 +310,11 @@ def check(page, url, receiver, quest, screenshots):
         return title.top === 0 && tabs.bottom <= innerHeight && tabs.bottom > innerHeight - 20 &&
             document.querySelector('#deviceCard').getBoundingClientRect().top < title.bottom;
     }'''), 'The header and bottom navigation must stay above scrolled content'
+    touch_navigation()
     assert command({'action':'state'})['revision'] == initial['revision']
     page.set_viewport_size({'width':1190, 'height':780})
     page.evaluate('window.scrollTo(0, 0)')
-    print('PASS automatic connection, initial OSC text and pointer drag', flush=True)
+    print('PASS connection, elastic navigation drag, touch paging, native scrolling and cancellation', flush=True)
     port = receiver.getsockname()[1]
     click('#target')
     for address in ('192.168.0.256', '192.168.001.2', '1.2.3.4', '172.32.0.1', 'quest.local'):
@@ -577,6 +672,16 @@ def check(page, url, receiver, quest, screenshots):
     tab('tracking')
     assert page.evaluate("""() => ['nav','#pageTitle','#tracking','#skeleton'].every(selector =>
         document.querySelector(selector).getAnimations({subtree:true}).length === 0)""")
+    tab_rect = element('nav [data-page=tracking]').bounding_box()
+    x = tab_rect['x'] + tab_rect['width']/2
+    y = tab_rect['y'] + tab_rect['height']/2
+    page.mouse.move(x,y)
+    page.mouse.down()
+    page.mouse.move(x+18,y,steps=2)
+    cursor = lens()
+    assert cursor['width'] == cursor['height'] == 1, cursor
+    page.mouse.up()
+    expect(element('nav.rebounding')).to_have_count(0)
     open_picker('points')
     assert element('#picker').evaluate('el => el.getAnimations({subtree:true}).length === 0')
     page.keyboard.press('Escape')

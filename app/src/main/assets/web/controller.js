@@ -358,6 +358,8 @@ $('retry').onclick = () => { paused = false; request('state') };
 document.addEventListener('visibilitychange', () => {
   clearTimeout(timer);
   if (document.hidden) {
+    finishGesture();
+    stopRebound();
     closePicker();
     if ($('confirm').open) $('confirm').close();
     leaveLive();
@@ -388,6 +390,8 @@ $('confirm').onclose = () => {
 $('exit').onclick = $('shutdown').onclick = () => confirmAction(t('关闭网页控制？'), '', t('手机将撤销本次授权。监控、广播和追踪会继续运行。'), t('关闭网页'), () => request('closeWeb'), true);
 reducedMotion.addEventListener('change', () => {
   if (reducedMotion.matches) {
+    finishGesture();
+    stopRebound();
     for (const motion of document.getAnimations()) if (motion.id === 'tool-switch') motion.cancel();
   }
 });
@@ -400,43 +404,52 @@ function switchAnimation(node, frames) {
     easing:style.getPropertyValue('--switch-curve')
   });
 }
+// Match the phone's short vertical title travel. Clip each label to its own row.
+function titleTransform(phase) {
+  return 'translate('+Math.abs(phase)*7+'px,'+phase*94+'%)';
+}
 function animateIn(nodes, direction, opacity = .42) {
   if (reducedMotion.matches) return;
   for (const node of nodes) {
     for (const animation of node.getAnimations()) animation.cancel();
-    switchAnimation(node,[{opacity,transform:'translateX('+direction * 12+'px)'},{opacity:1,transform:'none'}]);
+    const transform = node.id === 'pageTitle' ? titleTransform(direction) : 'translateX('+direction * 12+'px)';
+    switchAnimation(node,[{opacity,transform},{opacity:1,transform:'none'}]);
   }
 }
-function fadeTitle(direction) {
+function titleCopy() {
   const title = $('pageTitle');
   document.querySelector('.outgoingTitle')?.remove();
-  if (reducedMotion.matches || !direction || !title.getClientRects().length) return;
-  const rect = title.getBoundingClientRect();
-  const opacity = getComputedStyle(title).opacity;
-  if (rect.top < 0 || Number(opacity) === 0) return;
-  const outgoing = document.createElement('h1');
-  outgoing.className = 'outgoingTitle';
-  outgoing.inert = true;
-  outgoing.setAttribute('aria-hidden','true');
-  outgoing.textContent = title.textContent;
-  outgoing.style.left = rect.left+'px';
-  outgoing.style.top = rect.top+'px';
-  title.after(outgoing);
-  const motion = switchAnimation(outgoing,[{opacity,transform:'none'},
-    {opacity:0,transform:'translateX('+direction * -12+'px)',offset:.6},{opacity:0}]);
+  if (reducedMotion.matches || !title.getClientRects().length) return;
+  const copy = document.createElement('h1');
+  copy.className = 'outgoingTitle';
+  copy.inert = true;
+  copy.setAttribute('aria-hidden','true');
+  title.after(copy);
+  return copy;
+}
+function fadeTitle(direction, progress) {
+  if (!direction || progress === 1) return;
+  const outgoing = titleCopy();
+  if (!outgoing) return;
+  outgoing.textContent = $('pageTitle').textContent;
+  const opacity = Number(getComputedStyle($('pageTitle')).opacity)*(1-progress);
+  const motion = switchAnimation(outgoing,[{opacity,transform:titleTransform(-direction*progress)},
+    {opacity:0,transform:titleTransform(-direction)}]);
   motion.onfinish = motion.oncancel = () => outgoing.remove();
 }
-function pageTitle() {
-  if (page === 'tracking') return t('身体追踪');
-  return tabs.find(tab => tab.dataset.page === page).textContent;
+function pageTitle(name = page) {
+  if (name === 'tracking') return t('身体追踪');
+  return tabs.find(tab => tab.dataset.page === name).textContent;
 }
 // Viewing a tool never writes the phone's editor mode. Only an edit or a send carries it.
-function selectPage(next) {
+function selectPage(next, progress = 0) {
+  if (gesture) finishGesture();
+  if (nav.classList.contains('rebounding')) stopRebound();
   if (page === next || composing) return;
   if (page === 'text') leaveLive();
   const index = name => tabs.findIndex(tab => tab.dataset.page === name);
   const direction = page ? Math.sign(index(next) - index(page)) : 0;
-  fadeTitle(direction);
+  fadeTitle(direction,progress);
   page = next;
   editorError = '';
   refocusAfterPost = false;
@@ -453,7 +466,7 @@ function selectPage(next) {
   updateQuestMode();
   if (snapshot) render(snapshot);
   if (direction) {
-    animateIn([$('pageTitle')],direction,0);
+    animateIn([$('pageTitle')],direction*(1-progress),progress);
     animateIn(document.querySelectorAll('#modePicker:not([hidden]), .layout > :not([hidden])'),direction);
   }
   window.scrollTo(0,0);
@@ -489,45 +502,137 @@ function directionalSelection(root, buttons) {
     buttons[index].click();
   });
 }
-// Preserve native clicks and keyboard activation. Capture only horizontal drags.
-const nav = document.querySelector('nav');
+// Swiping a page previews one neighbour. Only release can leave the live editor.
+// A drag on the bar can span all tabs and is the only source of lens deformation.
+const nav = document.querySelector('nav'), controls = $('controls'), layout = controls.querySelector('.layout');
+const compactViewport = matchMedia('(max-width:760px), (max-height:540px)');
 let gesture;
-nav.onpointerdown = event => {
-  if (event.button !== 0 || !event.isPrimary || gesture || composing) return;
-  gesture = {id:event.pointerId, x:event.clientX, y:event.clientY, dragging:false};
-};
+function canSwipe(event) {
+  return event.pointerType === 'touch' && compactViewport.matches && !controls.disabled &&
+    event.clientX >= 28 && event.clientX <= innerWidth-28 && (window.visualViewport?.scale ?? 1) === 1 &&
+    !event.target.closest('input,button,select,textarea,label,a,details,[contenteditable],.segments,#phraseBar,.message,#stage') &&
+    !document.activeElement?.matches('input,textarea,[contenteditable]') && window.getSelection()?.isCollapsed;
+}
+function stopRebound() {
+  nav.classList.remove('rebounding');
+  for (const name of ['--drag','--shape','--kick']) nav.style.removeProperty(name);
+}
+nav.addEventListener('animationend', event => {
+  if (event.animationName === 'release-lens') stopRebound();
+});
+function beginGesture(event) {
+  if (event.button !== 0 || !event.isPrimary || gesture || composing || !online) return;
+  const bar = event.currentTarget === nav;
+  if (!bar && !canSwipe(event)) return;
+  stopRebound();
+  gesture = {id:event.pointerId, surface:event.currentTarget, bar, x:event.clientX, y:event.clientY,
+    start:tabs.findIndex(tab => tab.dataset.page === page), phase:0,
+    lastX:event.clientX, time:event.timeStamp, velocity:0};
+}
 function tabPosition(x) {
   const first = tabs[0].getBoundingClientRect(), last = tabs.at(-1).getBoundingClientRect();
   const distance = last.left - first.left;
   const offset = Math.max(0, Math.min(distance, x - first.left - first.width / 2));
-  return {offset, index:Math.round(offset * (tabs.length - 1) / distance)};
+  return {offset, position:offset * (tabs.length-1)/distance};
 }
-nav.onpointermove = event => {
-  if (gesture?.id !== event.pointerId) return;
-  if (!gesture.dragging) {
-    const dx = Math.abs(event.clientX-gesture.x), dy = Math.abs(event.clientY-gesture.y);
-    if (dx < 6) return;
-    if (dy > dx) { gesture = null; return }
-    gesture.dragging = true;
-    nav.setPointerCapture(event.pointerId);
-    nav.classList.add('dragging');
-  }
-  const {offset,index} = tabPosition(event.clientX);
+// Keep the pressed lens area almost constant as horizontal speed stretches it.
+// Decay while stationary so a pause before release does not cause a false fling.
+function shapeLens(g, now) {
+  const speed = Math.abs(g.velocity)*Math.exp(-Math.max(0,now-g.time)/65);
+  const stretch = 1 + .17*Math.tanh(speed/1.35);
+  nav.style.setProperty('--shape','scale('+1.05*stretch+','+1.05/stretch+')');
+  g.frame = speed > .015 ? requestAnimationFrame(time => shapeLens(g,time)) : 0;
+}
+function previewBar(g, event) {
+  const {offset,position} = tabPosition(event.clientX);
+  g.phase = position-g.start;
   nav.style.setProperty('--drag',offset+'px');
-  tabs.forEach((tab,i) => tab.classList.toggle('preview',index === i));
-};
-function finishGesture(event) {
-  if (gesture?.id !== event.pointerId) return;
-  const select = gesture.dragging && event.type === 'pointerup' && Math.abs(event.clientY-gesture.y) <= nav.offsetHeight;
-  tabs.forEach(tab => tab.classList.remove('preview'));
-  gesture = null;
-  nav.classList.remove('dragging');
-  nav.style.removeProperty('--drag');
-  if (select) selectPage(tabs[tabPosition(event.clientX).index].dataset.page);
+  if (!reducedMotion.matches) {
+    const speed = (event.clientX-g.lastX)/Math.max(8,event.timeStamp-g.time);
+    g.velocity = .45*g.velocity + .55*speed;
+    g.lastX = event.clientX;
+    g.time = event.timeStamp;
+    if (!g.frame) shapeLens(g,g.time);
+  }
+  return Math.round(position);
 }
-window.addEventListener('pointerup', finishGesture);
-window.addEventListener('pointercancel', finishGesture);
-nav.onlostpointercapture = finishGesture;
+function previewPage(g, dx) {
+  const neighbour = g.start-Math.sign(dx);
+  const phase = g.phase = tabs[neighbour] ? -Math.sign(dx)*Math.min(1,Math.abs(dx)/Math.min(innerWidth*.5,240)) : 0;
+  nav.style.setProperty('--drag',(g.start+phase)*100+'%');
+  if (!reducedMotion.matches) {
+    const amount = Math.abs(phase);
+    layout.style.transform = 'translateX('+(-12*phase)+'px)';
+    layout.style.opacity = 1-.58*amount;
+  }
+  return g.start+Math.sign(phase)*Math.round(Math.abs(phase));
+}
+function moveGesture(event) {
+  const g = gesture;
+  if (g?.id !== event.pointerId) return;
+  const dx = event.clientX-g.x, dy = Math.abs(event.clientY-g.y);
+  if (!g.dragging) {
+    if ((dy > 8 && dy*1.4 > Math.abs(dx)) || (!g.bar && event.timeStamp-g.time > 350)) return finishGesture();
+    if (Math.abs(dx) < (g.bar ? 6 : 12) || Math.abs(dx) < dy*1.4) return;
+    if (!g.bar && !tabs[g.start-Math.sign(dx)]) return finishGesture();
+    g.dragging = true;
+    g.surface.setPointerCapture(event.pointerId);
+    nav.classList.add(g.bar ? 'dragging' : 'swiping');
+    for (const motion of controls.getAnimations({subtree:true})) if (motion.id === 'tool-switch') motion.cancel();
+    g.title = titleCopy();
+  }
+  if (!g.bar && dy > Math.max(45,Math.abs(dx)*.8)) return finishGesture();
+  const index = g.bar ? previewBar(g,event) : previewPage(g,dx);
+  if (g.title) {
+    const direction = Math.sign(g.phase), amount = Math.min(1,Math.abs(g.phase));
+    const next = index === g.start ? g.start+direction : index;
+    $('pageTitle').style.transform = titleTransform(-direction*amount);
+    $('pageTitle').style.opacity = 1-amount;
+    g.title.textContent = pageTitle(tabs[next].dataset.page);
+    g.title.style.transform = titleTransform(direction*(1-amount));
+    g.title.style.opacity = amount;
+  }
+  tabs.forEach((tab,i) => tab.classList.toggle('preview',index === i));
+}
+function finishGesture(event) {
+  const g = gesture;
+  if (!g || event && (event.pointerId !== g.id || event.type === 'lostpointercapture' && event.target !== g.surface)) return;
+  gesture = null;
+  if (!g.dragging) return;
+  if (g.surface.hasPointerCapture(g.id)) g.surface.releasePointerCapture(g.id);
+  const released = event?.type === 'pointerup' && online && !composing;
+  tabs.forEach(tab => tab.classList.remove('preview'));
+  nav.classList.remove('dragging','swiping');
+  g.title?.remove();
+  $('pageTitle').style.opacity = $('pageTitle').style.transform = '';
+  const amount = Math.min(1,Math.abs(g.phase));
+  if (g.bar) {
+    cancelAnimationFrame(g.frame);
+    const dest = released && Math.abs(event.clientY-g.y) <= nav.offsetHeight ?
+      Math.round(tabPosition(event.clientX).position) : g.start;
+    if (dest !== g.start) selectPage(tabs[dest].dataset.page,g.title ? amount : 0);
+    else if (g.title) animateIn([$('pageTitle')],-Math.sign(g.phase)*amount,1-amount);
+    if (released && !reducedMotion.matches) {
+      const speed = g.velocity*Math.exp(-Math.max(0,event.timeStamp-g.time)/65);
+      nav.style.setProperty('--kick',Math.tanh(speed)*8+'px');
+      nav.classList.add('rebounding');
+    } else stopRebound();
+    return;
+  }
+  nav.style.removeProperty('--drag');
+  layout.style.opacity = layout.style.transform = '';
+  if (released && amount >= .5 && !controls.disabled) {
+    selectPage(tabs[g.start+Math.sign(g.phase)].dataset.page, reducedMotion.matches ? 0 : amount);
+  } else if (amount) {
+    animateIn([$('pageTitle')],-g.phase,1-amount);
+    animateIn([layout],-g.phase,1-.58*amount);
+  }
+}
+nav.onpointerdown = controls.onpointerdown = beginGesture;
+window.addEventListener('pointerdown', event => { if (!event.isPrimary) finishGesture() },true);
+window.addEventListener('pointermove',moveGesture,{passive:true});
+for (const name of ['pointerup','pointercancel','lostpointercapture']) window.addEventListener(name,finishGesture);
+for (const name of ['blur','resize','pagehide']) window.addEventListener(name,() => finishGesture());
 for (const tab of tabs) tab.onclick = () => selectPage(tab.dataset.page);
 directionalSelection(nav, tabs);
 directionalSelection($('modePicker'), [$('monitor'), $('telemetry')]);

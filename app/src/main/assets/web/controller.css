@@ -130,39 +130,63 @@ header {
 #quickStop { flex:none; font-size:.88rem }
 #exit { color:var(--muted) }
 .pageHead { min-height:64px; padding:2px 5px 14px }
-.outgoingTitle { position:fixed; white-space:nowrap; pointer-events:none; opacity:0 }
+.titleStack {
+  --travel:.85rem; position:relative; flex:1; min-width:0; overflow:hidden;
+  padding-block:var(--travel); margin-block:calc(-1 * var(--travel));
+}
+.titleStack h1 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.outgoingTitle { position:absolute; inset:var(--travel) 0; pointer-events:none; opacity:0 }
 #modePicker { width:min(48%,302px) }
 #console::after {
   content:""; position:fixed; inset:auto 0 0; height:var(--bottom); z-index:2; pointer-events:none;
   background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg) 84%,transparent));
 }
 nav {
-  --inset:5px;
+  --inset:5px; --rest:0%;
   width:min(430px,calc(100% - 24px)); height:68px; padding:var(--inset);
   position:fixed; left:50%; transform:translateX(-50%); bottom:calc(15px + env(safe-area-inset-bottom));
-  isolation:isolate; z-index:5; border-radius:999px; gap:0; user-select:none; touch-action:pan-y;
+  isolation:isolate; z-index:5; border-radius:999px; gap:0; user-select:none; touch-action:pan-y pinch-zoom;
 }
 nav::before,.segments::before {
   content:""; position:absolute; inset:var(--inset) auto var(--inset) var(--inset); z-index:-1;
   width:calc((100% - 2 * var(--inset))/5); border-radius:999px;
   background:var(--lens); transform:translateX(0); transition:transform var(--switch-duration) var(--switch-curve);
 }
-nav[data-current=captions]::before { transform:translateX(100%) }
-nav[data-current=quest]::before { transform:translateX(200%) }
-nav[data-current=tracking]::before { transform:translateX(300%) }
-nav[data-current=settings]::before { transform:translateX(400%) }
-nav.dragging::before { transform:translateX(var(--drag)) scale(1.075); transition:none; box-shadow:inset 0 0 0 1px var(--gleam),var(--drop) }
+nav[data-current=captions] { --rest:100% }
+nav[data-current=quest] { --rest:200% }
+nav[data-current=tracking] { --rest:300% }
+nav[data-current=settings] { --rest:400% }
+nav::before { transform:translateX(var(--rest)) }
+/* Page swipes only translate the capsule. Elasticity belongs to direct manipulation. */
+nav:is(.dragging,.swiping)::before { transform:translateX(var(--drag)); transition:none }
+@media (prefers-reduced-motion:no-preference) {
+  nav.dragging::before {
+    transform:translateX(var(--drag)) var(--shape,scale(1.05));
+    box-shadow:inset 0 0 0 1px var(--gleam),inset 0 3px 7px var(--edge),var(--drop);
+  }
+  nav.rebounding::before { transition:none; animation:release-lens .42s cubic-bezier(.24,.64,.35,1) }
+}
+@keyframes release-lens {
+  0% { transform:translateX(var(--drag)) var(--shape,scale(1.05)); box-shadow:inset 0 0 0 1px var(--gleam),var(--drop) }
+  38% { transform:translateX(calc(var(--rest) + var(--kick))) scale(.947,1.065) }
+  68% { transform:translateX(calc(var(--rest) - var(--kick) * .22)) scale(1.025,.978) }
+  100% { transform:translateX(var(--rest)) }
+}
+@media (max-width:760px),(max-height:540px) {
+  #controls,#history { touch-action:pan-y pinch-zoom }
+  #phraseButtons { touch-action:pan-x pan-y pinch-zoom }
+}
 nav button {
   flex:1; position:relative; display:flex; flex-direction:column; padding:3px 0; height:100%;
   gap:3px; font-size:var(--tab-label); font-weight:550; line-height:1.2; color:var(--text); background:none;
 }
 nav button.live::after { position:absolute; top:6px; left:calc(50% + 14px); color:var(--accent) }
 nav svg { width:26px; height:26px; stroke-width:1.9; transition:transform var(--switch-duration) var(--switch-curve) }
-nav button:enabled:hover,.segments button:enabled:hover { background:none; color:var(--accent) }
-nav.dragging button.preview,nav:not(.dragging) button[aria-pressed=true] { color:var(--accent); font-weight:670 }
-nav.dragging button.preview svg,nav:not(.dragging) button[aria-pressed=true] svg { stroke-width:2.4; transform:scale(1.055) }
-nav.dragging button.preview:is([data-page=text],[data-page=quest],[data-page=settings]) svg,
-nav:not(.dragging) button[aria-pressed=true]:is([data-page=text],[data-page=quest],[data-page=settings]) svg { fill:currentColor; stroke-width:1.55; --inset-color:var(--card) }
+nav:not(.dragging,.swiping) button:enabled:hover,.segments button:enabled:hover { background:none; color:var(--accent) }
+nav:is(.dragging,.swiping) button.preview,nav:not(.dragging,.swiping) button[aria-pressed=true] { color:var(--accent); font-weight:670 }
+nav:is(.dragging,.swiping) button.preview svg,nav:not(.dragging,.swiping) button[aria-pressed=true] svg { stroke-width:2.4; transform:scale(1.055) }
+nav:is(.dragging,.swiping) button.preview:is([data-page=text],[data-page=quest],[data-page=settings]) svg,
+nav:not(.dragging,.swiping) button[aria-pressed=true]:is([data-page=text],[data-page=quest],[data-page=settings]) svg { fill:currentColor; stroke-width:1.55; --inset-color:var(--card) }
 .inset { stroke:var(--inset-color,currentColor); fill:var(--inset-color,none) }
 .segments { --inset:3px; position:relative; isolation:isolate; border-radius:999px; gap:0; background:var(--control); padding:var(--inset) }
 .segments::before { width:calc((100% - 2 * var(--inset))/3); background:var(--lens); box-shadow:0 1px 5px #18232b18 }
