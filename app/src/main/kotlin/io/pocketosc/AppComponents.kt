@@ -50,6 +50,6 @@ internal object AppComponents {
             })
         }
         return ComponentRepository(catalog, File(app.noBackupFilesDir, "components"),
-            File(app.noBackupFilesDir, "models")).also { instance = it }
+            File(app.noBackupFilesDir, "models"), identity = AndroidFileIdentity).also { instance = it }
     }
 }

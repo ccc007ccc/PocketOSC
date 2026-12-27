@@ -1,11 +1,15 @@
 package io.pocketosc.components
 
+import android.annotation.SuppressLint
 import java.io.File
 
 /** Load in catalog order from the verified lease. Android keeps native handles until process exit. */
 internal object NativeLibraries {
     private val loaded = mutableMapOf<String, String>()
 
+    // acquire() verifies every native digest against the signed catalog, under a private lease.
+    // An absolute path prevents Android from substituting a same-named system library.
+    @SuppressLint("UnsafeDynamicallyLoadedCode")
     @Synchronized fun prepare(files: ComponentFiles) {
         for (runtime in files.runtimes) {
             val dir = files.directory(runtime.id)

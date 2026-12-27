@@ -1,5 +1,6 @@
 package io.pocketosc.components
 
+import android.annotation.SuppressLint
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -24,10 +25,15 @@ internal data class InstallCost(val download: Long, val growth: Long, val peak: 
     }
 }
 
+// Use the same conservative value for the preflight UI and the actual installation.
+// StorageManager.getAllocatableBytes includes other apps' caches we do not request to evict.
+@SuppressLint("UsableSpace")
+internal fun File.availableDownloadBytes(): Long = usableSpace
+
 /** One staging directory per immutable revision. Only a complete directory can be opened. */
 internal class ComponentStore(
     private val root: File, val spec: Component, private val legacy: File? = null,
-    private val identity: FileIdentityReader? = FileIdentityReader.platform,
+    private val identity: FileIdentityReader?,
 ) {
     private val home = File(root, spec.id)
     val installed = File(home, spec.revision)
@@ -258,7 +264,7 @@ internal class ComponentStore(
         if (saved.ready) return saved
         ensureStage()
         val missing = files.filterNot { it.target().isFile }
-        if (stage.usableSpace < cost().peak) throw DownloadError("存储空间不足，请清理后重试。")
+        if (stage.availableDownloadBytes() < cost().peak) throw DownloadError("存储空间不足，请清理后重试。")
         var completed = spec.transferBytes - missing.sumOf { it.transferBytes }
         for (file in missing) {
             transfer.checkActive()

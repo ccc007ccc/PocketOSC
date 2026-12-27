@@ -67,7 +67,7 @@ class RuntimeCatalogTest {
     }
 
     @Test fun verifiedSliceResumesAtArchiveOffsetAndInstallsOnlyExpectedFile() {
-        val store = ComponentStore(temp.root, spec)
+        val store = ComponentStore(temp.root, spec, identity = null)
         val partial = File(store.installed.path + ".pending", "libTest.so.part")
         partial.parentFile!!.mkdirs()
         partial.writeBytes(packed.copyOf(117))
@@ -85,7 +85,7 @@ class RuntimeCatalogTest {
     }
 
     @Test fun ignoredRangeTruncatedBodiesAndBothDigestMismatchesNeverPublish() {
-        val store = ComponentStore(temp.root, spec)
+        val store = ComponentStore(temp.root, spec, identity = null)
         for (reply in listOf(Reply(packed), response(1), response(body = packed.copyOf(120)),
             response(body = packed.clone().apply { this[2] = 12 }))) {
             assertThrows(DownloadError::class.java) { install(store, reply) }
@@ -93,20 +93,20 @@ class RuntimeCatalogTest {
             assertTrue(reply.closed)
         }
         for (bad in listOf(file.copy(digest = "0".repeat(64)), file.copy(bytes = raw.size - 1L))) {
-            val wrong = ComponentStore(temp.root, spec.copy(files = listOf(bad)))
+            val wrong = ComponentStore(temp.root, spec.copy(files = listOf(bad)), identity = null)
             assertThrows(DownloadError::class.java) { install(wrong, response()) }
             assertFalse(wrong.installed.exists())
         }
     }
 
     @Test fun failedNewRevisionRetainsTheVerifiedOldOneAndNeverMixesLibraries() {
-        val old = ComponentStore(temp.root, spec)
+        val old = ComponentStore(temp.root, spec, identity = null)
         install(old, response())
-        val upgrade = ComponentStore(temp.root, spec.copy(version = "2.0"))
+        val upgrade = ComponentStore(temp.root, spec.copy(version = "2.0"), identity = null)
         assertNotEquals(old.installed, upgrade.installed)
         assertThrows(DownloadError::class.java) { install(upgrade, Reply(raw, 503)) }
         assertFalse(upgrade.verified())
-        assertTrue(ComponentStore(temp.root, spec).verified())
+        assertTrue(ComponentStore(temp.root, spec, identity = null).verified())
         install(upgrade, response())
         assertTrue(upgrade.verified())
     }
@@ -117,7 +117,7 @@ class RuntimeCatalogTest {
         val b = a.copy(name = "b.task")
         File(legacy, a.name).writeBytes(raw)
         File(legacy, "b.task.part").writeBytes(raw.copyOf(222))
-        val store = ComponentStore(temp.root, Component("pair", "Pair", "1", Kind.MODEL, listOf(a, b)), legacy)
+        val store = ComponentStore(temp.root, Component("pair", "Pair", "1", Kind.MODEL, listOf(a, b)), legacy, identity = null)
         assertEquals(Stored(raw.size + 222L, false), store.inspect())
         assertEquals(0, legacy.list()!!.size)
         val reply = Reply(raw.copyOfRange(222, raw.size), 206, "bytes 222-${raw.size-1}/${raw.size}")

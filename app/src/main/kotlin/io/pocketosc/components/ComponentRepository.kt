@@ -6,9 +6,12 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** File leases cover model initialization, async inference, and teardown, including lens changes. */
-internal class ComponentRepository(val catalog: Catalog, root: File, legacyModels: File? = null) {
+internal class ComponentRepository(
+    val catalog: Catalog, root: File, legacyModels: File? = null,
+    identity: FileIdentityReader?,
+) {
     private val stores = catalog.components.associate { component ->
-        component.id to ComponentStore(root, component, legacyModels.takeIf { component.kind == Kind.MODEL })
+        component.id to ComponentStore(root, component, legacyModels.takeIf { component.kind == Kind.MODEL }, identity)
     }
     operator fun get(id: String) = stores.getValue(id)
 

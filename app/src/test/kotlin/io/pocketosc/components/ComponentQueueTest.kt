@@ -27,7 +27,7 @@ class ComponentQueueTest {
     private val second = component("second", "shared")
     private val catalog = Catalog(listOf(shared, first, second, component("third"), component("fourth"),
         component("wrong").copy(incompatibility = "Wrong device"), component("unsupported", "wrong")))
-    private val repo get() = ComponentRepository(catalog, temp.root)
+    private val repo get() = ComponentRepository(catalog, temp.root, identity = null)
     private suspend fun until(check: () -> Boolean) {
         withTimeout(5000) { while (!check()) delay(5) }
     }
@@ -41,7 +41,7 @@ class ComponentQueueTest {
     @Test fun migratedWeightsNeedOnlyOneSharedDownloadAndSurviveACancelAndRestart() = runBlocking {
         val legacy = temp.newFolder("models")
         for (model in listOf(first, second)) File(legacy, model.files.single().name).writeBytes(data)
-        val repository = ComponentRepository(catalog, temp.root, legacy)
+        val repository = ComponentRepository(catalog, temp.root, legacy, identity = null)
         val calls = Collections.synchronizedList(mutableListOf<String>())
         val gate = CountDownLatch(1)
         val queue = queue(this, repository) { url ->
@@ -64,7 +64,7 @@ class ComponentQueueTest {
         until { queue.states.getValue("second").ready }
         assertTrue(queue.states.getValue("first").ready)
         assertEquals(listOf("shared"), calls.toList())
-        val restarted = queue(this, ComponentRepository(catalog, temp.root, legacy)) { error("Network after restart") }
+        val restarted = queue(this, ComponentRepository(catalog, temp.root, legacy, identity = null)) { error("Network after restart") }
         restarted.start()
         assertTrue(restarted.states.getValue("first").ready && restarted.states.getValue("second").ready)
         assertFalse(restarted.remove("shared"))

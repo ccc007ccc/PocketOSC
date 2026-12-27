@@ -1,5 +1,6 @@
 package io.pocketosc.i18n
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Context
@@ -68,6 +69,8 @@ internal object LocalePreferences {
         return if (tag.isEmpty()) context else forLanguage(context, tag)
     }
 
+    // app/build.gradle disables language splits so the controller can use any bundled locale offline.
+    @SuppressLint("AppBundleLocaleChanges")
     @JvmStatic fun forLanguage(context: Context, tag: String): Context {
         val locale = Locale.forLanguageTag(tag)
         val current = context.resources.configuration.locales

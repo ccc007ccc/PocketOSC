@@ -20,7 +20,7 @@ class ComponentStoreTest {
     private val digest = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
     private val file = Artifact("sample.task", data.size.toLong(), digest, "https://example.org/test")
     private val spec = Component("fixture", "Test", "1", Kind.MODEL, listOf(file))
-    private val store get() = ComponentStore(temp.root, spec)
+    private val store get() = ComponentStore(temp.root, spec, identity = null)
     private val target get() = File(store.installed, file.name)
     private val part get() = File(store.installed.path + ".pending", file.name + ".part")
     private fun partial(data: ByteArray) { part.parentFile!!.mkdirs(); part.writeBytes(data) }
@@ -149,7 +149,7 @@ class ComponentStoreTest {
         val second = file.copy(name = "second.onnx", url = file.url + "2")
         val files = listOf(file, second)
         val requests = mutableListOf<String>()
-        val group = ComponentStore(temp.root, spec.copy(files = files))
+        val group = ComponentStore(temp.root, spec.copy(files = files), identity = null)
         val first = Transfer { url ->
             requests.add(url)
             Reply(data, if (url == file.url) 200 else 404)
@@ -171,7 +171,7 @@ class ComponentStoreTest {
 
     @Test fun repairDownloadsOnlyDamagedPartsOfAModel() = runBlocking {
         val other = file.copy(name = "small.task", url = file.url + "/small")
-        val group = ComponentStore(temp.root, spec.copy(files = listOf(file, other)))
+        val group = ComponentStore(temp.root, spec.copy(files = listOf(file, other)), identity = null)
         group.install(Transfer { Reply(data) }) { _, _ -> }
         assertTrue(File(group.installed, other.name).delete())
         assertFalse(group.verified())

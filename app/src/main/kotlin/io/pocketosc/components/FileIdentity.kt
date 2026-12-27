@@ -1,6 +1,5 @@
 package io.pocketosc.components
 
-import android.os.Build
 import android.os.Process
 import android.system.ErrnoException
 import android.system.Os
@@ -30,14 +29,10 @@ internal data class FileIdentity(
 internal fun interface FileIdentityReader {
     /** lstat for paths, fstat for a stream. Never substitute the path for the descriptor. */
     fun read(file: File, stream: FileInputStream?): FileIdentity
-
-    companion object {
-        // Android exposes full struct timespec from API 27. Hosts without it must hash.
-        val platform: FileIdentityReader? = if (Build.VERSION.SDK_INT >= 27) AndroidFileIdentity else null
-    }
 }
 
-private object AndroidFileIdentity : FileIdentityReader {
+/** Android 9+ provides nanosecond inode timestamps. Host tests supply a probe or hash on each read. */
+internal object AndroidFileIdentity : FileIdentityReader {
     override fun read(file: File, stream: FileInputStream?): FileIdentity {
         val stat = try {
             if (stream == null) Os.lstat(file.absolutePath) else Os.fstat(stream.fd)

@@ -45,7 +45,7 @@ internal class ComponentLibrary private constructor(private val app: Application
         return withContext(Dispatchers.IO) {
             val cost = repository.estimate(roots, installed)
             val reserved = if (active.isEmpty()) cost else repository.estimate(roots + active, installed)
-            DownloadEstimate(cost, maxOf(cost.peak, reserved.peak), app.noBackupFilesDir.usableSpace)
+            DownloadEstimate(cost, maxOf(cost.peak, reserved.peak), app.noBackupFilesDir.availableDownloadBytes())
         }
     }
 
