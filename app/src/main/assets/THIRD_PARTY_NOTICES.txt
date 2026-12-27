@@ -1,12 +1,87 @@
 PocketOSC · Third-party notices / 第三方组件说明
 
-The APK includes Java bindings, a signed runtime catalog, FIT1-NOTICES.md and
-the additional terms in the licenses directory. Models and native tracking
-libraries are downloaded on demand from their upstream sources. The Java
-bindings for MediaPipe and ONNX Runtime use PocketOSC's verified library loader.
-APK 内含 Java 接口、签名清单和许可文件。模型与原生追踪库按需从上游下载。
-MediaPipe 和 ONNX Runtime 的 Java 接口改用应用的校验加载器。
-各项许可仅适用于相应的第三方组件和模型。
+模型与原生追踪运行库由用户选择后从上游下载。APK 内含推理接口、签名下载清单、
+许可文件和一段合成的英文测速样音。各项许可仅适用于对应的组件或模型。
+PocketOSC downloads models and native tracking runtimes from upstream on
+request. The APK contains inference code, a signed download catalog, licenses
+and a synthetic English speech sample for benchmarking.
+
+Apache License 2.0 · Full text / Apache 2.0 许可全文
+assets/QNN-ASR-LICENSE.txt
+https://www.apache.org/licenses/LICENSE-2.0
+
+
+Offline speech recognition / 离线语音识别
+
+SenseVoiceSmall · INT8
+SenseVoiceSmall，作者为阿里巴巴集团 FunAudioLLM / FunASR 团队。
+FunASR 模型开源协议 v1.1 及 SenseVoiceSmall 商用说明见下方许可链接。
+SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group.
+FunASR Model License v1.1 and SenseVoiceSmall commercial use clarification
+https://huggingface.co/FunAudioLLM/SenseVoiceSmall
+https://huggingface.co/FunAudioLLM/SenseVoiceSmall/blob/ffd0fc2e988908223edced957803ebde50851ee9/MODEL_LICENSE.md
+
+ONNX INT8 转换与词表索引由 Fangjun Kuang（k2-fsa）提供。
+ONNX conversion and token index by Fangjun Kuang (k2-fsa).
+https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07
+ONNX Runtime 1.30.0 by Microsoft (MIT)
+assets/licenses/ONNXRuntime-LICENSE.txt
+assets/licenses/ONNXRuntime-ThirdPartyNotices.txt
+
+Qwen3-ASR · 0.6B / 1.7B
+原始模型由阿里巴巴 Qwen 团队发布。GGUF 与 QNN 格式分别来自以下转换者。
+Original models by the Qwen team, Alibaba Cloud. Apache License 2.0.
+GGUF Q8_0 models and audio projectors converted by ggml-org
+https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/tree/b98bf4381df3b400b929dcaff0dc83b6dafe221b
+https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/tree/3b2c29585c2180452ccb14d3b6b58127f352400d
+
+QNN HTP conversions by Happenmasss. Each download includes LICENSE and NOTICE.
+https://huggingface.co/Happenmasss/Qwen3-ASR-0.6B-QNN-HTP/tree/6968a5bdc14af87311f00682f1800619e0b64304
+https://huggingface.co/Happenmasss/Qwen3-ASR-1.7B-QNN-HTP/tree/538f1c083fc6e00293e0864f74c4d5f842553dbe
+
+QNN-enabled builds adapt Happenmasss's Apache-2.0 C++ worker to Android.
+PocketOSC adds in-memory input, cancellation and device-specific loading.
+assets/QNN-ASR-LICENSE.txt
+assets/QNN-ASR-NOTICE.txt
+Qualcomm QNN Runtime 2.53.0 has separate terms.
+assets/licenses/QNN-LICENSE.pdf
+assets/licenses/QNN-NOTICE.txt
+
+
+Offline translation / 离线翻译
+
+Zhiyi MT · V5-1226-0.5B · Q4_K_M
+Zhiyi IME 团队在 NiuTrans LMT-60-0.6B 基础上继续训练。应用使用作者发布的
+普通 GGUF 和整句翻译提示，未使用词性标注组件。
+Zhiyi IME Contributors, Apache License 2.0. PocketOSC uses the sentence
+translation prompt and the GGUF file without the part-of-speech head.
+https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B/tree/505f1b3a329e384b9280c4218b048f43645e7f80
+https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B/blob/505f1b3a329e384b9280c4218b048f43645e7f80/NOTICE
+
+Hy-MT3-1.8B · Q4_K_M / Q3_K_M
+Copyright (C) 2026 Tencent. All rights reserved. Apache License 2.0.
+Q4_K_M 由腾讯混元发布。Q3_K_M 由 Xylolabs 转换和量化。
+Q4_K_M by Tencent Hy
+https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/blob/02969629feae5b30a9c084179517a5de188f8862/LICENSE.txt
+Q3_K_M by Xylolabs
+https://huggingface.co/Xylolabs/Hy-MT3-1.8B-GGUF/tree/4110d0381c8bd0f9f1d78bc9db3bf0303590de6c
+
+Hy-MT3-1.8B GGUF quantizations. Source model: tencent/Hy-MT3-1.8B by Tencent, Apache License 2.0 as declared in its model card and LICENSE.txt. Modified by Jiyong Youn (hletrd), Xylolabs Inc.: converted to GGUF and quantized with llama.cpp.
+
+Copyright (c) 2026 Jiyong Youn (hletrd), Xylolabs Inc.
+
+
+Tracking / 身体追踪
+
+InstantHMR Medium Fit1 仅限非商业使用。Fit1 和 MHR 身体图也受 SAM License 约束。
+InstantHMR Medium Fit1 is for non-commercial use only. The SAM License
+applies to Fit1 and the shared MHR body graph. See the bundled terms.
+assets/FIT1-NOTICES.md
+assets/licenses/SAM-LICENSE.txt
+
+PocketOSC uses its verified library loader for the MediaPipe and ONNX
+Runtime Java bindings. MediaPipe 和 ONNX Runtime 的 Java 接口改用应用的校验加载器。
+
 
 Glasmio 0.1.7
 Copyright 2026 NEORUAA. Apache License 2.0.
@@ -20,6 +95,10 @@ Reorderable by Calvin Liang and contributors
 Miuix and AndroidX by their respective contributors
 
 PocketOSC supplies its own vector artwork and uses Android system fonts.
+Glasmio 的图标资源和示例素材须按上游各自条款处理，详见原始声明。
+The Apache license covers Glasmio code. Its upstream notices identify
+artwork and sample resources subject to separate terms.
+
 
 MediaPipe Tasks for Android 1.5.0 and Pose Landmarker
 
@@ -34,14 +113,13 @@ https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_
 https://github.com/google-ai-edge/mediapipe/issues/6306#issuecomment-4673728357
 https://github.com/google-ai-edge/mediapipe/issues/6432#issuecomment-7613044448
 
-Apache License 2.0
+
+Android libraries / Android 依赖
 
 MediaPipe, LiteRT, AndroidX (including CameraX), Kotlin and kotlinx libraries,
 JetBrains annotations, Guava, Flogger, Google Data Transport, Firebase Encoders,
 AutoValue annotations, Error Prone annotations, J2ObjC annotations, javax.inject
-and JSpecify use the Apache License 2.0. The license is bundled in the APK at
-META-INF/androidx/annotation/annotation/LICENSE.txt and is available at
-https://www.apache.org/licenses/LICENSE-2.0
+and JSpecify use the Apache License 2.0 (assets/QNN-ASR-LICENSE.txt).
 
 Google Play dependencies
 
@@ -140,12 +218,10 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-Offline translation / 离线翻译
-The APK contains PocketOSC's CPU adapter, statically linked to llama.cpp / ggml
+Local inference / 本地推理
+
+PocketOSC's JNI adapter links llama.cpp, ggml and mtmd from the same revision.
 https://github.com/ggml-org/llama.cpp/tree/5ddea817bd72a4963cc769c8c81ca11a7e0a6b40
-The optional, separately downloaded Hy-MT3-1.8B-GGUF Q4_K_M model is provided
-by Tencent. 模型由用户选择后从腾讯仓库下载，不随 APK 分发。
-https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/blob/02969629feae5b30a9c084179517a5de188f8862/LICENSE.txt
 
 MIT License
 
@@ -169,12 +245,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Offline speech recognition / 离线识别
-Optional Qwen3-ASR-1.7B, GGUF conversion from ggml-org (Apache 2.0).
-https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/tree/3b2c29585c2180452ccb14d3b6b58127f352400d
-The mtmd audio interface is compiled from the same llama.cpp source revision.
-The following notices apply to its dependencies. miniaudio and subprocess.h
-are available under the Unlicense. No multimedia files ship in the APK.
+Audio processing / 音频处理
+
+The following notices apply to mtmd dependencies. miniaudio and subprocess.h
+are available under the Unlicense. The benchmark clip was synthesized with
+FFmpeg and the Flite slt voice. It contains no recording of a user.
 
 MIT license
 
@@ -230,3 +305,331 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+Zhiyi MT · Upstream NOTICE / 上游署名
+
+The Apache License 2.0 text referred to below is in assets/QNN-ASR-LICENSE.txt.
+The last paragraph describes an optional head that PocketOSC does not use.
+
+Zhiyi IME translation model zhiyi-mt-v5-1226
+
+Copyright (c) 2026 Zhiyi IME Contributors. Licensed under the Apache License, Version 2.0, the text
+of which follows this notice.
+
+It is a derivative of LMT-60-0.6B by NiuTrans (https://huggingface.co/NiuTrans/LMT-60-0.6B),
+licensed under the Apache License, Version 2.0 (LICENSE-LMT-60.txt), modified by the Zhiyi IME
+contributors: 20 of its 28 layers, further trained. Models used in the training:
+Hy-MT2-7B, Hy-MT2-30B-A3B and Hy-MT3-7B by Tencent (https://huggingface.co/tencent/Hy-MT2-7B,
+https://huggingface.co/tencent/Hy-MT2-30B-A3B, https://huggingface.co/tencent/Hy-MT3-7B; Apache
+License, Version 2.0: LICENSE-Hy-MT2.txt, LICENSE-Hy-MT2-30B-A3B.txt, LICENSE-Hy-MT3.txt),
+Qwen3.8-27B (Qwen team, Alibaba Cloud; Apache License, Version 2.0) and the language
+identification model GlotLID (https://huggingface.co/cis-lmu/glotlid, Apache License, Version 2.0).
+The source texts that were translated were drawn from SkyPile-150B (Skywork, Skywork Community
+License), LCCC (Wang et al., 2020, MIT License), C4 and mC4 (Raffel et al., 2020, ODC-BY 1.0),
+FineWeb-2 (Hugging Face, ODC-BY 1.0), the Cantonese Wikipedia (CC BY-SA 4.0) and Tatoeba
+(https://tatoeba.org, CC BY 2.0 FR).
+
+The part-of-speech head (pos_head/) was trained on part-of-speech labels generated with Qwen3.8-27B
+(Qwen team, Alibaba Cloud) and GLM-5.3 (Zhipu AI), and on the words of these Universal Dependencies 2.18
+treebanks (https://universaldependencies.org; licenses per treebank, CC BY-SA 4.0 or CC BY 4.0):
+Chinese GSDSimp, Japanese GSDLUW, Korean KAIST and GSD, Vietnamese VTB, Russian GSD and Taiga, German GSD,
+French GSD, Spanish GSD and AnCora, English EWT.
+
+
+Optional Vulkan backend / 可选的 Vulkan 推理后端
+
+启用 Vulkan 的版本将 ggml-vulkan 和 Shaderc 静态链接到 libpocketosc_mt.so，
+由 Android 系统提供 Vulkan 加载器与设备驱动。
+Vulkan builds link ggml-vulkan and the combined Shaderc library into
+libpocketosc_mt.so. Android provides the Vulkan loader and device driver.
+
+Vulkan-Headers v1.4.350 · Apache License 2.0
+Copyright 2014-2026 The Khronos Group Inc.
+Copyright 2015-2026 The Khronos Group Inc.
+https://github.com/KhronosGroup/Vulkan-Headers/blob/v1.4.350/LICENSE.md
+
+The following credits are from llama.cpp's LICENSE-shaderc. Its Apache
+License 2.0 text is provided separately in assets/QNN-ASR-LICENSE.txt.
+https://github.com/ggml-org/llama.cpp/blob/5ddea817bd72a4963cc769c8c81ca11a7e0a6b40/licenses/LICENSE-shaderc
+
+Shaderc and SPIRV-Tools
+
+Copyright 2015 The Shaderc Authors. All rights reserved.
+Copyright (c) 2015-2016 The Khronos Group Inc.
+Copyright (c) 2015-2016 Google Inc.
+Copyright (c) 2016 LunarG Inc.
+
+Apache License 2.0 (assets/QNN-ASR-LICENSE.txt)
+
+glslang
+
+Copyright (C) 2002-2005  3Dlabs Inc. Ltd.
+Copyright (C) 2012-2013 LunarG, Inc.
+Copyright (C) 2012-2015 LunarG, Inc.
+Copyright (C) 2012-2016 LunarG, Inc.
+Copyright (C) 2013 LunarG, Inc.
+Copyright (C) 2013-2016 LunarG, Inc.
+Copyright (C) 2014 LunarG, Inc.
+Copyright (C) 2014-2015 LunarG, Inc.
+Copyright (C) 2014-2016 LunarG, Inc.
+Copyright (C) 2015-2016 Google, Inc.
+Copyright (C) 2015-2018 Google, Inc.
+Copyright (C) 2015-2019 Google, Inc.
+Copyright (C) 2015-2020 Google, Inc.
+Copyright (C) 2016 Google, Inc.
+Copyright (C) 2016 LunarG, Inc.
+Copyright (C) 2016-2017 LunarG, Inc.
+Copyright (C) 2016-2018 Google, Inc.
+Copyright (C) 2017 ARM Limited.
+Copyright (C) 2017 LunarG, Inc.
+Copyright (C) 2017, 2019 ARM Limited.
+Copyright (C) 2017, 2022-2024 Arm Limited.
+Copyright (C) 2017, 2022-2025 Arm Limited.
+Copyright (C) 2017-2018 Google, Inc.
+Copyright (C) 2018 Google, Inc.
+Copyright (C) 2018 The Khronos Group Inc.
+Copyright (C) 2018-2020 Google, Inc.
+Copyright (C) 2019 Google, Inc.
+Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
+Copyright (C) 2020 Google, Inc.
+Copyright (C) 2020-2021 Advanced Micro Devices, Inc. All rights reserved.
+Copyright (C) 2022-2024 Arm Limited.
+Copyright (C) 2022-2025 Arm Limited.
+Copyright (C) 2023 LunarG, Inc.
+Copyright (C) 2023 Mobica Limited.
+Copyright (C) 2024 Ravi Prakash Singh.
+Copyright (C) 2024 The Khronos Group Inc.
+Copyright (C) 2024, 2026 Valve Corporation.
+Copyright (C) 2025 Jan Kelemen
+Copyright (C) 2026 Valve Corporation.
+Copyright (c) 2002, NVIDIA Corporation.
+Copyright (c) 2002-2010 The ANGLE Project Authors.
+Copyright (c) 2013 The Khronos Group Inc.
+Copyright (c) 2014-2016 The Khronos Group Inc.
+Copyright (c) 2014-2017 The Khronos Group Inc.
+Copyright (c) 2014-2020 The Khronos Group Inc.
+Copyright (c) 2015-2016 The Khronos Group Inc.
+Copyright (c) 2018 The Khronos Group Inc.
+Copyright (c) 2019, Viktor Latypov
+Copyright (c) 2020 The Khronos Group Inc.
+Copyright (c) 2020, Travis Fort
+Copyright (c) 2021 The Khronos Group Inc.
+Copyright (c) 2022, 2025 ARM Limited
+Copyright (c) 2023, Mobica Limited
+Copyright 2026 Google LLC
+
+3-Clause BSD License
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+   Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+   Redistributions in binary form must reproduce the above
+   copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided
+   with the distribution.
+
+   Neither the name of 3Dlabs Inc. Ltd. nor the names of its
+   contributors may be used to endorse or promote products derived
+   from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+COPYRIGHT HOLDERS OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+Some glslang files name Google Inc. or The Khronos Group Inc. in the third condition in place of 3Dlabs Inc. Ltd.
+
+2-Clause BSD License
+
+Copyright 2020 The Khronos Group Inc
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+MIT License
+
+Copyright 2020 The Khronos Group Inc
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+glslang preprocessor
+
+Copyright (c) 2002, NVIDIA Corporation.
+
+NVIDIA Corporation("NVIDIA") supplies this software to you in
+consideration of your agreement to the following terms, and your use,
+installation, modification or redistribution of this NVIDIA software
+constitutes acceptance of these terms.  If you do not agree with these
+terms, please do not use, install, modify or redistribute this NVIDIA
+software.
+
+In consideration of your agreement to abide by the following terms, and
+subject to these terms, NVIDIA grants you a personal, non-exclusive
+license, under NVIDIA's copyrights in this original NVIDIA software (the
+"NVIDIA Software"), to use, reproduce, modify and redistribute the
+NVIDIA Software, with or without modifications, in source and/or binary
+forms; provided that if you redistribute the NVIDIA Software, you must
+retain the copyright notice of NVIDIA, this notice and the following
+text and disclaimers in all such redistributions of the NVIDIA Software.
+Neither the name, trademarks, service marks nor logos of NVIDIA
+Corporation may be used to endorse or promote products derived from the
+NVIDIA Software without specific prior written permission from NVIDIA.
+Except as expressly stated in this notice, no other rights or licenses
+express or implied, are granted by NVIDIA herein, including but not
+limited to any patent rights that may be infringed by your derivative
+works or by other works in which the NVIDIA Software may be
+incorporated. No hardware is licensed hereunder.
+
+THE NVIDIA SOFTWARE IS BEING PROVIDED ON AN "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+INCLUDING WITHOUT LIMITATION, WARRANTIES OR CONDITIONS OF TITLE,
+NON-INFRINGEMENT, MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, OR
+ITS USE AND OPERATION EITHER ALONE OR IN COMBINATION WITH OTHER
+PRODUCTS.
+
+IN NO EVENT SHALL NVIDIA BE LIABLE FOR ANY SPECIAL, INDIRECT,
+INCIDENTAL, EXEMPLARY, CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, LOST PROFITS; PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF
+USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) OR ARISING IN ANY WAY
+OUT OF THE USE, REPRODUCTION, MODIFICATION AND/OR DISTRIBUTION OF THE
+NVIDIA SOFTWARE, HOWEVER CAUSED AND WHETHER UNDER THEORY OF CONTRACT,
+TORT (INCLUDING NEGLIGENCE), STRICT LIABILITY OR OTHERWISE, EVEN IF
+NVIDIA HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Copyright (c) 2014-2020 The Khronos Group Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and/or associated documentation files (the "Materials"),
+to deal in the Materials without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Materials, and to permit persons to whom the
+Materials are furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Materials.
+
+MODIFICATIONS TO THIS FILE MAY MEAN IT NO LONGER ACCURATELY REFLECTS KHRONOS
+STANDARDS. THE UNMODIFIED, NORMATIVE VERSIONS OF KHRONOS SPECIFICATIONS AND
+HEADER INFORMATION ARE LOCATED AT https://www.khronos.org/registry/
+
+THE MATERIALS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM,OUT OF OR IN CONNECTION WITH THE MATERIALS OR THE USE OR OTHER DEALINGS
+IN THE MATERIALS.
+
+Copyright (c) 2013 The Khronos Group Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and/or associated documentation files (the
+"Materials"), to deal in the Materials without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Materials, and to
+permit persons to whom the Materials are furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Materials.
+
+THE MATERIALS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+MATERIALS OR THE USE OR OTHER DEALINGS IN THE MATERIALS.
+
+SPIRV-Headers (generated headers)
+
+Copyright (c) 2015-2024 The Khronos Group Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and/or associated documentation files (the
+"Materials"), to deal in the Materials without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Materials, and to
+permit persons to whom the Materials are furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Materials.
+
+MODIFICATIONS TO THIS FILE MAY MEAN IT NO LONGER ACCURATELY REFLECTS
+KHRONOS STANDARDS. THE UNMODIFIED, NORMATIVE VERSIONS OF KHRONOS
+SPECIFICATIONS AND HEADER INFORMATION ARE LOCATED AT
+   https://www.khronos.org/registry/
+
+THE MATERIALS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+MATERIALS OR THE USE OR OTHER DEALINGS IN THE MATERIALS.
+
+Additional copyrights in SPIRV-Headers (same MIT terms as above)
+Copyright (c) 2014-2024 The Khronos Group Inc.
+Copyright (c) 2018-2026 The Khronos Group Inc.
+Copyright (c) 2022-2026 Arm Ltd.
+
+glslang generated parser · GPL-3.0-or-later WITH Bison-exception-2.2
+https://github.com/KhronosGroup/glslang/blob/e1b562a8bed273a02f30b59b66a5d499793cede5/glslang/MachineIndependent/glslang_tab.cpp
+
+/* A Bison parser, made by GNU Bison 3.8.2.  */
+
+/* Bison implementation for Yacc-like parsers in C
+
+   Copyright (C) 1984, 1989-1990, 2000-2015, 2018-2021 Free Software Foundation,
+   Inc.
+
+   This program is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
+
+/* As a special exception, you may create a larger work that contains
+   part or all of the Bison parser skeleton and distribute that work
+   under terms of your choice, so long as that work isn't itself a
+   parser generator using the skeleton or a modified version thereof
+   as a parser skeleton.  Alternatively, if you modify or redistribute
+   the parser skeleton itself, you may (at your option) remove this
+   special exception, which will cause the skeleton and the resulting
+   Bison output files to be licensed under the GNU General Public
+   License without this special exception.
+
+   This special exception was added by the Free Software Foundation in
+   version 2.2 of Bison.  */

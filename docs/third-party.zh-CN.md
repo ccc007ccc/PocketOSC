@@ -1,0 +1,53 @@
+# 第三方组件与模型许可
+
+在手机上打开 **设置 → 关于 PocketOSC → 开源许可与模型来源** 即可查看[应用内声明](../app/src/main/assets/THIRD_PARTY_NOTICES.txt)。APK 含推理代码、许可和一段[合成测速样音](offline-benchmark.zh-CN.md#合成样音来源)。权重、词表、音频投影和追踪所需的原生运行库由用户在模型中心选择后从上游下载。[组件安装流程](components.zh-CN.md#安装与加载)会核对每个文件的大小和 SHA-256。
+
+下表链接指向项目固定的下载版本。各项条款只适用于相应的模型、代码或数据。[Apache License 2.0 全文](../app/src/main/assets/QNN-ASR-LICENSE.txt)随每个 APK 提供。
+
+## 文字翻译
+
+| 模型 | 发布者与来源 | 许可与署名 |
+| --- | --- | --- |
+| [Zhiyi MT V5-1226-0.5B · Q4_K_M](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B/tree/505f1b3a329e384b9280c4218b048f43645e7f80) | Zhiyi IME Contributors 在 [NiuTrans LMT-60-0.6B](https://huggingface.co/NiuTrans/LMT-60-0.6B/tree/dd189845cdc73346cef33c7a94f4b8bd8efdd4eb) 的基础上保留 20 层并继续训练 | [Apache 2.0](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B/blob/505f1b3a329e384b9280c4218b048f43645e7f80/LICENSE) · [上游 NOTICE](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B/blob/505f1b3a329e384b9280c4218b048f43645e7f80/NOTICE) |
+| [Hy-MT3-1.8B · Q4_K_M](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/tree/02969629feae5b30a9c084179517a5de188f8862) | 腾讯混元提供官方 GGUF 版本 | [Apache 2.0](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/blob/02969629feae5b30a9c084179517a5de188f8862/LICENSE.txt) |
+| [Hy-MT3-1.8B · Q3_K_M](https://huggingface.co/Xylolabs/Hy-MT3-1.8B-GGUF/tree/4110d0381c8bd0f9f1d78bc9db3bf0303590de6c) | Jiyong Youn（hletrd，Xylolabs Inc.）使用 llama.cpp 转换和量化[腾讯原始模型](https://huggingface.co/tencent/Hy-MT3-1.8B/tree/3e6f986e50bc409f31168973183bf653b236174d) | [Apache 2.0](https://huggingface.co/Xylolabs/Hy-MT3-1.8B-GGUF/blob/4110d0381c8bd0f9f1d78bc9db3bf0303590de6c/LICENSE.txt) · [转换者 NOTICE](https://huggingface.co/Xylolabs/Hy-MT3-1.8B-GGUF/blob/4110d0381c8bd0f9f1d78bc9db3bf0303590de6c/NOTICE) |
+
+Zhiyi 使用普通 `zhiyi-mt-v5-1226-Q4_K_M.gguf`。PocketOSC 按作者的[提示格式](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B/blob/505f1b3a329e384b9280c4218b048f43645e7f80/README.md#prompt)组装独立句子，省略输入法前文和词性标注组件。上游声明还列出训练时参考的模型和语料，各有独立条款。文件及模板见[翻译模型配置](../app/src/main/kotlin/io/pocketosc/translation/TextModel.kt)和[基础下载清单](../app/src/main/kotlin/io/pocketosc/translation/TranslationCatalog.kt)。
+
+## 离线语音识别
+
+**SenseVoiceSmall**，作者为阿里巴巴集团 FunAudioLLM / FunASR 团队。[原始模型](https://huggingface.co/FunAudioLLM/SenseVoiceSmall/tree/ffd0fc2e988908223edced957803ebde50851ee9)及其衍生权重遵循 [FunASR 模型开源协议 v1.1 和 SenseVoiceSmall 商用说明](licenses/SenseVoiceSmall-MODEL_LICENSE.md)。协议允许合规商用、量化和分发，要求保留模型名、出处和作者信息。分发权重时，作者建议附上协议、转换方式和来源。
+
+应用下载 Fangjun Kuang（k2-fsa）发布的 [ONNX INT8 图及索引词表](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07)。[转换脚本](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/blob/2365baeacb507f821a0c8120fcee3d484dba7a07/export-onnx.py)从原分词器导出 `tokens.txt`。官方商用说明覆盖权重，第三方词表和运行库须分别核对条款。
+
+**Qwen3-ASR** 由阿里巴巴 Qwen 团队发布。以下模型和转换包按 Apache 2.0 提供。
+
+| 格式 | 0.6B | 1.7B |
+| --- | --- | --- |
+| ggml-org 的 GGUF Q8_0 及音频投影 | [原始模型](https://huggingface.co/Qwen/Qwen3-ASR-0.6B/tree/5eb144179a02acc5e5ba31e748d22b0cf3e303b0) · [转换包](https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/tree/b98bf4381df3b400b929dcaff0dc83b6dafe221b) | [原始模型](https://huggingface.co/Qwen/Qwen3-ASR-1.7B/tree/7278e1e70fe206f11671096ffdd38061171dd6e5) · [转换包](https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/tree/3b2c29585c2180452ccb14d3b6b58127f352400d) |
+| Happenmasss 的 QNN HTP 图 | 由 [Qwen3-ASR-0.6B-hf](https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf/tree/7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c) 导出 [FP16 图](https://huggingface.co/Happenmasss/Qwen3-ASR-0.6B-QNN-HTP/tree/6968a5bdc14af87311f00682f1800619e0b64304) | 从 [mlx-community 8 位版](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit/tree/a8379a2e2f9e313c9292cdf1af4055ab56d50d55) 还原并重新量化为 [W8/FP16 图](https://huggingface.co/Happenmasss/Qwen3-ASR-1.7B-QNN-HTP/tree/538f1c083fc6e00293e0864f74c4d5f842553dbe) |
+
+每个[芯片对应的 QNN 模型包](qnn-asr.zh-CN.md#设备和下载量)都带有该档的 `LICENSE` 和 `NOTICE`。应用的[原生适配器](../app/src/main/cpp/qnn_asr)使用 1.7B 版本的 [C++ worker](https://huggingface.co/Happenmasss/Qwen3-ASR-1.7B-QNN-HTP/tree/538f1c083fc6e00293e0864f74c4d5f842553dbe/worker)，加入内存输入、取消和按芯片加载等处理。对应的[原始声明](../app/src/main/assets/QNN-ASR-NOTICE.txt)随 APK 提供。
+
+## 推理引擎与 Vulkan
+
+[本地推理库](../app/src/main/cpp/CMakeLists.txt)从同一版本的 [llama.cpp、ggml 和 mtmd](https://github.com/ggml-org/llama.cpp/tree/5ddea817bd72a4963cc769c8c81ca11a7e0a6b40) 构建。引擎采用 [MIT 许可](https://github.com/ggml-org/llama.cpp/blob/5ddea817bd72a4963cc769c8c81ca11a7e0a6b40/LICENSE)。Wuffs、xxHash 和音频依赖的说明见[应用内声明](../app/src/main/assets/THIRD_PARTY_NOTICES.txt)。
+
+启用 `-Pvulkan=true` 时，`libpocketosc_mt.so` 静态链接 ggml-vulkan 和 Shaderc，运行时按需编译着色器。手机系统提供 Vulkan 加载器与驱动。[源码准备脚本](../tools/fetch-translation.sh)和 [Vulkan 构建配置](../app/src/main/cpp/Vulkan.cmake)固定以下版本并校验源码归档。
+
+| 组件和版本 | 用途和许可 |
+| --- | --- |
+| [Vulkan-Headers v1.4.350](https://github.com/KhronosGroup/Vulkan-Headers/blob/v1.4.350/LICENSE.md) | Vulkan 接口定义。所用头文件采用 Apache 2.0，可选双许可的部分按 Apache 2.0 使用 |
+| [Shaderc b64fd42](https://github.com/google/shaderc/blob/b64fd42c4a2a9d501c47aca5d3571f7673a5e9cc/LICENSE) | 着色器编译接口，Apache 2.0 |
+| [glslang e1b562a](https://github.com/KhronosGroup/glslang/blob/e1b562a8bed273a02f30b59b66a5d499793cede5/LICENSE.txt) | GLSL 解析与 SPIR-V 生成，包含 BSD、MIT、Apache 2.0 及 NVIDIA 预处理器条款。生成的解析器适用 [Bison 2.2 例外](https://github.com/KhronosGroup/glslang/blob/e1b562a8bed273a02f30b59b66a5d499793cede5/LICENSES/Bison-exception-2.2.txt) |
+| [SPIRV-Tools ef96ed7](https://github.com/KhronosGroup/SPIRV-Tools/blob/ef96ed763b43b59b33b31b362f09a02b729fa1c9/LICENSE) | SPIR-V 处理，Apache 2.0 |
+| [SPIRV-Headers 04fd3ca](https://github.com/KhronosGroup/SPIRV-Headers/blob/04fd3caa1e8267e4d95c806cad901181728e1006/LICENSE) | 生成的 SPIR-V 头文件，MIT 和 Khronos 头文件声明 |
+
+APK 保留了 [llama.cpp 汇总的 Shaderc 与依赖声明](https://github.com/ggml-org/llama.cpp/blob/5ddea817bd72a4963cc769c8c81ca11a7e0a6b40/licenses/LICENSE-shaderc)，其中的 Apache 2.0 正文与其他组件共用。生成的解析器骨架适用 GPL-3.0-or-later 和 Bison 例外。该例外允许 PocketOSC 按自己的条款分发包含此解析器的应用。单独再分发解析器骨架时应核对原协议。
+
+## 共享运行库、身体追踪和界面
+
+- [ONNX Runtime 1.30.0](https://github.com/microsoft/onnxruntime/blob/v1.30.0/LICENSE) 和 [ONNX Runtime QNN 执行提供程序 2.9.0](https://github.com/onnxruntime/onnxruntime-qnn/blob/v2.9.0/LICENSE) 使用 MIT 许可。两者的许可和第三方声明在 APK 的 `assets/licenses/` 内。
+- [Qualcomm QNN Runtime 2.53.0](https://central.sonatype.com/artifact/com.qualcomm.qti/qnn-runtime/2.53.0) 由高通单独授权。APK 中的 `assets/licenses/QNN-LICENSE.pdf` 和 `QNN-NOTICE.txt` 来自该版 AAR。QAIRT 头文件由构建者自行取得，运行库和 DSP 文件按高通条款使用。可对照[许可来源](../tools/qnn-probe/fetch.sh)、[文件摘要](../tools/qnn-probe/inputs.sha256)和[运行库清单](../app/src/main/assets/runtimes.txt)。
+- [MediaPipe 姿态与检测模型](../app/src/main/kotlin/io/pocketosc/pose/PoseCatalog.kt)来自 Google。**InstantHMR Medium Fit1 仅限非商业使用**，姿态主图和 MHR 身体图还适用 SAM License。详情见 [Fit1 声明](../app/src/main/assets/FIT1-NOTICES.md)。
+- [Glasmio 0.1.7](https://github.com/NEORUAA/Glasmio) 代码采用 Apache 2.0。PocketOSC 使用[自有矢量图标](../app/src/main/kotlin/io/pocketosc/ui/GlassKit.kt)和系统字体。上游[第三方声明](https://github.com/NEORUAA/Glasmio/blob/main/THIRD_PARTY_NOTICES.md)单独列出 Apple 图形、字体和示例素材的授权边界。
