@@ -93,6 +93,6 @@
     <string name="download_pause">모두 일시 중지</string>
     <string name="voice_channel">오프라인 음성 번역</string>
     <string name="voice_title">PocketOSC · VRChat 머리 위 자막</string>
-    <string name="voice_message">VRChat에서 마이크를 켜면 휴대폰으로 음성을 인식해 번역문을 자동 전송합니다.</string>
+    <string name="voice_message">VRChat에서 음소거해도 휴대폰은 계속 음성을 듣고 자막을 자동 전송해요.</string>
     <string name="voice_stop">음성 번역 중지</string>
 </resources>

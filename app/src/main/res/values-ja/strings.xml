@@ -93,6 +93,6 @@
     <string name="download_pause">すべて一時停止</string>
     <string name="voice_channel">オフライン音声翻訳</string>
     <string name="voice_title">PocketOSC · VRChat 頭上字幕</string>
-    <string name="voice_message">VRChat のマイクがオンの間、スマホで音声を拾い、訳文を自動送信します。</string>
+    <string name="voice_message">VRChat でミュートしてもスマホの集音と字幕の自動送信は続きます。</string>
     <string name="voice_stop">音声翻訳を停止</string>
 </resources>

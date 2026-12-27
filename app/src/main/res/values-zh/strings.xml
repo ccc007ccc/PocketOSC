@@ -82,6 +82,6 @@
     <string name="download_pause">全部暂停</string>
     <string name="voice_channel">离线语音翻译</string>
     <string name="voice_title">PocketOSC · VRChat 头顶字幕</string>
-    <string name="voice_message">游戏开麦时用手机收音，译文自动发往 VRChat。</string>
+    <string name="voice_message">手机正在收音并自动发送字幕，游戏静音时也会发送。</string>
     <string name="voice_stop">停止语音翻译</string>
 </resources>

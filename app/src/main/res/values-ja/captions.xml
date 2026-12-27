@@ -1,21 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="cap_idle">VRChat のマイクと連動</string>
-    <string name="cap_idle_hint">スマホに話すと、訳文がチャットボックスに自動送信されます。</string>
+    <string name="cap_idle">リアルタイム音声翻訳</string>
+    <string name="cap_idle_hint">開始後はスマホが音声を拾い、字幕を自動送信します。VRChat でミュートしても周囲のプレイヤーに字幕が見えます。</string>
     <string name="cap_start">字幕を開始</string>
     <string name="cap_stop">字幕を停止</string>
     <string name="cap_select_device">VRChat 端末を選ぶ</string>
     <string name="cap_setup_models">オフラインモデルを準備</string>
     <string name="cap_starting">マイクを起動中</string>
-    <string name="cap_waiting">VRChat の応答待ち</string>
-    <string name="cap_waiting_hint">VRChat で OSC をオンにし、マイクを一度切り替えてください。</string>
-    <string name="cap_paused">字幕を一時停止中</string>
-    <string name="cap_mic_open">ゲームのマイクがオン</string>
-    <string name="cap_mic_open_hint">スマホで集音中です。字幕は自動で送信されます。</string>
-    <string name="cap_mic_off">ゲームのマイクがオフ</string>
-    <string name="cap_mic_off_hint">新しい音声の処理を停止中です。ゲームのマイクをオンにすると再開します。</string>
-    <string name="cap_finishing">最後の発話を処理中</string>
-    <string name="cap_finishing_hint">マイクをオフにする前の音声だけを処理します。</string>
+    <string name="cap_listening">スマホで集音・翻訳中</string>
+    <string name="cap_listening_hint">VRChat でミュートしても字幕は公開されます。停止すると未送信の字幕は破棄されます。</string>
     <string name="cap_busy">送信、ライブ表示、音声入力、速度テストを先に終了してください。</string>
     <string name="cap_device">VRChat 端末</string>
     <string name="cap_no_device">ゲームを実行中の PC または Quest</string>
@@ -28,8 +21,8 @@
     <string name="cap_blocked">マイクを利用できません。アプリ設定で録音を許可してください。</string>
     <string name="cap_changed">端末、字幕設定、モデルのいずれかが変わりました。再度確認してください。</string>
     <string name="cap_ask">VRChat の字幕を開始しますか？</string>
-    <string name="cap_consent">スマホのマイクは集音を続けます。音声は端末内だけで処理します。ゲームでマイクをオンにすると、周囲のプレイヤーに見えるチャットボックスに字幕を自動送信します。</string>
-    <string name="cap_consent_tail">マイクをオフにした後は直前の発話だけを送信できます。バックグラウンドでも動作するため、信頼できる LAN でご利用ください。</string>
+    <string name="cap_consent">開始後はスマホが音声を拾い続け、端末内で音声認識と翻訳を行います。VRChat でミュートしても字幕はチャットボックスに自動送信され、周囲のプレイヤーに表示されます。</string>
+    <string name="cap_consent_note">バックグラウンドでも動作します。「字幕を停止」を押すとすぐに集音を終了し、未送信の字幕を破棄します。信頼できる LAN でご利用ください。</string>
     <string name="cap_with_original">原文 + %1$s</string>
     <string name="cap_languages">字幕の言語</string>
     <string name="cap_lang_hint">話す言語を自動判定します。翻訳先は複数選べ、番号順に表示されます。</string>
@@ -45,10 +38,9 @@
     <string name="cap_empty_caption">まだ字幕を送信していません</string>
     <string name="cap_partial">区切って翻訳中です。発話が途切れたら文脈に合わせて再翻訳します。</string>
     <string name="cap_help">字幕のトラブル対処</string>
-    <string name="cap_source">マイク状態の取得元</string>
     <string name="cap_tip_lan">スマホとゲーム端末を同じ LAN に接続し、自動検出された VRChat 端末を選びます。</string>
-    <string name="cap_tip_signal">VRChat のクイックメニューで OSC をオンにします。応答がない場合、ゲームのマイクを一度オフにしてからオンにします。</string>
-    <string name="cap_tip_speech">マイクを許可し、スマホに向かって話してください。同じ言語の字幕には「原文を表示」をオンにします。</string>
-    <string name="cap_tip_chat">送信済みの字幕が見えない場合は、VRChat のチャットボックス表示設定を確認してください。</string>
+    <string name="cap_tip_speech">マイクの使用を許可し、スマホの近くで話してください。VRChat でミュートしても集音と字幕の送信は続きます。</string>
+    <string name="cap_tip_language">話す言語と同じ言語の字幕を送るには、翻訳先にその言語を選んでいても「原文を表示」をオンにしてください。</string>
+    <string name="cap_tip_chat">VRChat のクイックメニューで OSC をオンにしてください。送信済みの字幕が見えない場合はチャットボックスの表示設定を確認してください。</string>
     <string name="cap_settings_hint">システム設定からこのアプリのマイク権限を変更してください。</string>
 </resources>

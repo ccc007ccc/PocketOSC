@@ -172,7 +172,7 @@ private fun ConfirmCaptions(request: CaptionRequest, reason: Int, dismiss: () ->
                     Text(output, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Text(stringResource(R.string.cap_consent))
-                Note(stringResource(R.string.cap_consent_tail))
+                Note(stringResource(R.string.cap_consent_note))
                 if (reason != 0) Note(stringResource(reason), error = true)
             }
         }, confirmButton = {
@@ -189,7 +189,7 @@ internal fun GameVoicePage(tools: PocketSession, wide: Boolean, network: Network
     val active = tools.voice
     var help by remember(visit) { mutableStateOf(false) }
     val showHelp = { help = true }
-    if (help) CaptionHelp(tools) { help = false }
+    if (help) CaptionHelp { help = false }
     val controls: @Composable () -> Unit = {
         CaptionHero(tools, visit, openTarget) { openModels(ModelSection.VOICE) }
         if (active != null) CaptionResults(active, tools.lastVoiceCaption)
@@ -218,31 +218,18 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
     val active = tools.voice
     val target = tools.osc.target
     val visible = tools.ui.page == Page.CAPTIONS && visit.foreground
-    val state = active?.state
-    val waiting = state == MicGate.State.WAITING_FOR_STATUS
-    val starting = active != null && (!active.captureReady || state == MicGate.State.STOPPED)
-    val listening = state == MicGate.State.OPEN && !starting
-    val finishing = active?.finishing == true
+    val listening = active?.captureReady == true
     val titleId = when {
         active == null -> R.string.cap_idle
-        starting -> R.string.cap_starting
-        waiting && tools.micProbe.receivedGameStatus -> R.string.cap_paused
-        waiting -> R.string.cap_waiting
-        listening -> R.string.cap_mic_open
-        finishing -> R.string.cap_finishing
-        else -> R.string.cap_mic_off
+        listening -> R.string.cap_listening
+        else -> R.string.cap_starting
     }
-    val subline = when {
-        active == null -> stringResource(R.string.cap_idle_hint)
-        starting -> notice(tools.voiceNotice.ifBlank { active.status })
-        waiting -> notice(tools.micProbe.info.ifBlank { active.status }).ifBlank { stringResource(R.string.cap_waiting_hint) }
-        active.status.isNotBlank() -> notice(active.status)
-        listening && active.stream.phase == VoiceStreamPhase.PARTIAL -> stringResource(R.string.cap_partial)
-        listening -> stringResource(R.string.cap_mic_open_hint)
-        finishing -> stringResource(R.string.cap_finishing_hint)
-        else -> stringResource(R.string.cap_mic_off_hint)
-    }
-    val warning = when {
+    val subline = stringResource(if (active == null) R.string.cap_idle_hint else R.string.cap_listening_hint)
+    // Changing recognition status belongs below Stop. Keep the disclosure and button in place.
+    val detail = when {
+        active != null && !listening -> notice(tools.voiceNotice.ifBlank { active.status })
+        active != null && active.status.isNotBlank() -> notice(active.status)
+        active?.stream?.phase == VoiceStreamPhase.PARTIAL -> stringResource(R.string.cap_partial)
         active != null -> ""
         visit.warning != 0 && visit.warning != R.string.cap_busy -> stringResource(visit.warning)
         !target.hasGame && tools.targetLocked -> notice(tools.targetLockHint)
@@ -258,7 +245,7 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
             Text(stringResource(titleId), Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
                 color = colors.onSurface, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center)
-            if (subline.isNotEmpty()) Text(subline, Modifier.padding(top = 5.dp),
+            Text(subline, Modifier.padding(top = 5.dp),
                 color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
             when {
@@ -278,18 +265,18 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
                     }
                 }
             }
-            if (warning.isNotBlank()) {
+            if (detail.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Note(warning, error = true)
-                if (visit.warning == R.string.cap_blocked) MicSettings { visit.warning = 0 }
+                Note(detail, error = active == null)
+                if (active == null && visit.warning == R.string.cap_blocked) MicSettings { visit.warning = 0 }
             }
         }
     }
 }
 
 /**
- * A still illustration in standby, then a rolling history of admitted signal levels.
- * Only the drawing phase reads the history. No PCM or level trace survives a mute.
+ * A still illustration in standby, then a rolling history of phone microphone levels.
+ * Only the drawing phase reads the history. It resets when capture ends or this page is hidden.
  */
 @Composable
 private fun VoicePrint(listening: VoiceTranslation?, standby: Boolean) {
@@ -423,19 +410,15 @@ private fun MicSettings(onGranted: () -> Unit = {}) {
 }
 
 @Composable
-private fun CaptionHelp(tools: PocketSession, close: () -> Unit) {
+private fun CaptionHelp(close: () -> Unit) {
     PocketSheet(stringResource(R.string.cap_help), close) {
-        if (tools.voice != null) Group {
-            ActionRow(stringResource(R.string.cap_source), subtitle = notice(tools.micProbe.statusSource),
-                icon = Glyph.Radio)
-        }
         Group {
             ActionRow(stringResource(R.string.cap_device), subtitle = stringResource(R.string.cap_tip_lan),
                 icon = Glyph.Target, tint = Color(0xff3576c6))
             RowDivider(icon = true)
-            ActionRow(stringResource(R.string.cap_source), subtitle = stringResource(R.string.cap_tip_signal), icon = Glyph.Radio)
-            RowDivider(icon = true)
             ActionRow(stringResource(R.string.cap_transcript), subtitle = stringResource(R.string.cap_tip_speech), icon = Glyph.Mic)
+            RowDivider(icon = true)
+            ActionRow(stringResource(R.string.cap_languages), subtitle = stringResource(R.string.cap_tip_language), icon = Glyph.Translate)
             RowDivider(icon = true)
             ActionRow(stringResource(R.string.cap_last_caption), subtitle = stringResource(R.string.cap_tip_chat),
                 icon = Glyph.Chat, tint = Color(0xff3576c6))

@@ -1,21 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="cap_idle">VRChat 마이크 연동</string>
-    <string name="cap_idle_hint">휴대폰에 말하면 번역 자막이 게임 채팅창으로 자동 전송돼요.</string>
+    <string name="cap_idle">실시간 음성 번역</string>
+    <string name="cap_idle_hint">시작하면 휴대폰이 계속 음성을 듣고 자막을 자동 전송해요. VRChat에서 음소거해도 주변 플레이어에게 자막이 보여요.</string>
     <string name="cap_start">자막 시작</string>
     <string name="cap_stop">자막 중지</string>
     <string name="cap_select_device">VRChat 기기 선택</string>
     <string name="cap_setup_models">오프라인 모델 준비</string>
     <string name="cap_starting">마이크 시작 중</string>
-    <string name="cap_waiting">VRChat 응답 대기 중</string>
-    <string name="cap_waiting_hint">VRChat에서 OSC를 켠 뒤 게임 마이크를 한 번 전환해 주세요.</string>
-    <string name="cap_paused">자막 일시 중지</string>
-    <string name="cap_mic_open">게임 마이크 켜짐</string>
-    <string name="cap_mic_open_hint">휴대폰으로 듣고 있어요. 자막이 자동으로 전송돼요.</string>
-    <string name="cap_mic_off">게임 마이크 꺼짐</string>
-    <string name="cap_mic_off_hint">새 음성을 처리하지 않아요. 게임 마이크를 켜면 자동으로 재개돼요.</string>
-    <string name="cap_finishing">마지막 문장 처리 중</string>
-    <string name="cap_finishing_hint">마이크를 끄기 전에 수신한 음성만 처리해요.</string>
+    <string name="cap_listening">휴대폰에서 음성 인식 및 번역 중</string>
+    <string name="cap_listening_hint">VRChat에서 음소거해도 자막이 공개돼요. 중지하면 보내지 않은 자막은 취소돼요.</string>
     <string name="cap_busy">먼저 전송, 실시간 표시, 음성 입력 또는 성능 테스트를 종료해 주세요.</string>
     <string name="cap_device">VRChat 기기</string>
     <string name="cap_no_device">게임을 실행하는 PC 또는 Quest</string>
@@ -28,8 +21,8 @@
     <string name="cap_blocked">마이크 권한이 꺼져 있어요. 앱 설정에서 녹음을 허용해 주세요.</string>
     <string name="cap_changed">기기, 자막 설정 또는 모델이 변경됐어요. 다시 확인해 주세요.</string>
     <string name="cap_ask">VRChat 자막을 시작할까요?</string>
-    <string name="cap_consent">휴대폰 마이크는 계속 켜져 있고 음성은 이 기기에서만 처리돼요. 게임 마이크가 켜져 있으면 주변 플레이어가 볼 수 있는 채팅창에 자막이 자동 전송돼요.</string>
-    <string name="cap_consent_tail">마이크를 끈 후에는 직전의 문장까지만 전송돼요. 백그라운드에서도 작동하므로 신뢰할 수 있는 로컬 네트워크에서만 사용해 주세요.</string>
+    <string name="cap_consent">시작하면 휴대폰 마이크가 계속 켜져요. 음성 인식과 번역은 기기에서만 이뤄져요. VRChat에서 음소거해도 채팅창으로 자막이 자동 전송되어 주변 플레이어에게 보여요.</string>
+    <string name="cap_consent_note">백그라운드에서도 계속 실행돼요. ‘자막 중지’를 누르면 즉시 녹음이 끝나고 보내지 않은 자막은 취소돼요. 신뢰할 수 있는 로컬 네트워크에서만 사용해 주세요.</string>
     <string name="cap_with_original">원문 + %1$s</string>
     <string name="cap_languages">자막 언어</string>
     <string name="cap_lang_hint">말하는 언어는 자동으로 감지해요. 여러 언어를 선택하면 번호순으로 표시돼요.</string>
@@ -45,10 +38,9 @@
     <string name="cap_empty_caption">아직 보낸 자막이 없어요</string>
     <string name="cap_partial">문장별로 번역하고 있어요. 말이 멈추면 문맥에 맞게 다시 번역해요.</string>
     <string name="cap_help">자막 문제 해결</string>
-    <string name="cap_source">마이크 상태 수신 방식</string>
     <string name="cap_tip_lan">휴대폰과 게임 기기를 같은 네트워크에 연결하고 자동으로 검색된 VRChat 기기를 선택하세요.</string>
-    <string name="cap_tip_signal">VRChat 퀵 메뉴에서 OSC를 켜세요. 마이크 상태가 수신되지 않으면 게임 마이크를 껐다 켜세요.</string>
-    <string name="cap_tip_speech">마이크 권한을 허용한 뒤 휴대폰 가까이에서 말하세요. 말한 언어 그대로 자막을 보려면 원문 표시를 켜세요.</string>
-    <string name="cap_tip_chat">보낸 자막이 보이지 않으면 VRChat의 채팅창 표시 설정을 확인하세요.</string>
+    <string name="cap_tip_speech">마이크 권한을 허용한 뒤 휴대폰 가까이에서 말하세요. VRChat에서 음소거해도 녹음과 자막 전송은 계속돼요.</string>
+    <string name="cap_tip_language">말한 언어와 같은 언어로 자막을 보내려면 해당 언어를 번역 대상으로 선택했더라도 ‘원문 표시’를 켜세요.</string>
+    <string name="cap_tip_chat">VRChat 퀵 메뉴에서 OSC를 켜세요. 보낸 자막이 보이지 않으면 채팅창 표시 설정을 확인하세요.</string>
     <string name="cap_settings_hint">시스템 설정에서 이 앱의 마이크 권한을 관리해 주세요.</string>
 </resources>

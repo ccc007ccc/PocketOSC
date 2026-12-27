@@ -93,6 +93,6 @@
     <string name="download_pause">Pause all</string>
     <string name="voice_channel">Offline voice translation</string>
     <string name="voice_title">PocketOSC · VRChat captions</string>
-    <string name="voice_message">When unmuted in VRChat, your phone captures speech and posts translations automatically.</string>
+    <string name="voice_message">Your phone listens and posts captions even when you mute yourself in VRChat.</string>
     <string name="voice_stop">Stop voice translation</string>
 </resources>
