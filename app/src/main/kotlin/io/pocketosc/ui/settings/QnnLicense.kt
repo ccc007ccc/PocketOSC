@@ -99,7 +99,14 @@ private fun LicenseReader() {
     val ready = current?.index == index
     var x by remember(index) { mutableStateOf(ScrollState(0)) }
     var y by remember(index) { mutableStateOf(ScrollState(0)) }
+    fun changePage(delta: Int) {
+        // Two taps can arrive before Compose disables the navigation buttons.
+        val shown = page ?: return
+        val next = index + delta
+        if (shown.index == index && next in 0 until shown.count) index = next
+    }
     fun changeZoom(next: Int) {
+        if (next !in 100..400) return
         // Preserve the reading position, including when the page is panned sideways.
         val factor = next.toFloat() / zoom
         x = ScrollState((x.value * factor).roundToInt())
@@ -108,10 +115,10 @@ private fun LicenseReader() {
     }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RoundButton(Glyph.Back, stringResource(R.string.qnn_previous), enabled = ready && index > 0) { index-- }
+            RoundButton(Glyph.Back, stringResource(R.string.qnn_previous), enabled = ready && index > 0) { changePage(-1) }
             Text(if (current == null) "…" else "${index + 1} / ${current.count}", style = MaterialTheme.typography.labelLarge)
             RoundButton(Glyph.Chevron, stringResource(R.string.qnn_next),
-                enabled = ready && index + 1 < (current?.count ?: 0)) { index++ }
+                enabled = ready && index + 1 < current.count) { changePage(1) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             ZoomButton("−", stringResource(R.string.qnn_zoom_out), ready && zoom > 100) { changeZoom(zoom - 50) }
