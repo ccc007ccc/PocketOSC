@@ -108,9 +108,59 @@ class OnlineHttpTest {
         assertEquals(2, seen.size)
     }
 
+    @Test fun emptyDraftMayBrowseButCannotBeSavedUntilItHasAUsableTask() = runBlocking {
+        val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { Fixture(it, catalog) })
+        val blank = draft.copy(translationModel = "", speechModel = "   ")
+        assertEquals(listOf("text", "voice"), service.listModels(blank, sample))
+        for (profile in listOf(blank, blank.copy(speechApi = SpeechApi.NONE, speechModel = "unused"))) {
+            expect(OnlineError.INVALID_MODEL) { service.save(profile, sample) }
+        }
+        assertFalse(service.hasKey(blank))
+        val asrOnly = blank.copy(speechModel = "voice")
+        service.save(asrOnly, sample)
+        assertTrue(service.hasKey(asrOnly))
+        val textOnly = draft.copy(speechModel = "")
+        service.save(textOnly)
+        assertEquals(textOnly, service.profile(textOnly.provider))
+    }
+
+    @Test fun existingAdaptersDoNotInheritAReplacementKeyOnTheSameAddress() = runBlocking {
+        val calls = AtomicInteger()
+        val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp {
+            calls.incrementAndGet()
+            Fixture(it, """{"choices":[{"message":{"content":"OK"}}]}""")
+        })
+        service.save(draft, sample)
+        val oldText = service.translator(draft)
+        val oldSpeech = service.recognizer(draft)
+        val line = TranslationLine("en", "sample")
+        val segment = AudioSegment(1, 1, 0, 20, ShortArray(320), 0, AudioSegment.End.SILENCE)
+        service.save(draft, "synthetic-replacement-only")
+        expect(OnlineError.KEY_REQUIRED) { oldText.translate(line, "zh") }
+        expect(OnlineError.KEY_REQUIRED) { oldSpeech.recognize(segment) }
+        assertEquals(0, calls.get())
+        assertEquals("OK", service.translator(draft).translate(line, "zh"))
+        assertEquals(1, calls.get())
+    }
+
+    @Test fun oneTaskLookupDoesNotTriggerAnotherOrSendSpeech() = runBlocking {
+        val seen = mutableListOf<Fixture>()
+        val profile = OnlineProfile(OnlineProvider.DASHSCOPE)
+        val response = """{"success":true,"output":{"models":[{"model":"qwen3-asr-flash"},
+            {"model":"qwen3-asr-flash-filetrans"},{"model":"qwen3-asr-flash-realtime"}],"total":3}}"""
+        val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { Fixture(it, response).also { entry -> seen += entry } })
+        assertEquals(listOf("qwen3-asr-flash"), service.listModels(profile, sample, speech = true))
+        val request = seen.single()
+        assertEquals("GET", request.requestMethod)
+        assertEquals("page_size=100&page_no=1&capabilities=ASR", request.url.query)
+        assertEquals(0, request.posted.size())
+        assertFalse(service.hasKey(profile))
+    }
+
     @Test fun redirectionAndStatusErrorsCannotLeakAnErrorBodyOrCauseAnAutomaticRetry() = runBlocking {
-        for ((status, reason) in mapOf(307 to OnlineError.REDIRECT, 400 to OnlineError.REJECTED,
-            401 to OnlineError.AUTH, 403 to OnlineError.AUTH, 404 to OnlineError.NOT_FOUND,
+        for ((status, reason) in mapOf(307 to OnlineError.REDIRECT, 400 to OnlineError.PARAMETERS,
+            401 to OnlineError.AUTH, 402 to OnlineError.PAYMENT, 403 to OnlineError.AUTH, 404 to OnlineError.NOT_FOUND,
+            409 to OnlineError.REJECTED, 413 to OnlineError.TOO_LARGE, 415 to OnlineError.PARAMETERS, 422 to OnlineError.PARAMETERS,
             429 to OnlineError.RATE_LIMIT, 500 to OnlineError.SERVER, 504 to OnlineError.TIMEOUT)) {
             val seen = mutableListOf<Fixture>()
             val http = OnlineHttp { Fixture(it, """{"message":"$sample"}""", status).also { response -> seen += response } }

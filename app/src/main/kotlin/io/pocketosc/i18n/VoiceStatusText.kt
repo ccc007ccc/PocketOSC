@@ -4,6 +4,16 @@ internal fun StatusMessages.voiceMessages() {
     text("在线服务只能在手机上使用。", "Only the phone can use online services.", "オンラインサービスは端末でのみ利用できます。", "온라인 서비스는 휴대폰에서만 사용할 수 있습니다.")
     text("模型或运行设备不可用，请检查下载与使用状态。", "The model or device is unavailable. Check downloads and active tasks.", "モデルや実行デバイスが利用できません。ダウンロードと使用状況を確認してください。", "모델 또는 실행 장치를 사용할 수 없습니다. 다운로드와 실행 상태를 확인하세요.")
     text("在线服务认证失败，请检查密钥、区域和权限。", "Online authentication failed. Check your key, region and permissions.", "オンライン認証に失敗しました。キー、リージョン、権限を確認してください。", "인증에 실패했습니다. 키, 리전, 권한을 확인하세요.")
+    text("在线服务余额不足，请检查账号或改用本机模型。", "Insufficient credit. Check your account or switch to a local model.",
+        "オンラインサービスの残高が不足しています。アカウントを確認するか、端末のモデルに切り替えてください。", "잔액이 부족합니다. 계정을 확인하거나 기기 내 모델로 전환하세요.")
+    text("在线请求格式不匹配，请检查模型 ID 和接口类型。", "Invalid request format. Check the model ID and API type.",
+        "リクエストの形式が正しくありません。モデル ID と API の種類を確認してください。", "요청 형식이 올바르지 않습니다. 모델 ID와 API 유형을 확인하세요.")
+    text("在线请求过大，请缩短文字或语音片段。", "The request is too large. Shorten the text or audio clip.",
+        "リクエストが大きすぎます。文章や音声を短くしてください。", "요청이 너무 큽니다. 텍스트나 오디오 길이를 줄이세요.")
+    text("在线请求过于频繁或超出配额，请稍后重试。", "Rate limit or quota reached. Try again later.",
+        "リクエスト頻度または利用枠の上限に達しました。しばらくしてからお試しください。", "요청 빈도 또는 할당량 한도에 도달했습니다. 잠시 후 다시 시도하세요.")
+    text("无法确认在线服务地址，请检查域名和证书。", "Could not verify the service. Check its domain and certificate.",
+        "サービスのアドレスを確認できません。ドメインと証明書を確認してください。", "서비스 주소를 확인할 수 없습니다. 도메인과 인증서를 확인하세요.")
     text("在线请求受限，请检查账号额度和模型权限。", "Request denied. Check your quota and model access.", "オンライン要求が制限されました。利用枠とモデルの権限を確認してください。", "요청이 제한되었습니다. 잔여 한도와 모델 권한을 확인하세요.")
     text("在线服务连接失败或超时，请稍后重试。", "The service is unreachable or timed out. Try again later.", "接続できないか、時間切れになりました。後でお試しください。", "온라인 연결에 실패했거나 시간 초과되었습니다. 나중에 다시 시도하세요.")
     text("找不到在线模型，请检查接口与模型 ID。", "Online model unavailable. Check the API and model ID.", "オンラインモデルが見つかりません。API とモデル ID を確認してください。", "온라인 모델을 찾을 수 없습니다. API와 모델 ID를 확인하세요.")

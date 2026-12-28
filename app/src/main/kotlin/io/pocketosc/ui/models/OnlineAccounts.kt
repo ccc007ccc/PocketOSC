@@ -67,6 +67,9 @@ internal fun onlineErrorText(error: OnlineError): String = stringResource(when (
     OnlineError.TIMEOUT -> R.string.online_error_timeout
     OnlineError.REDIRECT -> R.string.online_error_redirect
     OnlineError.AUTH -> R.string.online_error_auth
+    OnlineError.PAYMENT -> R.string.online_error_payment
+    OnlineError.PARAMETERS -> R.string.online_error_parameters
+    OnlineError.TOO_LARGE -> R.string.online_error_too_large
     OnlineError.RATE_LIMIT -> R.string.online_error_rate
     OnlineError.NOT_FOUND -> R.string.online_error_missing
     OnlineError.REJECTED -> R.string.online_error_rejected
@@ -84,7 +87,8 @@ private class AccountDraft(val initial: OnlineProfile, val saved: Boolean) {
     // No rememberSaveable, Bundle, log or plaintext round trip through the profile.
     val key = TextFieldState()
     var profile by mutableStateOf(initial)
-    var catalog by mutableStateOf<List<String>?>(null)
+    var catalogs by mutableStateOf<Map<Boolean, List<String>>>(emptyMap())
+    var lookupSpeech by mutableStateOf(false)
     var pickingSpeech by mutableStateOf<Boolean?>(null)
     var lookup by mutableStateOf<Job?>(null)
     var writing by mutableStateOf(false)
@@ -94,12 +98,13 @@ private class AccountDraft(val initial: OnlineProfile, val saved: Boolean) {
     val changed get() = profile != initial || key.text.isNotEmpty()
     val sameAddress get() = try { profile.address() == initial.baseUrl } catch (_: OnlineException) { false }
     val hasSpeechPicker get() = profile.speechApi != SpeechApi.NONE && !provider.fixedSpeechModel
+    fun catalog(speech: Boolean) = catalogs[provider.taskCatalogs && speech]
 
     fun change(value: OnlineProfile) {
         if (writing || lookup != null) return
         if (value.baseUrl != profile.baseUrl) {
             key.clearText()
-            catalog = null
+            catalogs = emptyMap()
         }
         profile = value
         error = null
@@ -133,8 +138,8 @@ internal fun OnlineAccounts(
         draft.error = null
         scope.launch {
             try {
-                if (delete) models.deleteKey(draft.provider)
-                else models.save(draft.profile, draft.key.text.toString())
+                if (delete) models.deleteKey(draft.provider, changed)
+                else models.save(draft.profile, draft.key.text.toString(), changed)
             } catch (e: OnlineException) {
                 draft.error = e.reason
                 return@launch
@@ -144,7 +149,6 @@ internal fun OnlineAccounts(
             draft.key.clearText()
             editing = null
             list.requestScrollToItem(0)
-            changed(draft.provider)
             Toast.makeText(context, success, Toast.LENGTH_SHORT).show()
         }
     }
@@ -189,7 +193,7 @@ internal fun OnlineAccounts(
 private fun ColumnScope.AccountList(
     models: OnlineModels, enabled: Boolean, list: LazyListState, close: () -> Unit, select: (OnlineProfile) -> Unit,
 ) {
-    val groups = remember(models) {
+    val groups = remember(models, models.revision) {
         OnlineProvider.entries.map(models::profile).partition(models::hasKey).toList()
     }
     val colors = MaterialTheme.colorScheme
@@ -294,9 +298,9 @@ private fun ColumnScope.AccountEditor(
         }
     }
     LaunchedEffect(draft) {
-        snapshotFlow { draft.key.text }.drop(1).collect { draft.catalog = null }
+        snapshotFlow { draft.key.text }.drop(1).collect { draft.catalogs = emptyMap() }
     }
-    fun lookup() {
+    fun lookup(speech: Boolean) {
         if (draft.lookup != null) {
             draft.lookup?.cancel()
             return
@@ -304,12 +308,13 @@ private fun ColumnScope.AccountEditor(
         if (!editable) return
         focus.clearFocus()
         draft.error = null
-        draft.catalog = null
+        draft.lookupSpeech = speech
+        draft.catalogs = draft.catalogs - speech
         draft.lookup = scope.launch {
             try {
-                val ids = models.listModels(current, draft.key.text.toString())
-                draft.catalog = ids
-                if (ids.isNotEmpty()) draft.pickingSpeech = false
+                val ids = models.listModels(current, draft.key.text.toString(), speech)
+                draft.catalogs = draft.catalogs + (speech to ids)
+                if (ids.isNotEmpty()) draft.pickingSpeech = speech
             } catch (e: OnlineException) {
                 draft.error = e.reason
             } finally {
@@ -325,7 +330,7 @@ private fun ColumnScope.AccountEditor(
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (draft.writing) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
-        else Button(onClick = { focus.clearFocus(); save() }, enabled = editable && hasKey && draft.changed,
+        else Button(onClick = { focus.clearFocus(); save() }, enabled = editable && hasKey && draft.changed && current.hasTask,
             contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp)) {
             Text(stringResource(R.string.action_save))
         }
@@ -360,19 +365,33 @@ private fun ColumnScope.AccountEditor(
                 label = { Text(stringResource(if (retained) R.string.online_account_replace else R.string.online_account_key)) })
             if (draft.saved && !retained) Note(stringResource(R.string.online_account_address_changed))
             Note(stringResource(R.string.online_account_key_note))
-            OutlinedButton(onClick = ::lookup, enabled = busy || editable && hasKey,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
-                if (busy) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
-                else Symbol(Glyph.Refresh, size = 18.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(if (busy) R.string.online_account_cancel_fetch else R.string.online_account_fetch))
+            if (draft.provider == OnlineProvider.SILICONFLOW) Note(stringResource(R.string.online_account_silicon_cost))
+            val separate = draft.provider.taskCatalogs
+            for (speech in if (separate) listOf(false, true) else listOf(false)) {
+                val loading = busy && draft.lookupSpeech == speech
+                OutlinedButton(onClick = { lookup(speech) }, enabled = loading || editable && hasKey,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
+                    if (loading) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
+                    else Symbol(if (!separate) Glyph.Refresh else if (speech) Glyph.Mic else Glyph.Translate, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(when {
+                        loading -> R.string.online_account_cancel_fetch
+                        !separate -> R.string.online_account_fetch
+                        speech -> R.string.online_account_fetch_asr
+                        else -> R.string.online_account_fetch_mt
+                    }))
+                }
             }
-            val ids = draft.catalog
-            Note(if (ids == null) stringResource(R.string.online_account_fetch_note)
-                else stringResource(R.string.online_account_fetched, ids.size))
+            val ids = draft.catalog(draft.lookupSpeech)
+            Note(when {
+                ids == null -> stringResource(if (separate) R.string.online_account_task_note else R.string.online_account_fetch_note)
+                ids.isEmpty() -> stringResource(R.string.online_account_no_match)
+                else -> stringResource(R.string.online_account_fetched, ids.size)
+            })
         }
         SectionTitle(stringResource(R.string.online_account_models))
         Panel {
+            if (draft.provider.dashScope) Note(stringResource(R.string.online_account_qwen_hint))
             ModelId(draft, editable, speech = false)
             if (draft.provider == OnlineProvider.CUSTOM) {
                 Text(stringResource(R.string.online_account_asr_api), style = MaterialTheme.typography.labelLarge)
@@ -395,6 +414,7 @@ private fun ColumnScope.AccountEditor(
                 draft.hasSpeechPicker -> ModelId(draft, editable, speech = true)
                 draft.provider != OnlineProvider.CUSTOM -> Note(stringResource(R.string.online_account_asr_unsupported))
             }
+            if (!current.hasTask) Note(stringResource(R.string.online_account_need_task))
         }
         if (draft.saved) TextButton(onClick = {
             focus.clearFocus()
@@ -429,7 +449,7 @@ private fun ModelId(draft: AccountDraft, enabled: Boolean, speech: Boolean) {
         shape = MaterialTheme.shapes.medium, label = { Text(modelLabel(speech)) },
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii,
             imeAction = if (!speech && draft.hasSpeechPicker) ImeAction.Next else ImeAction.Done),
-        trailingIcon = if (!draft.catalog.isNullOrEmpty()) {
+        trailingIcon = if (!draft.catalog(speech).isNullOrEmpty()) {
             { RoundButton(Glyph.Down, stringResource(R.string.online_account_pick), enabled = enabled) {
                 focus.clearFocus()
                 draft.pickingSpeech = speech
@@ -441,13 +461,15 @@ private fun ModelId(draft: AccountDraft, enabled: Boolean, speech: Boolean) {
 private fun CatalogPicker(draft: AccountDraft, initialSpeech: Boolean, close: () -> Unit) {
     var speech by remember { mutableStateOf(initialSpeech) }
     var query by remember(speech) { mutableStateOf("") }
-    val matches = remember(draft.catalog, query) { draft.catalog.orEmpty().filter { it.contains(query.trim(), true) } }
+    val catalog = draft.catalog(speech)
+    val switchable = draft.hasSpeechPicker && !draft.provider.taskCatalogs
+    val matches = remember(catalog, query) { catalog.orEmpty().filter { it.contains(query.trim(), true) } }
     PocketModal(close, ModalSize.LIBRARY) { dismiss ->
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val compact = maxHeight < 300.dp
             Column(Modifier.fillMaxSize()) {
-                if (!compact) SheetHeader(stringResource(R.string.online_account_pick), dismiss)
-                if (!compact && draft.hasSpeechPicker) Box(Modifier.padding(horizontal = 15.dp)) {
+                if (!compact) SheetHeader(if (switchable) stringResource(R.string.online_account_pick) else modelLabel(speech), dismiss)
+                if (!compact && switchable) Box(Modifier.padding(horizontal = 15.dp)) {
                     Segments(listOf(stringResource(R.string.warm_mt), stringResource(R.string.warm_asr)),
                         if (speech) 1 else 0) { speech = it == 1 }
                 }
@@ -457,6 +479,8 @@ private fun CatalogPicker(draft: AccountDraft, initialSpeech: Boolean, close: ()
                         shape = MaterialTheme.shapes.medium,
                         label = { Text(if (compact) modelLabel(speech) else stringResource(R.string.online_account_search)) },
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search))
+                    if (compact && switchable) RoundButton(if (speech) Glyph.Translate else Glyph.Mic,
+                        modelLabel(!speech), onClick = { speech = !speech })
                     if (compact) RoundButton(Glyph.Close, stringResource(R.string.action_close), onClick = dismiss)
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 18.dp)) {

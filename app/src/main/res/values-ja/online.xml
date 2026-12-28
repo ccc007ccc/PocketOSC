@@ -25,7 +25,7 @@
     <string name="online_account_fetch">接続を確認してモデルを取得</string>
     <string name="online_account_cancel_fetch">取得をキャンセル</string>
     <string name="online_account_fetch_note">上記の URL にモデル一覧だけを問い合わせます。文章や音声は送りません。一覧を取得できない場合は ID を手入力できます。</string>
-    <string name="online_account_fetched">接続済み · %1$d 件。利用権限はモデルごとに異なります。</string>
+    <string name="online_account_fetched">%1$d 件のモデルを取得しました。料金と利用権限は別途ご確認ください。</string>
     <string name="online_account_pick">一覧から選択</string>
     <string name="online_account_search">モデル ID を絞り込む</string>
     <string name="online_account_no_match">一致するモデルがありません。ID を手入力できます。</string>
@@ -37,7 +37,7 @@
     <string name="online_account_asr_none">使用しない</string>
     <string name="online_account_asr_fixed">音声認識は DeepSeek ASR 固定です。</string>
     <string name="online_account_asr_unsupported">このプリセットは翻訳専用です。</string>
-    <string name="online_account_saved_notice">%1$s を保存しました</string>
+    <string name="online_account_saved_notice">%1$s を保存しました。利用する機能を選択してください。</string>
     <string name="online_account_discard">変更を破棄しますか？</string>
     <string name="online_account_discard_detail">未保存のモデル設定と新しいキーが消去されます。</string>
     <string name="online_account_leave">破棄</string>
@@ -63,4 +63,13 @@
     <string name="online_error_response">応答を読み取れません。モデルと API 形式を確認してください。</string>
     <string name="online_error_incomplete">結果が不完全か思考内容を含むため、送信を停止しました。</string>
     <string name="online_error_no_speech">音声を認識できません。端末に近づいてもう一度お試しください。</string>
+    <string name="online_account_fetch_asr">音声認識モデルを取得</string>
+    <string name="online_account_fetch_mt">翻訳モデルを取得</string>
+    <string name="online_account_need_task">モデル ID を 1 つ以上入力してください。</string>
+    <string name="online_account_task_note">選択した一覧のみ取得し、文章や音声は送りません。ID の手入力も可能です。</string>
+    <string name="online_error_parameters">リクエストの形式が正しくありません。モデル ID と API の種類を確認してください。</string>
+    <string name="online_error_payment">残高が不足しています。アカウントを確認するか、端末のモデルに切り替えてください。</string>
+    <string name="online_error_too_large">リクエストが大きすぎます。文章や音声を短くしてください。</string>
+    <string name="online_account_silicon_cost">無料モデルでも本人確認が必要な場合があります。SiliconFlow のモデル一覧で料金と利用条件を確認してください。</string>
+    <string name="online_account_qwen_hint">翻訳専用モデルには qwen-mt-flash を指定できます。音声認識は同期型 Qwen-ASR に対応します。</string>
 </resources>

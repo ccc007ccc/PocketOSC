@@ -3,6 +3,7 @@ package io.pocketosc.translation
 import io.pocketosc.chat.Chatbox
 import io.pocketosc.online.OnlineException
 import io.pocketosc.online.OnlineError
+import io.pocketosc.online.notice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -115,12 +116,13 @@ class VoiceTranslationTest {
     @Test fun onlineFailureStopsTheCaptureWithoutSendingOrRetrying() = recording {
         var attempts = 0
         val stopped = CompletableDeferred<String>()
+        val rateLimit = OnlineException(OnlineError.RATE_LIMIT, 429)
         start(onlineText = true, translator = Translator { _, _ ->
             attempts++
-            throw OnlineException(OnlineError.RATE_LIMIT, 429)
+            throw rateLimit
         }, onFailure = { reason -> voice.stop(); stopped.complete(reason) })
         source.sentence()
-        assertTrue(stopped.await().contains("额度"))
+        assertEquals(rateLimit.notice(), stopped.await())
         assertEquals(1, attempts)
         assertTrue(captions.isEmpty())
     }

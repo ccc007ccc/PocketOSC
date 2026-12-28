@@ -18,12 +18,27 @@ internal class OnlineRequest(
     val responseLimit get() = if (payload == null) 4 * 1024 * 1024 else 128 * 1024
 }
 
-internal fun OnlineProfile.catalogRequest(page: Int): OnlineRequest {
-    val url = if (provider.dashScope) {
+/** Query only the selected task. Never probe another catalog after a failure. */
+internal fun OnlineProfile.catalogRequest(page: Int, speech: Boolean = false): OnlineRequest {
+    val url = when {
         // https://help.aliyun.com/zh/model-studio/list-models
-        baseUrl.removeSuffix("/compatible-mode/v1") + "/api/v1/models?page_size=100&page_no=$page"
-    } else "$baseUrl/models"
+        provider.dashScope -> baseUrl.removeSuffix("/compatible-mode/v1") +
+            "/api/v1/models?page_size=100&page_no=$page&capabilities=" + if (speech) "ASR" else "TG"
+        // https://docs.siliconflow.cn/docs/api/models-get
+        provider == OnlineProvider.SILICONFLOW -> "$baseUrl/models?sub_type=" + if (speech) "speech-to-text" else "chat"
+        // The OpenRouter text catalog does not include dedicated transcription models.
+        provider == OnlineProvider.OPENROUTER && speech -> "$baseUrl/audio/transcriptions/models"
+        else -> "$baseUrl/models"
+    }
     return OnlineRequest(url)
+}
+
+/** A DashScope ASR listing can include file transcription, WebSocket and other providers'
+ * models. Only the Qwen synchronous family uses our input_audio request format. */
+internal fun OnlineProvider.supportsCatalogId(id: String, speech: Boolean): Boolean {
+    if (!dashScope || !speech) return true
+    val name = id.lowercase()
+    return name.startsWith("qwen") && "-asr-" in name && "filetrans" !in name && "realtime" !in name
 }
 
 private val targets = mapOf(

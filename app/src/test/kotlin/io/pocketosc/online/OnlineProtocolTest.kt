@@ -32,9 +32,28 @@ class OnlineProtocolTest {
         val prefix = "https://workspace-abc.cn-beijing.maas.aliyuncs.com"
         val url = "$prefix/compatible-mode/v1"
         val beijing = OnlineProfile(OnlineProvider.DASHSCOPE, url)
-        assertEquals("$prefix/api/v1/models?page_size=100&page_no=2", beijing.normalized().catalogRequest(2).url)
+        assertEquals("$prefix/api/v1/models?page_size=100&page_no=2&capabilities=TG", beijing.normalized().catalogRequest(2).url)
         expect(OnlineError.INVALID_BASE_URL) { OnlineProfile(OnlineProvider.DASHSCOPE_INTL, url).normalized() }
         expect(OnlineError.INVALID_BASE_URL) { beijing.copy(baseUrl = url.replace("aliyuncs.com", "aliyuncs.com.example")).normalized() }
+    }
+
+    @Test fun catalogsUseTheProvidersTaskSpecificEndpoints() {
+        for (provider in listOf(OnlineProvider.DASHSCOPE, OnlineProvider.DASHSCOPE_INTL)) {
+            val profile = OnlineProfile(provider)
+            val base = profile.baseUrl.removeSuffix("/compatible-mode/v1")
+            assertEquals("$base/api/v1/models?page_size=100&page_no=1&capabilities=ASR", profile.catalogRequest(1, true).url)
+            assertTrue(provider.supportsCatalogId("qwen3-asr-flash", true))
+            assertTrue(provider.supportsCatalogId("qwen3-asr-flash-2025-09-08", true))
+            for (id in listOf("qwen3-asr-flash-filetrans", "qwen3-asr-flash-realtime", "paraformer-v2"))
+                assertFalse(provider.supportsCatalogId(id, true))
+        }
+        val silicon = OnlineProfile(OnlineProvider.SILICONFLOW)
+        assertEquals("https://api.siliconflow.cn/v1/models?sub_type=chat", silicon.catalogRequest(1).url)
+        assertEquals("https://api.siliconflow.cn/v1/models?sub_type=speech-to-text", silicon.catalogRequest(1, true).url)
+        val router = OnlineProfile(OnlineProvider.OPENROUTER)
+        assertEquals("https://openrouter.ai/api/v1/models", router.catalogRequest(1).url)
+        assertEquals("https://openrouter.ai/api/v1/audio/transcriptions/models", router.catalogRequest(1, true).url)
+        assertEquals(custom.catalogRequest(1).url, custom.catalogRequest(1, true).url)
     }
 
     @Test fun isolateByCanonicalAddressIncludingApiPrefix() {
@@ -69,6 +88,36 @@ class OnlineProtocolTest {
         }
         expect(OnlineError.REJECTED) { custom.translationRequest(source, "unknown") }
         expect(OnlineError.INVALID_MODEL) { custom.copy(translationModel = "").translationRequest(source, "en") }
+    }
+
+    @Test fun presetsOnlySendDocumentedLowLatencyOptions() {
+        val text = TranslationLine("zh", "你好")
+        for (provider in OnlineProvider.entries.filter { it != OnlineProvider.CUSTOM }) {
+            val profile = OnlineProfile(provider)
+            val request = profile.translationRequest(text, "en")
+            val body = json(request.payload!!.decodeToString())
+            assertEquals(profile.baseUrl + "/chat/completions", request.url)
+            assertEquals(profile.translationModel, body.getString("model"))
+            val messages = body.getJSONArray("messages")
+            assertEquals(if (provider == OnlineProvider.OPENAI) "developer" else "system", messages.getJSONObject(0).getString("role"))
+            val fields = setOf("model", "messages")
+            val extras = body.keys().asSequence().toSet() - fields
+            when (provider) {
+                OnlineProvider.SILICONFLOW, OnlineProvider.DASHSCOPE, OnlineProvider.DASHSCOPE_INTL -> {
+                    assertEquals(setOf("enable_thinking"), extras)
+                    assertFalse(body.getBoolean("enable_thinking"))
+                }
+                OnlineProvider.DEEPSEEK, OnlineProvider.ZHIPU -> {
+                    assertEquals(setOf("thinking"), extras)
+                    assertEquals("disabled", body.getJSONObject("thinking").getString("type"))
+                }
+                OnlineProvider.MOONSHOT -> {
+                    assertEquals(setOf("reasoning_effort"), extras)
+                    assertEquals("low", body.getString("reasoning_effort"))
+                }
+                else -> assertTrue(extras.isEmpty())
+            }
+        }
     }
 
     @Test fun dedicatedDashScopeTranslationNeedsOnlyUserContentAndNamedLanguages() {

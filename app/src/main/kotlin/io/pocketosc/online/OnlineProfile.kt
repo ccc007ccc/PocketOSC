@@ -30,6 +30,7 @@ internal enum class OnlineProvider(
     val editableUrl get() = this == CUSTOM || dashScope
     val fixedSpeechModel get() = this == DEEPSEEK
     internal val dashScope get() = this == DASHSCOPE || this == DASHSCOPE_INTL
+    val taskCatalogs get() = dashScope || this == SILICONFLOW || this == OPENROUTER
 
     internal fun accepts(url: String): Boolean {
         if (this == CUSTOM || url == baseUrl) return true
@@ -43,7 +44,8 @@ internal enum class OnlineProvider(
 
 internal enum class OnlineError {
     HTTPS_REQUIRED, INVALID_BASE_URL, ENDPOINT_IN_BASE_URL, INVALID_MODEL, KEY_REQUIRED, INVALID_KEY,
-    STORAGE, TLS, NETWORK, TIMEOUT, REDIRECT, AUTH, RATE_LIMIT, NOT_FOUND, REJECTED, SERVER,
+    STORAGE, TLS, NETWORK, TIMEOUT, REDIRECT, AUTH, PAYMENT, PARAMETERS, TOO_LARGE,
+    RATE_LIMIT, NOT_FOUND, REJECTED, SERVER,
     UNEXPECTED_RESPONSE, INCOMPLETE, NO_SPEECH,
 }
 
@@ -60,7 +62,12 @@ internal data class OnlineProfile(
     val speechModel: String = provider.speechModel,
     val speechApi: SpeechApi = provider.speechApi,
 ) {
-    /** An empty custom model is allowed while browsing the catalog or configuring only one task. */
+    fun configuredFor(speech: Boolean): Boolean = if (speech)
+        speechApi != SpeechApi.NONE && speechModel.isNotBlank() else translationModel.isNotBlank()
+
+    val hasTask get() = configuredFor(false) || configuredFor(true)
+
+    /** A draft may be empty while browsing the catalog. Saving requires at least one usable task. */
     fun normalized(): OnlineProfile {
         val url = address()
         val mt = translationModel.trim()

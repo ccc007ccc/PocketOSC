@@ -120,9 +120,12 @@ internal class OnlineHttp(
     private fun statusError(status: Int): OnlineException {
         val reason = when (status) {
             in 300..399 -> OnlineError.REDIRECT
+            400, 415, 422 -> OnlineError.PARAMETERS
             401, 403 -> OnlineError.AUTH
+            402 -> OnlineError.PAYMENT
             404, 405 -> OnlineError.NOT_FOUND
             408, 504 -> OnlineError.TIMEOUT
+            413 -> OnlineError.TOO_LARGE
             429 -> OnlineError.RATE_LIMIT
             in 400..499 -> OnlineError.REJECTED
             in 500..599 -> OnlineError.SERVER

@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicLongArray
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -47,6 +48,9 @@ internal class OnlineAuthorization(private val value: String) {
 /** Profiles contain no secret. Every use reopens the record, so deleting a key also disables old adapters. */
 internal class OnlineVault(private val records: OnlineRecords, private val keys: OnlineKeys) {
     private val mutex = Mutex()
+    private val versions = AtomicLongArray(OnlineProvider.entries.size)
+
+    fun version(provider: OnlineProvider) = versions.get(provider.ordinal)
 
     fun profile(provider: OnlineProvider) = records.read(provider)?.profile ?: OnlineProfile(provider)
 
@@ -58,6 +62,7 @@ internal class OnlineVault(private val records: OnlineRecords, private val keys:
 
     suspend fun save(value: OnlineProfile, apiKey: String) = access {
         val profile = value.normalized()
+        if (!profile.hasTask) failOnline(OnlineError.INVALID_MODEL)
         val sealed = if (apiKey.isEmpty()) {
             val old = recordFor(profile)
             decrypt(profile, old).checkProfile(profile)
@@ -75,10 +80,14 @@ internal class OnlineVault(private val records: OnlineRecords, private val keys:
                 raw.fill(0)
             }
         }
+        // A failed commit can still have changed SharedPreferences in memory. Invalidate
+        // previous adapters before committing, including same-address key replacement.
+        versions.incrementAndGet(profile.provider.ordinal)
         records.write(OnlineRecord(profile, sealed))
     }
 
     suspend fun deleteKey(provider: OnlineProvider) = access {
+        versions.incrementAndGet(provider.ordinal)
         try {
             records.write(OnlineRecord(profile(provider), null))
         } finally {
@@ -87,7 +96,8 @@ internal class OnlineVault(private val records: OnlineRecords, private val keys:
     }
 
     /** A typed but unsaved key may be used for discovery. It never replaces a saved key here. */
-    suspend fun authorization(profile: OnlineProfile, input: String = "") = access {
+    suspend fun authorization(profile: OnlineProfile, input: String = "", expectedVersion: Long? = null) = access {
+        if (expectedVersion != null && expectedVersion != version(profile.provider)) failOnline(OnlineError.KEY_REQUIRED)
         if (input.isNotEmpty()) OnlineAuthorization(input).also { it.checkProfile(profile) }
         else decrypt(profile, recordFor(profile))
     }

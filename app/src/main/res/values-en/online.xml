@@ -25,7 +25,7 @@
     <string name="online_account_fetch">Check connection and list models</string>
     <string name="online_account_cancel_fetch">Cancel lookup</string>
     <string name="online_account_fetch_note">Queries the address above without sending messages or recordings. Enter model IDs manually if listing is unavailable.</string>
-    <string name="online_account_fetched">Connected · %1$d models. Access depends on the model.</string>
+    <string name="online_account_fetched">%1$d models listed. Check access and cost with the provider.</string>
     <string name="online_account_pick">Choose from list</string>
     <string name="online_account_search">Filter model IDs</string>
     <string name="online_account_no_match">No matching models. You can enter an ID manually.</string>
@@ -37,7 +37,7 @@
     <string name="online_account_asr_none">Off</string>
     <string name="online_account_asr_fixed">Speech uses the built-in DeepSeek ASR endpoint.</string>
     <string name="online_account_asr_unsupported">This preset supports translation only.</string>
-    <string name="online_account_saved_notice">Saved %1$s</string>
+    <string name="online_account_saved_notice">Saved %1$s. Choose which tasks use it.</string>
     <string name="online_account_discard">Discard changes?</string>
     <string name="online_account_discard_detail">Any new key and unsaved model settings will be cleared.</string>
     <string name="online_account_leave">Discard</string>
@@ -63,4 +63,13 @@
     <string name="online_error_response">Unexpected response. Check your model and API format.</string>
     <string name="online_error_incomplete">The result was incomplete or contained reasoning. Nothing was posted.</string>
     <string name="online_error_no_speech">No speech detected. Move closer and try again.</string>
+    <string name="online_account_fetch_asr">List speech models</string>
+    <string name="online_account_fetch_mt">List translation models</string>
+    <string name="online_account_need_task">Enter at least one model ID.</string>
+    <string name="online_account_task_note">Lists the selected models without sending any text or audio. You can also type an ID.</string>
+    <string name="online_error_parameters">Invalid request format. Check the model ID and API type.</string>
+    <string name="online_error_payment">Insufficient credit. Check your account or switch to a local model.</string>
+    <string name="online_error_too_large">Request too large. Shorten the text or audio clip.</string>
+    <string name="online_account_silicon_cost">Even free models may require identity verification. Check prices and access in the SiliconFlow model catalog.</string>
+    <string name="online_account_qwen_hint">Use qwen-mt-flash for dedicated translation. Speech uses synchronous Qwen-ASR.</string>
 </resources>

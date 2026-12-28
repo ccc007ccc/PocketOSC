@@ -10,11 +10,13 @@
 
 1. 在手机打开 **在线服务账号**，选择服务商。已保存的账号会排在前面。百炼的北京和新加坡是两个独立配置。
 2. 核对 API 基础地址。从服务商控制台生成或复制密钥，只粘贴到 **API 密钥** 栏，去掉 `Bearer` 前缀和多余空格。请使用可信的输入法。无需通过 PocketOSC 登录服务商网页，局域网网页控制端也不能读写密钥。
-3. 可选 **检查连接并获取模型**。这会携带密钥查询当前服务的模型列表，不调用翻译或识别。查询成功后，可按名称筛选，分别为翻译和语音识别选填模型。也可以跳过查询，直接填写 ID。
-4. 点右上角 **保存**。返回后再为要使用的功能选择在线模型。应用不会因为没装好离线模型、模型出错或网络中断，自行切到其他在线服务。
+3. 可手填模型 ID，或点 **检查连接并获取模型**。百炼、硅基流动和 OpenRouter 的 **获取翻译模型** 与 **获取语音模型** 分开查询，每次只获取所选目录。查询会携带密钥，不发送文字或语音。可在列表中搜索模型 ID。
+4. 至少配置一项功能，再点右上角 **保存**。返回后，为要使用的功能选择账号并确认发送范围。语音和翻译可分别使用不同服务商或本机模型。保存、删除或更换一个账号会撤销该账号原有的在线选择，应用进程重启时两项也会恢复本机处理。
 5. 更新密钥时重新输入。只更改模型名可以将密钥栏留空。更换域名、端口或 API 路径后需重新输入密钥。一个自定义配置仅保存一套地址和密钥，保存新配置会替换旧配置。
 
 模型列表可能混有图像、语音合成和向量模型，也可能缺少专属部署。查询成功只表示目录接口有响应。部分目录无需认证，**不保证密钥有效、模型可调用或余额充足**。如果目录接口不可用，先按下表和服务商控制台核对 API 地址与模型 ID，不要反复提交真实录音或私密消息来试错。
+
+**硅基流动的免费模型**适用于已开通相应权限的账号。请在服务商的模型广场分别检查识别和翻译的价格、是否需要实名认证以及限流规则。预填模型和查询结果都不保证免费。详见[硅基流动的免费模型与限流规则](https://docs.siliconflow.cn/docs/userguide/faqs/rate-limit-and-upgradation)。
 
 ## 哪些内容会发给服务商
 
@@ -24,7 +26,7 @@
 | 手动获取模型 | 使用当前输入或该地址已保存的密钥请求模型目录，不附带消息和语音 |
 | 在线文字翻译 | 发送待翻译的文本和目标语言要求。不会附加 Quest 读数、聊天历史或其他草稿作为上下文 |
 | 在线语音识别 | 将当前片段编码为 16 kHz 单声道 PCM16 WAV，按服务接口通过表单或 Base64 发送。不会附加位置、相机画面或整段聊天记录 |
-| 字幕与实时显示 | 可能连续发出多次请求。多目标语言会分别翻译，停顿后的复译还会提交当前句子的上下文。即使最终没有公开发送，已发出的在线请求仍可能计费 |
+| 字幕与实时显示 | 持续说话会分段处理，每个目标语言会分别翻译。在线语音识别仅提交已确定的片段。字幕使用在线翻译时不会在停顿后再提交整句复译。即使最终没有公开发送，已发出的在线请求仍可能计费 |
 
 **开启头顶字幕后，游戏中静音不会停止手机收音。** 如果使用在线识别，手机旁其他人的话也可能传给服务商。私下交谈前请停止翻译。取消请求会尝试断开连接，已经传出的内容无法撤回。服务商也能看到请求的来源 IP。部分平台可能按最低时长、输入或输出量计费。以 [Groq 的音频规则](https://console.groq.com/docs/speech-to-text) 为例，短片段也可能按每次请求的最低时长收费。聚合平台还可能把内容转交实际运行模型的供应商，请先核对数据留存、处理地区和费用。
 
@@ -41,7 +43,7 @@
 | Moonshot · Kimi | `kimi-k3.1-pro` | 该预设仅提供文字翻译 | [文字](https://platform.moonshot.cn/docs/guide/start-using-kimi-api) · [思考模式](https://platform.moonshot.cn/docs/guide/use-thinking-models) · [目录](https://platform.moonshot.cn/docs/api/list-models) |
 | 智谱开放平台 | `glm-4.7-flash` | `glm-asr-2512`，表单 | [模型说明](https://docs.bigmodel.cn/cn/guide/start/model-overview) · [语音](https://docs.bigmodel.cn/cn/guide/models/sound-and-video/glm-asr-2512)。目录接口不可用时请手填 ID |
 | Groq | `llama-3.3-70b-versatile` | `whisper-large-v3-turbo`，表单 | [文字](https://console.groq.com/docs/quickstart) · [语音](https://console.groq.com/docs/speech-to-text) · [目录](https://console.groq.com/docs/models) |
-| OpenRouter | `openai/gpt-5.4-mini` | `openai/whisper-large-v3`，JSON Base64 | [文字](https://openrouter.ai/docs/quickstart) · [语音](https://openrouter.ai/docs/guides/overview/multimodal/stt) · [目录](https://openrouter.ai/docs/api-reference/list-available-models)。通用目录可能缺少语音模型 |
+| OpenRouter | `openai/gpt-5.4-mini` | `openai/whisper-large-v3`，JSON Base64 | [文字](https://openrouter.ai/docs/quickstart) · [语音与转写目录](https://openrouter.ai/docs/guides/overview/multimodal/stt) · [文字目录](https://openrouter.ai/docs/api-reference/list-available-models) |
 
 百炼也可以填写专用翻译模型 `qwen-mt-flash`、`qwen-mt-plus` 或 `qwen-mt-lite`。这三种模型使用 [Qwen-MT 专用参数](https://help.aliyun.com/zh/model-studio/qwen-mt-api)，只传一条待译文字和自动识别源语言、指定目标语言的要求。
 
@@ -65,6 +67,7 @@
 - 各平台持有独立的 Android Keystore 加密密钥。API 密钥加密保存在应用私有空间，并与平台及规范化地址绑定。保存后不能在 PocketOSC 中重新查看。手机上的 **删除密钥** 会保留地址和模型名，同时删除该平台的加密记录和密钥别名。要彻底停用服务商凭据，还需前往服务商控制台撤销。
 - 认证被拒时，检查地区、密钥类型、模型授权和余额。若出现证书或重定向提示，核对服务商给出的最终 HTTPS 地址和手机时间。不要为排错关闭证书验证或粘贴密钥到聊天框。
 - 返回内容截断、拒答、只包含推理字段或夹有推理标记时，应用会丢弃异常结果。请选支持非流式 Chat Completions、响应及时的文本模型。识别接口未返回可靠语种时，应用无法保证自动跳过同语种翻译。
-- 发生超时、限流或失败时，客户端不会自动重试整次在线调用。连续字幕和实时输入仍会产生后续请求。若要停止传输，请结束相应功能。
+- 发生超时、限流或失败时，客户端不会自动重试同一请求。在线字幕发生服务错误时会停止，正在使用实时语音翻译的长按输入也会中止自动发布。新发起的任务仍可能计费。应用不会因故障自动切换到其他在线服务。
+- 如果提示请求格式不匹配，请检查接口类型与模型 ID。若提示余额不足，可查看服务商账单或改用本机模型。遇到限流请等待，或减少字幕的目标语言数量。以[硅基流动](https://docs.siliconflow.cn/docs/userguide/faqs/error-code)和 [DeepSeek](https://api-docs.deepseek.com/quick_start/error_codes) 为例，HTTP 402 表示余额问题，429 表示超出速率或并发限制。
 
 [账号和接口定义](../app/src/main/kotlin/io/pocketosc/online/OnlineProfile.kt) · [合成协议样本](../app/src/test/kotlin/io/pocketosc/online/OnlineProtocolTest.kt) · [模拟 HTTPS 检查](../app/src/test/kotlin/io/pocketosc/online/OnlineHttpTest.kt) · [本地密钥隔离检查](../app/src/test/kotlin/io/pocketosc/online/OnlineVaultTest.kt)

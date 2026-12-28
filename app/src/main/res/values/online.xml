@@ -25,7 +25,7 @@
     <string name="online_account_fetch">检查连接并获取模型</string>
     <string name="online_account_cancel_fetch">取消获取</string>
     <string name="online_account_fetch_note">只向上方地址查询模型，不发送聊天或录音。若不支持查询，可手填模型 ID。</string>
-    <string name="online_account_fetched">已连接 · %1$d 个模型，实际权限以调用结果为准。</string>
+    <string name="online_account_fetched">目录返回 %1$d 个模型。请另行确认额度和权限。</string>
     <string name="online_account_pick">从列表选择</string>
     <string name="online_account_search">筛选模型 ID</string>
     <string name="online_account_no_match">没有匹配的模型。可直接手填 ID。</string>
@@ -37,7 +37,7 @@
     <string name="online_account_asr_none">不使用</string>
     <string name="online_account_asr_fixed">语音识别使用固定的 DeepSeek ASR 接口。</string>
     <string name="online_account_asr_unsupported">这个预设仅支持文字翻译。</string>
-    <string name="online_account_saved_notice">已保存 %1$s</string>
+    <string name="online_account_saved_notice">已保存 %1$s，请返回选择要启用的功能。</string>
     <string name="online_account_discard">放弃本次编辑？</string>
     <string name="online_account_discard_detail">未保存的模型设置和新密钥会被清除。</string>
     <string name="online_account_leave">放弃编辑</string>
@@ -63,4 +63,13 @@
     <string name="online_error_response">返回内容无法使用，请检查模型和 API 协议。</string>
     <string name="online_error_incomplete">结果不完整或包含推理内容，已停止发送。</string>
     <string name="online_error_no_speech">没有识别到语音，请靠近手机再试一次。</string>
+    <string name="online_account_fetch_asr">获取语音模型</string>
+    <string name="online_account_fetch_mt">获取翻译模型</string>
+    <string name="online_account_need_task">请至少填写一个可用的模型 ID。</string>
+    <string name="online_account_task_note">只查询所选目录，不发送消息或录音。可直接填写 ID。</string>
+    <string name="online_error_parameters">请求格式不匹配。请检查模型 ID 和接口类型。</string>
+    <string name="online_error_payment">在线服务余额不足。请检查账号或改用本机模型。</string>
+    <string name="online_error_too_large">请求过大。请缩短文字或语音片段。</string>
+    <string name="online_account_silicon_cost">免费模型也可能需要实名认证。请在硅基流动的模型广场核对价格和权限。</string>
+    <string name="online_account_qwen_hint">专用翻译可填 qwen-mt-flash。语音识别支持同步 Qwen-ASR。</string>
 </resources>

@@ -25,7 +25,7 @@
     <string name="online_account_fetch">연결 확인 및 모델 가져오기</string>
     <string name="online_account_cancel_fetch">가져오기 취소</string>
     <string name="online_account_fetch_note">위 주소에 모델 목록만 요청하며 대화나 녹음은 보내지 않습니다. 목록을 지원하지 않으면 모델 ID를 직접 입력하세요.</string>
-    <string name="online_account_fetched">연결됨 · 모델 %1$d개. 실제 사용 권한은 모델에 따라 다릅니다.</string>
+    <string name="online_account_fetched">모델 %1$d개를 조회했습니다. 요금과 사용 권한은 별도로 확인하세요.</string>
     <string name="online_account_pick">목록에서 선택</string>
     <string name="online_account_search">모델 ID 필터링</string>
     <string name="online_account_no_match">일치하는 모델이 없습니다. ID를 직접 입력할 수 있습니다.</string>
@@ -37,7 +37,7 @@
     <string name="online_account_asr_none">사용 안 함</string>
     <string name="online_account_asr_fixed">음성 인식은 DeepSeek ASR로 고정됩니다.</string>
     <string name="online_account_asr_unsupported">이 프리셋은 번역만 지원합니다.</string>
-    <string name="online_account_saved_notice">%1$s 저장됨</string>
+    <string name="online_account_saved_notice">%1$s 저장됨. 사용할 기능을 선택하세요.</string>
     <string name="online_account_discard">변경사항을 취소할까요?</string>
     <string name="online_account_discard_detail">저장하지 않은 모델 설정과 새 키가 지워집니다.</string>
     <string name="online_account_leave">변경 취소</string>
@@ -63,4 +63,13 @@
     <string name="online_error_response">응답을 처리할 수 없습니다. 모델과 API 형식을 확인하세요.</string>
     <string name="online_error_incomplete">결과가 불완전하거나 추론 내용이 있어 전송을 중지했습니다.</string>
     <string name="online_error_no_speech">음성을 인식하지 못했습니다. 휴대전화 가까이에서 다시 말해 보세요.</string>
+    <string name="online_account_fetch_asr">음성 모델 가져오기</string>
+    <string name="online_account_fetch_mt">번역 모델 가져오기</string>
+    <string name="online_account_need_task">모델 ID를 하나 이상 입력하세요.</string>
+    <string name="online_account_task_note">선택한 목록만 조회하며 대화나 녹음은 보내지 않습니다. ID를 직접 입력해도 됩니다.</string>
+    <string name="online_error_parameters">요청 형식이 올바르지 않습니다. 모델 ID와 API 유형을 확인하세요.</string>
+    <string name="online_error_payment">잔액이 부족합니다. 계정을 확인하거나 기기 내 모델로 전환하세요.</string>
+    <string name="online_error_too_large">요청이 너무 큽니다. 텍스트나 오디오 길이를 줄이세요.</string>
+    <string name="online_account_silicon_cost">무료 모델도 본인 인증이 필요할 수 있습니다. SiliconFlow 모델 목록에서 요금과 권한을 확인하세요.</string>
+    <string name="online_account_qwen_hint">번역 전용 모델은 qwen-mt-flash를 입력하세요. 음성 인식은 동기식 Qwen-ASR을 지원합니다.</string>
 </resources>
