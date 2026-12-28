@@ -4,9 +4,6 @@ import android.app.Instrumentation
 import android.os.Bundle
 import android.os.Debug
 import io.pocketosc.translation.*
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +21,7 @@ internal object SenseVoiceCheck {
         val app = test.targetContext
         check(app.packageName == "io.pocketosc.check")
         val repository = AppComponents.get(app)
-        val files = listOf("zh", "en", "ja", "ko", "yue").associateWith { File(app.cacheDir, "sense-$it.pcm") }
+        val files = LanguageChecks.samples(app)
         val owner = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val engine = SenseVoiceRecognizer(repository, owner)
         try {
@@ -39,15 +36,8 @@ internal object SenseVoiceCheck {
                 check(engine.warmState.value == WarmState.READY)
                 if (files.values.any { it.exists() }) {
                     for ((tag, file) in files) {
-                        check(file.length() in 800L..16 * 32_000L && file.length() % 2L == 0L) { "Invalid $tag sample" }
-                        val bytes = file.readBytes()
-                        val samples = ShortArray(bytes.size / 2)
-                        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
-                        val line = engine.recognize(segment(samples))
+                        val line = LanguageChecks.recognize(engine, file, tag)
                         results.putString("senseVoice_$tag", line.language + " · " + line.text.length)
-                        check(line.language == tag && line.text.isNotBlank() && "<|" !in line.text) {
-                            "Unexpected language or empty transcription for $tag: ${line.language}"
-                        }
                     }
                 }
 

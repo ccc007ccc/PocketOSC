@@ -31,19 +31,28 @@ import io.pocketosc.components.Phase;
 public final class DeviceChecks extends Instrumentation {
     private boolean camera, replay, stability, partial, foreground, controller, screenOff, layout, notifications, components;
     private int screenSeconds;
-    private String review, quest, downloads;
+    private String review, quest, downloads, acceleration;
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, questWindow, qnnAsr;
-    private boolean screenProtection, gallery, motion, glass;
+    private boolean modelDevices, screenProtection, gallery, motion, glass, landscape, shallow, cpuAsr, senseVoice, online, webRoutes, dictation, fixtureWindow;
     private final Bundle results = new Bundle();
     private MainActivity screen;
+    private FixtureDisplay display;
+    boolean usesFixtureWindow() { return display != null; }
+    @Override public Activity startActivitySync(Intent intent) {
+        return display == null ? super.startActivitySync(intent) : display.launch(this, intent);
+    }
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
         motion = arguments != null && "yes".equals(arguments.getString("motion"));
-        glass = arguments != null && "yes".equals(arguments.getString("glass"));
+        shallow = arguments != null && "yes".equals(arguments.getString("shallow"));
+        landscape = shallow || arguments != null && "yes".equals(arguments.getString("landscape"));
+        glass = landscape || arguments != null && "yes".equals(arguments.getString("glass"));
+        fixtureWindow = arguments != null && "yes".equals(arguments.getString("fixtureWindow"));
+        modelDevices = arguments != null && "yes".equals(arguments.getString("modelDevices"));
         gallery = arguments != null && "yes".equals(arguments.getString("gallery"));
         layout = arguments != null && "yes".equals(arguments.getString("layout"));
         translationOnly = arguments != null && "yes".equals(arguments.getString("translation"));
@@ -51,6 +60,12 @@ public final class DeviceChecks extends Instrumentation {
         manualSpeech = arguments != null && "yes".equals(arguments.getString("manualSpeech"));
         speechCpu = arguments != null && "yes".equals(arguments.getString("speechCpu"));
         voiceCapture = arguments != null && "yes".equals(arguments.getString("voiceCapture"));
+        dictation = arguments != null && "yes".equals(arguments.getString("dictation"));
+        webRoutes = arguments != null && "yes".equals(arguments.getString("webRoutes"));
+        online = arguments != null && "yes".equals(arguments.getString("online"));
+        cpuAsr = arguments != null && "yes".equals(arguments.getString("cpuAsr"));
+        senseVoice = arguments != null && "yes".equals(arguments.getString("senseVoice"));
+        acceleration = arguments == null ? null : arguments.getString("acceleration");
         qnnAsr = arguments != null && "yes".equals(arguments.getString("qnnAsr"));
         questWindow = arguments != null && "yes".equals(arguments.getString("questWindow"));
         screenProtection = arguments != null && "yes".equals(arguments.getString("screenProtection"));
@@ -78,6 +93,26 @@ public final class DeviceChecks extends Instrumentation {
         int code = Activity.RESULT_OK;
         Activity preview = null;
         try {
+            require(!shallow || fixtureWindow, "Shallow layout requires fixtureWindow");
+            if (fixtureWindow) {
+                require(!camera && !screenOff && !notifications, "Only in-app fixture windows");
+                display = new FixtureDisplay(this, landscape, shallow);
+            }
+            if (dictation) {
+                DictationChecks.run(this, TEST_SETTINGS, results);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (webRoutes) {
+                NewRouteChecks.run(this);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (online) {
+                OnlineChecks.run(this);
+                results.putString("result", "PASS");
+                return;
+            }
             if (manualSpeech) {
                 ManualChecks.voice(this, MANUAL_SPEECH_SETTINGS, results, foreground);
                 results.putString("result", "PASS");
@@ -88,12 +123,13 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
-            if (qnnAsr) {
+            if (qnnAsr || cpuAsr || senseVoice || acceleration != null) {
                 if (foreground) {
                     require("io.pocketosc.check".equals(getTargetContext().getPackageName()), "Use the isolated check APK");
                     MainActivity owner = (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     preview = owner;
+                    runOnMainSync(() -> owner.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
                     // Keep the cold integrity scan out of the measured recognition window.
                     long deadline = SystemClock.elapsedRealtime() + 90_000;
                     while (owner.tools.getComponents().getChecking()) {
@@ -101,7 +137,10 @@ public final class DeviceChecks extends Instrumentation {
                         SystemClock.sleep(50);
                     }
                 }
-                QnnAsrCheck.run(this, results);
+                if (acceleration != null) AccelerationChecks.run(this, results, acceleration);
+                else if (cpuAsr) CpuAsrCheck.run(this, results);
+                else if (senseVoice) SenseVoiceCheck.run(this, results);
+                else QnnAsrCheck.run(this, results);
                 results.putString("result", "PASS");
                 return;
             }
@@ -129,8 +168,8 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
-            if (gallery || layout || translationOnly || motion || glass) {
-                LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion, glass);
+            if (modelDevices || gallery || layout || translationOnly || motion || glass) {
+                LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion, glass, landscape, modelDevices);
                 results.putString("result", "PASS");
                 return;
             }
@@ -181,6 +220,7 @@ public final class DeviceChecks extends Instrumentation {
             code = Activity.RESULT_CANCELED;
         } finally {
             if (preview != null) runOnMainSync(preview::finish);
+            if (display != null) display.close();
             finish(code, results);
         }
     }

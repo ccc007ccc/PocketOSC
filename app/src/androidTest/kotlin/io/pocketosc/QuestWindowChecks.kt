@@ -46,7 +46,7 @@ internal object QuestWindowChecks {
                 for (i in 0 until node.childCount) walk(node.getChild(i))?.let { return it }
                 return null
             }
-            return walk(automation.rootInActiveWindow)
+            return walk(automation.fixtureRoot(activity))
         }
         fun await(description: String, ready: () -> Boolean) {
             val until = SystemClock.uptimeMillis() + 5_000

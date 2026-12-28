@@ -66,7 +66,7 @@ internal object QnnAsrCheck {
         val owner = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val cpu = QwenRecognizer(repository, owner)
         val qnn = QnnRecognizer(context, repository, owner)
-        val translator = HyTranslator(repository, owner)
+        val translator = GgufTranslator(repository, owner)
         try {
             withTimeout(TimeUnit.MINUTES.toMillis(3)) {
                 val pcm = loadOfflineBenchmarkAudio(context)

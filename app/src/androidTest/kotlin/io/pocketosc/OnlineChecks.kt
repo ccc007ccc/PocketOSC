@@ -38,7 +38,9 @@ internal object OnlineChecks {
     @JvmStatic fun run(test: Instrumentation) {
         val context = test.targetContext
         check(context.packageName == "io.pocketosc.check")
-        check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock the check device" }
+        if ((test as? DeviceChecks)?.usesFixtureWindow() != true) {
+            check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock the check device" }
+        }
         val id = UUID.randomUUID()
         val suffix = ".instrumentation.$id"
         val prefsName = "online-models$suffix"
@@ -220,11 +222,17 @@ internal object OnlineChecks {
             val automation = test.uiAutomation
             fun root(): AccessibilityNodeInfo? {
                 if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
-                return automation.rootInActiveWindow
+                return automation.fixtureRoot(activity)
             }
             fun await(step: String, condition: () -> Boolean) {
                 val deadline = SystemClock.uptimeMillis() + 8_000
-                while (!condition()) {
+                while (true) {
+                    // The pop-up may detach between reading the window root and traversing its children.
+                    try {
+                        if (condition()) return
+                    } catch (e: IllegalStateException) {
+                        if (e.message?.contains("not sealed") != true) throw e
+                    }
                     check(SystemClock.uptimeMillis() < deadline) { "Online account check timed out at $step" }
                     SystemClock.sleep(50)
                 }
@@ -235,10 +243,10 @@ internal object OnlineChecks {
                 for (index in 0 until node.childCount) find(node.getChild(index), matches)?.let { return it }
                 return null
             }
-            fun button(label: String): AccessibilityNodeInfo? {
+            fun button(label: String, exact: Boolean = false): AccessibilityNodeInfo? {
                 val tree = root()
                 var node = find(tree) { it.text?.toString() == label || it.contentDescription?.toString() == label }
-                    ?: find(tree) { it.text?.startsWith(label) == true }
+                    ?: if (exact) null else find(tree) { it.text?.startsWith(label) == true }
                 while (node != null && !node.isClickable) node = node.parent
                 return node
             }
@@ -261,7 +269,7 @@ internal object OnlineChecks {
             click(lookup)
             click("fixture-text-v2")
             clickResource(R.string.action_save)
-            await("saved model") { changed.get() == 1 && models.profile(OnlineProvider.CUSTOM).translationModel == "fixture-text-v2" }
+            await("saved model") { changed.get() == 1 && !models.editing && models.profile(OnlineProvider.CUSTOM).translationModel == "fixture-text-v2" }
             click(custom)
             await("editor reopened") { button(lookup)?.isEnabled == true }
             var nextScroll = 0L
@@ -276,8 +284,13 @@ internal object OnlineChecks {
                 }
             }
             click(delete)
-            clickResource(R.string.action_delete)
-            await("deletion callback") { changed.get() == 2 }
+            // Do not match the underlying "Delete key" row while the alert is opening.
+            await("deletion confirmation") {
+                button(activity.getString(R.string.action_delete), exact = true)?.let {
+                    it.isEnabled && it.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                } == true
+            }
+            await("deletion callback") { changed.get() == 2 && !models.editing && !models.hasKey(models.profile(OnlineProvider.CUSTOM)) }
             clickResource(R.string.action_close)
             await("closed") { !shown.value }
         } finally {

@@ -81,7 +81,7 @@ internal object ScreenProtectionChecks {
             val label = app.getString(R.string.screen_protection)
             await("Unable to open screen protection") {
                 if (ui { cover() != null }) true
-                else find(automation.rootInActiveWindow, label)?.let { node ->
+                else find(automation.fixtureRoot(activity), label)?.let { node ->
                     generateSequence(node) { it.parent }.firstOrNull { it.isClickable }
                         ?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                 } == true

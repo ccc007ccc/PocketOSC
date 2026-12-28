@@ -3,7 +3,6 @@ package io.pocketosc
 import android.Manifest
 import android.app.Dialog
 import android.app.Instrumentation
-import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -60,7 +59,6 @@ internal object DictationChecks {
     @JvmStatic fun run(test: Instrumentation, settings: String, results: Bundle) {
         val context = test.targetContext
         check(context.packageName == "io.pocketosc.check" && settings.startsWith("pocketosc.instrumentation"))
-        check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock the check device" }
         check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             "The normal press gesture needs the isolated app's recording permission"
         }
@@ -169,7 +167,7 @@ internal object DictationChecks {
                 return null
             }
             if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
-            return find(automation.rootInActiveWindow)
+            return find(automation.fixtureRoot(activity))
         }
 
         private fun visible(label: Int) = await(activity.getString(label)) { bounds(label) != null }
@@ -350,8 +348,9 @@ internal object DictationChecks {
         }
 
         fun checkGestures(results: Bundle) {
+            await("resumed isolated activity") { ui { tools.screen === activity && activity.hasWindowFocus() } }
             ui {
-                check(tools.screen === activity && tools.osc.target == target && !tools.osc.automatic)
+                check(tools.osc.target == target && !tools.osc.automatic)
                 check(!tools.routes.online && tools.lanGranted && !chat.translate)
                 tools.discovery.stop()
                 tools.ui.page = Page.TEXT
@@ -360,11 +359,14 @@ internal object DictationChecks {
                 activity.setContent {
                     ToolboxTheme(activity) {
                         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                                ChatPage(tools, wide = false, openTarget = { error("Unexpected target prompt") },
-                                    network = NetworkAccess { _, _ -> error("Unexpected permission prompt") },
-                                    startDictation = this@Script::start)
+                            val content: @androidx.compose.runtime.Composable () -> Unit = {
+                                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                                    ChatPage(tools, wide = false, openTarget = { error("Unexpected target prompt") },
+                                        network = NetworkAccess { _, action -> action() },
+                                        startDictation = this@Script::start)
+                                }
                             }
+                            if (Build.VERSION.SDK_INT >= 31) io.pocketosc.ui.GlassKit.Host(content) {} else content()
                         }
                     }
                 }

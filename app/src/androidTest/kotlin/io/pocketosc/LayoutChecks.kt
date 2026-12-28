@@ -2,7 +2,8 @@ package io.pocketosc
 
 import android.animation.ValueAnimator
 import android.app.Instrumentation
-import android.app.KeyguardManager
+import io.pocketosc.translation.GgufDevice
+import io.pocketosc.translation.TextModel
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -58,10 +59,10 @@ import kotlinx.coroutines.cancel
 
 /** Draw only our app with synthetic preferences. Do not capture the display, keyboard or camera. */
 internal object LayoutChecks {
-    @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean, motion: Boolean, glass: Boolean) {
+    @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean, motion: Boolean,
+                       glass: Boolean, landscapeOnly: Boolean, modelDevices: Boolean) {
         check(Build.VERSION.SDK_INT >= 29 && test.targetContext.packageName == "io.pocketosc.check")
         val context = test.targetContext
-        check(!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock before testing animations" }
         val prefs = context.getSharedPreferences(settings, Context.MODE_PRIVATE)
         prefs.edit(commit = true) {
             clear()
@@ -88,7 +89,7 @@ internal object LayoutChecks {
         fun activeWindow(): AccessibilityNodeInfo? {
             // Compose can reuse virtual nodes while swapping editors or updating a counter.
             if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
-            return automation.rootInActiveWindow
+            return automation.fixtureRoot(activity)
         }
         fun await(step: String, timeoutMs: Long = 6000, ready: () -> Boolean) {
             val deadline = SystemClock.uptimeMillis() + timeoutMs
@@ -260,10 +261,38 @@ internal object LayoutChecks {
             await("Navigation did not open $value") { activity.ui.page == value }
             settle()
         }
+        val fixture = (test as? DeviceChecks)?.usesFixtureWindow() == true
+        // Private displays have no input method. Dispatch a realistic Android IME
+        // inset only to the app window, then measure its actual controls.
+        fun keyboardInsets(view: View, visible: Boolean, label: String) {
+            if (Build.VERSION.SDK_INT < 30) return
+            if (!fixture) {
+                if (!visible) test.runOnMainSync { view.windowInsetsController?.hide(WindowInsets.Type.ime()) }
+                await("IME visibility $visible at $label") {
+                    view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == visible
+                }
+                return
+            }
+            val bottom = if (visible) (view.height * if (view.width > view.height) .34f else .40f).toInt() else 0
+            test.runOnMainSync {
+                val inset = WindowInsets.Builder(checkNotNull(view.rootWindowInsets))
+                    .setInsets(WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, bottom))
+                    .setVisible(WindowInsets.Type.ime(), visible).build()
+                view.dispatchApplyWindowInsets(inset)
+            }
+            SystemClock.sleep(300)
+            if (visible) await("Input control overlapped keyboard at $label") {
+                val box = android.graphics.Rect()
+                val button = button(label, true) ?: return@await false
+                button.getBoundsInScreen(box)
+                val offset = IntArray(2)
+                test.runOnMainSync { view.getLocationOnScreen(offset) }
+                !box.isEmpty && box.bottom <= offset[1] + view.height - bottom + 1
+            }
+        }
         fun hideKeyboard() {
             if (Build.VERSION.SDK_INT >= 30) {
-                test.runOnMainSync { root.windowInsetsController?.hide(WindowInsets.Type.ime()) }
-                await("Keyboard did not close") { !root.rootWindowInsets.isVisible(WindowInsets.Type.ime()) }
+                keyboardInsets(root, false, "发送一次")
                 SystemClock.sleep(340)
             }
         }
@@ -469,6 +498,42 @@ internal object LayoutChecks {
             val rect = bounds(label)
             modalTouch(rect.exactCenterX(), rect.exactCenterY())
         }
+        fun checkLandscapeNavigation() {
+            fun checkDestinations() {
+                await("Landscape navigation must expose all five tabs together") {
+                    val tree = activeWindow() ?: return@await false
+                    val hits = Page.entries.map {
+                        val node = button(it.title, exact = true, tree = tree, includeSelected = true)
+                            ?: return@await false
+                        android.graphics.Rect().also(node::getBoundsInScreen)
+                    }
+                    val minimum = 43 * root.resources.displayMetrics.density
+                    hits.all { it.height() >= minimum && it.width() >= minimum } &&
+                        hits.zipWithNext().none { (a, b) -> android.graphics.Rect.intersects(a, b) }
+                }
+            }
+            checkDestinations()
+            for (tab in Page.entries) {
+                page(tab)
+                capture("landscape-" + tab.name.lowercase()).recycle()
+            }
+            if (root.height < 280 * root.resources.displayMetrics.density) {
+                test.runOnMainSync { narrow.value = true }
+                settle()
+                checkDestinations()
+                capture("narrow-landscape").recycle()
+                click("更多操作", true)
+                await("Narrow toolbar missing model shortcut") { button("模型中心", true) != null }
+                settle()
+                capture("narrow-landscape-actions", true).recycle()
+                click("模型中心", true)
+                await("Narrow shortcut did not open the library") { find("运行库", exact = true) != null }
+                settle()
+                closeSheet()
+                test.runOnMainSync { narrow.value = false }
+                settle()
+            }
+        }
         fun checkLibrary(theme: String) {
             page(Page.TRACKING)
             check(!activity.ui.cameraOpen)
@@ -476,7 +541,11 @@ internal object LayoutChecks {
             await("Tracking did not open the model library") { find("运行库", exact = true) != null }
             settle()
             val labels = listOf("语音翻译", "身体追踪", "运行库")
-            val tabs = labels.map { bounds(it) }
+            fun tabBounds() = labels.map { label ->
+                val tab = checkNotNull(button(label, exact = true, includeSelected = true)) { "Missing tab $label" }
+                android.graphics.Rect().also(tab::getBoundsInScreen)
+            }
+            val tabs = tabBounds()
             fun selected(index: Int): Boolean {
                 var node = find(labels[index], exact = true)
                 while (node != null) {
@@ -488,7 +557,9 @@ internal object LayoutChecks {
             fun verify(index: Int) {
                 await("Tab ${labels[index]} is unreachable after a real touch") { selected(index) }
                 SystemClock.sleep(310)
-                check(tabs == labels.map { bounds(it) }) { "Library controls moved on ${labels[index]}" }
+                val after = tabBounds()
+                if (tabs != after) capture("$theme-tab-mismatch", true).recycle()
+                check(tabs == after) { "Library hit areas moved on ${labels[index]}: $tabs → $after" }
             }
             fun tap(index: Int) {
                 val rect = tabs[index]
@@ -509,7 +580,7 @@ internal object LayoutChecks {
             val speech = tabs[0]
             modalTouch(speech.exactCenterX(), speech.exactCenterY())
             if (ValueAnimator.areAnimatorsEnabled()) {
-                SystemClock.sleep(86)
+                SystemClock.sleep(145)
                 capture("$theme-library-motion", true).recycle()
             }
             verify(0)
@@ -532,7 +603,29 @@ internal object LayoutChecks {
             check(find("QNN HTP") != null || find("ONNX Runtime") != null) { "Runtime list did not scroll" }
             val runtimeAtBottom = find("LiteRT", exact = true) == null
             tap(0)
-            check(find("头顶字幕", exact = true) != null)
+            // With multiple models, one return fling may stop before the overview becomes visible.
+            // The swipe followed immediately by a tap on the next tab has already been verified.
+            repeat(4) {
+                if (find("识别与翻译", exact = true) == null) { scroll(false); SystemClock.sleep(280) }
+            }
+            await("Voice overview unreachable after returning") { find("识别与翻译", exact = true) != null }
+            if (theme != "reduced") {
+                tapModal("运行方式")
+                await("Routing options unavailable") { find("在线服务账号", exact = true) != null }
+                settle()
+                capture("$theme-model-routes", true).recycle()
+                tapModal("在线服务账号")
+                await("Provider list unavailable") { find("硅基流动") != null }
+                settle()
+                capture("$theme-model-accounts", true).recycle()
+                tapModal("关闭")
+                await("Routing options lost after accounts") { find("运行方式", exact = true) != null }
+                settle()
+                tapModal("关闭")
+                await("Library lost after routing") { find("运行方式", exact = true) != null }
+                settle()
+                verify(0)
+            }
             tap(2)
             if (runtimeAtBottom) check(find("LiteRT", exact = true) == null) { "Runtime scroll position lost" }
             scroll(false)
@@ -751,9 +844,7 @@ internal object LayoutChecks {
                 }
                 settle()
                 check(editor()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
-                if (Build.VERSION.SDK_INT >= 30) await("Manual IME not visible") {
-                    root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
-                }
+                keyboardInsets(root, true, "发送一次")
                 SystemClock.sleep(370)
                 type("字".repeat(145))
                 await("Overflow not indicated") { find("145 / 144") != null && button("发送一次")?.isEnabled == false }
@@ -875,7 +966,8 @@ internal object LayoutChecks {
         }
         try {
             test.runOnMainSync {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                activity.requestedOrientation = if (landscapeOnly) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 activity.setContent {
                     val config = Configuration(LocalConfiguration.current)
                     val nightMode = if (dark.value) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
@@ -887,12 +979,15 @@ internal object LayoutChecks {
             }
             if (gallery) {
                 await("Visible window") { root.hasWindowFocus() && root.height > root.width }
+                await("Gallery inventory", timeoutMs = 90_000) { !activity.tools.components.checking }
+                fun selected(tab: Page) = button(activity.getString(tab.label), exact = true, includeSelected = true)?.isSelected == true
                 test.runOnMainSync { check(activity.setOscTarget(OscTarget())) }
                 for (theme in listOf("light", "dark")) {
                     test.runOnMainSync { dark.value = theme == "dark" }
                     for (page in Page.entries) {
                         test.runOnMainSync { activity.ui.page = page }
                         SystemClock.sleep(730)
+                        await("Gallery selection $page in $theme") { selected(page) }
                         capture(theme + "-" + page.name.lowercase()).recycle()
                     }
                     test.runOnMainSync { check(activity.setOscTarget(OscTarget(LOCAL_OSC_HOST))) }
@@ -901,6 +996,7 @@ internal object LayoutChecks {
                 for (page in Page.entries) {
                     test.runOnMainSync { activity.ui.page = page }
                     SystemClock.sleep(540)
+                    await("Narrow gallery selection $page") { selected(page) }
                     capture("narrow-" + page.name.lowercase()).recycle()
                 }
                 return
@@ -909,9 +1005,68 @@ internal object LayoutChecks {
             await("Default text page missing") {
                 activity.ui.page == Page.TEXT && editor() != null && button(Page.QUEST.title) != null
             }
+            if (modelDevices) {
+                val models = activity.tools.offline
+                await("Model inventory unavailable", timeoutMs = 90_000) { !activity.tools.components.checking }
+                check(models.textReady(TextModel.STANDARD))
+                check(models.textDevice == GgufDevice.CPU && models.textModel == TextModel.STANDARD)
+                val target = if (models.npuSupported) GgufDevice.HEXAGON else GgufDevice.VULKAN
+                check(target in models.devices)
+                page(Page.TRACKING)
+                click(activity.ui.model.label, true)
+                await("Model center missing") { find("运行库", exact = true) != null }
+                settle()
+                tapModal("语音翻译")
+                settle()
+                capture("active-pack", true).recycle()
+                tapModal("文字翻译 · CPU")
+                await("Did not jump to translation model") { button(target.label, true) != null }
+                settle()
+                check((button("GPU", true) != null) == models.gpuSupported)
+                check((button("NPU", true) != null) == models.npuSupported)
+                capture("device-cpu", true).recycle()
+                tapModal(target.label)
+                await("No compatibility check") { button("取消", true) != null && models.checkingModel.isNotEmpty() }
+                check(models.textDevice == GgufDevice.CPU)
+                capture("device-check", true).recycle()
+                tapModal("取消")
+                await("Cancel did not finish", timeoutMs = 120_000) { !models.switching }
+                check(models.textDevice == GgufDevice.CPU && models.failedModel.isEmpty())
+                settle()
+                tapModal(target.label)
+                await("Second check not started") { models.checkingModel.isNotEmpty() }
+                // Switching tabs during the check must not cancel it or trap a touch.
+                tapModal("身体追踪")
+                await("Tracking tab trapped during check") { find("MediaPipe Full", exact = true) != null }
+                await("Second check did not finish", timeoutMs = 120_000) { !models.switching }
+                check(models.textDevice == target && models.failedModel.isEmpty())
+                tapModal("语音翻译")
+                await("Selection row missing") { find(target.label, exact = true) != null }
+                settle()
+                capture("device-verified", true).recycle()
+                checkCompactSwitch(target.label, checked = true)
+                checkCompactSwitch("CPU", checked = false)
+                closeSheet()
+                click(activity.ui.model.label, true)
+                settle()
+                tapModal("语音翻译")
+                await("New device absent from overview") { find("文字翻译 · " + target.label, exact = true) != null }
+                settle()
+                tapModal("文字翻译 · " + target.label)
+                await("CPU not available after verification") { button("CPU", true) != null }
+                settle()
+                tapModal("CPU")
+                await("CPU switch missing") { !models.switching && models.textDevice == GgufDevice.CPU }
+                check(prefs.getString("textDevice", null) == "CPU")
+                closeSheet()
+                return
+            }
             if (glass) {
-                await("Model inventory unavailable", timeoutMs = 60_000) { !activity.models.checking }
-                for (theme in listOf("light", "dark", "reduced")) {
+                await("Model inventory unavailable", timeoutMs = 90_000) { !activity.tools.components.checking }
+                if (landscapeOnly) {
+                    checkLandscapeNavigation()
+                    page(Page.TRACKING)
+                } else for (theme in listOf("light", "dark", "reduced")) {
                     test.runOnMainSync {
                         dark.value = theme == "dark"
                         activity.tools.setAppearance(reduce = theme == "reduced")
@@ -925,18 +1080,20 @@ internal object LayoutChecks {
                 }
                 await("Model library landscape") { root.width > root.height }
                 settle()
+                capture("landscape-base").recycle()
                 click("模型中心", true)
                 await("Missing landscape library") { find("运行库", exact = true) != null }
                 settle()
                 val tabs = listOf("语音翻译", "身体追踪", "运行库")
-                val initial = tabs.map { bounds(it) }
+                fun hitBoxes() = tabs.map { title -> android.graphics.Rect().also(checkNotNull(button(title, true, includeSelected = true))::getBoundsInScreen) }
+                val initial = hitBoxes()
                 for (index in listOf(0, 2, 1)) {
                     tapModal(tabs[index])
                     await("Library landscape tab ${tabs[index]}") {
                         button(tabs[index], true, includeSelected = true)?.isSelected == true
                     }
                     SystemClock.sleep(350)
-                    check(initial == tabs.map { bounds(it) })
+                    check(initial == hitBoxes())
                     capture("landscape-library-$index", true).recycle()
                 }
                 closeSheet()
@@ -976,22 +1133,34 @@ internal object LayoutChecks {
                 capture("$theme-target", true).recycle()
                 if (theme == "light" && Build.VERSION.SDK_INT >= 30) {
                     click("192.168.100.125")
-                    await("IME was not shown") { modal().rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+                    keyboardInsets(modal(), true, "关闭")
                     settle()
                     capture("$theme-keyboard", true).recycle()
                 }
                 closeSheet()
+                val before = windowFrame()
                 click(Page.TEXT.title, exact = true)
-                SystemClock.sleep(100)
-                val transition = capture("$theme-transition")
+                // The first frame may be deferred while the IME or dialog is detaching.
+                // Sample the app buffer until it moves, without blocking on PNG compression.
+                SystemClock.sleep(55)
+                val deadline = SystemClock.uptimeMillis() + 850
+                var transition = windowFrame()
+                while (transition.sameAs(before) && SystemClock.uptimeMillis() < deadline) {
+                    transition.recycle()
+                    SystemClock.sleep(15)
+                    transition = windowFrame()
+                }
+                File(output, "$theme-transition.png").outputStream().use {
+                    check(transition.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
                 await("Chat tab did not settle") { activity.ui.page == Page.TEXT && editor() != null }
                 settle()
                 val text = capture("$theme-manual")
                 check(!quest.sameAs(text)) { "Tab did not change" }
                 if (ValueAnimator.areAnimatorsEnabled()) {
-                    check(!transition.sameAs(quest) && !transition.sameAs(text)) { "No intermediate frame" }
+                    check(!transition.sameAs(before) && !transition.sameAs(text)) { "No intermediate frame" }
                 }
-                quest.recycle(); transition.recycle(); text.recycle()
+                quest.recycle(); before.recycle(); transition.recycle(); text.recycle()
                 swipeToCaptions()
                 page(Page.TRACKING)
                 check(find("无线 ADB") == null && !activity.ui.cameraOpen)
@@ -1040,15 +1209,12 @@ internal object LayoutChecks {
             }
             await("Activity did not rotate") { root.width > root.height }
             settle()
-            for (tab in Page.entries) {
-                page(tab)
-                capture("landscape-" + tab.name.lowercase()).recycle()
-            }
+            checkLandscapeNavigation()
             if (Build.VERSION.SDK_INT >= 30) {
                 page(Page.TEXT)
                 type("横屏输入 · 你好")
                 check(editor()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
-                await("Landscape IME not shown") { root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+                keyboardInsets(root, true, "发送一次")
                 settle()
                 capture("landscape-keyboard").recycle()
                 await("Landscape send hidden by IME") { button("发送一次")?.isEnabled == true }

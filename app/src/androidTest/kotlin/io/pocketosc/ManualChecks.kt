@@ -168,7 +168,7 @@ internal object ManualChecks {
             ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
             check(repository[ASR_COMPONENT].inspect().ready && repository[MT_COMPONENT].inspect().ready)
             val recognizer = QwenRecognizer(repository, owner)
-            val translator = HyTranslator(repository, owner)
+            val translator = GgufTranslator(repository, owner)
             runBlocking {
                 val segment = AudioSegment(1, 1, 0, pcm.size / 16L, pcm, 0, AudioSegment.End.MUTED)
                 val start = SystemClock.elapsedRealtime()
