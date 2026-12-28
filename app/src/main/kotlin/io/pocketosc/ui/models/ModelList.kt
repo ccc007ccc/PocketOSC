@@ -36,7 +36,7 @@ import io.pocketosc.ui.settings.rememberOpenLink
 
 @Composable
 internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: LazyListState,
-                       request: (ModelRequest) -> Unit, dismiss: () -> Unit) {
+                       request: (ModelRequest) -> Unit, dismiss: () -> Unit, summary: (@Composable () -> Unit)? = null) {
     val tools = activity.tools
     val library = tools.components
     val offline = tools.offline
@@ -47,6 +47,7 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
     LazyColumn(Modifier.fillMaxSize(), state = scroll,
         contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 9.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        if (summary != null) item("summary") { Column { summary() } }
         when (category) {
             ModelSection.VOICE -> {
                 val engines = SpeechBackend.entries.filter {
@@ -58,7 +59,8 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                 item("pack") {
                     CaptionPack(tools, request, { settings = true }) { asr ->
                         // Keep the list stable after selection and jump directly to the selected model.
-                        val header = if (asr) 1 else 2 + engines.size
+                        val start = if (summary == null) 0 else 1
+                        val header = start + if (asr) 1 else 2 + engines.size
                         val index = if (asr) engines.indexOf(offline.speechBackend) else translators.indexOf(offline.textModel)
                         scope.launch { scroll.animateScrollToItem(if (index > 0) header + index + 1 else header) }
                     }
@@ -66,10 +68,10 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                 item("asr") { SectionTitle(stringResource(R.string.warm_asr)) }
                 items(engines, key = { it.component }) { backend ->
                     val selected = tools.routes.speech == null && backend == offline.speechBackend
-                    val device = if (selected) offline.speechDevice else GgufDevice.CPU
+                    val device = offline.preferredDevice(backend)
                     val info = when {
-                        backend.qnn -> "NPU · " + (qnnDeviceSoc ?: "QNN")
-                        backend.gguf && offline.gpuSupported -> "CPU / GPU"
+                        backend.qnn -> listOfNotNull("NPU", "QNN", qnnDeviceSoc).joinToString(" · ")
+                        backend.gguf -> offline.deviceOptions
                         else -> "CPU"
                     }
                     val description = listOfNotNull(info, if (backend == offline.recommended)
@@ -83,15 +85,17 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                     ComponentCard(library, backend.component, if (backend.qnn) Glyph.Bolt else Glyph.Voice,
                         description, request, selected, offline.offlineBenchmarkBlocked, detail, select = {
                             if (!tools.useLocalModel(backend, null, device)) unavailable()
-                        }, device = device.takeIf { backend.gguf && offline.gpuSupported }, changeDevice = {
-                            if (!tools.useLocalModel(backend, null, it)) unavailable()
+                        }, deviceChoice = {
+                            if (backend.gguf) DeviceChoice(offline, backend.component, device) {
+                                if (!tools.useLocalModel(backend, null, it)) unavailable()
+                            }
                         })
                 }
                 item("mt") { SectionTitle(stringResource(R.string.warm_mt)) }
                 items(translators, key = { it.component }) { model ->
                     val selected = tools.routes.translation == null && model == offline.textModel
-                    val device = if (selected) offline.textDevice else GgufDevice.CPU
-                    val engine = if (offline.gpuSupported) "CPU / GPU" else "CPU"
+                    val device = offline.preferredDevice(model)
+                    val engine = offline.deviceOptions
                     val recommended = if (model == offline.recommendedText)
                         " · " + stringResource(R.string.models_recommended) else ""
                     ComponentCard(library, model.component, Glyph.Translate, engine + recommended,
@@ -100,11 +104,13 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                             TextModel.LIGHT -> R.string.models_mt_light
                         }), select = {
                             if (!tools.useLocalModel(null, model, device)) unavailable()
-                        }, device = device.takeIf { offline.gpuSupported }, changeDevice = {
-                            if (!tools.useLocalModel(null, model, it)) unavailable()
+                        }, deviceChoice = {
+                            DeviceChoice(offline, model.component, device) {
+                                if (!tools.useLocalModel(null, model, it)) unavailable()
+                            }
                         }, removalBlocked = selected && tools.chat.translate)
                 }
-                item("footnote") { Intro(stringResource(R.string.models_gpu_info)) }
+                if (offline.devices.size > 1) item("footnote") { Intro(stringResource(R.string.models_device_info)) }
             }
             ModelSection.BODY -> {
                 item("body-info") {
@@ -141,8 +147,8 @@ private fun Intro(text: String) {
 private fun ComponentCard(
     library: ComponentLibrary, id: String, icon: Glyph, description: String,
     request: (ModelRequest) -> Unit, selected: Boolean = false, inUse: Boolean = false,
-    extra: String = "", select: (() -> Unit)? = null, device: GgufDevice? = null,
-    changeDevice: ((GgufDevice) -> Unit)? = null, removalBlocked: Boolean = false,
+    extra: String = "", select: (() -> Unit)? = null,
+    deviceChoice: (@Composable () -> Unit)? = null, removalBlocked: Boolean = false,
 ) {
     val spec = library.catalog[id]
     val state = library[id]
@@ -191,16 +197,7 @@ private fun ComponentCard(
                         StatusNote(state.error, error = true)
                     }
                 }
-                if (state.ready && current && device != null && changeDevice != null) {
-                    Row(Modifier.fillMaxWidth().padding(top = 10.dp).selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (mode in GgufDevice.entries) CompactChoice(mode.label, mode == device,
-                            Modifier.weight(1f), enabled = !inUse) { changeDevice(mode) }
-                    }
-                    if (device == GgufDevice.VULKAN) Box(Modifier.padding(top = 7.dp)) {
-                        Note(stringResource(R.string.models_gpu_try))
-                    }
-                }
+                if (current) deviceChoice?.invoke()
                 Spacer(Modifier.height(6.dp))
                 val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "File details")
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -209,7 +206,7 @@ private fun ComponentCard(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (expanded) stringResource(R.string.models_hide) else label, Modifier.weight(1f),
                         color = colors.primary, style = MaterialTheme.typography.labelMedium)
-                    if ((inUse || removalBlocked) && state.removable) Note(stringResource(R.string.status_in_use))
+                    if (current && (inUse || removalBlocked) && state.removable) Note(stringResource(R.string.status_in_use))
                     Symbol(Glyph.Down, Modifier.rotate(rotation), size = 16.dp, tint = colors.primary)
                 }
                 Disclosure(expanded) {
@@ -233,6 +230,40 @@ private fun ComponentCard(
                     Text(stringResource(R.string.models_cancel), color = colors.error)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DeviceChoice(
+    models: OfflineModels, id: String, current: GgufDevice, select: (GgufDevice) -> Unit,
+) {
+    if (models.devices.size <= 1) return
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (mode in models.devices) CompactChoice(mode.label, mode == current,
+                Modifier.weight(1f), enabled = !models.offlineBenchmarkBlocked) {
+                if (mode != current) select(mode)
+            }
+        }
+        when {
+            models.checkingModel == id -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        Note(if (models.cancellingCheck) stringResource(R.string.models_device_canceling)
+                            else stringResource(R.string.models_device_checking, models.checkDevice.label))
+                    }
+                    CompactAction(stringResource(R.string.action_cancel), enabled = !models.cancellingCheck,
+                        onClick = models::cancelCheck)
+                }
+            }
+            models.failedModel == id -> Note(stringResource(R.string.models_device_failed,
+                models.checkDevice.label, current.label), error = true)
+            current == GgufDevice.VULKAN -> Note(stringResource(R.string.models_device_gpu))
+            current == GgufDevice.HEXAGON -> Note(listOfNotNull(models.hexagonLabel,
+                if (!models.recommendNpu) stringResource(R.string.models_unverified) else null).joinToString(" · "))
+            models.recommendNpu -> Note(stringResource(R.string.models_device_recommend, models.hexagonLabel))
         }
     }
 }

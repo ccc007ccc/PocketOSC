@@ -21,8 +21,6 @@ import androidx.compose.ui.unit.dp
 import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.online.model
-import io.pocketosc.translation.GgufDevice
-import io.pocketosc.translation.MT_COMPONENT
 import io.pocketosc.ui.*
 
 /** Keep both active tasks visible even when the second set of weights is several screens down. */
@@ -65,10 +63,7 @@ internal fun CaptionPack(tools: PocketSession, request: (ModelRequest) -> Unit, 
     }
 }
 
-internal fun PocketSession.modelName(id: String): String {
-    val name = components.catalog[id].title.removeSuffix(" · QNN HTP")
-    return if (id == MT_COMPONENT) "$name · Q4" else name
-}
+internal fun PocketSession.modelName(id: String) = components.catalog[id].title.removeSuffix(" · QNN HTP")
 
 /** The model center lets users jump to either task. The account setup sheet shows the same pair read-only. */
 @Composable
@@ -83,9 +78,10 @@ internal fun ActiveTasks(tools: PocketSession, select: ((Boolean) -> Unit)? = nu
         val ready = if (asr) tools.dictationReady else tools.translationModelReady
         val engine = when {
             profile != null -> providerTitle(profile.provider)
-            asr && models.speechBackend.qnn -> "NPU"
-            (if (asr) models.speechDevice else models.textDevice) == GgufDevice.VULKAN -> "GPU"
-            else -> "CPU"
+            asr && models.speechBackend.qnn -> "NPU · QNN"
+            asr && models.speechBackend.gguf -> models.speechDevice.label + " · GGUF"
+            asr -> models.speechDevice.label
+            else -> models.textDevice.label
         }
         val name = profile?.model(asr) ?: tools.modelName(id)
         val action = if (select == null) Modifier else Modifier.clickable(role = Role.Button) { select(asr) }
@@ -129,7 +125,7 @@ internal fun ModelPresets(tools: PocketSession, request: (ModelRequest) -> Unit,
             val ready = pair.ids.all { tools.components[it].ready }
             val missing = tools.captionPack(pair)
             val current = ready && !tools.routes.online && pair.speech == models.speechBackend &&
-                pair.text == models.textModel && models.speechDevice == GgufDevice.CPU && models.textDevice == GgufDevice.CPU
+                pair.text == models.textModel
             val title = stringResource(if (pair == models.compact) R.string.models_preset_light else R.string.models_preset_suggest)
             val size = storageSize(pair.ids.sumOf { tools.components.catalog[it].installedBytes })
             Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp),
@@ -154,9 +150,9 @@ internal fun ModelPresets(tools: PocketSession, request: (ModelRequest) -> Unit,
                         }
                     }
                 }
-                val device = if (pair.speech.qnn) "NPU" else "CPU"
+                val device = if (pair.speech.qnn) "NPU" else models.preferredDevice(pair.speech).label
                 PresetModel(Glyph.Mic, tools.modelName(pair.speech.component) + " · " + device)
-                PresetModel(Glyph.Translate, tools.modelName(pair.text.component) + " · CPU")
+                PresetModel(Glyph.Translate, tools.modelName(pair.text.component) + " · " + models.preferredDevice(pair.text).label)
             }
         }
     }

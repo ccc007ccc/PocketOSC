@@ -4,7 +4,6 @@
     <string name="preferences_locked">发送或广播结束后可修改。</string>
     <string name="repeat_interval">定时广播间隔</string>
     <string name="devices">连接与权限</string>
-    <string name="offline_settings">离线功能</string>
     <string name="theme_section">界面与显示</string>
     <string name="glass_hint">减少玻璃模糊与透光效果。打开相机时自动减少。</string>
     <string name="app_info">关于 PocketOSC</string>

@@ -59,14 +59,23 @@ import io.pocketosc.ui.RowDivider
 import io.pocketosc.ui.Symbol
 import io.pocketosc.ui.ToggleRow
 import io.pocketosc.ui.ToolColumn
+import io.pocketosc.ui.models.CloudNotice
+import io.pocketosc.ui.models.providerTitle
+import io.pocketosc.ui.models.taskLabel
+import io.pocketosc.online.OnlineProfile
 import io.pocketosc.ui.notice
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 /** Bind consent to what the user saw, even if the web controller is editing the same session. */
-private data class CaptionRequest(val target: OscTarget, val choices: TranslationOptions, val backend: SpeechBackend)
+private data class CaptionRequest(
+    val target: OscTarget, val choices: TranslationOptions, val backend: SpeechBackend, val mt: TextModel,
+    val asrDevice: GgufDevice, val mtDevice: GgufDevice,
+    val speech: OnlineProfile?, val translation: OnlineProfile?,
+)
 
-private fun PocketSession.captionRequest() = CaptionRequest(osc.target, captionOptions, speechBackend)
+private fun PocketSession.captionRequest() = CaptionRequest(osc.target, captionOptions, speechBackend,
+    offline.textModel, offline.speechDevice, offline.textDevice, routes.speech, routes.translation)
 private val PocketSession.captionBusy get() = chat.locked || chat.live || benchmarkRunning || dictation?.busy == true
 private val OscTarget.hasGame get() = endpoint?.address is java.net.Inet4Address
 
@@ -168,7 +177,12 @@ private fun ConfirmCaptions(request: CaptionRequest, reason: Int, dismiss: () ->
                     Text(request.target.label, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
                     Text(output, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
-                Text(stringResource(R.string.cap_consent))
+                if (request.speech == null && request.translation == null) Text(stringResource(R.string.cap_consent))
+                else {
+                    request.speech?.let { Note(stringResource(R.string.warm_asr) + " · " + providerTitle(it.provider)) }
+                    request.translation?.let { Note(stringResource(R.string.warm_mt) + " · " + providerTitle(it.provider)) }
+                    Text(stringResource(R.string.cap_cloud_consent))
+                }
                 Note(stringResource(R.string.cap_consent_note))
                 if (reason != 0) Note(stringResource(reason), error = true)
             }
@@ -242,6 +256,7 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
             Text(stringResource(titleId), Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
                 color = colors.onSurface, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center)
+            CloudNotice(tools, speech = true, translation = true)
             Text(subline, Modifier.padding(top = 5.dp),
                 color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
@@ -251,7 +266,9 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
                 }
                 !target.hasGame -> PrimaryAction(stringResource(R.string.cap_select_device),
                     enabled = visible && !tools.targetLocked, icon = Glyph.Target, action = openTarget)
-                !tools.speechReady -> PrimaryAction(stringResource(R.string.cap_setup_models),
+                tools.offline.switching -> PrimaryAction(stringResource(R.string.models_switching),
+                    enabled = visible, icon = Glyph.Models, action = openModels)
+                !tools.speechReady -> PrimaryAction(stringResource(if (tools.routes.online) R.string.cap_prepare else R.string.cap_setup_models),
                     enabled = visible, icon = Glyph.Models, action = openModels)
                 else -> PrimaryAction(stringResource(R.string.cap_start), enabled = visible &&
                     !tools.captionBusy && visit.micRequest == null, icon = Glyph.Mic) {
@@ -334,14 +351,14 @@ private fun VoicePrint(listening: VoiceTranslation?, standby: Boolean) {
 private fun CaptionSetup(tools: PocketSession, openTarget: () -> Unit, openModels: () -> Unit, help: (() -> Unit)?) {
     val target = tools.osc.target
     val name = tools.discovery.devices.singleOrNull { it.target == target }?.name
-    val status = if (tools.speechReady) tools.speechBackend.title + " · " + stringResource(R.string.status_ready)
+    val status = if (tools.speechReady) taskLabel(tools, true) + " → " + taskLabel(tools, false)
         else modelStatus(tools)
     Group {
         ActionRow(name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.cap_device), icon = Glyph.Target,
             subtitle = if (target.hasGame) target.label else stringResource(R.string.cap_no_device),
             tint = Color(0xff3576c6), onClick = openTarget)
         RowDivider(icon = true)
-        ActionRow(stringResource(R.string.cap_models), subtitle = status, icon = Glyph.Models, onClick = openModels)
+        ActionRow(stringResource(if (tools.routes.online) R.string.models_routes else R.string.cap_models), subtitle = status, icon = Glyph.Models, onClick = openModels)
         if (help != null) {
             RowDivider(icon = true)
             CaptionHelpRow(help)
@@ -356,8 +373,14 @@ private fun CaptionHelpRow(help: () -> Unit) {
 
 @Composable
 private fun modelStatus(tools: PocketSession): String {
-    val states = listOf(tools.components[tools.speechBackend.component], tools.components[MT_COMPONENT])
+    val states = buildList {
+        if (tools.routes.speech == null) add(tools.components[tools.speechBackend.component])
+        if (tools.routes.translation == null) add(tools.components[tools.offline.textModel.component])
+    }
     return when {
+        tools.offline.checkingModel.isNotEmpty() ->
+            stringResource(R.string.models_device_checking, tools.offline.checkDevice.label)
+        tools.offline.switching -> stringResource(R.string.models_switching)
         states.any { it.phase == Phase.CHECKING || it.phase == Phase.VERIFYING } ->
             stringResource(R.string.status_checking)
         states.any { it.phase == Phase.FAILED || it.phase == Phase.UNSUPPORTED } ->

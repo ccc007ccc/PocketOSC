@@ -1,6 +1,7 @@
 package io.pocketosc.ui
 
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +18,8 @@ import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.neoruaa.glasmio.icons.*
 import io.github.neoruaa.glasmio.ui.*
 
@@ -85,9 +88,14 @@ internal object GlassKit {
     @Composable
     private fun MenuContent(actions: List<MenuAction>, expanded: Boolean, onExpandedChange: (Boolean) -> Unit,
                             width: Dp, enabled: Boolean, anchor: @Composable (() -> Unit) -> Unit) {
+        // White cards clip near the top of the light glass filter. Give the
+        // sampled page some headroom before refraction, keeping the rim bright.
+        val page = LocalPopupSource.current ?: LocalBlurBackdrop.current
+        val source = if (LocalGlassColors.current.isDark) page else
+            rememberCombinedBackdrop(page, rememberCanvasBackdrop(Color(0x25162f3a)))
         GlasmioMenu(
             expanded = expanded, onExpandedChange = onExpandedChange,
-            backdrop = LocalPopupSource.current ?: LocalBlurBackdrop.current,
+            backdrop = source,
             itemCount = actions.size, separatorCount = actions.count { it.divider },
             menuWidth = width, anchorEnabled = enabled, anchor = anchor, exportChildBackdrop = false,
         ) { backdrop, close ->
@@ -100,6 +108,8 @@ internal object GlassKit {
                     CompositionLocalProvider(LocalGlassColors provides colors.copy(content = tint)) {
                         GlasmioMenuItem(
                             title = action.label, checked = action.checked, backdrop = backdrop,
+                            modifier = if (action.checked == true) Modifier.background(
+                                colors.accent.copy(alpha = .09f), CircleShape) else Modifier,
                             destructive = action.destructive, enabled = action.enabled,
                             fontWeight = if (action.checked == true) FontWeight.SemiBold else FontWeight.Normal,
                             icon = action.icon?.let { icon -> {

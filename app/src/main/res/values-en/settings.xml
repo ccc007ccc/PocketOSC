@@ -4,7 +4,6 @@
     <string name="preferences_locked">Available when sending stops.</string>
     <string name="repeat_interval">Broadcast interval</string>
     <string name="devices">Connections</string>
-    <string name="offline_settings">On-device tools</string>
     <string name="theme_section">Display</string>
     <string name="glass_hint">Reduce glass effects. This also happens while the camera is open.</string>
     <string name="app_info">About PocketOSC</string>

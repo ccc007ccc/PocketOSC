@@ -46,4 +46,5 @@
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
     <string name="reduce_glass">透明度を下げる</string>
+    <string name="nav_actions">その他の操作</string>
 </resources>

@@ -8,6 +8,7 @@ import io.pocketosc.components.Kind
 import io.pocketosc.pose.PoseModels
 import io.pocketosc.pose.componentId
 import io.pocketosc.ui.networkAction
+import io.pocketosc.translation.ModelPair
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -19,7 +20,7 @@ internal fun storageSize(bytes: Long): String = when {
 }
 
 internal enum class ModelAction { DOWNLOAD, PACK, CANCEL, REMOVE }
-internal data class ModelRequest(val ids: List<String>, val action: ModelAction) {
+internal data class ModelRequest(val ids: List<String>, val action: ModelAction, val pair: ModelPair? = null) {
     constructor(id: String, action: ModelAction) : this(listOf(id), action)
 }
 
@@ -41,7 +42,7 @@ internal fun rememberModelAction(activity: MainActivity): (ModelRequest) -> Unit
                 ModelAction.DOWNLOAD, ModelAction.PACK -> {
                     request = null
                     notify {
-                        if (operation.action == ModelAction.PACK && tools.captionPack() != operation.ids ||
+                        if (operation.action == ModelAction.PACK && tools.captionPack(operation.pair) != operation.ids ||
                             !library.downloadAll(operation.ids)) unavailable()
                     }
                 }

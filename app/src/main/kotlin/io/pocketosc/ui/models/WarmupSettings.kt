@@ -24,12 +24,14 @@ internal fun OfflineWarmupSettings(tools: PocketSession, close: () -> Unit) {
     Note(stringResource(R.string.warm_help))
     for (speech in listOf(true, false)) {
         val models = tools.offline
+        val online = tools.routes.forTask(speech) != null
         val automatic = models.autoWarm(speech)
         val state by models.warmState(speech).collectAsState()
-        val installed = if (speech) models.dictationReady else models.translationModelReady
+        val installed = if (speech) models.backendReady(models.speechBackend) else models.textReady(models.textModel)
         val busy = state == WarmState.LOADING || state == WarmState.WARMING
         val open = LocalOpenModels.current
         val status = stringResource(when {
+            models.switching -> R.string.models_switching
             !installed -> R.string.bench_missing
             state == WarmState.LOADING -> R.string.status_loading
             state == WarmState.WARMING -> R.string.warm_running
@@ -41,8 +43,12 @@ internal fun OfflineWarmupSettings(tools: PocketSession, close: () -> Unit) {
         Group {
             ActionRow(stringResource(if (speech) R.string.warm_asr else R.string.warm_mt),
                 icon = if (speech) Glyph.Mic else Glyph.Translate,
-                value = if (speech) models.speechBackend.title else "CPU")
+                value = taskLabel(tools, speech))
             RowDivider()
+            if (online) {
+                Box(Modifier.padding(15.dp)) { Note(stringResource(R.string.models_no_warm)) }
+                return@Group
+            }
             ToggleRow(stringResource(R.string.warm_auto), automatic, status) {
                 models.setAutoWarm(speech, it)
             }

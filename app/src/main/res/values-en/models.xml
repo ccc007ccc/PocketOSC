@@ -63,8 +63,11 @@
     <string name="models_mt_standard">Standard · favors translation quality (Q4)</string>
     <string name="models_mt_light">A smaller file for the same model. Accuracy may vary.</string>
     <string name="models_unverified">Chip matched. Untested on this device. Run a benchmark first.</string>
-    <string name="models_gpu_info">CPU and GPU share the same GGUF. GPU speed depends on the driver. First load may take longer.</string>
-    <string name="models_gpu_try">If GPU fails, switch back to CPU without downloading again.</string>
+    <string name="models_device_info">Switching devices reuses the same GGUF files. A built-in sample checks GPU or NPU compatibility before switching.</string>
+    <string name="models_device_gpu">Vulkan speed depends on the driver. Compare it to CPU with the offline benchmark.</string>
+    <string name="models_device_checking">Checking %1$s with a built-in sample…</string>
+    <string name="models_device_failed">%1$s failed the check. Still using %2$s.</string>
+    <string name="models_device_recommend">Recommended on this phone: %1$s. Tap NPU to try it.</string>
     <string name="models_local_help">Dictation only needs speech recognition. Captions also use the translator shared with Chat.</string>
     <string name="models_preset_light">Low memory</string>
     <string name="models_preset_suggest">Recommended</string>
@@ -74,4 +77,6 @@
     <string name="models_download_only">Only missing files are downloaded. Choose a pair here once installed. Existing models are kept.</string>
     <string name="models_need_download">Download needed</string>
     <string name="models_pair_size">%1$s of model files</string>
+    <string name="models_switching">Switching models…</string>
+    <string name="models_device_canceling">Canceling the check…</string>
 </resources>

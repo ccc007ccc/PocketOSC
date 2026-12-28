@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -189,7 +190,7 @@ internal fun PrimaryAction(title: String, modifier: Modifier = Modifier, enabled
 
 @Composable
 internal fun SheetHeader(title: String, close: () -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).heightIn(min = 46.dp),
+    Box(Modifier.fillMaxWidth().zIndex(1f).padding(horizontal = 12.dp, vertical = 6.dp).heightIn(min = 46.dp),
         contentAlignment = Alignment.Center) {
         Text(title, Modifier.padding(horizontal = 48.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 2,

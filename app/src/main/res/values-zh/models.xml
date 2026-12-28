@@ -63,8 +63,11 @@
     <string name="models_mt_standard">标准 · 优先保证译文质量（Q4）</string>
     <string name="models_mt_light">同款模型的压缩版 · 更省空间，准确度可能降低</string>
     <string name="models_unverified">已匹配芯片，尚未实机验证。建议先运行离线测速。</string>
-    <string name="models_gpu_info">CPU 和 GPU 共用同一份 GGUF。GPU 速度取决于驱动，首次加载可能较久。</string>
-    <string name="models_gpu_try">GPU 不可用时可直接切回 CPU，无需重新下载。</string>
+    <string name="models_device_info">切换运行方式会复用同一份 GGUF。首次切到 GPU 或 NPU 时，会先用内置样例检查兼容性。</string>
+    <string name="models_device_gpu">Vulkan · 速度取决于驱动，可通过离线测速与 CPU 对比。</string>
+    <string name="models_device_checking">正在用内置样例验证 %1$s…</string>
+    <string name="models_device_failed">%1$s 未通过验证，仍使用 %2$s。</string>
+    <string name="models_device_recommend">本机推荐 %1$s，点上方 NPU 试用。</string>
     <string name="models_local_help">语音输入只需识别模型。头顶字幕还需翻译模型，与聊天共用。</string>
     <string name="models_preset_light">小内存优先</string>
     <string name="models_preset_suggest">设备推荐</string>
@@ -74,4 +77,6 @@
     <string name="models_download_only">只下载缺少的文件。下载完成后可在这里选用，已安装的模型会保留。</string>
     <string name="models_need_download">待下载</string>
     <string name="models_pair_size">模型文件 %1$s</string>
+    <string name="models_switching">正在切换模型…</string>
+    <string name="models_device_canceling">正在取消验证…</string>
 </resources>

@@ -37,13 +37,16 @@ import io.pocketosc.ui.ToggleRow
 import io.pocketosc.ui.ToolColumn
 import io.pocketosc.ui.chat.IntervalMenu
 import io.pocketosc.ui.chat.TranslationDialog
+import io.pocketosc.ui.models.ServiceSelection
+import io.pocketosc.ui.models.rememberModelAction
+import io.pocketosc.ui.models.taskLabel
 import io.pocketosc.ui.models.OfflinePerformanceDialog
 import io.pocketosc.ui.models.OfflineWarmupSettings
 import io.pocketosc.ui.notice
 import io.pocketosc.ui.quest.BackgroundHelp
 
 private const val REPOSITORY = "https://github.com/ccc007ccc/PocketOSC"
-private enum class SettingsCard { LANGUAGE, TRANSLATION, WARMUP, PERFORMANCE, ABOUT, CREDITS }
+private enum class SettingsCard { LANGUAGE, TRANSLATION, SERVICES, WARMUP, PERFORMANCE, ABOUT, CREDITS }
 
 @Composable
 internal fun rememberOpenLink(): (String) -> Unit {
@@ -62,6 +65,7 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
     val activity = LocalActivity.current as MainActivity
     val chat = tools.chat
     val models = LocalOpenModels.current
+    val requestModel = rememberModelAction(activity)
     val phrases = LocalOpenPhrases.current
     val enabled = tools.ui.page == Page.SETTINGS
     var card by rememberSaveable(enabled) { mutableStateOf<SettingsCard?>(null) }
@@ -94,10 +98,14 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
                 enabled = !chat.locked) { IntervalMenu(chat) }
         }
         if (chat.locked) Note(stringResource(R.string.preferences_locked))
-        SectionTitle(stringResource(R.string.offline_settings))
+        SectionTitle(stringResource(R.string.models_routes_settings))
         Group {
-            ActionRow(stringResource(R.string.models_center), icon = Glyph.Models, value = tools.speechBackend.title,
+            ActionRow(stringResource(R.string.models_center), icon = Glyph.Models, value = taskLabel(tools, true),
                 onClick = { models(ModelSection.VOICE) })
+            RowDivider(true)
+            ActionRow(stringResource(R.string.models_processing), icon = Glyph.Web, tint = blue,
+                value = stringResource(if (tools.routes.online) R.string.models_remote else R.string.models_local),
+                subtitle = stringResource(R.string.online_accounts), onClick = { card = SettingsCard.SERVICES })
             RowDivider(true)
             ActionRow(stringResource(R.string.warmup_title), icon = Glyph.Bolt, tint = orange,
                 onClick = { card = SettingsCard.WARMUP })
@@ -157,6 +165,7 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
             }
         }
         SettingsCard.TRANSLATION -> TranslationDialog(tools, close)
+        SettingsCard.SERVICES -> ServiceSelection(tools, requestModel, close)
         SettingsCard.WARMUP -> PocketSheet(stringResource(R.string.warmup_title), close) { OfflineWarmupSettings(tools, close) }
         SettingsCard.PERFORMANCE -> OfflinePerformanceDialog(tools, true, close)
         SettingsCard.ABOUT -> PocketSheet(stringResource(R.string.app_info), close) {

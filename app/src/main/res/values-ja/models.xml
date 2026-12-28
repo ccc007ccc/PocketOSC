@@ -63,8 +63,11 @@
     <string name="models_mt_standard">標準・翻訳品質を優先（Q4）</string>
     <string name="models_mt_light">同じモデルをさらに圧縮。容量を節約できますが、精度が下がる場合があります。</string>
     <string name="models_unverified">チップは一致していますが実機未検証です。先に速度テストをお試しください。</string>
-    <string name="models_gpu_info">CPU と GPU で同じ GGUF を共有します。GPU の速度はドライバーに依存し、初回は時間がかかる場合があります。</string>
-    <string name="models_gpu_try">GPU が使えない場合は再ダウンロードせず CPU に戻せます。</string>
+    <string name="models_device_info">切り替えても同じ GGUF ファイルを使います。GPU または NPU に切り替える前に、サンプルで動作を確認します。</string>
+    <string name="models_device_gpu">Vulkan の速度はドライバーによって変わります。速度テストで CPU と比較できます。</string>
+    <string name="models_device_checking">内蔵サンプルで %1$s を確認中…</string>
+    <string name="models_device_failed">%1$s の動作を確認できませんでした。引き続き %2$s を使用します。</string>
+    <string name="models_device_recommend">この端末には %1$s がおすすめです。上の NPU をタップしてお試しください。</string>
     <string name="models_local_help">音声入力は認識モデルだけで使えます。字幕にはチャットと共通の翻訳モデルも必要です。</string>
     <string name="models_preset_light">省メモリ</string>
     <string name="models_preset_suggest">おすすめ</string>
@@ -74,4 +77,6 @@
     <string name="models_download_only">不足するファイルのみ取得します。完了後、ここで選択できます。既存のモデルは残ります。</string>
     <string name="models_need_download">未取得</string>
     <string name="models_pair_size">モデル容量 %1$s</string>
+    <string name="models_switching">モデルを切り替え中…</string>
+    <string name="models_device_canceling">確認を中止しています…</string>
 </resources>

@@ -4,7 +4,6 @@
     <string name="preferences_locked">送信または配信の終了後に変更できます。</string>
     <string name="repeat_interval">配信間隔</string>
     <string name="devices">接続と権限</string>
-    <string name="offline_settings">オフライン機能</string>
     <string name="theme_section">画面と表示</string>
     <string name="glass_hint">ガラスのぼかしと透明度を抑えます。カメラ使用中は自動で有効になります。</string>
     <string name="app_info">PocketOSC について</string>

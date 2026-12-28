@@ -46,4 +46,5 @@
     <string name="theme_light">라이트</string>
     <string name="theme_dark">다크</string>
     <string name="reduce_glass">투명도 줄이기</string>
+    <string name="nav_actions">추가 작업</string>
 </resources>

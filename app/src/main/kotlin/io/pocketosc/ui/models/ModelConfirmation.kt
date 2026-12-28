@@ -35,7 +35,7 @@ internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, rem
         catch (_: Exception) { failed = true }
     }
     val valid = when (action) {
-        ModelAction.PACK -> ids == tools.captionPack()
+        ModelAction.PACK -> ids == tools.captionPack(request.pair)
         ModelAction.DOWNLOAD -> state.canDownload
         ModelAction.CANCEL -> state.canPause
         ModelAction.REMOVE -> state.removable

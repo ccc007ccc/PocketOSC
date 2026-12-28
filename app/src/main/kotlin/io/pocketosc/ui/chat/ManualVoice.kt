@@ -70,7 +70,10 @@ internal fun ManualDictationField(modifier: Modifier, tools: PocketSession, enab
     }
     if (!tools.dictationReady && test == null) {
         OutlinedButton(onClick = { models(ModelSection.VOICE) }, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
-            shape = RoundedCornerShape(18.dp)) { Text(stringResource(R.string.chat_get_voice), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            shape = RoundedCornerShape(18.dp)) {
+            Text(stringResource(if (tools.offline.switching) R.string.models_switching else R.string.chat_get_voice),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     } else HoldToSpeak(enabled && !requesting, test, start = {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requesting = true

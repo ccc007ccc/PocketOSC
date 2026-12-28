@@ -4,7 +4,6 @@
     <string name="preferences_locked">전송이나 방송을 마친 후 변경할 수 있어요.</string>
     <string name="repeat_interval">방송 간격</string>
     <string name="devices">연결 및 권한</string>
-    <string name="offline_settings">오프라인 기능</string>
     <string name="theme_section">화면 및 표시</string>
     <string name="glass_hint">유리 흐림과 투명도를 줄입니다. 카메라 사용 중에는 자동으로 적용됩니다.</string>
     <string name="app_info">PocketOSC 정보</string>

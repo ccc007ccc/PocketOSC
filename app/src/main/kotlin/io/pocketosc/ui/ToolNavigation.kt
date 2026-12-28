@@ -48,7 +48,8 @@ import kotlin.math.abs
 internal val NavInset = 5.dp
 
 @Composable
-internal fun ToolNavigation(tools: PocketSession, motion: ToolPager, rail: Boolean, modifier: Modifier = Modifier) {
+internal fun ToolNavigation(tools: PocketSession, motion: ToolPager, rail: Boolean,
+                            modifier: Modifier = Modifier, inHeader: Boolean = false) {
     val ui = tools.ui
     val colors = MaterialTheme.colorScheme
     val quest = LocalQuestWindow.current
@@ -59,8 +60,11 @@ internal fun ToolNavigation(tools: PocketSession, motion: ToolPager, rail: Boole
             ui.page = next
         }
     }
-    val frame = if (rail) modifier.padding(start = 8.dp).width(82.dp).verticalScroll(rememberScrollState()).padding(vertical = 10.dp)
-        else modifier.padding(start = 12.dp, end = 12.dp, bottom = 9.dp).widthIn(max = 560.dp).fillMaxWidth()
+    val frame = when {
+        inHeader -> modifier.fillMaxWidth()
+        rail -> modifier.padding(start = 8.dp).width(82.dp).verticalScroll(rememberScrollState()).padding(vertical = 10.dp)
+        else -> modifier.padding(start = 12.dp, end = 12.dp, bottom = 9.dp).widthIn(max = 560.dp).fillMaxWidth()
+    }
     val glass = !quest && !LocalReduced.current && Build.VERSION.SDK_INT >= 33
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val drag = remember(motion, rtl) { TabDrag(motion, rtl) }

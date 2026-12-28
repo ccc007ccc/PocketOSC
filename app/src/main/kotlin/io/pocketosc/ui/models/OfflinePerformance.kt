@@ -20,7 +20,6 @@ import io.pocketosc.ui.Note
 import io.pocketosc.ui.Panel
 import io.pocketosc.ui.PocketSheet
 import io.pocketosc.ui.PrimaryAction
-import io.pocketosc.ui.Segments
 import io.pocketosc.ui.notice
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -34,14 +33,17 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
         else listOf(BenchmarkRequest.MT)
     var mode by remember(speech) { mutableStateOf(modes.first()) }
     var backend by remember(speech) { mutableStateOf(tools.speechBackend) }
+    val models = tools.offline
+    val speechLabel = if (backend == models.speechBackend) models.speechLabel else backend.title
+    val textLabel = models.textLabel
     var job by remember { mutableStateOf<Job?>(null) }
     var running by remember { mutableStateOf(false) }
     var canceling by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<BenchmarkProgress?>(null) }
-    var result by remember { mutableStateOf<BenchmarkResult?>(null) }
+    var result by remember(speechLabel, textLabel) { mutableStateOf<BenchmarkResult?>(null) }
     var failed by remember { mutableStateOf(false) }
     val ready = (!mode.speech || tools.backendReady(backend)) &&
-        (!mode.translation || tools.translationModelReady)
+        (!mode.translation || models.translationModelReady)
     val busy = tools.offlineBenchmarkBlocked
     fun cancel() {
         if (running) { canceling = true; job?.cancel() }
@@ -80,16 +82,23 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
             }
             if (mode.speech) {
                 val choices = SpeechBackend.entries.filter(tools::backendSupported)
-                if (choices.size > 1) Segments(choices.map { it.title }, choices.indexOf(backend), enabled = !running) {
-                    backend = choices[it]
-                    result = null
-                    failed = false
+                Text(stringResource(R.string.warm_asr), style = MaterialTheme.typography.labelLarge)
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (choice in choices) {
+                        val label = if (choice == models.speechBackend) models.speechLabel else choice.title
+                        CompactChoice(label, backend == choice, enabled = !running && models.backendReady(choice)) {
+                            backend = choice
+                            result = null
+                            failed = false
+                        }
+                    }
                 }
-                else Note(stringResource(R.string.warm_asr) + " · " + backend.title)
             }
-            if (mode.translation) Note(stringResource(R.string.warm_mt) + " · CPU")
+            if (mode.translation) Note(stringResource(R.string.warm_mt) + " · " + textLabel)
             Note(stringResource(if (mode.speech) R.string.bench_speech else R.string.bench_mt))
             when {
+                models.switching -> Note(stringResource(R.string.models_switching))
                 !ready -> Note(stringResource(R.string.bench_missing))
                 busy && !running -> Note(stringResource(R.string.bench_busy))
             }
@@ -110,26 +119,30 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
                 icon = Glyph.Chart, action = ::start)
             if (failed) Note(stringResource(R.string.bench_error), error = true)
         }
-        result?.let { OfflinePerformanceResult(it, backend) }
+        result?.let { OfflinePerformanceResult(it, speechLabel, textLabel) }
     }
 }
 
 private fun seconds(ms: Long) = String.format(Locale.ROOT, "%.2f s", ms / 1_000.0)
 
 @Composable
-private fun OfflinePerformanceResult(result: BenchmarkResult, backend: SpeechBackend) {
+private fun OfflinePerformanceResult(result: BenchmarkResult, speechLabel: String, textLabel: String) {
     Panel {
         Text(stringResource(R.string.bench_results), style = MaterialTheme.typography.titleMedium)
         result.audioMs?.let { Note(stringResource(R.string.bench_duration, seconds(it))) }
         val asr = result.recognition
         if (asr != null) {
-            OfflineTiming(stringResource(R.string.warm_asr) + " · " + backend.title, asr)
+            OfflineTiming(listOfNotNull(stringResource(R.string.warm_asr), speechLabel,
+                result.recognitionDevice).joinToString(" · "), asr)
             result.audioMs?.takeIf { it > 0 }?.let {
                 val ratio = String.format(Locale.ROOT, "%.2f", asr.repeatMedianMs.toDouble() / it)
                 Note(stringResource(R.string.bench_ratio, ratio))
             }
         }
-        result.translation?.let { OfflineTiming(stringResource(R.string.warm_mt) + " · CPU", it) }
+        result.translation?.let {
+            OfflineTiming(listOfNotNull(stringResource(R.string.warm_mt), textLabel,
+                result.translationDevice).joinToString(" · "), it)
+        }
         if (result.request.speech && result.request.translation) OfflineTiming(stringResource(R.string.bench_total), result.total)
         Note(stringResource(R.string.bench_detail))
     }

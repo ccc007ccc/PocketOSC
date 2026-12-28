@@ -83,11 +83,20 @@ private fun ToolboxWindow(activity: MainActivity) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
             val density = LocalDensity.current
             val ime = WindowInsets.ime.getBottom(density) > 0
-            val rail = !ime && maxWidth >= 680.dp && (quest || maxHeight < 520.dp || maxWidth >= 900.dp)
+            // A shallow split window may only have enough height for three rail items.
+            // Share one row with the toolbar so every destination stays within reach.
+            val inline = !ime && maxHeight < if (quest) 360.dp else 280.dp
+            val rail = !ime && !inline && maxWidth >= 680.dp &&
+                (quest || maxHeight < 520.dp || maxWidth >= 900.dp)
             val wide = maxWidth - (if (rail) 102.dp else 0.dp) >= (if (quest) 720.dp else 650.dp)
-            val hideBars = maxHeight < 205.dp || (ime && maxHeight < 330.dp)
-            val footer = if (hideBars || rail || ime) 0.dp else if (quest) 94.dp else 84.dp
-            val header = if (hideBars) 0.dp else if (quest) 76.dp else 62.dp
+            val hideBars = maxHeight < 115.dp || (ime && maxHeight < 330.dp)
+            val footer = if (hideBars || rail || inline || ime) 0.dp else if (quest) 94.dp else 84.dp
+            val header = when {
+                hideBars -> 0.dp
+                inline -> if (quest) 84.dp else 66.dp
+                quest -> 76.dp
+                else -> 62.dp
+            }
             val margin = if (maxWidth < 360.dp) 12.dp else 16.dp
             val body: @Composable () -> Unit = {
                 Box(Modifier.fillMaxSize().background(colors.background)
@@ -97,11 +106,11 @@ private fun ToolboxWindow(activity: MainActivity) {
             }
             val bars: @Composable BoxScope.() -> Unit = {
                 if (!hideBars) {
-                    Header(tools, pager, target, web, Modifier.fillMaxWidth().height(header)
+                    Header(tools, pager, target, web, inline, Modifier.fillMaxWidth().height(header)
                         .padding(start = if (rail) 92.dp else 0.dp)) {
                         models(if (ui.page == Page.TRACKING) ModelSection.BODY else ModelSection.VOICE)
                     }
-                    if (!ime) ToolNavigation(tools, pager, rail, Modifier.align(if (rail) Alignment.CenterStart else Alignment.BottomCenter))
+                    if (!ime && !inline) ToolNavigation(tools, pager, rail, Modifier.align(if (rail) Alignment.CenterStart else Alignment.BottomCenter))
                 }
                 when (overlay) {
                     Overlay.TARGET -> TargetDialog(tools, network, close)
@@ -131,7 +140,8 @@ private fun ToolboxWindow(activity: MainActivity) {
 }
 
 @Composable
-private fun Header(tools: PocketSession, pager: ToolPager, target: () -> Unit, web: () -> Unit, modifier: Modifier, models: () -> Unit) {
+private fun Header(tools: PocketSession, pager: ToolPager, target: () -> Unit, web: () -> Unit,
+                   inline: Boolean, modifier: Modifier, models: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val bg = colors.background
     val targetLabel = stringResource(R.string.osc_target)
@@ -142,25 +152,28 @@ private fun Header(tools: PocketSession, pager: ToolPager, target: () -> Unit, w
     val quest = LocalQuestWindow.current
     val downloading = tools.components.downloadProgress()
     BoxWithConstraints(modifier.background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = .86f), bg.copy(alpha = 0f))))
-        .padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+        .padding(horizontal = if (inline) 8.dp else 14.dp), contentAlignment = Alignment.CenterStart) {
         val readableWidth = maxWidth / LocalDensity.current.fontScale
         val compact = readableWidth < 410.dp
-        val tight = readableWidth < 350.dp
+        val tight = inline || readableWidth < 350.dp
+        val collapse = inline && maxWidth < (if (quest) 456.dp else 394.dp)
         val showTargetText = when {
+            inline -> readableWidth >= 660.dp
             !hasTarget -> readableWidth >= if (quest) 310.dp else 282.dp
             quest -> readableWidth >= 352.dp
             else -> readableWidth >= 317.dp
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (tight) 6.dp else 10.dp)) {
-            PageTitle(pager, tight, Modifier.weight(1f))
+            if (inline) ToolNavigation(tools, pager, rail = false, Modifier.weight(1f), inHeader = true)
+            else PageTitle(pager, tight, Modifier.weight(1f))
             if (captioning) {
                 RoundButton(Glyph.Mic, stringResource(R.string.voice_stop),
                     Modifier.background(colors.errorContainer, CircleShape), onClick = { tools.stopVoice() })
             } else if (broadcast) {
                 RoundButton(Glyph.Stop, stringResource(R.string.stop_broadcast),
                     Modifier.background(colors.errorContainer, CircleShape), onClick = tools.chat::stop)
-            } else GlassPill {
+            } else if (!collapse) GlassPill {
                 Row(Modifier.clip(CircleShape).clickable(onClick = target, role = Role.Button)
                     .semantics { contentDescription = targetLabel }
                     .height(if (LocalQuestWindow.current) 52.dp else 44.dp)
@@ -172,10 +185,23 @@ private fun Header(tools: PocketSession, pager: ToolPager, target: () -> Unit, w
                         if (compact) endpoint.host.ifBlank { notice(endpoint.label) } else notice(endpoint.label),
                         Modifier.widthIn(max = if (compact) 106.dp else 186.dp),
                         fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!compact) Symbol(Glyph.Down, size = 12.dp, tint = colors.onSurfaceVariant)
+                    if (!compact && (!inline || showTargetText)) Symbol(Glyph.Down, size = 12.dp, tint = colors.onSurfaceVariant)
                 }
             }
-            GlassPill {
+            if (collapse) {
+                var expanded by remember { mutableStateOf(false) }
+                val actions = listOf(
+                    MenuAction(targetLabel, Glyph.Target, choose = target),
+                    MenuAction(stringResource(R.string.models_center), Glyph.Models, choose = models),
+                    MenuAction(stringResource(R.string.web_control), Glyph.Web, choose = web)
+                )
+                ActionMenu(actions, expanded, { expanded = it }, width = 236.dp) { open ->
+                    GlassPill {
+                        RoundButton(Glyph.More, stringResource(R.string.nav_actions),
+                            active = downloading != null, onClick = open)
+                    }
+                }
+            } else GlassPill {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(contentAlignment = Alignment.Center) {
                         RoundButton(Glyph.Models, stringResource(R.string.models_center), active = downloading != null, onClick = models)

@@ -18,6 +18,7 @@ import io.pocketosc.ui.RowDivider
 import io.pocketosc.ui.SectionTitle
 import io.pocketosc.ui.Symbol
 import io.pocketosc.ui.ToggleRow
+import io.pocketosc.ui.models.taskLabel
 import io.pocketosc.ui.notice
 
 /** Controls only for the chat composer. Continuous captions use their own target list. */
@@ -27,13 +28,21 @@ internal fun TranslationDialog(tools: PocketSession, close: () -> Unit) {
     val models = LocalOpenModels.current
     val enabled = !chat.locked && !chat.live && !chat.composing && tools.dictation?.busy != true
     PocketSheet(stringResource(R.string.chat_language), close) {
-        Note(stringResource(R.string.translation_explain))
+        if (tools.routes.translation != null) Note(stringResource(R.string.translation_online, taskLabel(tools, false)))
+        else Note(stringResource(R.string.translation_explain))
         if (chat.translationReady) Group {
             ToggleRow(stringResource(R.string.translation_on), chat.translate, icon = Glyph.Translate, enabled = enabled,
                 onChange = chat::enableTranslation)
-        } else PrimaryAction(stringResource(R.string.translation_needed), icon = Glyph.Download) {
-            close()
-            models(ModelSection.VOICE)
+            RowDivider(icon = true)
+            ActionRow(stringResource(R.string.warm_mt), value = taskLabel(tools, false), icon = Glyph.Models,
+                onClick = { close(); models(ModelSection.VOICE) })
+        } else {
+            val switching = tools.offline.switching
+            PrimaryAction(stringResource(if (switching) R.string.models_switching else R.string.translation_needed),
+                icon = if (switching) Glyph.Models else Glyph.Download) {
+                close()
+                models(ModelSection.VOICE)
+            }
         }
         SectionTitle(stringResource(R.string.translation_target))
         Group {
