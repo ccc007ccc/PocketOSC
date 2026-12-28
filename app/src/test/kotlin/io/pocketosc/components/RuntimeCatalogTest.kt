@@ -9,6 +9,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InterruptedIOException
 import java.security.MessageDigest
 import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
@@ -104,6 +105,32 @@ class RuntimeCatalogTest {
             val wrong = ComponentStore(temp.root, spec.copy(files = listOf(bad)), identity = null)
             assertThrows(DownloadError::class.java) { install(wrong, response()) }
             assertFalse(wrong.installed.exists())
+        }
+    }
+
+    @Test fun resumingVerificationCannotSilentlyTurnIntoANewVendorDownload() {
+        val store = ComponentStore(temp.root, spec, identity = null)
+        for (damaged in listOf(true, false)) {
+            val body = packed.clone()
+            if (damaged) body[0] = body[0].inc()
+            val download = Transfer { response(body = body) }
+            assertThrows(InterruptedIOException::class.java) {
+                runBlocking { store.install(download) { _, verifying -> if (verifying) download.stop() } }
+            }
+            assertEquals(Stored(range.length, false), store.stored())
+            assertEquals(0L, store.cost().download)
+            val offline = Transfer { error("No network request was approved") }
+            if (damaged) {
+                val error = assertThrows(DownloadError::class.java) {
+                    runBlocking { store.install(offline) { _, _ -> } }
+                }
+                assertFalse(error.retryable)
+                assertEquals(Stored(0, false), store.stored())
+                assertEquals(range.length, store.cost().download)
+            } else {
+                runBlocking { store.install(offline) { _, _ -> } }
+                assertTrue(store.verified())
+            }
         }
     }
 

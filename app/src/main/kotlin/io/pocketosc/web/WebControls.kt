@@ -23,6 +23,7 @@ import io.pocketosc.chat.splitIntervals
 import io.pocketosc.chat.textProblem
 import io.pocketosc.components.GGUF_HTP_RUNTIME
 import io.pocketosc.components.Kind
+import io.pocketosc.components.acceptsProgress
 import io.pocketosc.components.modelSource
 import io.pocketosc.i18n.statusText
 import io.pocketosc.network.OscTarget
@@ -75,6 +76,21 @@ private fun PocketSession.webComponents(q: JSONObject): List<String> {
     return listOfNotNull(id)
 }
 
+// JSONObject.optLong also accepts text and truncates fractions. Only accept actual
+// byte counts for the exact set of missing components from the phone's catalog.
+internal fun JSONObject.matchesWebPlan(current: Map<String, Long>): Boolean {
+    val plan = optJSONObject("plan") ?: return false
+    if (plan.length() != current.size) return false
+    val confirmed = current.keys.associateWith { id ->
+        when (val bytes = plan.opt(id)) {
+            is Int -> bytes.toLong()
+            is Long -> bytes
+            else -> return false
+        }
+    }
+    return confirmed.acceptsProgress(current)
+}
+
 /** A read-only quote. The download action rechecks the current selection and phone grant. */
 internal suspend fun PocketSession.webEstimate(q: JSONObject): JSONObject {
     fun error(reason: String) = JSONObject().put("error", reason)
@@ -82,14 +98,16 @@ internal suspend fun PocketSession.webEstimate(q: JSONObject): JSONObject {
     if (ids.isEmpty() || ids.any { !components[it].canDownload }) return error(COMPONENT_CHANGED)
     if (needsModelGrant(ids)) return error(MODEL_PERMISSION)
     if (needsPhoneFile(ids)) return error(ENGINE_FILE)
+    val before = components.pendingPlan(ids)
     val estimate = components.estimate(ids)
     if (needsModelGrant(ids)) return error(MODEL_PERMISSION)
     if (needsPhoneFile(ids)) return error(ENGINE_FILE)
-    if (webComponents(q) != ids || ids.any { !components[it].canDownload }) return error(COMPONENT_CHANGED)
-    val missingRuntimes = ids.flatMap(components.catalog::plan).distinct().filter {
-        components.catalog[it].kind == Kind.RUNTIME && !components[it].installed
-    }
+    val plan = components.pendingPlan(ids)
+    if (webComponents(q) != ids || ids.any { !components[it].canDownload } || !before.acceptsProgress(plan))
+        return error(COMPONENT_CHANGED)
+    val missingRuntimes = plan.keys.filter { components.catalog[it].kind == Kind.RUNTIME }
     return JSONObject().put("title", ids.joinToString(" + ") { components.catalog[it].title })
+        .put("plan", JSONObject(plan))
         .put("runtimes", JSONArray(missingRuntimes.filterNot { it in ids }))
         .put("qnnLicense", components.needsQnnLicense(missingRuntimes))
         .put("download", estimate.cost.download).put("required", estimate.required)
@@ -323,6 +341,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (ids.isEmpty() || (action != "download" && q.has("captionPack"))) return error(COMPONENT_CHANGED)
             if (needsModelGrant(ids)) return error(MODEL_PERMISSION)
             if (action == "download" && needsPhoneFile(ids)) return error(ENGINE_FILE)
+            if (action == "download" && !q.matchesWebPlan(components.pendingPlan(ids))) return error(COMPONENT_CHANGED)
             if (action == "remove" && ids.any { it in offlineModelIds }) return error("请在手机上移除语音和翻译模型。")
             val id = ids.first()
             if (action == "remove" && npuRuntimeInUse(id)) return error(COMPONENT_CHANGED)

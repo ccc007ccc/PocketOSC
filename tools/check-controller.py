@@ -214,6 +214,30 @@ def check(page, url, receiver, quest, screenshots):
         }''')
         assert all(status.values()), status
 
+    def queued_estimate():
+        # Start both calls in the same turn so the read-only quote queues behind the edit.
+        # All responses are local fixtures. Never change text or start a transfer on the phone.
+        done = page.evaluate('''async () => {
+            const original = api, seen = [];
+            const {uiLanguage,...state} = snapshot;
+            const quote = {title:'Preview',plan:{gguf:0},download:32,required:64,free:128,sufficient:true};
+            try {
+                api = async ({action}) => {
+                    seen.push(action);
+                    return {ok:true, json:async () => action === 'estimate' ? quote : state};
+                };
+                const saving = request('edit',inputFrom(snapshot),true);
+                const review = reviewDownload({runtime:'gguf'});
+                await Promise.all([saving,review]);
+                return seen.join(',') === 'edit,estimate' && $('confirm').open &&
+                    $('confirmTitle').textContent.includes(quote.title);
+            } finally {
+                api = original;
+                if ($('confirm').open) $('confirm').close();
+            }
+        }''')
+        assert done, 'A queued download estimate must reach its confirmation dialog'
+
     def model_preview():
         # Use synthetic states and intercept every request, including the download estimate.
         # The preview never changes phone preferences or starts a real transfer.
@@ -385,7 +409,7 @@ def check(page, url, receiver, quest, screenshots):
                     const installed = phase === 'READY';
                     const bytes = installed ? total : phase === 'DOWNLOADING' ? total/2 : 0;
                     snapshot = {...real,engineArchive:undefined,
-                        runtimes:real.runtimes.map(r => r===htp ? {...r,phase,bytes,total,installed,selected,
+                        runtimes:real.runtimes.map(r => r===htp ? {...r,phase,bytes,ownBytes:bytes,total,installed,selected,
                             removable:installed,imports:[],error:'',canPause:phase==='DOWNLOADING'} : r),
                         offline:{...real.offline,...setup,npuReady:installed,npuDownloadId:htp.id,allowed}};
                     renderModels(snapshot);
@@ -399,28 +423,45 @@ def check(page, url, receiver, quest, screenshots):
                     !device(mt,'VULKAN').disabled && device(mt,'CPU').getAttribute('aria-pressed') === 'true' &&
                     accel.querySelector('svg').getBoundingClientRect().width > 0 &&
                     accel.getAttribute('aria-label').includes(size(total)) && validSize();
-                const downloads = [];
+                const downloads = [], plan = {[htp.id]:0};
                 request = (action,data) => {
-                    downloads.push([action,data.runtime]);
+                    downloads.push([action,data.runtime,data.plan]);
                     if (action === 'estimate') return {title:htp.title,download:total,required:total*2,
-                        free:total*10,sufficient:true};
+                        free:total*10,sufficient:true,plan};
                 };
                 accel.click();
                 await Promise.resolve();
                 const quoteOnly = $('confirm').open && $('confirmTitle').textContent.includes(htp.title) &&
                     $('confirmPreview').textContent.includes(size(total)) && downloads.length === 1 &&
                     !$('confirmInfo').textContent.includes('Qualcomm AI Stack License');
+                extension('MISSING',false);
+                const revoked = () => !$('confirm').open &&
+                    $('modelError').textContent === t('请在手机的网页控制中允许管理离线模型。');
+                const grantLost = revoked();
+                extension('MISSING');
+                accel.click();
+                await Promise.resolve();
                 $('accept').click();
                 extension('DOWNLOADING');
                 const downloading = accel.disabled && !device(mt,'VULKAN').disabled && !primary(qnn).disabled &&
                     accel.getAttribute('aria-label').includes('50%') && validSize();
                 accel.click();
+                row(htp).querySelector('.cancelTransfer').click();
+                const cancelOpened = $('confirm').open;
+                extension('DOWNLOADING',false);
+                const cancelLost = cancelOpened && revoked();
                 extension('READY',true,true);
                 const addOnReady = !accel.disabled && !accel.querySelector('svg').getBoundingClientRect().width &&
                     row(htp).querySelector('.remove').hidden && primary(htp).textContent === t('已选用') &&
-                    JSON.stringify(downloads) === JSON.stringify([['estimate',htp.id],['download',htp.id]]);
+                    JSON.stringify(downloads) === JSON.stringify([
+                        ['estimate',htp.id,null],['estimate',htp.id,null],['download',htp.id,plan]]);
                 extension('READY');
                 const canRemove = !row(htp).querySelector('.remove').hidden;
+                row(htp).querySelector('.remove').click();
+                const removeOpened = $('confirm').open;
+                extension('READY',false);
+                const removeLost = removeOpened && revoked();
+                extension('READY');
                 const menu = {zh:'设置 → 关于 PocketOSC → 开源许可与模型来源',
                     en:'Settings → About PocketOSC → Licenses and model sources',
                     ja:'設定 → PocketOSC について → ライセンスとモデルの出典',
@@ -438,6 +479,15 @@ def check(page, url, receiver, quest, screenshots):
                     license &&= $('confirm').open && !$('accept').disabled &&
                         info.includes('Qualcomm AI Stack License') === required &&
                         info.includes('QNN 2.53.0') === required && info.includes(menu) === required;
+                    if (required) {
+                        const dialog = $('confirm'), preview = $('confirmPreview');
+                        dialog.style.maxHeight = '180px';
+                        license &&= dialog.getAttribute('aria-describedby') === 'confirmPreview confirmInfo' &&
+                            preview.scrollHeight <= preview.clientHeight + 1 && dialog.scrollHeight > dialog.clientHeight;
+                        dialog.scrollTop = dialog.scrollHeight;
+                        license &&= $('accept').getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom + 1;
+                        dialog.style.removeProperty('max-height');
+                    }
                     $('confirm').querySelector('[data-cancel]').click();
                 }
                 const expected = [['selectModel',cpu.id,'VULKAN'], ['selectModel',cpu.id,'HEXAGON'],
@@ -448,7 +498,7 @@ def check(page, url, receiver, quest, screenshots):
                     ['selectModel',alternatives[0].id,'CPU'], ['pauseAllModels',null,null]];
                 const actions = JSON.stringify(calls) === JSON.stringify(expected);
                 return {choices,speechNpu,text,checking,failed,textNpu,selection,mtLocked,asrLocked,
-                    addOnLocked,noSwitch,quoteOnly,downloading,addOnReady,canRemove,license,
+                    addOnLocked,noSwitch,quoteOnly,downloading,addOnReady,canRemove,license,grantLost,cancelLost,removeLost,
                     ungranted,noNpu,noGpu,cpuOnly,blocked,queue,fileOnly,ungrantedRuntime,onlineRuntime,actions};
             } finally {
                 if ($('confirm').open) $('confirm').close();
@@ -1161,6 +1211,13 @@ def check(page, url, receiver, quest, screenshots):
                     return True
         return False
 
+    def check_download_plan(estimate, root):
+        missing = set(estimate['runtimes'])
+        if not root['installed']:
+            missing.add(root['id'])
+        data = {item['id']:item['ownBytes'] for item in [*shared['runtimes'],root]}
+        assert estimate['plan'] == {key:data[key] for key in missing}
+
     for i, runtime in enumerate(shared['runtimes']):
         row = element('#runtimes .model').nth(i)
         expect(row).to_contain_text(runtime['title'])
@@ -1180,6 +1237,7 @@ def check(page, url, receiver, quest, screenshots):
             estimate = command({'action':'estimate','runtime':runtime['id']})
             assert estimate['title'] == runtime['title']
             assert runtime['id'] not in estimate['runtimes']
+            check_download_plan(estimate,runtime)
             assert estimate['qnnLicense'] == needs_qnn_license([runtime['id'], *estimate['runtimes']])
             assert estimate['sufficient'] == (estimate['free'] >= estimate['required'])
             assert estimate['download'] >= 0
@@ -1218,6 +1276,7 @@ def check(page, url, receiver, quest, screenshots):
     for action in ('speechBackend','warmModel'):
         assert 'error' in command({'action':action, 'previous':shared['offline']['backend']})
     capture('offline-models')
+    queued_estimate()
     model_preview()
     element('#asrTask').press('ArrowRight')
     expect(element('#mtTask')).to_be_focused()
@@ -1266,9 +1325,9 @@ def check(page, url, receiver, quest, screenshots):
     for i, model in enumerate(state['downloads']):
         if model['phase'] in ('MISSING','FAILED'):
             estimate = command({'action':'estimate','index':i})
+            check_download_plan(estimate,model)
             assert estimate['qnnLicense'] == needs_qnn_license(estimate['runtimes'])
             element('#models .model').nth(i).locator('button').first.click()
-            # The previous dialog keeps its text while the next quote is in flight.
             expect(element('#confirm')).to_be_visible()
             expect(element('#confirmTitle')).to_contain_text(estimate['title'])
             expect(element('#confirmInfo')).to_contain_text('手机可用')
@@ -1921,12 +1980,40 @@ def check(page, url, receiver, quest, screenshots):
     editor.evaluate('node => {node.focus(); node.setSelectionRange(1, 2)}')
     page.wait_for_timeout(1100)  # One state poll must leave the selection alone.
     assert editor.evaluate('node => [node.selectionStart, node.selectionEnd]') == [1, 2]
+    # Network loss hides chat immediately. Only a fresh state poll may restore the unsent draft.
+    editor.fill('只保留在网页的草稿')
+    page.wait_for_function('() => online && !activeRequest')
+    reconnect = page.evaluate('''async () => {
+        const original = api, calls = [];
+        try {
+            api = async body => {
+                calls.push([body.action,body.full]);
+                if (calls.length === 1) throw Error('Simulated interruption');
+                return {ok:true,json:async () => ({...snapshot})};
+            };
+            await request('state');
+            const hidden = !online && $('console').hidden && toolbar.hidden && !$('waiting').hidden &&
+                !document.querySelector('dialog[open]');
+            await request('state');
+            return {hidden,restored:online && !$('console').hidden && !toolbar.hidden && $('waiting').hidden,
+                polls:JSON.stringify(calls) === JSON.stringify([['state',false],['state',true]])};
+        } finally { api = original }
+    }''')
+    assert all(reconnect.values()), reconnect
+    expect(editor).to_have_value('只保留在网页的草稿')
+    expect(element('#edited')).to_contain_text('未同步')
+    assert command({'action':'state'})['plain'] == '手机\r\n新草稿'
     tab('settings')
     click('#shutdown')
     click('#accept')
     expect(element('#waiting h1')).to_have_text('网页控制已关闭')
     expect(editor).to_have_value('')
     expect(element('#preview')).to_be_empty()
+    expect(element('#history')).to_be_empty()
+    expect(element('#captionText')).to_be_empty()
+    expect(element('#savedPhrases')).to_be_empty()
+    expect(element('#modelsDialog .model')).to_have_count(0)
+    assert page.evaluate('() => !snapshot && !edit && !modelCards.size && !$("accept").onclick')
     assert not errors, errors
     print('PASS responsive light/dark pages, reload, local-only mode and revocation')
 

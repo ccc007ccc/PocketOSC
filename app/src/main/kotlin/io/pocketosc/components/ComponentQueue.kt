@@ -152,6 +152,9 @@ internal class ComponentQueue(
 
     private fun reconcile() {
         requests.removeAll { pending(it) == null }
+        // A shared dependency can fail while another root is still downloading
+        // an earlier item in its plan. Stop any writer left without a request.
+        for ((id, writer) in writers) if (!needed(id)) stop(writer)
         val next = requests.mapNotNull(::pending).distinct().filter { it !in writers && it !in removing }
         for (id in next.take(parallelism - writers.size)) {
             val transfer = imports[id]?.let { Transfer(it) } ?: newTransfer()

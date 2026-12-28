@@ -453,7 +453,9 @@ dialog.sheet { background:var(--bg) }
 .sheetBody .group button:not(.line,.quiet,.primary,.danger,.selected) { background:var(--soft) }
 .dialogActions { justify-content:flex-end; gap:10px; flex-wrap:wrap }
 .dialogActions button { flex:1; min-width:84px; padding-inline:6px; min-height:48px }
-#confirm { width:min(360px,94%); padding:24px 18px 16px; text-align:center; background:var(--card) }
+#confirm { width:min(360px,94%); padding:24px 18px 16px; text-align:center; background:var(--card); overflow-y:auto }
+/* Long runtime notices in a short headset window must not collapse the transfer size or message preview. */
+#confirm>* { flex:none }
 #confirm h2 { font-size:1.1rem }
 #confirmInfo { color:var(--text); font-size:.89rem }
 #confirmPreview { max-height:35dvh; overflow:auto; text-align:left }

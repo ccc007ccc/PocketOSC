@@ -324,7 +324,7 @@ private fun ComponentButton(
 
 @Composable
 internal fun ComponentProgress(state: ComponentState, remaining: Long) {
-    val fraction = (state.bytes.toFloat() / state.total.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    val fraction = (state.bytes.toFloat() / state.total.coerceAtLeast(1L)).coerceIn(0f, if (state.ready) 1f else .99f)
     val animated by animateFloatAsState(fraction, tween(160), label = "download")
     LinearProgressIndicator({ animated }, Modifier.fillMaxWidth())
     val status = when (state.phase) {

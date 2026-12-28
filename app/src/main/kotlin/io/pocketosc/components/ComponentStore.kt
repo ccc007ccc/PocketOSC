@@ -14,6 +14,7 @@ import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
 
 internal data class Stored(val bytes: Long, val ready: Boolean, val disk: Long = bytes)
+private const val DAMAGED_FILE = "文件校验失败，已清除损坏的文件，请重试。"
 
 /** Additional storage from this point, including the compressed slice during extraction. */
 internal data class InstallCost(val download: Long, val growth: Long, val peak: Long) {
@@ -203,7 +204,7 @@ internal class ComponentStore(
         val slice = file.slice
         fun reject(): Nothing {
             Files.deleteIfExists(part.toPath())
-            throw DownloadError("文件校验失败，已清除损坏的文件，请重试。")
+            throw DownloadError(DAMAGED_FILE)
         }
         val ready = if (slice == null) part else file.temporary()
         try {
@@ -277,11 +278,16 @@ internal class ComponentStore(
     }
 
     suspend fun install(transfer: Transfer, progress: suspend (Long, Boolean) -> Unit): Stored {
+        // A pause can leave a complete but unverified file. If inspection
+        // discards it, get a new quote and any vendor consent before fetching.
+        val expectedDownload = if (transfer.fromFile) Long.MAX_VALUE else cost().download
         val saved = inspect(transfer)
         if (saved.ready) return saved
+        val required = cost()
+        if (required.download > expectedDownload) throw DownloadError(DAMAGED_FILE)
         ensureStage()
         val missing = files.filterNot { it.target().isFile }
-        if (stage.availableDownloadBytes() < cost().peak) throw DownloadError("存储空间不足，请清理后重试。")
+        if (stage.availableDownloadBytes() < required.peak) throw DownloadError("存储空间不足，请清理后重试。")
         var completed = spec.transferBytes - missing.sumOf { it.transferBytes }
         for (file in missing) {
             transfer.checkActive()

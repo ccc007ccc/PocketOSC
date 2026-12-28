@@ -57,6 +57,9 @@ internal class ComponentLibrary private constructor(private val app: Application
         catalog[it].files.first().engine != null && !this[it].installed
     }
 
+    fun pendingPlan(roots: Collection<String>): Map<String, Long> =
+        roots.flatMap(catalog::plan).distinct().filterNot { this[it].installed }.associateWith { this[it].ownBytes }
+
     /** A PocketOSC adapter or an already downloaded QNN file needs no new vendor transfer. */
     fun needsQnnLicense(plan: Iterable<String>) = plan.any {
         (it == "qnn" || it.startsWith("qnn-v")) && this[it].ownBytes < catalog[it].transferBytes
@@ -72,13 +75,14 @@ internal class ComponentLibrary private constructor(private val app: Application
     internal suspend fun installWithEngineFile(ids: Collection<String>, open: () -> java.io.InputStream): Boolean {
         val archive = engineArchive ?: return false
         val roots = ids.toList()
-        fun pending() = roots.flatMap(catalog::plan).distinct().filterNot { this[it].installed }
-        val confirmed = pending()
-        if (confirmed.none { catalog[it].files.first().engine != null }) return false
+        val confirmed = pendingPlan(roots)
+        if (confirmed.keys.none { catalog[it].files.first().engine != null }) return false
         val input = withContext(Dispatchers.IO) { open().use { EngineInput.read(archive, it) } }
         // An external document provider can take arbitrarily long. Re-check the
         // accepted file set before any queued operation is allowed to use network.
-        return withContext(Dispatchers.Main.immediate) { pending() == confirmed && queue.downloadAll(roots, input) }
+        return withContext(Dispatchers.Main.immediate) {
+            confirmed.acceptsProgress(pendingPlan(roots)) && queue.downloadAll(roots, input)
+        }
     }
 
     fun downloadProgress(): DownloadProgress? {
@@ -86,7 +90,8 @@ internal class ComponentLibrary private constructor(private val app: Application
         if (roots.isEmpty()) return null
         val plan = roots.flatMap(catalog::plan).distinct()
         val percent = (plan.sumOf { this[it].ownBytes } * 100 / plan.sumOf { catalog[it].transferBytes }).toInt()
-        return DownloadProgress(roots.joinToString("、") { catalog[it].title }, percent.coerceIn(0, 100))
+        // A request stays active through verification and atomic installation.
+        return DownloadProgress(roots.joinToString("、") { catalog[it].title }, percent.coerceIn(0, 99))
     }
     fun pauseAll() = queue.pauseAll()
     fun dependencies(id: String) = catalog.plan(id).dropLast(1).joinToString(" · ") { catalog[it].title }
@@ -96,6 +101,10 @@ internal class ComponentLibrary private constructor(private val app: Application
     fun cancel(id: String) = queue.pause(id, discard = true)
     fun remove(id: String) = queue.remove(id)
 }
+
+/** A parallel transfer may advance, but losing staged bytes invalidates the quoted download. */
+internal fun Map<String, Long>.acceptsProgress(current: Map<String, Long>): Boolean =
+    size == current.size && all { (id, bytes) -> bytes in 0L..(current[id] ?: -1L) }
 
 internal data class DownloadEstimate(val cost: InstallCost, val required: Long, val free: Long) {
     val sufficient get() = free >= required

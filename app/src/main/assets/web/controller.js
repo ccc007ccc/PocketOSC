@@ -200,33 +200,46 @@ function schedule(delay) {
   clearTimeout(timer);
   if (!paused && !document.hidden) timer = setTimeout(() => request('state'), delay);
 }
-function waiting(title, message, stop = false) {
-  paused = stop;
-  online = false;
-  leaveLive();
-  composing = false;
+function clearSession() {
   postedDraft = null;
   snapshot = edit = null;
   editorError = '';
   refocusAfterPost = false;
   $('editor').value = '';
-  set('preview',''); set('livePreview',''); set('liveNote',''); set('translationInfo','');
-  set('captionText',''); set('voiceDevice',''); set('modelError','');
-  set('asrState',''); set('mtState','');
-  $('view').width = 0;
-  for (const id of ['history','phraseButtons','savedPhrases','oscDevices']) $(id).replaceChildren();
-  for (const id of ['phraseText','address','port','host','adbPort']) $(id).value = '';
+  for (const id of ['preview','livePreview','liveNote','translationInfo','captionText','voiceDevice',
+      'modelError','asrState','mtState','destination','settingsTarget','confirmTitle','confirmInfo','confirmPreview',
+      'error','chatStatus','adbStatus','device','hardware','memory','stats','status']) set(id,'');
+  for (const id of ['history','phraseButtons','savedPhrases','oscDevices','models','runtimes','recognizers','translators'])
+    $(id).replaceChildren();
+  for (const id of ['phraseText','address','port','host','adbPort','height']) $(id).value = '';
+  // Card handlers can retain a previous snapshot even after the modal closes.
+  modelCards.clear();
+  modelConfirmation = null;
+  $('accept').onclick = null;
+  $('target').title = t('设置 OSC 目标');
   lastPhrases = lastDevices = originalPhrase = originalTarget = chosenDevice = null;
-  set('destination',''); set('settingsTarget',''); set('confirmInfo','');
-  set('confirmPreview','');
   adbDirty = validateAdb = heightDirty = false;
+}
+function waiting(title, message, stop = false) {
+  paused = stop;
+  online = false;
+  if (stop) liveConsent = null;
+  leaveLive();
+  composing = false;
+  finishGesture();
+  stopRebound();
+  closePicker();
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  $('view').width = 0;
+  // Hide stale chat and captions during network loss, but preserve an unsaved
+  // local draft for conflict resolution. A revoked controller releases its data.
+  if (stop) clearSession();
   $('waiting').hidden = false;
   $('waiting').querySelector('h1').textContent = title;
   $('waiting').querySelector('p').textContent = message;
   toolbar.hidden = $('console').hidden = $('exit').hidden = true;
   $('net').className = '';
-  set('net', stop ? t('已断开') : t('正在连接'));
+  set('net', stop ? t('已断开') : snapshot ? t('正在重连…') : t('正在连接'));
   set('retry', stop ? t('重新连接') : t('刷新状态'));
 }
 function lockControls(locked) {
@@ -260,9 +273,9 @@ async function request(action, extra = {}, background = false) {
     if (action === 'state') return;
     // Freeze a click (especially Post) behind an in-flight edit, not behind the next keystroke.
     if (activeRequest.background && !background && !activeRequest.next) {
-      activeRequest.next = {action, extra:{...extra}};
       lockControls(true);
-      return;
+      // Keep the caller attached to the eventual response, including download estimates.
+      return new Promise(resolve => { activeRequest.next = {action, extra:{...extra}, resolve} });
     }
     if (activeRequest.action !== 'state') return;
     activeRequest.abort();
@@ -280,8 +293,8 @@ async function request(action, extra = {}, background = false) {
   let rendering = false;
   try {
     const heartbeat = action === 'state' && snapshot && webLive(snapshot) ? {liveTicket:liveConsent.ticket} : {};
-    const knownHistory = action === 'state' ? snapshot?.history.at(-1)?.id : undefined;
-    const response = await api({action, ...extra, ...heartbeat, knownHistory, full:snapshot?.uiLanguage !== pocketLocale.language}, ticket.signal);
+    const knownHistory = online && action === 'state' ? snapshot?.history.at(-1)?.id : undefined;
+    const response = await api({action, ...extra, ...heartbeat, knownHistory, full:!online || snapshot?.uiLanguage !== pocketLocale.language}, ticket.signal);
     if (activeRequest !== ticket) return;
     if (response.status === 409) return waiting(t('已有其他设备连接'), t('请在手机上关闭网页控制并重新开启。'), true);
     if (response.status === 403) return waiting(t('地址无效'), t('请打开手机显示的完整 HTTP 地址。'), true);
@@ -314,6 +327,7 @@ async function request(action, extra = {}, background = false) {
     if (action === 'post') refocusAfterPost = page === 'text' && !extra.telemetry;
     if (action === 'connect' || result.running) adbDirty = validateAdb = false;
     if (action === 'height' || result.active) heightDirty = false;
+    if (!online) $('history').replaceChildren();
     if (result.uiLanguage) initialize(result);
     snapshot = Object.assign(snapshot || {}, result);
     online = true;
@@ -331,19 +345,11 @@ async function request(action, extra = {}, background = false) {
   } catch (error) {
     if (activeRequest !== ticket) return;
     if (rendering) console.error(error);
-    leaveLive();
-    online = false;
-    document.querySelectorAll('dialog[open]').forEach(d => d.close());
-    $('net').className = '';
-    set('net', t('正在重连…'));
-    if (!snapshot) {
-      $('waiting').querySelector('h1').textContent = t('暂时连不上手机');
-      $('waiting').querySelector('p').textContent = t('请检查 Wi-Fi 和手机上的网页开关。此页将自动重试。');
-    } else {
-      $('view').width = 0;
-      set('stats', t('连接中断，等待刷新'));
-      if (action !== 'state') warn(t('操作结果未知，请核对手机状态。不会自动重发。'));
-    }
+    const unknown = t('操作结果未知，请核对手机状态。不会自动重发。');
+    if (action !== 'state' && action !== 'estimate') set('error',unknown);
+    waiting(snapshot ? t('正在重连…') : t('暂时连不上手机'),
+      [$('error').textContent === unknown && unknown, t('请检查 Wi-Fi 和手机上的网页开关。此页将自动重试。')]
+        .filter(Boolean).join(' '));
   } finally {
     clearTimeout(timeout);
     if (activeRequest === ticket) {
@@ -361,8 +367,11 @@ async function request(action, extra = {}, background = false) {
       const next = ticket.next;
       if (next && ticket.ok && !document.hidden && !(next.action === 'manualOptions' && next.extra.live &&
           liveConsent?.ticket !== next.extra.liveTicket)) {
-        request(next.action, next.extra);
-      } else if (ticket.ok) flushLiveEdit();
+        next.resolve(request(next.action, next.extra));
+      } else {
+        next?.resolve();
+        if (ticket.ok) flushLiveEdit();
+      }
     }
   }
 }
@@ -381,7 +390,9 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', leaveLive);
 window.addEventListener('pageshow', () => request('state'));
 
+let modelConfirmation;
 function confirmAction(title, preview, info, label, perform, danger = false) {
+  modelConfirmation = null;
   set('confirmTitle', title);
   set('confirmPreview', preview);
   $('confirmPreview').hidden = !preview;
@@ -391,11 +402,14 @@ function confirmAction(title, preview, info, label, perform, danger = false) {
   $('accept').className = danger ? 'danger' : 'primary';
   $('accept').onclick = () => { $('confirm').close(); perform() };
   $('confirm').showModal();
+  $('confirm').scrollTop = $('confirmPreview').scrollTop = 0;
 }
 for (const node of document.querySelectorAll('[data-cancel]')) node.onclick = () => node.closest('dialog').close();
 $('confirm').onclose = () => {
   if (!$('confirm').open) {
+    modelConfirmation = null;
     set('confirmPreview', '');
+    set('confirmInfo', '');
     $('accept').onclick = null;
   }
 };
@@ -736,6 +750,7 @@ function updateTarget() {
   const same = (a,b) => a.name === b.name && a.address === b.address && a.port === b.port;
   const lost = chosenDevice && !devices.some(d => same(d,chosenDevice));
   $('addressFields').disabled = $('discoveryFields').disabled = locked || stale;
+  $('automaticTarget').disabled = !s.lanGranted;
   $('setTarget').disabled = locked || stale || !!lost || !portOK || !hostOK;
   $('useQuest').disabled = !$('host').value.trim();
   $('address').setAttribute('aria-invalid', String(!hostOK));
@@ -1611,6 +1626,31 @@ function runtimeList(s, ids) {
     return row.title+' ('+size(bytes)+')';
   }).join(' · ');
 }
+function confirmComponent(action, key, title, preview, info, label, plan) {
+  const data = plan ? {...key,plan} : key;
+  confirmAction(title,preview,info,label,() => request(action,data),action !== 'download');
+  modelConfirmation = {action,key,plan};
+}
+// A phone-side change can invalidate a dialog while it is open. Never leave a
+// destructive button available after the corresponding card has lost its action.
+function checkComponentDialog(s, components) {
+  if (!modelConfirmation || !$('confirm').open) return;
+  const {action,key,plan} = modelConfirmation;
+  const row = key.runtime ? s.runtimes.find(r => r.id === key.runtime) :
+    key.offline ? s.offline.models.find(r => r.id === key.offline) : s.downloads[key.index];
+  const denied = !s.offline.allowed && (key.offline || key.captionPack || row?.inferenceRuntime);
+  const changed = key.captionPack ? JSON.stringify(key.captionPack) !== JSON.stringify(s.offline.captionPack) :
+    !row || (action === 'remove' ? !row.removable || row.selected || s.cameraOpen && key.index === s.model :
+      action === 'cancel' ? !row.canPause : !['MISSING','FAILED'].includes(row.phase));
+  const stalePlan = plan && components.some(item => Object.hasOwn(plan,item.id) &&
+    (item.installed || item.ownBytes < plan[item.id]));
+  if (!denied && !changed && !stalePlan) return;
+  $('accept').onclick = null;
+  $('confirm').close();
+  set('modelError', denied ? t('请在手机的网页控制中允许管理离线模型。') :
+    t('组件正在使用或状态已变化，请刷新后重试。'));
+  $('modelNotices').scrollTop = $('modelNotices').scrollHeight;
+}
 function renderEngineGuide(s) {
   const {offline,engineArchive} = s;
   const packImports = offline.models.filter(row => offline.captionPack.includes(row.id)).flatMap(row => row.imports || []);
@@ -1642,8 +1682,8 @@ async function reviewDownload(key, hint = '') {
     t('还将安装 {0}。',runtimeList(snapshot,quote.runtimes))+' ' : '';
   const license = quote.qnnLicense &&
     t('QNN 2.53.0 适用 Qualcomm AI Stack License。请先在手机「设置 → 关于 PocketOSC → 开源许可与模型来源」阅读条款，同意后再下载。');
-  confirmAction(t('下载 {0}？',quote.title),t('还需下载 {0}',size(quote.download)),
-    [dependencies + storage, note, license, hint].filter(Boolean).join(' '), t('下载'), () => request('download',key));
+  confirmComponent('download',key,t('下载 {0}？',quote.title),t('还需下载 {0}',size(quote.download)),
+    [dependencies + storage, note, license, hint].filter(Boolean).join(' '), t('下载'),quote.plan);
   $('accept').disabled = !quote.sufficient;
 }
 // The optional GGUF accelerator is shared by speech and translation. QNN has its own runtime.
@@ -1697,6 +1737,7 @@ function renderModels(s) {
     t('选用一个模型即可，手机会自动补齐缺少的运行库。切换模型后需要重新校准。'));
   set('runtimeTitle',t('共享运行库')+' · '+s.runtimes.filter(r => r.phase === 'READY').length+'/'+s.runtimes.length);
   const components = [...offline.models,...s.downloads,...s.runtimes];
+  checkComponentDialog(s,components);
   const checking = components.some(state => state.phase === 'CHECKING');
   set('componentDisk',t('手机占用 {0}',size(s.componentDisk))+(checking ? ' · '+t('校验中') : ''));
   $('componentDisk').title = t('手机组件共占用 {0}。共享运行库只计一次。',size(s.componentDisk));
@@ -1802,15 +1843,15 @@ function renderComponent(s, state, index, kind, extension) {
   label('.inUse',used ? t('相机使用中') : recommended ? t('推荐') : '');
   remove.hidden = offline || !granted || used || runtime && selected || !state.removable || state.canPause;
   label(remove,state.installed ? t('移除') : t('清除进度'));
-  remove.onclick = () => confirmAction(t('移除 {0}？',state.title), '',
+  remove.onclick = () => confirmComponent('remove',key,t('移除 {0}？',state.title), '',
     state.inferenceRuntime && state.id !== s.offline.npuDownloadId && s.engineArchive ?
       t('将清除 {0}。再次使用前，请在手机上重新导入配套 ZIP。',size(state.disk)) :
       t('将清除手机上 {0} 的本地文件。需要时可重新下载。',size(state.disk)),
-    t('移除'), () => request('remove',key), true);
+    t('移除'));
   cancel.hidden = !granted || !state.canPause;
   label(cancel,t('取消下载'));
-  cancel.onclick = () => confirmAction(t('取消下载 {0}？',state.title), '',
-    t('清除未完成的进度，保留已安装和其他任务正在下载的组件。'), t('取消下载'), () => request('cancel',key), true);
+  cancel.onclick = () => confirmComponent('cancel',key,t('取消下载 {0}？',state.title), '',
+    t('清除未完成的进度，保留已安装和其他任务正在下载的组件。'), t('取消下载'));
 }
 function renderTracking(s) {
   const available = s.downloads[s.model].phase === 'READY';

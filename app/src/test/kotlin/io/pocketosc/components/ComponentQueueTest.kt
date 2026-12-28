@@ -173,6 +173,50 @@ class ComponentQueueTest {
         assertEquals(4, count.get())
     }
 
+    @Test fun failureOfALaterDependencyStopsAnUnrequestedWriter() = sharedFailure(keepEarly = false)
+
+    @Test fun failureOfALaterDependencyKeepsAnIndependentlyRequestedWriter() = sharedFailure(keepEarly = true)
+
+    private fun sharedFailure(keepEarly: Boolean) = runBlocking {
+        val early = component("early")
+        val both = component("both", "early", "shared")
+        val repository = ComponentRepository(Catalog(listOf(early, shared, first, both)), temp.root, identity = null)
+        val streaming = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val queue = queue(this, repository) { url ->
+            if (url.endsWith("shared")) {
+                check(streaming.await(5, TimeUnit.SECONDS))
+                Reply(data, 404)
+            } else object : Reply(data) {
+                override fun getInputStream() = object : FilterInputStream(data.inputStream()) {
+                    var reads = 0
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        if (reads++ == 1) {
+                            streaming.countDown()
+                            check(finish.await(5, TimeUnit.SECONDS))
+                        }
+                        return super.read(b, off, len)
+                    }
+                }
+            }
+        }
+        queue.start()
+        try {
+            val roots = if (keepEarly) listOf("both", "first", "early") else listOf("both", "first")
+            assertTrue(queue.downloadAll(roots))
+            until { queue.states.getValue("first").phase == Phase.FAILED }
+            assertEquals(if (keepEarly) Phase.DOWNLOADING else Phase.PAUSING, queue.states.getValue("early").phase)
+        } finally {
+            finish.countDown()
+        }
+        until { queue.states.values.none { it.busy } }
+        assertTrue(queue.states.values.none { it.requested })
+        assertTrue(queue.states.getValue("both").error.contains("404"))
+        val state = queue.states.getValue("early")
+        assertEquals(keepEarly, state.ready)
+        assertEquals(!keepEarly, state.resumable)
+    }
+
     @Test fun persistentOfflineStopsAfterThreeRetriesAndDoesNotHangTheQueue() = runBlocking {
         val count = AtomicInteger()
         val queue = queue(this) { count.incrementAndGet(); throw IOException("offline") }
@@ -200,6 +244,17 @@ class ComponentQueueTest {
         until { roots.all { queue.states.getValue(it).ready } }
         assertEquals(3, calls.size)
         assertEquals(InstallCost.NONE, repository.estimate(roots, setOf("first", "second", "shared")))
+    }
+
+    @Test fun confirmationAcceptsOnlyForwardProgressOnTheSameFiles() {
+        val plan = mapOf("qnn" to 100L, "engine" to 0L)
+        assertTrue(plan.acceptsProgress(plan))
+        assertTrue(plan.acceptsProgress(mapOf("engine" to 50L, "qnn" to 101L)))
+        assertFalse(plan.acceptsProgress(mapOf("qnn" to 99L, "engine" to 500L)))
+        assertFalse(plan.acceptsProgress(plan - "engine"))
+        assertFalse(plan.acceptsProgress(plan + ("new" to 0L)))
+        assertFalse(plan.acceptsProgress(mapOf("qnn" to 100L, "new" to 0L)))
+        assertFalse(mapOf("qnn" to -1L).acceptsProgress(mapOf("qnn" to 10L)))
     }
 
     @Test fun pauseAllDoesNotStartWaitingWriters() = runBlocking {

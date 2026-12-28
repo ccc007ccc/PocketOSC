@@ -17,6 +17,7 @@ internal class Transfer(private val connect: (String) -> HttpURLConnection = {
 }) {
     private var local: EngineInput? = null
     constructor(input: EngineInput) : this() { local = input }
+    val fromFile get() = local != null
 
     @Volatile private var connection: HttpURLConnection? = null
     @Volatile private var stopped = false

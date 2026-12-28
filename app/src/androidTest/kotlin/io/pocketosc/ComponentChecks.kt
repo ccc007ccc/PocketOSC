@@ -22,7 +22,7 @@ import org.json.JSONObject
 /** Destructive only in the dedicated -PcomponentCheck package. Never opens the camera or a LAN listener. */
 internal object ComponentChecks {
     /** The instrumentation worker waits here. Only the shared queue's IO dispatcher inspects files. */
-    private fun checkWebEstimates(session: PocketSession) = runBlocking(Dispatchers.Main) {
+    fun checkWebEstimates(session: PocketSession) = runBlocking(Dispatchers.Main) {
         val library = session.components
         val roots = listOf(session.speechBackend.component, MT_COMPONENT)
         val plan = roots.flatMap(library.catalog::plan).distinct()
@@ -50,6 +50,16 @@ internal object ComponentChecks {
                 check(quote.getBoolean("sufficient") == (quote.getLong("free") >= quote.getLong("required")))
                 val runtimes = quote.getJSONArray("runtimes")
                 check(List(runtimes.length()) { runtimes.getString(it) } == plan.filterNot { it in roots })
+                val confirmed = quote.getJSONObject("plan")
+                check(confirmed.length() == plan.size && plan.all { confirmed.getLong(it) == 0L })
+                // The confirmation no longer covers all dependencies or the quoted partial file has been cleared.
+                val download = JSONObject(request.toString()).put("action", "download")
+                val missing = JSONObject(confirmed.toString()).apply { remove(plan.first()) }
+                check(session.webRequest(download.put("plan", missing)).has("error"))
+                for (bytes in listOf(1L, -1, 0.5, "0", JSONObject.NULL)) {
+                    val invalid = JSONObject(confirmed.toString()).put(roots.first(), bytes)
+                    check(session.webRequest(download.put("plan", invalid)).has("error"))
+                }
             }
             val stale = JSONObject().put("captionPack", JSONArray(listOf(MT_COMPONENT)))
             check(session.webEstimate(stale).has("error"))
@@ -85,8 +95,14 @@ internal object ComponentChecks {
                 value.ready
             }
         }
-        fun request(action: String, model: PoseModels? = null, runtime: String? = null) = ui {
-            session.webRequest(JSONObject().put("action", action).put("index", model?.ordinal ?: -1).put("runtime", runtime))
+        fun request(action: String, model: PoseModels? = null, runtime: String? = null): JSONObject {
+            val query = JSONObject().put("action", action).put("index", model?.ordinal ?: -1).put("runtime", runtime)
+            if (action == "download" && model != null) {
+                val quote = runBlocking(Dispatchers.Main) { session.webEstimate(query) }
+                check(quote.getBoolean("sufficient"))
+                query.put("plan", quote.getJSONObject("plan"))
+            }
+            return ui { session.webRequest(query) }
         }
         fun progress(step: String) = test.sendStatus(1, Bundle().apply { putString("components", step) })
         fun remove(id: String) {

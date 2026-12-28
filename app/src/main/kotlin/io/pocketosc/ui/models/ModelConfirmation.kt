@@ -13,6 +13,7 @@ import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.components.DownloadEstimate
+import io.pocketosc.components.acceptsProgress
 import io.pocketosc.components.modelSource
 import io.pocketosc.ui.Disclosure
 import io.pocketosc.ui.LocalOpenModels
@@ -31,19 +32,24 @@ internal fun ComponentLibrary.remainingFileBytes(id: String) =
 
 @Composable
 internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, busy: Boolean, error: Int,
-                                dismiss: () -> Unit, pickFile: () -> Unit, accept: () -> Unit) {
+                                dismiss: () -> Unit, pickFile: (Map<String, Long>) -> Unit,
+                                accept: (Map<String, Long>) -> Unit) {
     val (ids, action) = request
     val library = tools.components
     val state = library[ids.first()]
     val installing = request.installing
     val roots = library.requested
     val all = if (installing) ids.flatMap(library.catalog::plan).distinct() else emptyList()
-    val plan = all.filterNot { library[it].installed }
+    val pending = if (installing) library.pendingPlan(ids) else emptyMap()
+    val plan = pending.keys.toList()
     val engines = if (installing) library.missingEngines(ids) else emptyList()
     val archive = library.engineArchive?.takeIf { engines.isNotEmpty() }
     var local by rememberSaveable(request) { mutableStateOf(false) }
     val importing = archive != null && (archive.url == null || local)
     val network = if (importing) plan - engines.toSet() else plan
+    // Progress on a shared dependency must not restart the disk query for every chunk.
+    // Re-estimate on a different file set and invalidate the quote if saved bytes are lost.
+    val baseline = remember(request, roots, plan) { pending }
     var estimate by remember(request, roots, plan) { mutableStateOf<DownloadEstimate?>(null) }
     var failed by remember(request, roots, plan) { mutableStateOf(false) }
     LaunchedEffect(request, roots, plan) {
@@ -51,7 +57,7 @@ internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, bus
         catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { failed = true }
     }
-    val valid = request.valid(tools)
+    val valid = request.valid(tools) && baseline.acceptsProgress(pending)
     val allowed = valid && !busy && (!installing || estimate?.sufficient == true)
     val label = stringResource(when (action) {
         ModelAction.DOWNLOAD, ModelAction.PACK -> when {
@@ -116,10 +122,8 @@ internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, bus
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     val quote = estimate
                     if (quote != null) {
-                        // A build with an HTTPS source quotes a network install by default.
-                        val localBytes = if (importing && archive.url != null)
-                            engines.sumOf(library::remainingFileBytes) else 0L
-                        QuoteRow(stringResource(R.string.models_size), (quote.cost.download - localBytes).coerceAtLeast(0L))
+                        // Use the same progress snapshot for the total, per-file rows and consent.
+                        QuoteRow(stringResource(R.string.models_size), network.sumOf(library::remainingFileBytes))
                         QuoteRow(stringResource(R.string.models_growth), quote.cost.growth)
                         QuoteRow(stringResource(R.string.models_space), quote.required)
                         QuoteRow(stringResource(R.string.models_free), quote.free)
@@ -140,7 +144,7 @@ internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, bus
             }
         }
     }, confirmButton = {
-        TextButton(enabled = allowed, onClick = if (importing) pickFile else accept) {
+        TextButton(enabled = allowed, onClick = { if (importing) pickFile(pending) else accept(pending) }) {
             Text(label, color = if (installing || !allowed) LocalContentColor.current else MaterialTheme.colorScheme.error)
         }
     }, dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text(stringResource(R.string.action_back)) } })
