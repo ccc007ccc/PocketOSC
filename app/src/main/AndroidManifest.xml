@@ -35,6 +35,8 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize">
+            <!-- Horizon OS uses the initial freeform window size. Leave phone orientation unlocked. -->
+            <layout android:defaultWidth="1024dp" android:defaultHeight="640dp" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

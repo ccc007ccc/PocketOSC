@@ -47,6 +47,10 @@ internal object QuestWindowChecks {
         check(activityInfo.screenOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
             "PocketOSC overrides the Android orientation setting"
         }
+        val panel = checkNotNull(activityInfo.windowLayout) { "Missing initial 2D panel dimensions" }
+        check(panel.width > panel.height && panel.height > 0 && kotlin.math.abs(panel.width * 5 - panel.height * 8) <= 8) {
+            "Expected a 16:10 initial window, got ${panel.width} x ${panel.height}"
+        }
         val prefs = context.getSharedPreferences(settings, Context.MODE_PRIVATE)
         prefs.edit(commit = true) { clear(); putString("address", ""); putBoolean("oscAutomatic", false) }
         val activity = test.startActivitySync(Intent(context, MainActivity::class.java)
