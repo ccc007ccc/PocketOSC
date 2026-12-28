@@ -525,13 +525,27 @@ def check(page, url, receiver, quest, screenshots):
                 touch('End')
                 model_panel(kind)
                 settle_models()
-            for kind in ('pose','runtime','voice','voice','pose'):
+            # Chromium sometimes omits the compatibility click after a fling.
+            # Reproduce it deterministically while keeping native pointer events.
+            element('#modelModes').evaluate("""el => {
+                el.__dropClick = e => { if (e.isTrusted) e.stopImmediatePropagation() };
+                el.addEventListener('click', el.__dropClick, true);
+            }""")
+            box = element('#poseMode').bounding_box()
+            touch('Start',box['x'] + box['width']/2,box['y'] + box['height']/2)
+            touch('Cancel')
+            model_panel('voice')
+            for kind in ('pose','runtime','voice','voice','pose','voice','runtime','pose'):
                 selector = f'[data-kind={kind}]'
                 can_reach(selector,scroll=False)
                 box = element(selector).bounding_box()
                 touch('Start',box['x'] + box['width']/2,box['y'] + box['height']/2)
                 touch('End')
                 model_panel(kind)
+            element('#modelModes').evaluate("""el => {
+                el.removeEventListener('click', el.__dropClick, true);
+                delete el.__dropClick;
+            }""")
             settle_models()
             can_reach('#modelsDialog [data-cancel]',scroll=False)
             grip = element('#modelGrip').bounding_box()

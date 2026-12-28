@@ -503,6 +503,38 @@ function selectQuestMode(mode) {
   window.scrollTo(0,0);
 }
 function directionalSelection(root, buttons) {
+  // Chromium can deliver pointerup after a fling without synthesizing click.
+  // Complete a stationary, single-finger tab tap on release. Never do this
+  // for actions which send data, start downloads or request permissions.
+  let pending, completed;
+  root.addEventListener('pointerdown', event => {
+    const button = buttons.find(item => item.contains(event.target));
+    pending = event.pointerType === 'touch' && event.isPrimary && button && !button.matches(':disabled')
+      ? {button, id:event.pointerId, x:event.clientX, y:event.clientY, start:event.timeStamp} : null;
+  });
+  root.addEventListener('pointermove', event => {
+    if (pending && (event.pointerId !== pending.id ||
+        Math.hypot(event.clientX-pending.x,event.clientY-pending.y) > 10)) pending = null;
+  }, {passive:true});
+  root.addEventListener('pointercancel', () => { pending = null });
+  root.addEventListener('pointerup', event => {
+    const tap = pending;
+    pending = null;
+    if (!tap || tap.id !== event.pointerId || event.timeStamp-tap.start > 650 ||
+        root === nav && gesture?.dragging || tap.button.matches(':disabled') ||
+        !tap.button.contains(document.elementFromPoint(event.clientX,event.clientY))) return;
+    completed = {button:tap.button, time:event.timeStamp};
+    tap.button.focus({preventScroll:true});
+    tap.button.click();
+  });
+  root.addEventListener('click', event => {
+    // Keep keyboard, accessibility, mouse and programmatic clicks intact.
+    if (event.detail && (event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents) &&
+        completed?.button.contains(event.target) && event.timeStamp-completed.time < 700) {
+      completed = null;
+      event.stopPropagation();
+    }
+  },true);
   root.addEventListener('keydown', event => {
     const position = buttons.indexOf(event.target);
     if (position < 0 || !['ArrowRight','ArrowLeft','Home','End'].includes(event.key)) return;
