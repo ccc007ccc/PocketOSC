@@ -6,7 +6,9 @@ Use your Android phone to post in VRChat, translate your speech into captions ab
 
 **[Download the latest release](https://github.com/ccc007ccc/PocketOSC/releases/latest)** · Android 9 or later · ARM64 · [Caption guide (Chinese)](docs/translation.zh-CN.md) · [Validation notes (Chinese)](docs/validation.zh-CN.md)
 
-This guide covers the v0.5.0 source tree. Check the release page for the version and features available to download. Android treats `io.pocketosc` and the previous package as separate apps. You can keep both installed. Stop sending from the old app before trying the new one. Grant permissions again, set your target, download the models you need and approve the new ADB connection on your Quest. Preferences, phrases, drafts and downloads stay with the old installation. Check the new app before removing the old one.
+This guide covers the **v0.6.0** source tree. Check the release page for published features. You can update an existing `io.pocketosc` installation with an APK signed by the same key. Android treats the previous package as a separate app. Stop the old app from sending, grant permissions again, set your target, download the models you need and approve the new ADB connection on your Quest. Settings, phrases, drafts and downloads stay with the old installation. Check the new app before removing the old one.
+
+[Chat](#chat) · [Captions](#continuous-captions-from-the-phone-mic) · [Web control](#web-control) · [Quest](#quest-monitoring-and-broadcasts) · [Models](#models) · [Online services](#online-services) · [Body tracking](#body-tracking) · [Build](#build-from-source)
 
 ![PocketOSC on Android in light and dark themes, showing chat, captions, Quest, tracking and settings](docs/images/android-en.webp)
 
@@ -37,9 +39,9 @@ For an ongoing broadcast of a short message, choose **Repeat** in **Send options
 
 ### Hold to talk
 
-Install a speech recognition model. In **Chat** on the phone, tap the mic icon. After granting mic access for the first time, hold again. Wait for recording to start, then keep holding as you speak. Release to put the text in an editable draft, or slide up and release to cancel. Haptic cues for recording, release and cancellation follow your Android touch feedback settings. Dictating a draft works without VRChat.
+Install a [speech model](#models) or authorize [online recognition](#online-services). In **Chat** on the phone, tap the mic icon. After granting mic access for the first time, hold again. Wait for recording to start, then keep holding as you speak. Release to put the text in an editable draft, or slide up and release to cancel. Haptic cues follow Android’s touch feedback settings. The phone vibrates when you start recording, release, cancel or lose the first words of a long dictation. It also warns you if recognition is interrupted. Dictating a draft works without VRChat.
 
-The preview scrolls to your latest words. Dictation keeps up to the most recent 512 UTF-16 units. Text already in your draft reduces the space available for insertion. For longer passages where every word matters, dictate in shorter sections and check each one.
+The phone recognizes speech in segments and scrolls the preview to your latest words. Online recognition may upload audio while you are still holding the button. Dictation keeps up to the most recent 512 UTF-16 units. Text already in your draft reduces the space available for insertion. For longer passages where every word matters, dictate in shorter sections and check each one.
 
 **Live** posts the most recent page while you speak. **Auto-send** posts the retained text or its translation when you release. It preserves your existing draft and uses your page playback settings for longer messages. With only Live enabled, the final text goes into your draft. Both switches start off and can work together. Switching back to the keyboard, leaving Chat or changing the target, translation or page settings resets them.
 
@@ -47,8 +49,8 @@ The preview scrolls to your latest words. Dictation keeps up to the most recent 
 
 **With captions on, your phone keeps listening, translating and posting to the VRChat chatbox. Nearby players may see captions even when you are muted in VRChat or PocketOSC is in the background.** Stop captions before a private conversation.
 
-1. Open **Models → Speech** and tap **Get missing models**. In **Captions**, pick one or more languages. You can reorder them and add language labels or the original text. Enable **Show original** for captions in the language you speak.
-2. Choose the device running VRChat. Tap **Start captions** on the phone, confirm the device and languages, and grant mic access. Speak near your phone once it starts listening. Discovered and manually entered targets both work without a mic status signal from VRChat.
+1. Open **Models → Speech** and check your choices for recognition and translation. Tap **Get missing models** if needed. In **Captions**, pick one or more languages. You can reorder them and add language labels or the original text. Enable **Show original** for captions in the language you speak.
+2. Choose the device running VRChat. Tap **Start captions** on the phone, confirm the device and languages, and grant mic access. Speak near your phone once it starts listening. Discovered and manually entered targets both work. The game’s mic state has no effect on recording.
 3. Tap **Stop captions** on the phone, use the notification or stop from the connected browser. This stops recording and discards all unsent captions. Closing the browser or muting yourself in VRChat leaves captions running.
 
 Finish dictation, live typing or broadcasting before starting captions. You can still post a manual message while captions are running. It takes priority and clears older speech in the queue while the mic keeps listening. See the [caption guide (Chinese)](docs/translation.zh-CN.md) for timing, privacy and troubleshooting.
@@ -59,16 +61,20 @@ Tap **Web control → Start web control** on the phone. In a headset or computer
 
 | Access | Available actions |
 | --- | --- |
-| First connected controller | Set the OSC target, edit and post messages, manage phrases, use live typing and translation, configure or stop page playback, connect to Quest, edit broadcast templates, change caption languages and formatting, check if the phone is listening for captions and read the latest sent caption, stop captions, manage tracking models and unused runtimes |
+| First connected controller | Set the OSC target, edit and post messages, manage phrases, post live text or on-device translations, configure or stop page playback, connect to Quest, edit broadcast templates, adjust caption preferences when both tasks run locally, check if the phone is listening for captions and read the latest sent caption, stop captions, manage tracking models and unused runtimes |
 | Camera permission granted on the phone with PocketOSC in the foreground | Open the camera, choose lenses, view the skeleton, calibrate and control tracking |
-| **Allow offline model controls** enabled on the phone | For this session, manage speech and translation downloads, switch installed recognizers and warm up models |
-| Phone only | Start recording, start captions, remove speech or translation models, configure automatic warm-up and run performance tests |
+| **Allow offline model controls** enabled on the phone | Manage speech and translation downloads for this session. For on-device tasks, switch installed models, choose a supported processor and warm up models |
+| Phone only | Start recording or captions, manage and use online accounts, remove speech or translation models, configure automatic warm-up and run performance tests |
 
 Use **Sync to phone** before refreshing an edited draft. Sending also syncs it. If both devices edit the text, choose which version to keep. The first controller's IP address can reconnect after a refresh. To switch devices, stop and restart web control. Closing the tab leaves the service running. Use **End web control** in the browser or **Stop web control** on the phone. A Wi-Fi address change also closes the service. Stop monitoring, captions, broadcasts and tracking separately.
 
-**HTTP and OSC are unencrypted.** The controller can read drafts, sent text and skeleton data and post publicly on your behalf. Use a trusted network and turn off web control when done. Raw audio, camera frames and unpublished caption transcripts stay on the phone. Once dictation enters a shared draft, the browser can read it. MediaPipe Tasks sends usage and performance metrics to Google. See the [MediaPipe privacy notice](https://github.com/google-ai-edge/mediapipe#privacy-notice).
+**HTTP and OSC are unencrypted.** The controller can read drafts, sent text and skeleton data and post publicly on your behalf. Use a trusted network and turn off web control when done. The browser never receives raw audio, camera frames or unpublished caption transcripts. Once dictation enters a shared draft, the browser can read it. If you enable an online model, its provider receives audio clips or text for the task you selected. MediaPipe Tasks sends usage and performance metrics to Google. See the [MediaPipe privacy notice](https://github.com/google-ai-edge/mediapipe#privacy-notice).
 
 ## Quest monitoring and broadcasts
+
+**To control your phone from the headset**, open [Web control](#web-control) in the Quest browser. No ADB connection is required. When installed on Quest, PocketOSC uses a 2D window. The headset layout has larger targets, simpler effects and support for pointer and directional navigation. For body tracking, use a stationary phone facing you. PocketOSC disables the tracking camera on the headset. The window layout was checked in a simulated panel on Android. Testing on physical headsets is still needed.
+
+**To monitor headset performance**, connect over network ADB.
 
 1. Enable developer mode and network ADB on the headset. To switch from USB to TCP, an authorized computer can run `adb -s <serial> tcpip 5555`. PocketOSC uses traditional ADB over TCP. Wireless debugging pairing ports are incompatible. Turn off network debugging when done.
 2. In **Quest → Monitor**, enter the headset's IPv4 address and TCP port, usually 5555. Tap **Connect headset** and approve the first connection inside the headset. The app stores the ADB address separately from the OSC target and keeps its own ADB key in private storage excluded from backups.
@@ -79,22 +85,40 @@ A disconnect clears readings, stops the telemetry broadcast and triggers up to t
 
 ## Models
 
-Plain chat, Quest monitoring and web control work immediately. Download models for other tools as needed. Inference runs on the phone without an online model API. Speech and translation sizes below cover model files. Tracking sizes are first downloads including dependencies.
+Plain text chat, Quest monitoring and web control work without models. **Typed translation** only needs a translator. **Dictation** only needs speech recognition. **Captions** use both. Processing runs on your device by default with no API key required. You can choose [online processing](#online-services) separately for each task.
 
-| Use | Model | Approximate size | Choosing a model |
+In **Models → Speech**, tap either task at the top to jump to its active on-device model. To choose a pair, open **Processing**. **Recommended** uses the standard Hy-MT3 1.8B Q4 translator. **Low memory** pairs SenseVoiceSmall with the more compressed Q3 version. Downloading a pair only fetches missing files. Return here and tap **Use** once installed.
+
+Speech and translation sizes cover model files. Tracking sizes include dependencies on the first download. Check the download confirmation for the actual transfer and temporary space required.
+
+| Task | On-device model | Approximate size | When to use it |
 | --- | --- | ---: | --- |
-| Translation | Hy-MT3-1.8B Q4_K_M | 1.26 GiB | CPU translation shared by Chat and Captions |
-| Speech | Qwen3-ASR-1.7B Q8_0 | 2.35 GiB | General CPU recognition including the audio projector |
-| Speech | Qwen3-ASR-1.7B QNN HTP | 2.23 GiB | Requires SM8750, a build with QNN speech support and additional shared runtimes. See [QNN notes (Chinese)](docs/qnn-asr.zh-CN.md) |
+| Translation | Hy-MT3-1.8B · Q4_K_M | 1.26 GiB | Default Tencent GGUF for both Chat and Captions |
+| Translation | Hy-MT3-1.8B · Q3_K_M | 907 MiB | Community quantization of the same model. Saves about 379 MiB and may reduce accuracy |
+| Speech | SenseVoiceSmall · INT8 | 228 MiB | CPU. Mandarin, Cantonese, English, Japanese and Korean. Requires ONNX Runtime |
+| Speech | Qwen3-ASR-0.6B · Q8_0 | 972 MiB | Compact multilingual GGUF including the audio projector |
+| Speech | Qwen3-ASR-1.7B · Q8_0 | 2.35 GiB | Multilingual GGUF for higher accuracy, including the audio projector |
+| Speech | Qwen3-ASR-0.6B · QNN HTP | 920–923 MiB | Precompiled for select Snapdragon chips. Requires matching runtimes |
+| Speech | Qwen3-ASR-1.7B · QNN HTP | 2.23 GiB | For compatible Snapdragon phones with more memory. Requires matching runtimes |
 | Tracking | MediaPipe Full | 18.4 MiB | Start here to check framing and calibration |
 | Tracking | MediaPipe Lite | 15.0 MiB | Lower load. Compare frame rate and foot tracking on your phone |
 | Tracking | Fit1 · NPU | 165.1 MiB | Requires Qualcomm HTP V79. **Noncommercial use only**. See [license and notices](app/src/main/assets/FIT1-NOTICES.md) |
 
-On the phone, the **Speech**, **Tracking** and **Runtimes** tabs stay at the top of **Models**. Tap a tab or swipe across the list. Each tab remembers its scroll position. Tap **File details** or the storage amount on a card to see file names, sizes and available source and license links. Removal controls for unused items appear here too.
+### Choosing CPU, GPU or NPU
 
-Before downloading, review missing dependencies, transfer size, added storage and space needed for temporary files. The app uses HTTPS and verifies the runtime catalog signature, file sizes and SHA-256 digests. Some runtimes need servers with byte-range support. Pausing keeps progress. Cancelling discards unfinished files used only by that download. Interrupted downloads can resume, though a server without resume support requires restarting the affected file. Removing a model keeps its shared dependencies. Clean up unused ones in **Runtimes**.
+1. Choose a processor on the selected **GGUF** model card. Start with CPU. Compatible devices and builds also offer GPU (Vulkan) or NPU (Hexagon). All three use the same files for a given model and quantization. A built-in sample tests acceleration before the phone saves your choice. A failed or cancelled test keeps the previous setting.
+2. **QNN HTP** uses separate speech models and runtimes. It requires an exact match for SM8650, SM8750, SM8850, SM8950 or SM8975. The GGUF Hexagon option also covers SM8550. Both NPU implementations have been tested on SM8750 only. Other phones, including MediaTek Dimensity devices, can use CPU and try Vulkan where available. MediaTek NPU support is still unavailable.
+3. In **Settings → Performance test**, compare output, first-run time and subsequent runs on the same synthetic English recording or fixed phrase. The test runs without the mic, network or OSC. GPU can be slower than CPU. Use **Settings → Warm-up** to load local models before your first request.
 
-Use **Settings → Warm-up** to load speech or translation models early. **Performance test** uses a built-in synthetic English recording or fixed phrase. It runs without the mic, network or OSC. See [benchmark details](docs/offline-benchmark.zh-CN.md) and [component management](docs/components.zh-CN.md) in Chinese.
+The **Speech**, **Tracking** and **Runtimes** tabs stay at the top of **Models**. Tap or swipe between them. Each remembers its scroll position. Tap **File details** or a card’s storage amount to inspect files, follow available source and license links or remove unused items. Downloads use HTTPS. The app checks the runtime catalog signature, file sizes and SHA-256 digests. Pausing saves progress. Cancelling discards unfinished files used only by that download. Removing a model keeps its shared dependencies. Clean up unused ones in **Runtimes**.
+
+Further reading in Chinese includes [components and compatibility](docs/components.zh-CN.md), [CPU speech](docs/cpu-asr.zh-CN.md), [QNN speech](docs/qnn-asr.zh-CN.md) and [benchmark details](docs/offline-benchmark.zh-CN.md).
+
+## Online services
+
+On your phone, open **Settings → Processing → Online accounts**. Choose Alibaba Cloud (Beijing or Singapore), SiliconFlow, OpenAI, DeepSeek, Moonshot, Zhipu, Groq, OpenRouter or a compatible custom HTTPS service. Each supports a different set of tasks. Enter a model ID or request the provider’s catalog. Save the account, return to **Processing** and confirm the provider for each task. Saving an account alone keeps processing local. Both tasks return to your device when the app process restarts.
+
+**Online recognition uploads audio clips. Online translation uploads text**, including transcripts produced by a local recognizer. Live updates and multiple caption languages may incur repeated charges. Cancellation cannot recall data already sent. The browser cannot read API keys or run requests with the phone’s accounts. It can still sync drafts, send original text and stop live display or captions. A successful catalog lookup does not establish model access or free credit. See [provider setup and privacy (Chinese)](docs/online.zh-CN.md).
 
 ## Body tracking
 
@@ -115,7 +139,17 @@ bash tools/fetch-translation.sh
 ./gradlew :app:assembleDebug
 ```
 
-The scripts verify [pinned AARs and licenses](tools/qnn-probe/inputs.sha256) and the llama.cpp source archive. Building requires no model weights. To include the QNN speech adapter, set `QAIRT_SDK_ROOT` to the QAIRT 2.53.0 SDK before building and pass `--qnn-asr` to the APK verifier. Debug builds use `io.pocketosc.debug` by default or `io.pocketosc.check` with `-PcomponentCheck`.
+The scripts verify [pinned AARs and licenses](tools/qnn-probe/inputs.sha256) and the llama.cpp source archive. No model weights are needed. Debug builds use `io.pocketosc.debug` by default or `io.pocketosc.check` with `-PcomponentCheck`.
+
+GGUF builds use CPU by default. You can combine these options. Repeat the relevant Gradle flags for every build.
+
+| Optional feature | Preparation | Gradle option | APK verification and compression flag |
+| --- | --- | --- | --- |
+| GGUF · Vulkan | `bash tools/fetch-translation.sh --vulkan` includes Shaderc sources | `-Pvulkan=true` | None |
+| GGUF · Hexagon | On Linux x86_64 set `HEXAGON_SDK_ROOT`, then run `bash tools/build-hexagon.sh` | `-Phexagon=true` | `--hexagon` |
+| QNN speech | Point `QAIRT_SDK_ROOT` at the QAIRT 2.53.0 SDK | Enabled by that variable | `--qnn-asr` |
+
+Hexagon requires Qualcomm Hexagon SDK 6.7.0.0 and Tools 21.0.04. If your Android build runs on another host, stage the private inputs in `.local/translation/hexagon` there. See [native build details (Chinese)](docs/development.zh-CN.md#可选原生后端). Keep Hexagon builds for local evaluation until you have verified the relevant Qualcomm redistribution rights.
 
 For a signed release, configure `POCKETOSC_RELEASE_KEYSTORE` and `POCKETOSC_RELEASE_PASSWORD` locally. `POCKETOSC_RELEASE_ALIAS` defaults to `pocketosc`. Upgrades of the same package require a matching signature. Use `--release` for the final signature, manifest, language, JNI and 16 KiB alignment checks. These require the SDK Build-Tools and `llvm-readelf` or `readelf` on PATH. To inspect an unsigned build, omit `--release` and use `app-release-unsigned.apk`.
 
@@ -124,7 +158,7 @@ For a signed release, configure `POCKETOSC_RELEASE_KEYSTORE` and `POCKETOSC_RELE
 python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.apk
 ```
 
-For a smaller direct download, keep the signing environment set and run `bash tools/compact-apk.sh` after the signed build. Add `--qnn-asr` for builds with the QNN speech adapter. This runs the SDK's Zopfli recompressor, signs the result and checks the certificate, compression methods and uncompressed bytes of every entry. It writes `app/build/outputs/compact/app-release.apk` and preserves the Gradle APK.
+For a smaller direct download, keep the signing environment set and run `bash tools/compact-apk.sh`. Pass the flags from the table to both verification and compression. The script runs the SDK’s Zopfli recompressor, signs the result and checks the certificate, storage methods and uncompressed bytes of every entry. It writes `app/build/outputs/compact/app-release.apk` and preserves the Gradle APK.
 
 On the project's Termux development phone, dependency installation, compilation and verification run inside a real Ubuntu chroot. Reuse an existing session. Android binaries run on Android. See the [project conventions (Chinese)](docs/development.zh-CN.md), [validation steps (Chinese)](docs/validation.zh-CN.md#复验) and [native probe](tools/qnn-probe/README.md).
 
@@ -134,6 +168,6 @@ On the project's Termux development phone, dependency installation, compilation 
 - [ChatSession](app/src/main/kotlin/io/pocketosc/chat/ChatSession.kt) schedules messages. [OfflineModels](app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) manages model selection, warm-up and release. [VoiceTranslation](app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) handles continuous phone capture, translation and caption delivery.
 - [QuestMonitor](app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) handles sampling and reconnection. [MainActivity](app/src/main/java/io/pocketosc/MainActivity.java) owns the camera and permissions. [PoseEngine](app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt), [PoseSolver](core/src/main/java/io/pocketosc/solve/PoseSolver.java) and [TrackerOutput](core/src/main/java/io/pocketosc/osc/TrackerOutput.java) handle inference, pose solving and output.
 
-[Tracking research (Chinese)](docs/tracking-research.zh-CN.md) · [Third-party notices](app/src/main/assets/THIRD_PARTY_NOTICES.txt)
+[Tracking research (Chinese)](docs/tracking-research.zh-CN.md) · [Model sources and licenses (Chinese)](docs/third-party.zh-CN.md) · [Third-party notices](app/src/main/assets/THIRD_PARTY_NOTICES.txt)
 
 PocketOSC is an independent project unaffiliated with VRChat.

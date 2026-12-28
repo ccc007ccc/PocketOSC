@@ -6,7 +6,9 @@
 
 **[下载已发布版本](https://github.com/ccc007ccc/PocketOSC/releases/latest)** · Android 9 及以上 · ARM64 · [翻译与字幕指南](docs/translation.zh-CN.md) · [验收记录](docs/validation.zh-CN.md)
 
-本文介绍 v0.5.0 源码。下载页的实际版本和功能请以发布说明为准。新包名 `io.pocketosc` 与旧版可共存，无法直接覆盖升级。请重新授权、设置目标、下载所需模型并在 Quest 上确认新的 ADB 连接。偏好、常用语、草稿和已下载的文件不会自动迁移。建议先停用旧版发送，确认新版工作正常后再决定是否卸载旧版。
+本文介绍 **v0.6.0** 源码，已发布的功能请以下载页为准。使用同一签名的 `io.pocketosc` 可直接升级。若从旧包名换过来，Android 会把它们视为两个应用。请先停用旧版发送，在新版里重新授权、设置目标、下载模型并在 Quest 上确认新的 ADB 连接。偏好、常用语、草稿和下载不会跨包自动迁移。核对新版后再卸载旧版。
+
+[聊天与轮播](#聊天) · [头顶字幕](#手机持续收音的头顶字幕) · [网页控制](#网页控制) · [Quest](#quest-监控与广播) · [模型选择](#模型中心) · [在线服务](#在线服务) · [身体追踪](#身体追踪) · [构建](#从源码构建)
 
 ![PocketOSC 手机明暗主题实机截图，依次为聊天、字幕、Quest、追踪和设置](docs/images/android-zh.webp)
 
@@ -37,9 +39,9 @@
 
 ### 按住说话
 
-安装一种语音识别模型，在手机 **聊天** 点麦克风图标。首次允许录音后请再按一次。等按钮显示录音中再说话，按住可持续收音。松手默认转成可编辑草稿，上滑至 **松开取消** 再松手可放弃。开始收音、松手和取消时会按系统触感设置提供振动提示。只写草稿无需连接 VRChat。
+先在[模型中心](#模型中心)安装一种识别模型，或在手机授权[在线识别](#在线服务)。在 **聊天** 点麦克风图标。首次允许录音后请再按一次。等按钮显示录音中再说话，按住可持续收音。松手默认转成可编辑草稿，上滑至 **松开取消** 再松手可放弃。开始收音、松手、取消、首次滚动丢弃旧文字或识别中断时，手机会按系统触感设置振动提示。只写草稿无需连接 VRChat。
 
-长按时预览会跟随最新内容滚动。本次听写最多保留最近 512 个 UTF-16 单元，原草稿占用的空间还会减少可插入的内容。重要的长段落建议分几次说，松手后检查草稿。
+长按时手机分段识别，预览跟随最近内容滚动。在线识别可能在松手前就上传音频。本次听写最多保留最近 512 个 UTF-16 单元，原草稿占用的空间还会减少可插入的内容。重要的长段落建议分几次说，松手后检查草稿。
 
 **实时显示** 会公开录音中的最新一页。**自动发送** 会在松手后发送本次保留的语音文字或译文，保留原草稿，长消息沿用分页与轮播设置。只开实时显示时，最终结果仍写入草稿。两项默认关闭，可同时使用。切回键盘、离开聊天页或更改目标、翻译或分页设置后需重新开启。
 
@@ -47,8 +49,8 @@
 
 **只要字幕开启，手机就会持续收音、翻译并自动发到 VRChat 聊天框。即使游戏内静音或手机切到后台，附近玩家仍可能看到字幕。** 私下交谈前请先停止翻译。
 
-1. 在 **模型中心 → 语音翻译** 点 **补齐字幕模型**。在 **字幕** 选择一种或多种语言，可排序、显示语种标签或附带原文。若说的就是目标语言，请开启 **显示原文**。
-2. 选好运行 VRChat 的设备，在手机点 **开启头顶字幕**，核对目标和语言并允许录音。看到 **手机正在收音和翻译** 后靠近手机说话。自动发现或手动填写的目标均可使用，无需游戏回传麦克风状态。
+1. 在 **模型中心 → 语音翻译** 核对识别和翻译方式。缺少本机模型时点 **补齐字幕模型**。在 **字幕** 选择一种或多种语言，可排序、显示语种标签或附带原文。若说的就是目标语言，请开启 **显示原文**。
+2. 选好运行 VRChat 的设备，在手机点 **开启头顶字幕**，核对目标和语言并允许录音。看到 **手机正在收音和翻译** 后靠近手机说话。自动发现或手动填写的目标均可使用，PocketOSC 不会根据游戏的麦克风状态启停录音。
 3. 在手机点 **停止翻译**，也可从通知栏或已连接的网页停止。收音随即结束，未发字幕全部取消。关闭网页或在游戏里切换静音都不会停止字幕。
 
 先结束听写、实时显示和定时广播，再开启字幕。字幕开启时仍可手动发消息，应用会优先发送新消息并丢弃积压的旧语音，麦克风继续收音。详见[翻译与字幕指南](docs/translation.zh-CN.md)。
@@ -59,16 +61,20 @@
 
 | 操作条件 | 可用功能 |
 | --- | --- |
-| 首个连接的控制端 | 设置 OSC 目标，编辑和发送聊天，管理常用语，使用实时显示与翻译，设置或停止长消息轮播，连接 Quest，编辑广播模板，调整字幕语言和格式，查看头顶字幕的收音状态和最近已发字幕，停止字幕，管理追踪模型和闲置运行库 |
+| 首个连接的控制端 | 设置 OSC 目标，编辑和发送聊天，管理常用语，使用原文或本机翻译实时显示，设置或停止长消息轮播，连接 Quest，编辑广播模板，两项任务都在本机时可调整字幕语言和格式，查看头顶字幕的收音状态和最近已发字幕，停止字幕，管理追踪模型和闲置运行库 |
 | 手机已授权相机且应用在前台 | 打开相机、选择镜头、查看实时骨架、校准和控制追踪 |
-| 手机勾选 **允许管理离线模型** | 本次连接可管理语音与翻译模型的下载，切换已安装的识别后端，手动预热 |
-| 仅手机操作 | 开始录音、开启头顶字幕、移除语音或翻译模型、设置自动预热和运行性能测试 |
+| 手机勾选 **允许管理离线模型** | 本次会话可管理语音与翻译下载。对在本机运行的任务，可切换已安装模型、选择支持的运行设备、手动预热 |
+| 仅手机操作 | 开始录音、开启头顶字幕、管理在线账号与调用在线模型、移除语音或翻译模型、设置自动预热和运行性能测试 |
 
 网页编辑后可点 **同步到手机**，发送时也会同步。两端同时修改会提示选择版本。首个控制端的 IP 可以刷新重连，换设备请先 **关闭网页控制** 再开启。关闭标签页不会停止网页服务。Wi-Fi 地址变化会关闭服务。监控、字幕、定时广播和追踪需分别停止。
 
-**HTTP 和 OSC 均为明文。** 网页可读取草稿、已发送文字和骨架，并代表你公开发送。请只在可信网络使用，用完关闭网页控制。原始录音、相机画面和头顶字幕的未发布转写留在手机上。听写写入共享草稿后，网页也能看到。MediaPipe Tasks 会向 Google 发送使用和性能统计，详见 [MediaPipe 隐私说明](https://github.com/google-ai-edge/mediapipe#privacy-notice)。
+**HTTP 和 OSC 均为明文。** 网页可读取草稿、已发送文字和骨架，并代表你公开发送。请只在可信网络使用，用完关闭网页控制。网页不会收到原始录音、相机画面或未发布的字幕转写。听写写入共享草稿后，网页也能看到。选择在线模型时，对应服务商会收到语音片段或待翻译文字。MediaPipe Tasks 会向 Google 发送使用和性能统计，详见 [MediaPipe 隐私说明](https://github.com/google-ai-edge/mediapipe#privacy-notice)。
 
 ## Quest 监控与广播
+
+**戴着头显控制手机**可直接在 Quest 浏览器使用[网页控制](#网页控制)，无需 ADB。若在 Quest 安装应用，PocketOSC 按二维窗口布局。窗口采用较大的点击区域、简化的透明效果，支持指针和方向键。身体追踪需要一台面向玩家的固定手机，应用在头显上不会调用追踪相机。窗口适配已在手机模拟环境检查，仍需实体头显复验。
+
+**查看头显负载**需要网络 ADB。
 
 1. 在头显开启开发者模式和网络 ADB。如需从 USB 切到 TCP，可用已获授权的电脑运行 `adb -s <设备序列号> tcpip 5555`。应用使用传统 ADB TCP，无线调试的配对码端口不适用。用完请关闭网络调试。
 2. 在 **Quest → 设备监控** 填入头显 IPv4 和 TCP 端口，默认 5555。点 **连接头显**，首次在头显内允许调试。ADB 地址与 OSC 目标独立，应用的 ADB 密钥保存在私有非备份目录。
@@ -79,22 +85,40 @@
 
 ## 模型中心
 
-普通文字聊天、Quest 监控和网页控制可以直接使用。按需下载其他功能的模型，安装后可离线推理，无需在线模型 API。下表中，语音与翻译的大小仅计算模型文件，追踪的大小包含首次安装时所需的依赖。
+普通文字、Quest 监控和网页控制无需下载模型。**打字翻译**只需翻译模型，**按住说话转草稿**只需识别模型，**头顶字幕**两者都要。默认在本机处理，安装后无需 API 密钥。识别和翻译可以分别改用[在线服务](#在线服务)。
 
-| 用途 | 模型 | 大小约 | 选择建议 |
+在 **模型中心 → 语音翻译** 点上方的识别或翻译任务，可定位到正在使用的本机模型。也可在 **运行方式** 选一套组合。**设备推荐**沿用混元 Hy-MT3 1.8B 的标准 Q4。**小内存优先**搭配 SenseVoiceSmall 和压缩率更高的 Q3。下载组合只补缺少的文件，安装后回到这里点 **使用**。
+
+下表的语音与翻译大小仅计算模型文件，追踪为含依赖的首次下载量。实际下载和临时空间以确认页为准。
+
+| 用途 | 本机模型 | 大小约 | 怎么选 |
 | --- | --- | ---: | --- |
-| 文字翻译 | Hy-MT3-1.8B Q4_K_M | 1.26 GiB | CPU 推理，聊天与字幕共用 |
-| 语音识别 | Qwen3-ASR-1.7B Q8_0 | 2.35 GiB | 通用 CPU 版，含音频投影文件 |
-| 语音识别 | Qwen3-ASR-1.7B QNN HTP | 2.23 GiB | 需要支持该后端的构建、SM8750 和共享运行库，见 [QNN 说明](docs/qnn-asr.zh-CN.md) |
+| 翻译 | Hy-MT3-1.8B · Q4_K_M | 1.26 GiB | 默认，腾讯官方 GGUF，聊天和字幕共用 |
+| 翻译 | Hy-MT3-1.8B · Q3_K_M | 907 MiB | 同一模型的社区量化版，节省约 379 MiB，准确度可能下降 |
+| 识别 | SenseVoiceSmall · INT8 | 228 MiB | CPU，普通话、粤语、英语、日语、韩语。另需 ONNX Runtime |
+| 识别 | Qwen3-ASR-0.6B · Q8_0 | 972 MiB | 多语种 GGUF，含音频投影文件 |
+| 识别 | Qwen3-ASR-1.7B · Q8_0 | 2.35 GiB | 多语种 GGUF，优先准确度，含音频投影文件 |
+| 识别 | Qwen3-ASR-0.6B · QNN HTP | 920–923 MiB | 骁龙专用预编译模型，另需匹配的运行库 |
+| 识别 | Qwen3-ASR-1.7B · QNN HTP | 2.23 GiB | 同样需要匹配芯片和运行库，内存充足时可试用 |
 | 追踪 | MediaPipe Full | 18.4 MiB | 建议先用它校准和检查取景 |
 | 追踪 | MediaPipe Lite | 15.0 MiB | 负载较低，适合比较帧率和脚部表现 |
 | 追踪 | Fit1 · NPU | 165.1 MiB | 需要高通 HTP V79。**仅限非商业使用**，见[许可与声明](app/src/main/assets/FIT1-NOTICES.md) |
 
-手机 **模型中心** 顶部固定 **语音翻译**、**身体追踪** 和 **运行库** 三个页签。点按或左右滑动切换，各页分别记住滚动位置。点卡片底部的 **文件明细** 或本地占用量，可查看文件名、大小及可用的来源与许可链接，也可在这里移除闲置项目。
+### 选择 CPU、GPU 或 NPU
 
-下载前会计算缺少的依赖、下载量、新增占用和临时空间。应用通过 HTTPS 获取文件，核验运行库清单签名、文件长度和 SHA-256。部分运行库要求下载源支持分段读取。暂停保留进度，取消清除独占的未完成数据。系统中断后可继续，下载源不支持续传时当前文件需重下。移除模型会保留共享依赖，可在 **运行库** 清理闲置项。
+1. 在已选的 **GGUF** 模型卡片上切换运行设备。可先试 CPU。如果安装包和设备支持，还能选 GPU（Vulkan）或 NPU（Hexagon）。这三种方式共用同一档模型文件。切换到加速设备时，应用会用内置样例试跑，通过后才保存。失败或取消会保留上一次选择。
+2. **QNN HTP** 是另一种 NPU 识别方案，使用独立的模型图和运行库，无法复用 GGUF 文件。QNN 可匹配 SM8650、SM8750、SM8850、SM8950 和 SM8975。GGUF 的 Hexagon 选项还覆盖 SM8550。两种方案目前都只在 SM8750 实机验证。天玑等其他平台可用 CPU，并可在支持时试用 Vulkan，暂未接入其专有 NPU。
+3. 在 **设置 → 性能测试** 用内置合成英语样音或固定短句比较实际输出、首次加载和后续用时。测速不开麦、不联网、不发 OSC。GPU 可能比 CPU 慢。需要缩短首句等待时，在 **设置 → 模型预热** 提前加载本机模型。
 
-**设置 → 模型预热** 可提前加载语音识别或文字翻译模型。**性能测试** 使用内置合成英语录音或固定短句，不开麦、不联网、不发 OSC。详见[测速方法](docs/offline-benchmark.zh-CN.md)和[组件管理](docs/components.zh-CN.md)。
+**语音翻译**、**身体追踪** 和 **运行库** 页签固定在顶部，点按或左右滑动切换，各页保留滚动位置。点卡片底部 **文件明细** 或本地占用量可查文件和可用的来源与许可链接，也能移除闲置项。下载使用 HTTPS，应用核验运行库清单签名、文件长度和 SHA-256。暂停保留进度，取消清除独占的未完成数据。卸载模型后可在 **运行库** 另行清理闲置依赖。
+
+[组件与兼容性](docs/components.zh-CN.md) · [CPU 识别](docs/cpu-asr.zh-CN.md) · [QNN 识别](docs/qnn-asr.zh-CN.md) · [测速方法](docs/offline-benchmark.zh-CN.md)
+
+## 在线服务
+
+在手机 **设置 → 运行方式 → 在线服务账号** 添加账号。支持阿里云百炼（北京、新加坡）、硅基流动、OpenAI、DeepSeek、Moonshot、智谱、Groq、OpenRouter 和兼容的自定义 HTTPS 接口。各平台支持的任务不同。手填模型 ID 或查询目录，保存后返回 **运行方式**，分别为识别和翻译选账号并确认。保存账号本身不会启用在线处理，应用进程重启后两项都恢复本机处理。
+
+**在线识别会上传语音片段，在线翻译会上传待译文字。** 即使使用本机识别，在线翻译服务也能收到转写。实时显示、多语种字幕可能多次计费。取消无法撤回已上传的数据。网页无法读取密钥或调用手机上的在线账号，仍能同步草稿、发原文、停止实时显示和字幕。模型目录可用不保证有推理权限或免费额度。详见[在线服务设置与隐私](docs/online.zh-CN.md)。
 
 ## 身体追踪
 
@@ -115,7 +139,17 @@ bash tools/fetch-translation.sh
 ./gradlew :app:assembleDebug
 ```
 
-准备脚本校验[固定版本的 AAR 与许可](tools/qnn-probe/inputs.sha256)和 llama.cpp 源码。构建无需模型权重。要编入 QNN 语音识别适配器，请在构建前设置 `QAIRT_SDK_ROOT` 指向 QAIRT 2.53.0 SDK，并在 APK 校验命令中加 `--qnn-asr`。调试包默认使用 `io.pocketosc.debug`，加 `-PcomponentCheck` 时使用 `io.pocketosc.check`。
+准备脚本校验[固定版本的 AAR 与许可](tools/qnn-probe/inputs.sha256)和 llama.cpp 源码。构建无需模型权重。调试包默认使用 `io.pocketosc.debug`，加 `-PcomponentCheck` 时使用 `io.pocketosc.check`。
+
+以下三项可按需组合，GGUF 默认仅编入 CPU。每次运行 Gradle 时都要传入所需的构建参数。
+
+| 可选功能 | 构建准备 | Gradle 参数 | APK 校验和压缩参数 |
+| --- | --- | --- | --- |
+| GGUF · Vulkan | `bash tools/fetch-translation.sh --vulkan`，包括 Shaderc 源码 | `-Pvulkan=true` | 无 |
+| GGUF · Hexagon | 在 x86_64 Linux 上设置 `HEXAGON_SDK_ROOT` 后执行 `bash tools/build-hexagon.sh` | `-Phexagon=true` | `--hexagon` |
+| QNN 识别 | 设置 `QAIRT_SDK_ROOT` 指向 QAIRT 2.53.0 SDK | 环境变量自动启用 | `--qnn-asr` |
+
+Hexagon 需要 Qualcomm Hexagon SDK 6.7.0.0 和 Tools 21.0.04。不同主机构建时，按[开发约定](docs/development.zh-CN.md#可选原生后端)准备本地输入。含 Hexagon 的构建仅用于本地验证，再分发前须自行确认 Qualcomm 许可。
 
 要构建签名正式版，在本地配置 `POCKETOSC_RELEASE_KEYSTORE` 和 `POCKETOSC_RELEASE_PASSWORD`。`POCKETOSC_RELEASE_ALIAS` 默认为 `pocketosc`。同一包名的升级需要匹配原签名。`--release` 会用 SDK Build-Tools 和 PATH 中的 `llvm-readelf` 或 `readelf` 检查签名、清单、语言、JNI 和 16 KiB 对齐。未配置签名时，请省略 `--release` 并把文件名替换为 `app-release-unsigned.apk`。
 
@@ -124,7 +158,7 @@ bash tools/fetch-translation.sh
 python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.apk
 ```
 
-如需更小的直装包，保留签名环境变量，在签名构建后运行 `bash tools/compact-apk.sh`。含 QNN 语音识别的包加 `--qnn-asr`。脚本调用 SDK 的 Zopfli 重压缩并重新签名，核对证书、存储方式和逐文件内容后才写入 `app/build/outputs/compact/app-release.apk`。Gradle 原包保留。
+如需更小的直装包，保留签名环境变量，运行 `bash tools/compact-apk.sh`。校验和压缩命令都要按上表追加对应参数。脚本使用 SDK 的 Zopfli 重压缩并重新签名，核对证书、存储方式和每个文件的解压内容后写入 `app/build/outputs/compact/app-release.apk`，保留 Gradle 原包。
 
 本项目的手机 Termux 环境使用真实 Ubuntu chroot 安装依赖、编译和校验，已有会话时复用该会话。Android 目标程序在 Android 上运行。见[开发约定](docs/development.zh-CN.md)、[复验步骤](docs/validation.zh-CN.md#复验)和[原生探针](tools/qnn-probe/README.md)。
 
@@ -134,6 +168,6 @@ python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.
 - [ChatSession](app/src/main/kotlin/io/pocketosc/chat/ChatSession.kt) 调度消息发送。[OfflineModels](app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) 管理模型选择、预热和释放。[VoiceTranslation](app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) 管理连续收音、分句翻译和字幕发送。
 - [QuestMonitor](app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) 负责采样与重连。[MainActivity](app/src/main/java/io/pocketosc/MainActivity.java) 管理相机与权限。[PoseEngine](app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt)、[PoseSolver](core/src/main/java/io/pocketosc/solve/PoseSolver.java) 和 [TrackerOutput](core/src/main/java/io/pocketosc/osc/TrackerOutput.java) 负责姿态推理、解算与输出。
 
-[追踪架构与选型](docs/tracking-research.zh-CN.md) · [第三方组件声明](app/src/main/assets/THIRD_PARTY_NOTICES.txt)
+[追踪架构与选型](docs/tracking-research.zh-CN.md) · [模型来源与许可](docs/third-party.zh-CN.md) · [第三方组件声明](app/src/main/assets/THIRD_PARTY_NOTICES.txt)
 
 PocketOSC 是独立项目，与 VRChat 官方无关联。
