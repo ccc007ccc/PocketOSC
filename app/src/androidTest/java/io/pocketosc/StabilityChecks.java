@@ -4,11 +4,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.media.MediaMetadataRetriever;
 import android.os.Bundle;
 
-import java.io.File;
-import java.io.FileInputStream;
 import java.util.Locale;
 import java.util.Random;
 
@@ -23,11 +20,9 @@ import static io.pocketosc.DeviceChecks.require;
 /** Repeat a public standing image with fixed subpixel shifts and exposure changes at 30 Hz. */
 final class StabilityChecks {
     static void run(Context context, Bundle results) throws Exception {
-        try (var stream = new FileInputStream(new File(context.getFilesDir(), "pose_squats.mp4"));
-             var video = new MediaMetadataRetriever(); var model = (PoseEstimator.Profiled) PoseModels.FIT1.open(context);
+        try (var video = ReplayChecks.publicClip(context); var model = (PoseEstimator.Profiled) PoseModels.FIT1.open(context);
              var session = new TrackingSession(new TrackingSession.Settings(170, "", 9000, 6),
                      error -> { throw new AssertionError(error); })) {
-            video.setDataSource(stream.getFD());
             Bitmap still = video.getFrameAtIndex(21);
             Bitmap frame = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(frame);

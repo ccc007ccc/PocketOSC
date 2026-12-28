@@ -15,6 +15,7 @@ import java.net.InetAddress;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,10 +27,32 @@ import static io.pocketosc.DeviceChecks.require;
 
 /** Fixed 5 Hz public clip. Decode and loopback checks are excluded from model timing. */
 final class ReplayChecks {
+    /** Verify the public fixture again on the device, before decoding or using any frame. */
+    static MediaMetadataRetriever publicClip(Context context) throws Exception {
+        require("io.pocketosc.check".equals(context.getPackageName()), "Use the isolated test package");
+        try (var stream = new FileInputStream(new File(context.getFilesDir(), "pose_squats.mp4"))) {
+            require(stream.getChannel().size() == 508341, "Expected the TensorFlow.js pose_squats clip");
+            var sha = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[16384];
+            for (int n; (n = stream.read(buffer)) != -1; ) sha.update(buffer, 0, n);
+            var hash = new StringBuilder();
+            for (byte b : sha.digest()) hash.append(String.format(Locale.ROOT, "%02x", b & 255));
+            require(hash.toString().equals("ea9151e447b301985d5d65666551ef863b369a2e0f3a71ddd58abef2e722f96a"),
+                    "Unexpected replay input. Run tools/prepare-replay.sh");
+            stream.getChannel().position(0);
+            var video = new MediaMetadataRetriever();
+            try {
+                video.setDataSource(stream.getFD());
+                return video;
+            } catch (Exception error) {
+                video.release();
+                throw error;
+            }
+        }
+    }
+
     static void run(Context context, Bundle out) throws Exception {
-        File file = new File(context.getFilesDir(), "pose_squats.mp4");
-        try (var stream = new FileInputStream(file); var video = new MediaMetadataRetriever()) {
-            video.setDataSource(stream.getFD());
+        try (var video = publicClip(context)) {
             for (var model : PoseModels.values()) check(context, model, video, out);
             compare(context, video, out);
         }
@@ -124,9 +147,7 @@ final class ReplayChecks {
     }
 
     static void partial(Context context, Bundle out) throws Exception {
-        try (var stream = new FileInputStream(new File(context.getFilesDir(), "pose_squats.mp4"));
-             var video = new MediaMetadataRetriever()) {
-            video.setDataSource(stream.getFD());
+        try (var video = publicClip(context)) {
             for (var model : PoseModels.values()) {
                 try (var estimator = model.open(context);
                      var socket = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));

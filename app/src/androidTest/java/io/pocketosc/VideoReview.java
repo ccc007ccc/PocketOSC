@@ -2,7 +2,6 @@ package io.pocketosc;
 
 import android.content.Context;
 import android.graphics.BitmapFactory;
-import android.media.MediaMetadataRetriever;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 
@@ -149,9 +148,7 @@ final class VideoReview {
     }
 
     static void headless(Context context, Bundle result) throws Exception {
-        try (var input = new FileInputStream(new File(context.getFilesDir(), "pose_squats.mp4"));
-             var video = new MediaMetadataRetriever()) {
-            video.setDataSource(input.getFD());
+        try (var video = ReplayChecks.publicClip(context)) {
             for (var model : PoseModels.values()) {
                 try (var estimator = model.open(context)) {
                     for (int mode = 0; mode < 2; mode++) {

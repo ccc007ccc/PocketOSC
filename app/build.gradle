@@ -91,6 +91,27 @@ dependencies {
     testImplementation 'org.json:json:20250517'
 }
 
+// Android packages source-set assets even when Git ignores them. Replay clips and
+// photos stay outside the source tree. The only recording is a pinned synthetic phrase.
+def checkMediaInputs = tasks.register('checkMediaInputs') {
+    def media = fileTree('src') {
+        include '**/assets/**/*', '**/res/**/*', '**/resources/**/*'
+    }.matching {
+        include { it.directory || it.name.toLowerCase(Locale.ROOT) ==~
+            /.*\.(mp4|mov|mkv|webm|m4v|avi|3gp|3g2|mts|m2ts|flv|wmv|mpg|mpeg|heic|heif|jpg|jpeg|avif|dng|wav|aac|m4a|mp3|oga|ogg|opus|flac|pcm|amr|aif|aiff|bin)/ }
+    }
+    def phrase = file('src/main/res/raw/offline_benchmark_speech.pcm')
+    inputs.files(media)
+    doLast {
+        if (media.files != [phrase] as Set || phrase.length() != 94560 ||
+            java.security.MessageDigest.getInstance('SHA-256').digest(phrase.bytes).encodeHex().toString() !=
+                'c2bc16d40d5ea85099cf630bebf936a39784425746b4ad6f2c9a5cad449c20fa') {
+            throw new GradleException('Unexpected media in Android resources. Keep replay inputs in .local and restore the synthetic benchmark audio.')
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn(checkMediaInputs) }
+
 apply from: 'runtimes.gradle'
 
 // Resolve these JNI bindings only through the verified runtime lease. Android may

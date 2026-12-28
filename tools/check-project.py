@@ -14,6 +14,7 @@ APP = MAIN / "kotlin/io/pocketosc"
 FIXTURES = {Path("gradle/wrapper/gradle-wrapper.jar"), MAIN / "res/raw/offline_benchmark_speech.pcm"}
 LOCAL = (".apk .idsig .apks .aab .aar .so .jar .gguf .tflite .task .onnx .onnx.data .bin .safetensors "
          ".wav .aac .m4a .mp3 .ogg .flac .pcm .mp4 .mov .avi .mkv .webm .m4v .3gp .srt .ass .tsv "
+         ".3g2 .mts .m2ts .flv .wmv .mpg .mpeg .oga .opus .amr .aif .aiff .heif .avif .dng "
          ".jpg .jpeg .heic .jks .keystore .p12 .pfx .pem .key .pass .log .pyc").split()
 
 

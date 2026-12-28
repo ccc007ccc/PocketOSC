@@ -28,7 +28,8 @@ PROFILES = {'assets/dexopt/baseline.prof', 'assets/dexopt/baseline.profm'}
 BENCHMARK_PCM_SHA256 = 'c2bc16d40d5ea85099cf630bebf936a39784425746b4ad6f2c9a5cad449c20fa'
 BENCHMARK_PCM_BYTES = 94_560
 MEDIA = ('.aac', '.aif', '.aiff', '.amr', '.flac', '.m4a', '.mp3', '.oga', '.ogg', '.opus', '.pcm', '.wav')
-PRIVATE = ('.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.3gp', '.jpg', '.jpeg', '.heic',
+PRIVATE = ('.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.3gp', '.jpg', '.jpeg', '.heic', '.heif', '.avif', '.dng',
+           '.3g2', '.mts', '.m2ts', '.flv', '.wmv', '.mpg', '.mpeg',
            '.ass', '.srt', '.tsv', '.bin', '.log', '.jks', '.keystore', '.p12', '.pfx', '.pem', '.key', '.pass')
 
 
