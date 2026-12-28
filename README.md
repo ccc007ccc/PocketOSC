@@ -16,7 +16,7 @@ PocketOSC runs on ARM64 devices with Android 9 or later. The app and web control
 2. Tap **Choose device → Discover**. Pick your Quest for standalone play or the computer running VRChat for PC VR. You can also enter its local IPv4 address and UDP port manually. The default port is `9000`.
 3. In **Chat**, type a short message and tap **Send once**. Other players may see it. Choose **Fill in-game draft** to review the text in VRChat first.
 
-If nothing appears, check that the destination is the device running VRChat. **This device** targets the phone and **Disable OSC** turns off sending. Use [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) to check incoming packets. UDP provides no delivery receipt.
+**This device** means the device running PocketOSC. When both apps run on the same Quest, discovery uses the local address `127.0.0.1`. When sending from a phone to a Quest, select the headset’s LAN address. If nothing appears, check that **Disable OSC** is off and use [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) to inspect incoming packets. UDP provides no delivery receipt.
 
 ## Choose a feature
 
