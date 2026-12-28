@@ -10,7 +10,7 @@
 
 首次安装 SenseVoiceSmall 且设备上没有 ONNX Runtime 时，共需下载约 **240.32 MiB**，安装后约占 **260.02 MiB**。如已通过身体追踪安装同版运行库，识别模型可以复用它。三个 CPU 选项均可独立于高通 QNN 使用。
 
-下载大小只反映模型、词表、音频投影等文件的体积。运行时还会使用计算缓冲区和上下文。语言、口音、环境、录音长度和设备温度都会影响效果。安装后可在[离线模型测速](offline-benchmark.zh-CN.md)中比较同一句样音的实际识别结果和速度。
+表中的下载大小只反映模型、词表、音频投影等文件的体积。两档 Qwen3-ASR 和 Hy-MT3 共用[按需安装的 GGUF 运行库](components.zh-CN.md#按需安装推理库)，首次使用还需下载或导入这份运行库。运行时还会使用计算缓冲区和上下文。语言、口音、环境、录音长度和设备温度都会影响效果。安装后可在[离线模型测速](offline-benchmark.zh-CN.md)中比较同一句样音的实际识别结果和速度。
 
 ## 来源和许可
 
@@ -28,7 +28,7 @@ PocketOSC 的 APK 和源码仓库均不分发模型权重。用户在模型中�
 
 [Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B/tree/5eb144179a02acc5e5ba31e748d22b0cf3e303b0) 和 [Qwen3-ASR-1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B/tree/7278e1e70fe206f11671096ffdd38061171dd6e5) 的原始权重来自阿里巴巴 Qwen 团队。表内两款 GGUF 由 **ggml-org** 转换，均采用 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)。每档模型与对应音频投影来自同一快照。0.6B 档也列在项目固定版本 [llama.cpp 的音频测试](https://github.com/ggml-org/llama.cpp/blob/5ddea817bd72a4963cc769c8c81ca11a7e0a6b40/tools/mtmd/tests.sh#L119) 中。
 
-支持 Vulkan 的设备和构建可复用同一档 GGUF 文件切换到 GPU，首次使用时建议重新测速。[高通 QNN 版](qnn-asr.zh-CN.md#模型来源和验证范围)采用另一套面向具体芯片的社区转换文件。两种格式的音频编码和解码运行接口不同，不能交换模型文件。
+启用加速的构建在兼容设备上支持同一档 GGUF 文件切换 CPU、GPU（Vulkan 1.2）和 NPU（Hexagon）。内置样例验证通过后才保存切换结果。首次使用时建议先做[离线测速](offline-benchmark.zh-CN.md)。[高通 QNN 版](qnn-asr.zh-CN.md#模型来源和验证范围)采用另一套面向具体芯片的社区转换文件。两种格式的音频编码和解码运行接口不同，不能交换模型文件。
 
 ## 设备复验
 
@@ -41,7 +41,20 @@ su -c 'am instrument -w -e senseVoice yes io.pocketosc.check.test/io.pocketosc.D
 
 [Qwen 检查](../app/src/androidTest/kotlin/io/pocketosc/CpuAsrCheck.kt)要求 0.6B 档已安装。若检测到 1.7B 档，会先释放 0.6B 的运行内存，再按同样流程测 1.7B，保留两档已下载的文件。检查覆盖首轮、后三轮、16 秒长句、长句后的短句和释放内存后重新预热。输出中的 PSS 以 KiB 记录整个进程在不同阶段的快照，受共享页面、文件缓存和其他应用活动影响，无法代表模型独占内存或峰值。
 
-[SenseVoice 检查](../app/src/androidTest/kotlin/io/pocketosc/SenseVoiceCheck.kt)另测静音、取消后再次识别，以及可选的五语种自动识别。可将同一快照 [test_wavs](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07/test_wavs) 中五个样例转为 16 kHz 单声道 PCM16 LE 原始音频，预先放在隔离应用的缓存目录，文件名依次为 `sense-zh.pcm`、`sense-en.pcm`、`sense-ja.pcm`、`sense-ko.pcm`、`sense-yue.pcm`。检查会在结束时清理这五个临时样例。
+[SenseVoice 检查](../app/src/androidTest/kotlin/io/pocketosc/SenseVoiceCheck.kt)另测静音、长句、取消和再次识别。准备五种语言的样例时，在 Ubuntu chroot 内运行 `python3 tools/prepare-speech.py`。该[脚本](../tools/prepare-speech.py)从固定版本的 [test_wavs](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07/test_wavs) 下载普通话、粤语、英语、日语和韩语样例，检查各文件的摘要及采样格式，提取 16 kHz 单声道 PCM16 LE 音频。样例只用于隔离包，不加入 APK。
+
+下列命令在 Termux 中执行。每次检查前重新放入五个文件，结束时测试会清除包内副本。
+
+```sh
+for lang in zh yue en ja ko; do
+    su -c "run-as io.pocketosc.check sh -c 'cat > cache/sense-$lang.pcm'" < ".local/speech/sense-$lang.pcm"
+done
+su -c 'am instrument -w -e fixtureWindow yes -e foreground yes -e acceleration languagesSense io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
+[识别到译文的检查](../app/src/androidTest/kotlin/io/pocketosc/LanguageChecks.kt)需要支持 Hexagon 的隔离包、兼容芯片和已安装的 Hy-MT3 1.8B Q4_K_M。上面的 `languagesSense` 以 CPU 运行 SenseVoiceSmall。改成 `languagesQnn` 可测 Qwen3-ASR 1.7B 的 QNN 版，`languagesLite` 和 `languagesFull` 分别测 0.6B、1.7B GGUF 的 Hexagon 后端。四组都以 Hexagon 翻译。只测 SenseVoiceSmall 识别时，可将 `-e acceleration languagesSense` 替换为 `-e senseVoice yes`。私有显示窗口要求见[复验步骤](validation.zh-CN.md#复验)。
+
+2026 年 12 月 28 日在 SM8750 上，四组各五段样例均识别出相应语种，英语译成中文，其余四种译成英文。检查覆盖语种标签、输出文字类型和分句长度，不能据此推断实际准确率。
 
 ## 联发科及其他平台的加速可行性
 

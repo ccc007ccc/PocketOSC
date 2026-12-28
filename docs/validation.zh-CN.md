@@ -2,6 +2,40 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
+## v0.6.0 轻量版
+
+2026 年 12 月 28 日在 OnePlus PJZ110（Android 16、骁龙 8 Elite、SM8750、Adreno 830）复验。本次构建供本机验证，APK 和配套 ZIP 没有发布到 GitHub。
+
+### 安装和组件
+
+| 产物 | 字节数 | MiB |
+| --- | ---: | ---: |
+| Gradle 签名 APK | 4,033,444 | 3.85 |
+| 重新压缩并签名的 APK | 3,892,240 | 3.71 |
+| 可选运行库 ZIP | 10,376,839 | 9.90 |
+
+直装版比 0.5.0 的 5,874,799 字节减少 **33.75%**。两份新版 APK 的 431 个条目存储方式与解压内容相同。签名证书与旧版一致。APK 中保留 4 个界面与相机相关的原生库，另行安装模型和原生推理库。[打包检查](../tools/verify-apk.py)核对签名、清单、四种语言、JNI 导出与 16 KiB 对齐。手机安装的 `io.pocketosc` 版本码为 12，安装后 SHA-256 与交付的直装版相同。最后一次同包覆盖安装前后比对了 3 份偏好文件、35 个组件文件（6,576,206,134 字节）和已授权限，结果一致。
+
+- 可选 ZIP 包含 GGUF、QNN 识别适配器及五代 DSP 程序，7 个压缩区间均与本地输入逐一核对。切换 HTTPS 示例目录和本机文件导入，ZIP 摘要一致，索引去掉配置后恢复原样。修改一个字节的副本被拒绝。另行构建了未启用 Vulkan、Hexagon 和 QNN 的 CPU 版，其 ZIP 只包含 GGUF 适配器。
+- 在空白隔离包打字并发给本机 OSC 接收器，进程没有加载 GGUF 和 QNN 识别库，磁盘没有新增模型。聊天翻译、语音输入、字幕和追踪分别检查依赖，取消后草稿和空间占用不变。已安装对应权重时导入显示下载 0 B。取消、拒绝损坏内容、导入匹配 ZIP 和单独补齐 QNN 适配器均通过。
+- 在开发机用已登录的 GitHub CLI 核对当时最新正式版为 v0.3.0。手机手动检查显示本机 v0.6.0 更高，也不会建议降级。覆盖 API 请求受限后的同仓库跳转校验。版本比较、预发布、畸形响应、不可信地址、超时和取消另有模拟测试。开发机凭据不进安装包。
+
+### 独立测速与隐私
+
+- 用[隔离包](../app/src/androidTest/kotlin/io/pocketosc/BenchmarkChecks.kt)检查无模型、仅有 SenseVoiceSmall、仅有 Hy-MT3 Q3 和十款本机模型均就绪的场景。空列表能进入模型中心。单模型可直接运行。完整列表中的五个识别模型、两款翻译和三个姿态模型分别跑完四轮。单测、取消、重试、组合选择和切换处理器后，日常配置及草稿保持不变。
+- 临时组合选择 Qwen3-ASR 0.6B QNN 和 Hy-MT3 Q3，确认文字翻译运行在 Hexagon V79，后三轮从语音到译文中位 631 毫秒。另用开启 R8 压缩和资源缩减的隔离构建，在私有显示屏上点选 CPU 再切到 NPU，单独完成 Q4 翻译和 QNN 1.7B 识别。此检查采用测试包名及测试签名。
+- 在设备端复核[公开深蹲样片](#公开深蹲样片)的 SHA-256。用同一帧照片检查选择、复用和逐个测试。取消选择、无法解码及没有人体的情况均无速度成绩。正式 APK 和运行库 ZIP 中没有测试照片和视频。AAPT2 将正式包里的 205 个 PNG 全部映射到 AppCompat 控件。用无媒体内容的临时 `.PnG`、`.WEBP` 和 `.MP4` 文件分别检查应用资源、网页资源和核心库资源，构建均按预期被阻止，移除后正常完成。
+- 检查主窗口、性能测试和在线账号列表可截屏，打开密钥编辑器后对编辑窗口限制截屏，返回列表后恢复。独立黑屏常亮窗口的保护、锁定手势和退出后恢复系统栏均通过。
+
+### 聊天、语音和追踪
+
+- 核心 33 项和应用 334 项 JVM 测试全部通过，无跳过项。调试和正式版 Android Lint 均无报告。目录、四语资源、网页清单和运行库签名检查通过。
+- 逐页检查简体中文、英语、日语和韩语的明暗主题。检查 411 × 190 dp 短窗、320 dp 窄窗、宽横屏和模拟 Quest 窗口。新增测速列表、单项和组合弹窗在四种语言下分别以 320 dp 实测。比对正文横滑、底栏拖动和取消时的标题、位置与镜片，复验输入卡片、间隔菜单及模型中心三个页签的滚动和点按。
+- Chromium 与手机回环通过 13 组检查，覆盖多语言、触控与键盘、隐私授权、离线中译英、下载和过期操作。网页 3 秒广播末次测量间隔 3.00 秒。手机端长句拆两页各停留 3 秒，播放两轮，首包至末包间隔 9.04 秒。新消息、常用语或用户停止均会打断后续内容。
+- 用合成 PCM 连续按住约 19.3 秒，输入约 14.8 秒音频，得到 219 个 UTF-16 单元和 10 个实时包。检查手势与振动事件。另测两段连续字幕与手动停止，未使用真人收音，也不依赖游戏麦克风状态。
+- [六组识别和翻译](offline-benchmark.zh-CN.md#v060-的识别和翻译组合)均完成固定样音的四轮推理。QNN 1.7B 和 Hy-MT3 Q4 的 Hexagon 翻译组合，首轮 5.76 秒，后三轮中位 0.94 秒。独立检查 CPU 与 QNN 的样音、长句和预热。另用普通话、粤语、英、日、韩的公开样音检查四种识别方案，核对语言判断及译文使用的文字。单句不用于评定翻译质量。
+- Full、Lite 和 Fit1 在末次 65 帧公开回放中均输出 65 帧完整六点，本机收到 OSC 的 P50 分别为 20.9、18.1 和 36.6 毫秒。实体头显、真人收音、真实服务商和游戏接收的范围见[待测项](#仍需实机验收)。
+
 ## v0.5.0 正式包与最终复验
 
 2026 年 12 月 28 日，在 OnePlus PJZ110（Android 16、SM8750）复验。下表记录这次含 QNN 识别适配器的 ARM64 构建。安装包大小不包括可选模型和运行库。
@@ -97,6 +131,36 @@ Fit1 主图在三个抽样帧上的 CPU 与 NPU 对照共 51 个关节点，髋�
 
 在 Android 设备上安装对应的 `io.pocketosc.check` 和 `io.pocketosc.check.test`。普通 Debug 的包名为 `io.pocketosc.debug`。以下 `su` 命令从手机 Termux 的仓库根目录运行，调用 Android 自带的仪器测试。每项检查应返回 `result=PASS` 和 `INSTRUMENTATION_CODE: -1`。测试入口见 [DeviceChecks](../app/src/androidTest/java/io/pocketosc/DeviceChecks.java)。
 
+复验加速功能前，按[可选原生后端](development.zh-CN.md#可选原生后端)准备本地构建输入，按需给上面的 Gradle 命令加 `-Pvulkan=true -Phexagon=true` 并设置 `QAIRT_SDK_ROOT`。不同构建的设备选项会随编译配置和芯片变化。
+
+Android 14 及以上可对支持的机内检查增加 `-e fixtureWindow yes`，在[私有测试显示屏](../app/src/androidTest/kotlin/io/pocketosc/FixtureDisplay.kt)上启动测试包的窗口。不镜像物理屏幕，不需要解锁设备。截图通过 PixelCopy 获取隔离包自己的窗口，软键盘使用窗口边距模拟。相机、系统通知和熄屏检查不可与此参数组合。系统限制后台活动时，仍需核实测试进程是否受限。
+
+### 轻量安装和检查更新
+
+以下检查使用没有配置 `engineBaseUrl` 的本地构建。检查的目标始终是 `io.pocketosc.check`。按不同状态分别运行，避免改动正式包。空白检查在未安装任何组件时运行，验证打字回环、缺失提示、取消后保留草稿，以及进程没有加载 GGUF 或 QNN 适配器。
+
+```sh
+su -c 'am instrument -w -e fixtureWindow yes -e engineSetup empty io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
+导入检查要求隔离包已持有标准 Hy-MT3 Q4 权重，尚未安装这次构建的 GGUF 和 QNN 识别适配器。先放入配套运行库 ZIP，确认只找到一个文件。[选择器夹具](../app/src/androidTest/kotlin/io/pocketosc/TestDocumentPicker.kt)用临时、待发布的 MediaStore 条目测试取消、损坏文件和正确内容，使用后删除条目。验证原权重复用、按需安装和两个运行库互相独立。
+
+```sh
+(
+    set -eu
+    set -- app/build/outputs/engines/PocketOSC-engine-*-arm64.zip
+    test "$#" = 1 && test -f "$1" || exit 1
+    su -c 'run-as io.pocketosc.check sh -c "cat > cache/engine-fixture.zip"' < "$1"
+    su -c 'am instrument -w -e fixtureWindow yes -e engineSetup install io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+)
+```
+
+下列检查会从手机应用访问 GitHub 的公开发布信息。手机在请求受限时核对同仓库最新正式版的跳转位置。开发环境可另用已登录的 GitHub CLI 核实公开版本，不向手机传递 CLI 凭据。超时、限流、版本比较和取消的离线测试见 [ReleaseCheckTest](../app/src/test/kotlin/io/pocketosc/updates/ReleaseCheckTest.kt)。
+
+```sh
+su -c 'am instrument -w -e fixtureWindow yes -e releaseCheck yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
 ### 组件与模型
 
 **完整组件复验会移除并重下隔离包的追踪模型和运行库。** 使用没有其他下载、离线语音模型或依赖占用的空白隔离包，提前允许通知。需支持 HTP V79、可访问下载源并有足够存储。该项应在安装语音和翻译模型之前运行。
@@ -114,7 +178,7 @@ su -c 'am instrument -w io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 
 ### 聊天、布局和识别
 
-手机解锁后逐项执行。布局检查会占用前台。手动翻译需先在隔离包安装 Hy-MT3。固定样音对照另需 SM8750、含 QNN 识别适配器的构建、CPU 与 QNN 两套识别模型及依赖。最后一条命令用前台窗口避免系统冻结长时间运行的检查，并等待组件扫描完成。
+逐项执行。未指定私有显示屏时，布局检查需要解锁手机并占用前台。手动翻译需先在隔离包安装 Hy-MT3。固定样音对照另需 SM8750、含 QNN 识别适配器的构建、CPU 与 QNN 两套识别模型及依赖。最后一条命令用前台窗口避免系统冻结长时间运行的检查，并等待组件扫描完成。
 
 ```sh
 su -c 'am instrument -w -e layout yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
@@ -126,6 +190,55 @@ su -c 'am instrument -w -e foreground yes -e qnnAsr yes io.pocketosc.check.test/
 ```
 
 导航检查在支持折射的手机上分别验证明暗主题、正文半程横滑和取消、底栏按住与反向拖动、跨页切换，以及定时广播与聊天菜单。横滑正文只改变标题与选中块位置，按住底栏才放大镜片。语音发送的 `-e foreground yes` 在相同回环会话打开测试窗口，可避免部分手机冻结无窗口的进程。两种方式均使用模拟转写，不用麦克风。
+
+单独检查 CPU 的普通话识别、英译和分页时，隔离包需要 Qwen3-ASR 1.7B GGUF、Hy-MT3 1.8B Q4 和共享运行库。先按[公开语音样例说明](cpu-asr.zh-CN.md#设备复验)在 Ubuntu 中准备样音。每次在 Termux 运行下面两条命令，测试会删除隔离包中的输入副本。
+
+```sh
+su -c 'run-as io.pocketosc.check sh -c "mkdir -p cache && cat > cache/test-asr.pcm"' < .local/speech/sense-zh.pcm
+su -c 'am instrument -w -e fixtureWindow yes -e foreground yes -e speechCpu yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
+### 0.6.0 新增检查
+
+```sh
+for task in glass landscape shallow modelDevices online webRoutes; do
+    su -c "am instrument -w -e fixtureWindow yes -e $task yes io.pocketosc.check.test/io.pocketosc.DeviceChecks"
+done
+```
+
+| 参数 | 检查内容 |
+| --- | --- |
+| `glass` | 从追踪进入模型中心，切换和滚动三类列表，检查浅色、深色、减少透明效果及横屏时的点击区域。核对账号列表允许截屏、密钥编辑器限制截屏、返回列表时恢复 |
+| `landscape`、`shallow` | 宽横屏、固定 411 × 190 dp 测试窗口，后者另测 320 dp 宽的更多菜单 |
+| `modelDevices` | 已装 Hy-MT3 Q4 和至少一个可用的加速后端。检查设备试运行、取消、重新进入、切回 CPU |
+| `online`、`webRoutes` | 用临时账号、模拟服务和回环连接检查保存、修改、删除、授权和网页限制，不需要真实密钥 |
+
+[测速界面检查](../app/src/androidTest/kotlin/io/pocketosc/BenchmarkChecks.kt)在隔离显示屏里操作真实按钮。简体中文下，`language` 逐个测试已经就绪的识别和翻译模型，可以只装其中一款。安装两款以上识别、两款翻译后，`pair` 选用与日常配置不同的组合。已有一款翻译时，`cancel` 检查取消和重试。每项完成后核对原模型、设备、路由和聊天草稿。另有 `localized` 以隔离包当前语言检查 320 dp 明暗弹窗，不启动推理。身体追踪单图测试见[公开样片](#公开样片)。
+
+```sh
+for task in language pair cancel localized; do
+    su -c "am instrument -w -e fixtureWindow yes -e benchmark $task io.pocketosc.check.test/io.pocketosc.DeviceChecks"
+done
+```
+
+[听写](../app/src/androidTest/kotlin/io/pocketosc/DictationChecks.kt)和[连续字幕](../app/src/androidTest/kotlin/io/pocketosc/VoiceDeviceCheck.kt)均使用应用内注入的合成音频。本机测试包需已安装识别及翻译模型，且启动录音前台服务要通过系统录音权限检查。以下命令适用于初始未授予录音权限的隔离包，会在结束时撤销临时权限。
+
+```sh
+(
+    set -e
+    su -c 'pm grant io.pocketosc.check android.permission.RECORD_AUDIO'
+    trap 'su -c "pm revoke io.pocketosc.check android.permission.RECORD_AUDIO"' EXIT
+    for task in dictation voiceCapture; do
+        su -c "am instrument -w -e fixtureWindow yes -e $task yes io.pocketosc.check.test/io.pocketosc.DeviceChecks"
+    done
+)
+```
+
+下例用 QNN 1.7B 识别和 Hexagon 翻译，需已安装两种模型和依赖。将 `qnnPair` 换为 `qnnPairLite`、`htpPair`、`htpPairFull`、`sensePair` 或 `gpuPair` 可测试[其余组合](offline-benchmark.zh-CN.md#v060-的识别和翻译组合)。`mtCoverage` 和 `mtLightCoverage` 分别检查 Q4 和 Q3 的中英日韩互译、数字和否定句。跨语言样音准备和使用见[设备复验](cpu-asr.zh-CN.md#设备复验)。
+
+```sh
+su -c 'am instrument -w -e fixtureWindow yes -e foreground yes -e acceleration qnnPair io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
 
 ### 网页
 
@@ -148,11 +261,12 @@ su -c 'am instrument -w -e controller yes io.pocketosc.check.test/io.pocketosc.D
 
 ### 公开样片
 
-在 Ubuntu chroot 内执行 `bash tools/prepare-replay.sh`。[准备脚本](../tools/prepare-replay.sh) 会下载并核对公开样片的 SHA-256。先在隔离包中安装 Full、Lite 和 Fit1，再从 Termux 放入样片并执行回放。测试完成后可以清除该份样片副本。
+在 Ubuntu chroot 内执行 `bash tools/prepare-replay.sh`。[准备脚本](../tools/prepare-replay.sh)会下载 TensorFlow.js 仓库的[公开深蹲样片](#公开深蹲样片)。脚本和测试包分别在本地核对同一个 SHA-256。只在隔离包里放入该公开文件。安装 Full、Lite 和 Fit1 后，从 Termux 执行整段回放和第 22 帧静图测试。静图通过测试包专用的临时文件选择回调交付，另外检查取消选择、损坏文件和无人黑图。相机与相册均不参与。
 
 ```sh
 su -c 'run-as io.pocketosc.check sh -c "mkdir -p files && cat >files/pose_squats.mp4"' < .local/pose_squats.mp4
-su -c 'am instrument -w -e foreground yes -e replay yes -e partial yes -e headless yes -e stability yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am instrument -w -e fixtureWindow yes -e foreground yes -e replay yes -e partial yes -e headless yes -e stability yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am instrument -w -e fixtureWindow yes -e benchmark tracking io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 su -c 'run-as io.pocketosc.check rm -f files/pose_squats.mp4'
 ```
 
@@ -169,6 +283,8 @@ su -c 'run-as io.pocketosc.check rm -f files/pose_squats.mp4'
 
 ## 仍需实机验收
 
-- 分别在 PC 和 Quest 验证游戏已开麦启动、开关麦、只收到事件时连续开麦、换装、断线和重连。用另一台客户端确认字幕可见性、覆盖顺序和限速。记录真实语音、不同口音与多语种下的等待时间。
+- 在其他芯片上验证 Vulkan、骁龙 DSP 代际和 QNN 图匹配。天玑尚无专用 NPU 适配。分别检查小内存设备上模型加载、暂停和卸载后的可用内存。
+- 在线服务本次使用模拟响应。实际服务商鉴权、可用模型、额度与端到端延迟需使用有权调用的测试账号核实。公开提供可下载的运行库 ZIP 前，还需确认适用的许可并复验托管服务器的分段读取。
+- 在 PC 和 Quest 上确认字幕只随手机的开启与停止操作切换，游戏静音和换装不改变手机的录音状态。检查断线与重连。用另一台客户端确认字幕可见性、覆盖顺序和限速。记录真实语音、不同口音与多语种下的等待时间。
 - 用实体头显浏览器验证长时间跨设备操作、重连、权限变更和触控。复测 Quest 监控在锁屏及网络切换后的行为。
 - 用 [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) 核对头部对齐和追踪点地址。完成游戏内校准后，踏步、抬脚、前后移动和转身，比较超广角与 1× 的遮挡和脚滑。至少持续 30 分钟，对比开始及最后 5 分钟的有效帧率、延迟、温升和耗电，并观察同时开启字幕、监控和追踪的影响。见[追踪研究报告](tracking-research.zh-CN.md)。

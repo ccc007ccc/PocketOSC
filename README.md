@@ -6,7 +6,9 @@ Use your Android phone to post in VRChat, translate your speech into captions ab
 
 **[Download the latest release](https://github.com/ccc007ccc/PocketOSC/releases/latest)** · Android 9 or later · ARM64 · [Caption guide (Chinese)](docs/translation.zh-CN.md) · [Validation notes (Chinese)](docs/validation.zh-CN.md)
 
-This guide covers the **v0.6.0** source tree. Check the release page for published features. You can update an existing `io.pocketosc` installation with an APK signed by the same key. Android treats the previous package as a separate app. Stop the old app from sending, grant permissions again, set your target, download the models you need and approve the new ADB connection on your Quest. Settings, phrases, drafts and downloads stay with the old installation. Check the new app before removing the old one.
+This guide covers **v0.6.0** in development. Check the release page for published features. **For typed chat, install just the APK.** Local inference libraries, models and tracking components are optional. If your build comes with a `PocketOSC-engine-…-arm64.zip` file, select it when prompted on your phone. Keep the ZIP intact.
+
+Open **Settings → Check for updates** to compare your version with the latest stable GitHub release. When an update is available, you can read a short summary or open the release page. Checks run only on request and never install updates automatically. The web settings page links to the latest release.
 
 [Chat](#chat) · [Captions](#continuous-captions-from-the-phone-mic) · [Web control](#web-control) · [Quest](#quest-monitoring-and-broadcasts) · [Models](#models) · [Online services](#online-services) · [Body tracking](#body-tracking) · [Build](#build-from-source)
 
@@ -64,9 +66,11 @@ Tap **Web control → Start web control** on the phone. In a headset or computer
 | First connected controller | Set the OSC target, edit and post messages, manage phrases, post live text or on-device translations, configure or stop page playback, connect to Quest, edit broadcast templates, adjust caption preferences when both tasks run locally, check if the phone is listening for captions and read the latest sent caption, stop captions, manage tracking models and unused runtimes |
 | Camera permission granted on the phone with PocketOSC in the foreground | Open the camera, choose lenses, view the skeleton, calibrate and control tracking |
 | **Allow offline model controls** enabled on the phone | Manage speech and translation downloads for this session. For on-device tasks, switch installed models, choose a supported processor and warm up models |
-| Phone only | Start recording or captions, manage and use online accounts, remove speech or translation models, configure automatic warm-up and run performance tests |
+| Phone only | Import the runtime ZIP, start recording or captions, manage and use online accounts, remove speech or translation models, configure automatic warm-up and run performance tests |
 
 Use **Sync to phone** before refreshing an edited draft. Sending also syncs it. If both devices edit the text, choose which version to keep. The first controller's IP address can reconnect after a refresh. To switch devices, stop and restart web control. Closing the tab leaves the service running. Use **End web control** in the browser or **Stop web control** on the phone. A Wi-Fi address change also closes the service. Stop monitoring, captions, broadcasts and tracking separately.
+
+Ordinary screens allow screenshots, recording and casting. Check for private drafts and messages before sharing. The API key editor and the optional black screen restrict capture.
 
 **HTTP and OSC are unencrypted.** The controller can read drafts, sent text and skeleton data and post publicly on your behalf. Use a trusted network and turn off web control when done. The browser never receives raw audio, camera frames or unpublished caption transcripts. Once dictation enters a shared draft, the browser can read it. If you enable an online model, its provider receives audio clips or text for the task you selected. MediaPipe Tasks sends usage and performance metrics to Google. See the [MediaPipe privacy notice](https://github.com/google-ai-edge/mediapipe#privacy-notice).
 
@@ -89,6 +93,8 @@ Plain text chat, Quest monitoring and web control work without models. **Typed t
 
 In **Models → Speech**, tap either task at the top to jump to its active on-device model. To choose a pair, open **Processing**. **Recommended** uses the standard Hy-MT3 1.8B Q4 translator. **Low memory** pairs SenseVoiceSmall with the more compressed Q3 version. Downloading a pair only fetches missing files. Return here and tap **Use** once installed.
 
+The first time you use on-device dictation, translation or captions, the phone lists missing files, download size and storage requirements before asking for confirmation. GGUF speech and translation share a runtime. QNN speech uses a separate adapter. Hosted builds fetch just the library ranges required for your device. For local builds, import the matching ZIP on the phone. The app reuses any installed models.
+
 Speech and translation sizes cover model files. Tracking sizes include dependencies on the first download. Check the download confirmation for the actual transfer and temporary space required.
 
 | Task | On-device model | Approximate size | When to use it |
@@ -108,7 +114,9 @@ Speech and translation sizes cover model files. Tracking sizes include dependenc
 
 1. Choose a processor on the selected **GGUF** model card. Start with CPU. Compatible devices and builds also offer GPU (Vulkan) or NPU (Hexagon). All three use the same files for a given model and quantization. A built-in sample tests acceleration before the phone saves your choice. A failed or cancelled test keeps the previous setting.
 2. **QNN HTP** uses separate speech models and runtimes. It requires an exact match for SM8650, SM8750, SM8850, SM8950 or SM8975. The GGUF Hexagon option also covers SM8550. Both NPU implementations have been tested on SM8750 only. Other phones, including MediaTek Dimensity devices, can use CPU and try Vulkan where available. MediaTek NPU support is still unavailable.
-3. In **Settings → Performance test**, compare output, first-run time and subsequent runs on the same synthetic English recording or fixed phrase. The test runs without the mic, network or OSC. GPU can be slower than CPU. Use **Settings → Warm-up** to load local models before your first request.
+3. Open **Settings → Performance test** or tap **Test** on an installed model. Test any ready speech, translation or tracking model on its own. If you have a recognizer and translator, you can also pair them. Pick a processor for each GGUF model without changing your everyday settings. GPU can be slower than CPU. Use **Settings → Warm-up** to load local models before your first request.
+
+Speech and translation use a synthetic English clip and a reference sentence. Tracking uses a local full-body photo that you select. PocketOSC processes it in memory without saving or uploading it. Tests leave the camera and microphone off, skip online accounts and send no OSC messages. Still-image timing does not predict live camera frame rates.
 
 The **Speech**, **Tracking** and **Runtimes** tabs stay at the top of **Models**. Tap or swipe between them. Each remembers its scroll position. Tap **File details** or a card’s storage amount to inspect files, follow available source and license links or remove unused items. Downloads use HTTPS. The app checks the runtime catalog signature, file sizes and SHA-256 digests. Pausing saves progress. Cancelling discards unfinished files used only by that download. Removing a model keeps its shared dependencies. Clean up unused ones in **Runtimes**.
 
@@ -141,7 +149,9 @@ bash tools/fetch-translation.sh
 
 The scripts verify [pinned AARs and licenses](tools/qnn-probe/inputs.sha256) and the llama.cpp source archive. No model weights are needed. Debug builds use `io.pocketosc.debug` by default or `io.pocketosc.check` with `-PcomponentCheck`.
 
-GGUF builds use CPU by default. You can combine these options. Repeat the relevant Gradle flags for every build.
+Gradle produces the APK and a matching `app/build/outputs/engines/PocketOSC-engine-…-arm64.zip`. The signed APK pins the archive name, length, byte ranges and digests. The default build supports file import on the phone. To host the ZIP on an HTTPS server with HTTP Range support, add `-PengineBaseUrl=https://example.org/releases/v0.6.0` with your own directory URL. Building never uploads files. Keep the matching APK, ZIP and native build outputs for verification.
+
+GGUF runtimes use CPU by default. You can combine these options. Repeat the relevant Gradle flags for every build.
 
 | Optional feature | Preparation | Gradle option | APK verification and compression flag |
 | --- | --- | --- | --- |
