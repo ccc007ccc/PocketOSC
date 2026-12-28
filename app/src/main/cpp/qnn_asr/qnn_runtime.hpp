@@ -187,7 +187,9 @@ public:
         ~PerformanceVote(){if(perf_)perf_->destroyPowerConfigId(id_);}
         PerformanceVote(const PerformanceVote&)=delete;
     };
-    explicit QnnRuntime(const std::string& directory) {
+    QnnRuntime(const std::string& directory, int expected_arch) {
+        if (expected_arch != 75 && expected_arch != 79 && expected_arch != 81 && expected_arch != 85)
+            throw std::invalid_argument("Unsupported HTP generation");
         try {
             backend_library_=dlopen((directory+"/libQnnHtp.so").c_str(),RTLD_NOW|RTLD_LOCAL);
             if(!backend_library_)throw std::runtime_error(dlerror());
@@ -216,15 +218,15 @@ public:
             if (!api.deviceGetInfo || api.deviceGetInfo(device, &platform) != QNN_SUCCESS ||
                 !platform || platform->version != QNN_DEVICE_PLATFORM_INFO_VERSION_1)
                 throw std::runtime_error("QNN hardware architecture unavailable");
-            bool v79 = false;
+            bool compatible = false;
             for (uint32_t i = 0; i < platform->v1.numHwDevices; ++i) {
                 const auto& hw = platform->v1.hwDevices[i];
                 if (hw.version != QNN_DEVICE_HARDWARE_DEVICE_INFO_VERSION_1) continue;
                 const auto* ext = hw.v1.deviceInfoExtension;
-                v79 |= ext && ext->devType == QNN_HTP_DEVICE_TYPE_ON_CHIP &&
-                       static_cast<int>(ext->onChipDevice.arch) == 79;
+                compatible |= ext && ext->devType == QNN_HTP_DEVICE_TYPE_ON_CHIP &&
+                       static_cast<int>(ext->onChipDevice.arch) == expected_arch;
             }
-            if (!v79) throw std::runtime_error("Qwen model requires Hexagon V79");
+            if (!compatible) throw std::runtime_error("HTP generation does not match the selected context");
             shared_io = true;
             if(shared_io) {
                 rpc_library_=dlopen("libcdsprpc.so",RTLD_NOW|RTLD_LOCAL);

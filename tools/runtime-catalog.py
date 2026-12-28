@@ -25,6 +25,10 @@ INPUTS = [
     ('qnn', '2.53.0', CENTRAL, 'com.qualcomm.qti', 'qnn-runtime',
      ['QnnSystem', 'QnnHtpV79Stub', 'QnnHtp', 'QnnHtpPrepare', 'QnnHtpV79Skel']),
     ('qnn', '2.9.0', CENTRAL, 'com.qualcomm.qti', 'onnxruntime-android-qnn', ['onnxruntime_providers_qnn']),
+    # ASR contexts use QNN directly. Only V79 also supplies the Fit1 ONNX EP.
+    *[(f'qnn-v{arch}', '2.53.0', CENTRAL, 'com.qualcomm.qti', 'qnn-runtime',
+       ['QnnSystem', f'QnnHtpV{arch}Stub', 'QnnHtp', 'QnnHtpPrepare', f'QnnHtpV{arch}Skel'])
+      for arch in (75, 81, 85)],
 ]
 GOOGLE_PINS = {
     'litert-2.4.2.aar': 'd57fc1475b85bad770c9cfd3cf6fecb75cb7d9b74029b9f1da3a7f9c314a9bd8',

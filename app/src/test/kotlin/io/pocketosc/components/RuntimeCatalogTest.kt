@@ -39,10 +39,18 @@ class RuntimeCatalogTest {
         assertEquals(listOf("litert", "mediapipe", "pose-full"), catalog.plan("pose-full"))
         assertEquals(listOf("litert", "mediapipe", "pose-lite"), catalog.plan("pose-lite"))
         assertEquals(listOf("litert", "mediapipe", "onnx", "qnn", "pose-fit1"), catalog.plan("pose-fit1"))
-        assertEquals(12, runtimes.flatMap { it.files }.map { it.name }.toSet().size)
-        assertEquals(69_998_658L, runtimes.sumOf { it.transferBytes })
+        val original = runtimes.filterNot { it.id.startsWith("qnn-v") }
+        assertEquals(12, original.flatMap { it.files }.map { it.name }.toSet().size)
+        assertEquals(69_998_658L, original.sumOf { it.transferBytes })
+        for (arch in listOf(75, 81, 85)) {
+            val plugin = catalog["qnn-v$arch"]
+            assertEquals(5, plugin.files.size)
+            assertTrue(plugin.requires.isEmpty())
+            assertTrue(plugin.files.any { it.name == "libQnnHtpV${arch}Stub.so" })
+            assertEquals(setOf("libQnnHtpV${arch}Skel.so"), plugin.deferredLibraries)
+        }
         assertEquals(setOf("libQnnHtpV79Skel.so", "libonnxruntime_providers_qnn.so"), catalog["qnn"].deferredLibraries)
-        assertTrue(runtimes.filter { it.id != "qnn" }.all { it.deferredLibraries.isEmpty() })
+        assertTrue(original.filter { it.id != "qnn" }.all { it.deferredLibraries.isEmpty() })
         assertTrue(runtimes.all { r -> r.files.all { it.slice != null && it.name.startsWith("lib") } })
     }
 

@@ -97,11 +97,15 @@ internal object RuntimeCatalog {
                 "mediapipe" -> "MediaPipe" to listOf("litert")
                 "onnx" -> "ONNX Runtime" to emptyList()
                 "qnn" -> "QNN HTP V79 + EP" to listOf("onnx")
+                "qnn-v75", "qnn-v81", "qnn-v85" -> "QNN HTP V${id.takeLast(2)}" to emptyList()
                 else -> error("Unregistered runtime: $id")
             }
             // FastRPC and ONNX Runtime open these themselves, outside the Java JNI loader.
-            val deferred = if (id == "qnn") setOf("libQnnHtpV79Skel.so", "libonnxruntime_providers_qnn.so")
-                else emptySet()
+            val deferred = when {
+                id == "qnn" -> setOf("libQnnHtpV79Skel.so", "libonnxruntime_providers_qnn.so")
+                id.startsWith("qnn-v") -> setOf("libQnnHtpV${id.takeLast(2)}Skel.so")
+                else -> emptySet()
+            }
             Component(id, title, versions, Kind.RUNTIME, files, requires, deferredLibraries = deferred)
         }
     }

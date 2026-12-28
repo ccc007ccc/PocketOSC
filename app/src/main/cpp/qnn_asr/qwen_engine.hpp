@@ -235,7 +235,7 @@ class Engine {
         return id;
     }
 public:
-    Engine(const std::string& library,const std::string& directory):runtime_(library),mel_((directory+"/mel_filters.f32").c_str()),
+    Engine(const std::string& library,const std::string& directory,int expected_arch):runtime_(library,expected_arch),mel_((directory+"/mel_filters.f32").c_str()),
         embeddings_(directory),width_(embeddings_.width()),directory_(directory) {
         cnn_=std::move(QnnGraph::load(runtime_,directory+"/audio_cnn.bin",{"audio_cnn"}).front());
         window_=std::move(QnnGraph::load(runtime_,directory+"/audio_window.bin",{"audio_window"}).front());

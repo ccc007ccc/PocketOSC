@@ -53,9 +53,9 @@ void report(const char* stage, const qwen::QnnError& failure) {
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_io_pocketosc_translation_QnnAsrNative_open(JNIEnv* env, jobject, jbyteArray library, jbyteArray model) {
+Java_io_pocketosc_translation_QnnAsrNative_open(JNIEnv* env, jobject, jbyteArray library, jbyteArray model, jint arch) {
     try {
-        return reinterpret_cast<jlong>(new Engine(bytes(env, library), bytes(env, model)));
+        return reinterpret_cast<jlong>(new Engine(bytes(env, library), bytes(env, model), arch));
     } catch (const qwen::QnnError& failure) {
         report("HTP_MODEL_LOAD", failure);
     } catch (...) {
