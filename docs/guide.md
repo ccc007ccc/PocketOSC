@@ -48,6 +48,8 @@ With TalkBack, open the microphone button’s actions and choose **Start dictati
 3. Tap **Start captions**, confirm the device and languages, and grant mic access. If following the game mic, wait for **VRChat mic on** before speaking. Muting pauses recognition of new speech and lets the last confirmed phrase finish. Recognition also pauses if mic status is unavailable. Polling can lag or miss brief changes.
 4. Tap **Stop captions** on the phone, use the notification or stop from the connected browser. This stops recording and discards all unsent captions. Closing the browser or muting yourself in VRChat leaves the phone mic on.
 
+If online recognition or translation loses its connection, times out or encounters a server error, your device plays a short chime at the current media volume. PocketOSC retries the failed request up to twice within the original time limit. **Each attempt may incur a charge.** Captions skip missed speech and keep listening for the next phrase. For authentication, credit or rate limit errors, resolve the issue and restart captions.
+
 Finish dictation, live typing or broadcasting before starting captions. You can still post a manual message while captions are running. It takes priority and clears older speech in the queue while the mic keeps listening. See the [caption guide (Chinese)](translation.zh-CN.md) for timing, privacy and troubleshooting.
 
 ## Web control

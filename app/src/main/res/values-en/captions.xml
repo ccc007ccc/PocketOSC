@@ -53,6 +53,6 @@
     <string name="cap_follow_notice">Phone mic on. Transcribing while unmuted in VRChat. The last phrase may post after muting.</string>
     <string name="cap_game_muted">VRChat muted · Transcription paused</string>
     <string name="cap_game_open">VRChat mic on · Listening</string>
-    <string name="cap_wait_hint">Transcription paused. Enable OSC in VRChat and check that the selected device appears in discovery.</string>
+    <string name="cap_wait_hint">Transcription paused. Enable OSC in VRChat and check discovery. If the device appears but mic status stays unavailable, try turning OSC off and back on.</string>
     <string name="cap_wait_mic">Waiting for VRChat mic status</string>
 </resources>

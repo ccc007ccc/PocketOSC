@@ -53,6 +53,6 @@
     <string name="cap_follow_notice">手机持续收音，仅识别游戏开麦时的语音。关麦后仍可能发出最后一句。</string>
     <string name="cap_game_muted">游戏已静音 · 暂停识别</string>
     <string name="cap_game_open">游戏已开麦 · 正在识别</string>
-    <string name="cap_wait_hint">识别已暂停。请开启游戏 OSC，并确认自动发现能找到所选设备。</string>
+    <string name="cap_wait_hint">识别已暂停。请开启 VRChat 的 OSC 并检查自动发现。若已找到设备仍读不到状态，可尝试关闭再开启 OSC。</string>
     <string name="cap_wait_mic">等待读取游戏麦克风状态</string>
 </resources>
