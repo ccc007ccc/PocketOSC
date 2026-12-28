@@ -6,7 +6,7 @@ Use your Android phone to post in VRChat, translate your speech into captions ab
 
 **[Download the latest release](https://github.com/ccc007ccc/PocketOSC/releases/latest)** · Android 9 or later · ARM64 · [Caption guide (Chinese)](docs/translation.zh-CN.md) · [Validation notes (Chinese)](docs/validation.zh-CN.md)
 
-This guide covers **v0.6.0** in development. Check the release page for published features. **For typed chat, install just the APK.** Local inference libraries, models and tracking components are optional. If your build comes with a `PocketOSC-engine-…-arm64.zip` file, select it when prompted on your phone. Keep the ZIP intact.
+This guide covers **v0.6.1** in development. See the releases page for published features. **Install just the APK.** Typed chat needs no additional downloads. When you choose on-device inference, confirm the download in PocketOSC. The app fetches the [required adapters](https://github.com/ccc007ccc/PocketOSC/releases/tag/engines-b13726-1) automatically.
 
 Open **Settings → Check for updates** to compare your version with the latest stable GitHub release. When an update is available, you can read a short summary or open the release page. Checks run only on request and never install updates automatically. The web settings page links to the latest release.
 
@@ -93,7 +93,7 @@ Plain text chat, Quest monitoring and web control work without models. **Typed t
 
 In **Models → Speech**, tap either task at the top to jump to its active on-device model. To choose a pair, open **Processing**. **Recommended** uses the standard Hy-MT3 1.8B Q4 translator. **Low memory** pairs SenseVoiceSmall with the more compressed Q3 version. Downloading a pair only fetches missing files. Return here and tap **Use** once installed.
 
-The first time you use on-device dictation, translation or captions, the phone lists missing files, download size and storage requirements before asking for confirmation. GGUF speech and translation share a runtime. QNN speech uses a separate adapter. Hosted builds fetch just the library ranges required for your device. For local builds, import the matching ZIP on the phone. The app reuses any installed models.
+The phone shows missing files, download size and storage requirements before installing local dictation, translation or captions. GGUF speech and translation share a 4.04 MiB adapter. QNN speech uses a separate 132 KiB adapter and the matching vendor runtime. PocketOSC downloads only the necessary ranges and reuses existing files. Manual import is available under **File details**.
 
 Speech and translation sizes cover model files. Tracking sizes include dependencies on the first download. Check the download confirmation for the actual transfer and temporary space required.
 
@@ -112,7 +112,7 @@ Speech and translation sizes cover model files. Tracking sizes include dependenc
 
 ### Choosing CPU, GPU or NPU
 
-1. Choose a processor on the selected **GGUF** model card. Start with CPU. Compatible devices and builds also offer GPU (Vulkan) or NPU (Hexagon). All three use the same files for a given model and quantization. A built-in sample tests acceleration before the phone saves your choice. A failed or cancelled test keeps the previous setting.
+1. Choose CPU, GPU (Vulkan) or NPU (Hexagon) on a selected **GGUF** model card. All three use the same weights. On supported devices, the first tap on NPU offers a separate extension (6.00 MiB on SM8750). Once installed, tap again to run the built-in check. The app saves your choice only if the check passes.
 2. **QNN HTP** uses separate speech models and runtimes. It requires an exact match for SM8650, SM8750, SM8850, SM8950 or SM8975. The GGUF Hexagon option also covers SM8550. Both NPU implementations have been tested on SM8750 only. Other phones, including MediaTek Dimensity devices, can use CPU and try Vulkan where available. MediaTek NPU support is still unavailable.
 3. Open **Settings → Performance test** or tap **Test** on an installed model. Test any ready speech, translation or tracking model on its own. If you have a recognizer and translator, you can also pair them. Pick a processor for each GGUF model without changing your everyday settings. GPU can be slower than CPU. Use **Settings → Warm-up** to load local models before your first request.
 
@@ -139,32 +139,34 @@ Three trackers cover the waist and feet. The default five add knees. Six add the
 
 ## Build from source
 
-Use JDK 21, Android SDK 37.2, Build-Tools 37.0.0, NDK r30, CMake 3.22 or later, Ninja, Bash, curl, unzip, sha256sum, Python 3 and OpenSSL. Set `ANDROID_HOME` to the SDK and `ANDROID_NDK_HOME` if the NDK is outside the default location. Run from the repository root.
+Use JDK 21, Android SDK 37.2, Build-Tools 37.0.0, Bash, curl, unzip, sha256sum, Python 3 and OpenSSL. Set `ANDROID_HOME` to the SDK and run from the repository root.
 
 ```sh
 bash tools/qnn-probe/fetch.sh
-bash tools/fetch-translation.sh
 ./gradlew :app:assembleDebug
 ```
 
-The scripts verify [pinned AARs and licenses](tools/qnn-probe/inputs.sha256) and the llama.cpp source archive. No model weights are needed. Debug builds use `io.pocketosc.debug` by default or `io.pocketosc.check` with `-PcomponentCheck`.
+The setup script checks [pinned AARs and licenses](tools/qnn-probe/inputs.sha256). No model weights are needed. Debug builds use `io.pocketosc.debug` by default or `io.pocketosc.check` with `-PcomponentCheck`.
 
-Gradle produces the APK and a matching `app/build/outputs/engines/PocketOSC-engine-…-arm64.zip`. The signed APK pins the archive name, length, byte ranges and digests. The default build supports file import on the phone. To host the ZIP on an HTTPS server with HTTP Range support, add `-PengineBaseUrl=https://example.org/releases/v0.6.0` with your own directory URL. Building never uploads files. Keep the matching APK, ZIP and native build outputs for verification.
+Default builds use the [published download catalog](app/engines/inference.txt). The APK signature protects the URLs, offsets, sizes and SHA-256 digests. You can build the APK without the Qualcomm SDK or native compilation. Unset `QAIRT_SDK_ROOT` to use this default.
 
-GGUF runtimes use CPU by default. You can combine these options. Repeat the relevant Gradle flags for every build.
+To rebuild the adapters, install NDK r30, CMake 3.22 or later and Ninja, set `ANDROID_NDK_HOME` and run `bash tools/fetch-translation.sh`. Use `-PlocalEngines` for a CPU build or select the options below. These options generate a separate ZIP for local import by default.
 
 | Optional feature | Preparation | Gradle option | APK verification and compression flag |
 | --- | --- | --- | --- |
 | GGUF · Vulkan | `bash tools/fetch-translation.sh --vulkan` includes Shaderc sources | `-Pvulkan=true` | None |
-| GGUF · Hexagon | On Linux x86_64 set `HEXAGON_SDK_ROOT`, then run `bash tools/build-hexagon.sh` | `-Phexagon=true` | `--hexagon` |
+| GGUF · upstream Hexagon | Use the upstream index matching the llama.cpp revision | `-PupstreamHexagon=true` | None |
+| GGUF · local SDK for testing | On Linux x86_64 set `HEXAGON_SDK_ROOT`, then run `bash tools/build-hexagon.sh` | `-Phexagon=true` | `--hexagon` |
 | QNN speech | Point `QAIRT_SDK_ROOT` at the QAIRT 2.53.0 SDK | Enabled by that variable | `--qnn-asr` |
 
-Hexagon requires Qualcomm Hexagon SDK 6.7.0.0 and Tools 21.0.04. If your Android build runs on another host, stage the private inputs in `.local/translation/hexagon` there. See [native build details (Chinese)](docs/development.zh-CN.md#可选原生后端). Keep Hexagon builds for local evaluation until you have verified the relevant Qualcomm redistribution rights.
+The private SDK mode uses Qualcomm Hexagon SDK 6.7.0.0 and Tools 21.0.04. It cannot be combined with upstream Hexagon or `-PengineBaseUrl`. See the [distribution workflow](docs/development.zh-CN.md#按需分发) and [Qualcomm license review](docs/third-party.zh-CN.md#高通运行库与分发范围) in Chinese.
 
 For a signed release, configure `POCKETOSC_RELEASE_KEYSTORE` and `POCKETOSC_RELEASE_PASSWORD` locally. `POCKETOSC_RELEASE_ALIAS` defaults to `pocketosc`. Upgrades of the same package require a matching signature. Use `--release` for the final signature, manifest, language, JNI and 16 KiB alignment checks. These require the SDK Build-Tools and `llvm-readelf` or `readelf` on PATH. To inspect an unsigned build, omit `--release` and use `app-release-unsigned.apk`.
 
 ```sh
 ./gradlew :app:assembleRelease
+# Check and cache the public archive. Skip this line when building your own adapters.
+python3 tools/verify-engine-host.py --save app/build/outputs/apk/release/app-release.apk
 python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.apk
 ```
 

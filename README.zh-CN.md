@@ -6,7 +6,7 @@
 
 **[下载已发布版本](https://github.com/ccc007ccc/PocketOSC/releases/latest)** · Android 9 及以上 · ARM64 · [翻译与字幕指南](docs/translation.zh-CN.md) · [验收记录](docs/validation.zh-CN.md)
 
-本文介绍 **v0.6.0** 开发版，公开版本的功能以发布页为准。**只需打字发送时，安装 APK 即可。** 本机推理库、模型和追踪组件按需安装。若下载页同时提供 `PocketOSC-engine-…-arm64.zip`，请在应用提示时选择对应文件，无需解压。
+本文介绍 **v0.6.1** 开发版，公开版本的功能以发布页为准。**只需安装 APK。** 打字发送不会下载模型或推理库。需要本机推理时，在功能入口或模型中心确认下载，应用会自动取得[配套组件](https://github.com/ccc007ccc/PocketOSC/releases/tag/engines-b13726-1)，无需选择 ZIP。
 
 在手机 **设置 → 检查更新** 可比较本机版本和 GitHub 上最新的正式版。有新版时可查看摘要并前往发布页。只有点击时才查询，不会自动安装。网页端的设置页提供 GitHub 最新版本链接。
 
@@ -93,7 +93,7 @@
 
 在 **模型中心 → 语音翻译** 点上方的识别或翻译任务，可定位到正在使用的本机模型。也可在 **运行方式** 选一套组合。**设备推荐**沿用混元 Hy-MT3 1.8B 的标准 Q4。**小内存优先**搭配 SenseVoiceSmall 和压缩率更高的 Q3。下载组合只补缺少的文件，安装后回到这里点 **使用**。
 
-首次使用本机听写、打字翻译或字幕时，手机会列出缺少的文件、本次下载量和所需空间，确认后才开始。GGUF 识别与翻译共用一份运行库。QNN 识别有单独的适配器。支持直接下载的版本只取本机需要的运行库片段。自用构建可在手机上导入配套 ZIP，已有模型会复用。详见[运行库安装](docs/components.zh-CN.md#按需安装推理库)。
+首次使用本机听写、打字翻译或字幕时，手机会列出缺少的文件、本次下载量和所需空间。GGUF 识别与翻译共用约 4.04 MiB 的运行库。QNN 识别的适配器约 132 KiB，另需匹配的高通运行库。应用只读取本机所需的区间，复用已装的库和模型。离线导入可在 **文件明细** 里找到。详见[运行库安装](docs/components.zh-CN.md#按需安装推理库)。
 
 下表的语音与翻译大小仅计算模型文件，追踪为含依赖的首次下载量。实际下载和临时空间以确认页为准。
 
@@ -112,7 +112,7 @@
 
 ### 选择 CPU、GPU 或 NPU
 
-1. 在已选的 **GGUF** 模型卡片上切换运行设备。可先试 CPU。如果安装包和设备支持，还能选 GPU（Vulkan）或 NPU（Hexagon）。这三种方式共用同一档模型文件。切换到加速设备时，应用会用内置样例试跑，通过后才保存。失败或取消会保留上一次选择。
+1. 在已选的 **GGUF** 模型卡片上切换 CPU、GPU（Vulkan）或 NPU（Hexagon）。三种方式共用同一档模型文件。首次点 NPU 会提示下载独立扩展，SM8750 约 6.00 MiB。装好后再次点选，内置样例试跑通过才会保存。失败或取消会保留之前的选择。
 2. **QNN HTP** 是另一种 NPU 识别方案，使用独立的模型图和运行库，无法复用 GGUF 文件。QNN 可匹配 SM8650、SM8750、SM8850、SM8950 和 SM8975。GGUF 的 Hexagon 选项还覆盖 SM8550。两种方案目前都只在 SM8750 实机验证。天玑等其他平台可用 CPU，并可在支持时试用 Vulkan，暂未接入其专有 NPU。
 3. 在 **设置 → 性能测试** 选择任一已就绪的模型，或在模型卡片上点 **测速**。识别、翻译和追踪可单独测试。识别与翻译都已安装时可自由组合。GGUF 可以临时选设备，测速不改日常设置。GPU 可能比 CPU 慢。需要缩短首句等待时，用 **设置 → 模型预热** 提前加载本机模型。
 
@@ -139,32 +139,34 @@
 
 ## 从源码构建
 
-准备 JDK 21、Android SDK 37.2、Build-Tools 37.0.0、NDK r30、CMake 3.22 或更高版本、Ninja、Bash、curl、unzip、sha256sum、Python 3 和 OpenSSL。将 `ANDROID_HOME` 指向 SDK，NDK 在非默认位置时设置 `ANDROID_NDK_HOME`。在仓库根目录准备依赖并编译调试版。
+准备 JDK 21、Android SDK 37.2、Build-Tools 37.0.0、Bash、curl、unzip、sha256sum、Python 3 和 OpenSSL。将 `ANDROID_HOME` 指向 SDK。在仓库根目录运行以下命令。
 
 ```sh
 bash tools/qnn-probe/fetch.sh
-bash tools/fetch-translation.sh
 ./gradlew :app:assembleDebug
 ```
 
-准备脚本校验[固定版本的 AAR 与许可](tools/qnn-probe/inputs.sha256)和 llama.cpp 源码。构建无需模型权重。调试包默认使用 `io.pocketosc.debug`，加 `-PcomponentCheck` 时使用 `io.pocketosc.check`。
+准备脚本校验[固定版本的 AAR 与许可](tools/qnn-probe/inputs.sha256)。构建无需模型权重。调试包默认使用 `io.pocketosc.debug`，加 `-PcomponentCheck` 时使用 `io.pocketosc.check`。
 
-Gradle 分别生成 APK 和 `app/build/outputs/engines/PocketOSC-engine-…-arm64.zip`。APK 中的索引固定了配套 ZIP 的文件名、长度、分段和摘要。默认由手机导入 ZIP。已部署到支持 HTTP Range 的 HTTPS 文件服务器时，可添加 `-PengineBaseUrl=https://example.org/releases/v0.6.0`，将示例地址替换为实际的目录。构建不会上传文件。校验前请保留同一次构建的 APK、运行库 ZIP 和本地编译输出。
+普通构建使用[已部署的下载清单](app/engines/inference.txt)，无需自行编译推理库或准备高通 SDK。APK 签名保护下载地址、范围、大小及 SHA-256。若环境里设置过 `QAIRT_SDK_ROOT`，普通构建前先取消该变量。
 
-以下三项可按需组合，GGUF 运行库默认仅启用 CPU。每次运行 Gradle 时都要传入所需的构建参数。
+仅在重编译推理库时另备 NDK r30、CMake 3.22 或更高版本和 Ninja，设置 `ANDROID_NDK_HOME` 并运行 `bash tools/fetch-translation.sh`。可传 `-PlocalEngines` 构建 CPU 版，或按表配置。使用本地构建选项会生成独立 ZIP，默认只供导入。
 
 | 可选功能 | 构建准备 | Gradle 参数 | APK 校验和压缩参数 |
 | --- | --- | --- | --- |
 | GGUF · Vulkan | `bash tools/fetch-translation.sh --vulkan`，包括 Shaderc 源码 | `-Pvulkan=true` | 无 |
-| GGUF · Hexagon | 在 x86_64 Linux 上设置 `HEXAGON_SDK_ROOT` 后执行 `bash tools/build-hexagon.sh` | `-Phexagon=true` | `--hexagon` |
+| GGUF · 上游 Hexagon | 使用与 llama.cpp 源码对应的上游清单 | `-PupstreamHexagon=true` | 无 |
+| GGUF · 本地 SDK，仅供测试 | 在 x86_64 Linux 上设置 `HEXAGON_SDK_ROOT` 后执行 `bash tools/build-hexagon.sh` | `-Phexagon=true` | `--hexagon` |
 | QNN 识别 | 设置 `QAIRT_SDK_ROOT` 指向 QAIRT 2.53.0 SDK | 环境变量自动启用 | `--qnn-asr` |
 
-Hexagon 需要 Qualcomm Hexagon SDK 6.7.0.0 和 Tools 21.0.04。不同主机构建时，按[开发约定](docs/development.zh-CN.md#可选原生后端)准备本地输入。含 Hexagon 的构建仅用于本地验证，再分发前须自行确认 Qualcomm 许可。
+本地 SDK 模式使用 Qualcomm Hexagon SDK 6.7.0.0 和 Tools 21.0.04，不能与上游模式或 `-PengineBaseUrl` 同用。详见[构建和分发流程](docs/development.zh-CN.md#按需分发)及[高通运行库与分发范围](docs/third-party.zh-CN.md#高通运行库与分发范围)。
 
 要构建签名正式版，在本地配置 `POCKETOSC_RELEASE_KEYSTORE` 和 `POCKETOSC_RELEASE_PASSWORD`。`POCKETOSC_RELEASE_ALIAS` 默认为 `pocketosc`。同一包名的升级需要匹配原签名。`--release` 会用 SDK Build-Tools 和 PATH 中的 `llvm-readelf` 或 `readelf` 检查签名、清单、语言、JNI 和 16 KiB 对齐。未配置签名时，请省略 `--release` 并把文件名替换为 `app-release-unsigned.apk`。
 
 ```sh
 ./gradlew :app:assembleRelease
+# 普通构建从公开地址复验并缓存配套 ZIP。本地重编译时跳过这一步。
+python3 tools/verify-engine-host.py --save app/build/outputs/apk/release/app-release.apk
 python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.apk
 ```
 

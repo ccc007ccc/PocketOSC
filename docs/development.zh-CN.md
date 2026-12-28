@@ -30,15 +30,37 @@
 
 ## 可选原生后端
 
-[Gradle 构建脚本](../app/translation.gradle)调用 [CMake](../app/src/main/cpp/CMakeLists.txt) 编译 Android ARM64 原生库。在仓库根目录先完成[基础构建准备](../README.zh-CN.md#从源码构建)。默认 GGUF 使用 CPU。下列选项独立生效，每次运行 Gradle 都要传入需要的属性。切换配置后核对 APK 索引与运行库 ZIP，二者需要来自同一次构建。
+完成[基础构建准备](../README.zh-CN.md#从源码构建)后，普通 Gradle 构建仅把[已部署的清单](../app/engines/inference.txt)复制为 `assets/inference.txt`。它声明 GGUF CPU、可选 Vulkan、可选上游 Hexagon 和 QNN 语音识别支持，无需编译原生库。默认运行设备仍是 CPU。
 
 ### 按需分发
 
-`:app:packageInference` 使用 [engine_pack.py](../tools/engine_pack.py) 生成 `app/build/outputs/engines/PocketOSC-engine-…-arm64.zip` 和签入 APK 的 `assets/inference.txt`。前者包含本次启用的适配器与 DSP 程序。后者列出文件名、版本、长度、偏移以及压缩前后的 SHA-256。应用无法用其他构建的不同内容替代对应文件。切换构建选项前请另存需要保留的配套产物。
+应用 v0.6.1 的适配器托管在 [engines-b13726-1](https://github.com/ccc007ccc/PocketOSC/releases/tag/engines-b13726-1)，仅用于组件下载。该预发布标签指向已有公开提交，不代表对应开发版源码或 APK 已发布。检查更新只看最新正式版。
+
+普通构建用下列命令复验公开源。脚本以无账号的普通客户端身份核对 ZIP 全包摘要、两个 HTTP 206 区间、从各区间中途续传的内容和解压摘要。`--save` 仅在检查通过后把原件缓存到 `app/build/outputs/engines/`，供 APK 校验和重压缩复用。
+
+```sh
+python3 tools/verify-engine-host.py --save app/build/outputs/apk/debug/app-debug.apk
+python3 tools/verify-apk.py app/build/outputs/apk/debug/app-debug.apk
+```
+
+**需要改动 JNI 时**，先用 `bash tools/fetch-translation.sh` 准备源码，另行配置 NDK r30、CMake 和 Ninja。传 `-PlocalEngines`、任一原生构建选项、`-PengineBaseUrl` 或设置 `QAIRT_SDK_ROOT` 会切换到[源码构建](../app/translation.gradle)。每次构建传入同样的选项。`:app:packageInference` 调用 [engine_pack.py](../tools/engine_pack.py) 生成 `app/build/outputs/engines/PocketOSC-engine-…-arm64.zip` 和 `app/build/generated/inference-assets/inference.txt`。索引固定文件名、版本、长度、偏移和压缩前后的 SHA-256。切换参数前另存仍需保留的产物。
 
 - 本地开发默认使用文件导入，索引首行的来源为 `-`。把配套 ZIP 交给设备即可。不要在测试时将下载目录中的同名文件直接当作已安装组件。
-- 有权分发且已准备好托管时，给 Gradle 传入 `-PengineBaseUrl`，值为无凭据、查询串和片段的 HTTPS 目录地址。脚本追加 ZIP 文件名。服务器需能按原始字节响应单个 Range 请求，保留各版本的文件。发布前用实际地址核验压缩区间和 SHA-256。
-- `verify-apk.py` 默认从输出目录查找索引指定的 ZIP，也可用 `--engine-pack` 指定副本。保留相同的编译参数与本机输出以便检查各段。构建和校验均不会自动创建 GitHub Release。
+- 已完成[许可核对](third-party.zh-CN.md#高通运行库与分发范围)的构建可设置 `-PengineBaseUrl`，取值为无凭据、查询串和片段的 HTTPS 目录。公开模式检查本地 CMake 配置、链接图、共享库依赖和路径，拒绝混用本地 Hexagon SDK。ZIP 末尾附带第三方声明、Apache 2.0 许可与 QNN-ASR 署名，不作为运行库区间下载。
+- `verify-apk.py` 默认从输出目录查找索引指定的 ZIP，也可用 `--engine-pack` 指定副本。预置清单按已发布整包及各段摘要复核，本机构建用同次编译的库逐项比对。构建与校验均不会上传文件。
+
+### 更换在线版本
+
+1. 为每个版本选定新标签，保留旧地址。从已固定的源码编译，只有需要重新构建 QNN 适配器时才准备已获许可的 QAIRT 头文件。下例的 `ENGINE_BASE_URL` 应指向新标签。
+
+   ```sh
+   bash tools/fetch-translation.sh --vulkan
+   ./gradlew -Pvulkan=true -PupstreamHexagon=true -PengineBaseUrl="$ENGINE_BASE_URL" :app:packageInference
+   ```
+
+2. 复核唯一 ZIP 中的两个 ARM64 适配器与三份声明。向单独的预发布条目上传该文件，保持应用正式版的 latest 标记。勿上传本地 SDK、DSP 文件、用户数据或模型。校验服务器公布的 SHA-256。
+3. 将本次生成的索引更新到 `app/engines/inference.txt`，运行 `python3 tools/verify-engine-host.py --save`。取消 `QAIRT_SDK_ROOT` 后用普通参数重建 APK。用[隔离包](validation.zh-CN.md#轻量安装和检查更新)复验首次安装、复用、取消和推理。
+4. 若变更 llama.cpp 提交，先确认上游 Android Snapdragon 构建与源码提交一致。用 [hexagon-ranges.py](../tools/hexagon-ranges.py) 对照完整的上游 tar.gz 和每个候选区间。更新版本和区块后可用 `--write` 重建 `app/src/main/assets/hexagon.txt`。保留压缩和解压双摘要并在真机验证，不把上游二进制转存到自己的发布页。
 
 ### Vulkan
 
@@ -46,18 +68,18 @@
 
 ### Hexagon
 
-[GGUF 的 Hexagon 后端](../app/src/main/cpp/Hexagon.cmake)分成 DSP 程序和 Android 适配代码。前者需要 x86_64 Linux 主机上的 Qualcomm Hexagon SDK 6.7.0.0 和 Tools 21.0.04。后者使用构建应用的 Android NDK。
+普通构建使用[上游下载清单](../app/src/main/assets/hexagon.txt)。源码构建加 `-PupstreamHexagon=true` 可启用同一方案，适配器只调用匹配的 ggml 后端接口。下列步骤仅用于内部评估本地的 [Hexagon 构建](../app/src/main/cpp/Hexagon.cmake)，需要 x86_64 Linux 主机上的 Qualcomm Hexagon SDK 6.7.0.0 和 Tools 21.0.04。
 
 1. 在已获 SDK 使用授权的 x86_64 Linux 构建环境中，将 `HEXAGON_SDK_ROOT` 指向 SDK 根目录。本项目使用 DECK 时，这一步和 DSP 编译都在该机的 `dev` 容器内执行。
 2. 在同版本仓库根目录运行 `bash tools/fetch-translation.sh`，再运行 `bash tools/build-hexagon.sh`。[脚本](../tools/build-hexagon.sh)会核对归档摘要，生成 V73、V75、V79、V81、V85 的 DSP 程序、QAIC 接口和本地编译所需头文件。可通过前两个位置参数分别指定 llama.cpp 归档和输出目录。
 3. 如果在另一个有权使用这些输入的环境中构建 Android 应用，请把生成目录下的 `include`、`interface`、`lib` 放到该环境仓库的 `.local/translation/hexagon/`。Android 依赖及工具链仍由该主机自行准备。不要将整个 SDK、头文件、接口或二进制产物提交到仓库。
 4. 构建时加 `-Phexagon=true`。[打包脚本](../tools/engine_pack.py)检查 ELF 和路径信息，将五个 DSP 程序作为独立条目加入运行库 ZIP。校验和重压缩时加 `--hexagon`，保留同一构建的本地 DSP 文件，以便逐项比对解压内容。
 
-**含 Hexagon 的构建用于本地验证。** 公开分发前须另行确认适用的 Qualcomm 许可和再分发范围。[第三方许可](third-party.zh-CN.md)列出模型、推理引擎和依赖的来源。
+**本地 SDK 构建仅供内部评估。** `-Phexagon=true` 与 `-PupstreamHexagon=true`、在线地址互斥。详见[许可核查结果](third-party.zh-CN.md#高通运行库与分发范围)。
 
 ### QNN 识别
 
-将 `QAIRT_SDK_ROOT` 指向有权使用的 Qualcomm QAIRT 2.53.0 SDK，其中应有 `include/QNN/QnnInterface.h`。Gradle 检测到该变量时编译 [QNN 适配器](../app/src/main/cpp/qnn_asr/README.md)。未启用时请取消该环境变量。适配器进入单独的运行库 ZIP。高通运行库和按芯片预编译的识别模型在应用内按需下载，无需构建 GGUF 的 Hexagon 后端。校验和重压缩时加 `--qnn-asr`。
+普通构建已固定 QNN 适配器。要重编译，将 `QAIRT_SDK_ROOT` 指向有权使用的 Qualcomm QAIRT 2.53.0 SDK，其中应有 `include/QNN/QnnInterface.h`。Gradle 检测到该变量时编译 [QNN 适配器](../app/src/main/cpp/qnn_asr/README.md)。高通运行库与匹配的模型图仍由手机从原始来源取得。校验本地 QNN 构建时加 `--qnn-asr`。
 
 ### 同时启用三项
 

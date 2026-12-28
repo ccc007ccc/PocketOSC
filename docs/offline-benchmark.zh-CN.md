@@ -11,7 +11,9 @@
 | 身体追踪 | 对同一张单人全身照做四次估计，显示最后一轮可见关节数 | 一款姿态模型 |
 | 组合测试 | 每轮把实际转写交给翻译模型，显示分项与总耗时 | 一款识别模型和一款翻译模型 |
 
-**单独测试**时，在相应分类点要比较的模型。语音识别包括 [SenseVoiceSmall INT8、Qwen3-ASR GGUF](cpu-asr.zh-CN.md) 和匹配芯片的 [Qwen3-ASR QNN](qnn-asr.zh-CN.md)。翻译可分别测试 Hy-MT3 1.8B 的 Q4_K_M 和 Q3_K_M。每款 GGUF 都可以临时选择本机支持的 CPU、GPU（Vulkan）或 NPU（Hexagon）。同一份权重可以重复测试，部分算子仍可能由 CPU 执行。QNN 固定用 NPU，SenseVoiceSmall 用 CPU。
+**单独测试**时，在相应分类点要比较的模型。语音识别包括 [SenseVoiceSmall INT8、Qwen3-ASR GGUF](cpu-asr.zh-CN.md) 和匹配芯片的 [Qwen3-ASR QNN](qnn-asr.zh-CN.md)。翻译可分别测试 Hy-MT3 1.8B 的 Q4_K_M 和 Q3_K_M。每款 GGUF 都可以临时选择本机支持的 CPU、GPU（Vulkan）或 NPU（Hexagon）。同一份权重可以重复测试。QNN 固定用 NPU，SenseVoiceSmall 用 CPU。
+
+如果 NPU 按钮带有下载图标，点按后可查看[匹配本机的加速扩展](components.zh-CN.md#按需安装推理库)及所需空间。下载完成后需再次选 NPU，再点 **开始测试**。安装扩展和取消下载都不改变平时的模型与设备。
 
 **组合测试**只在两类语言模型都就绪时出现。点识别和翻译各自的卡片可替换模型。两项使用 GGUF 时，运行设备也能分别选择。测完返回列表，模型下方会显示在当前面板中最近一次的运行设备和中位耗时。重新选回同一组设备可查看已有成绩。关闭面板会清除这轮比较记录。
 

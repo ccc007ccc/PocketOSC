@@ -10,6 +10,6 @@ Before loading a context, the adapter checks the QNN API versions and verifies t
 
 ## Building and licensing
 
-Set `QAIRT_SDK_ROOT` to a licensed QAIRT 2.53.0 SDK before building the app. Gradle uses its `include/QNN` headers to build `libpocketosc_qnn_asr.so`. Keep the SDK local. Users download matching runtimes and model files through the model manager. Pass `--qnn-asr` to the APK verifier and recompression script. This adapter works independently of the GGUF `-Phexagon=true` option.
+Ordinary builds use the [published adapter index](../../../../engines/inference.txt). To rebuild the adapter, set `QAIRT_SDK_ROOT` to a licensed QAIRT 2.53.0 SDK. Gradle uses its `include/QNN` declarations to build `libpocketosc_qnn_asr.so`. Keep the SDK local. PocketOSC retrieves QNN runtime files directly from Qualcomm’s Maven Central distribution after confirmation. The adapter works independently of GGUF Hexagon acceleration. For locally built adapters, pass `--qnn-asr` to the APK verifier and recompression script.
 
 The four C++ headers in this directory originate from the [Happenmasss QNN worker](https://huggingface.co/Happenmasss/Qwen3-ASR-1.7B-QNN-HTP/tree/538f1c083fc6e00293e0864f74c4d5f842553dbe/worker). The [upstream Apache 2.0 license](../../assets/QNN-ASR-LICENSE.txt) and [notice](../../assets/QNN-ASR-NOTICE.txt) ship in the app assets. Qualcomm SDK and runtime terms apply separately.

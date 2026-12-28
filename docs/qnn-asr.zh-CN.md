@@ -6,7 +6,7 @@
 
 QNN 识别需要 Android 12 或更高版本、ARM64 应用、启用 QNN 识别的构建，以及下表中的精确芯片型号。应用读取 `Build.SOC_MODEL` 选择模型文件，原生运行时还会核对实际 HTP 架构。**表内列出可匹配的预编译包。** PocketOSC 已有的实测范围见下文。
 
-首次使用还需[按需安装](components.zh-CN.md#按需安装推理库) **PocketOSC · QNN ASR** 适配器。两档模型均可使用同一份。下表和示例仅计模型与上游运行库，另行安装的适配器以本机确认页为准。
+首次使用还需[按需安装](components.zh-CN.md#按需安装推理库) **PocketOSC · QNN ASR** 适配器，约 132 KiB。两档模型共用一份。手机会列出所需文件，点下载后分别从 PocketOSC 取得适配器、从 Maven Central 获取高通等运行库。可在确认页查看 [AI Stack License](third-party.zh-CN.md#qnn-runtime-2530)。下表和示例仅计模型与上游运行库。
 
 所有大小均以 MiB 计，1 MiB 为 1,048,576 字节。点击模型大小可打开对应的上游文件目录。
 
@@ -53,12 +53,14 @@ QNN 在 Hexagon 上执行声学和解码图，CPU 负责音频预处理、部分
 
 ## 构建与复验
 
-先完成[通用构建准备](../README.zh-CN.md#从源码构建)，并将 `QAIRT_SDK_ROOT` 指向本机已获许可的 QAIRT 2.53.0 SDK 根目录。构建时使用其中的 `include/QNN` 头文件，适配器随配套 ZIP 提供。未设置该变量时，应用省略 QNN 语音识别适配器，仍可使用 CPU 识别。
+按[通用构建准备](../README.zh-CN.md#从源码构建)编译，默认使用已托管的 QNN 适配器。仅在重编译时将 `QAIRT_SDK_ROOT` 指向本机已获许可的 QAIRT 2.53.0 SDK 并运行 `bash tools/fetch-translation.sh`。构建仅使用 `include/QNN` 头文件，不复制厂商库。若明确选择了本地构建且未设置该变量，将省略 QNN 识别。
 
 手机开发环境在真实 Ubuntu chroot 内执行构建和 APK 校验。以下以未签名正式包为例。
 
 ```sh
-gradle --no-daemon :app:assembleRelease
+./gradlew --no-daemon :app:assembleRelease
+# 默认构建需要先缓存已发布的适配器包。本地重编译时略过。
+python3 tools/verify-engine-host.py --save
 python3 tools/verify-apk.py --qnn-asr app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 

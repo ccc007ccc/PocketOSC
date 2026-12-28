@@ -1,6 +1,6 @@
 # 第三方组件与模型许可
 
-在手机上打开 **设置 → 关于 PocketOSC → 开源许可与模型来源** 即可查看[应用内声明](../app/src/main/assets/THIRD_PARTY_NOTICES.txt)。APK 含组件索引、许可和一段[合成测速样音](offline-benchmark.zh-CN.md#合成样音来源)。PocketOSC 的原生推理适配器按需从配套的运行库 ZIP 安装。权重、词表、音频投影和追踪所需的原生运行库由用户在模型中心选择后从上游下载。[组件安装流程](components.zh-CN.md#安装与加载)会核对每个文件的大小和 SHA-256。
+在手机上打开 **设置 → 关于 PocketOSC → 开源许可与模型来源** 即可查看[应用内声明](../app/src/main/assets/THIRD_PARTY_NOTICES.txt)和 QNN 许可原文。APK 含组件索引、许可和一段[合成测速样音](offline-benchmark.zh-CN.md#合成样音来源)。用户确认后，应用从 [PocketOSC 组件发布页](https://github.com/ccc007ccc/PocketOSC/releases/tag/engines-b13726-1)下载适配器，从各自上游下载权重、词表、音频投影和厂商运行库。[组件安装流程](components.zh-CN.md#安装与加载)会核对每个文件的大小和 SHA-256。
 
 下表链接指向项目固定的下载版本。各项条款只适用于相应的模型、代码或数据。[Apache License 2.0 全文](../app/src/main/assets/QNN-ASR-LICENSE.txt)随每个 APK 提供。
 
@@ -44,13 +44,29 @@
 
 APK 保留了 [llama.cpp 汇总的 Shaderc 与依赖声明](https://github.com/ggml-org/llama.cpp/blob/5ddea817bd72a4963cc769c8c81ca11a7e0a6b40/licenses/LICENSE-shaderc)，其中的 Apache 2.0 正文与其他组件共用。生成的解析器骨架适用 GPL-3.0-or-later 和 Bison 例外。该例外允许 PocketOSC 按自己的条款分发包含此解析器的应用。单独再分发解析器骨架时应核对原协议。
 
-## 可选 Hexagon 加速
+## 高通运行库与分发范围
+
+2026 年 12 月 28 日按实际使用的两个版本核对。以下记录适用于本项目采用的分发方式，未取得高通另行书面许可。更换上游版本或拟改成自行镜像时应重新查看原协议。
+
+### QNN Runtime 2.53.0
+
+[高通发布的 Maven AAR](https://repo.maven.apache.org/maven2/com/qualcomm/qti/qnn-runtime/2.53.0/qnn-runtime-2.53.0.aar)和本地 QAIRT 2.53.0 SDK 的 AI Stack License PDF 摘要一致。第 1 条第 (iv) 项允许在遵守条款的条件下，将目标代码作为应用的一部分分发和再许可，明确排除独立分发。第 2 条 (b) 和第 10 条 (h) 要求保留权利及第三方声明。第 2 条 (c) 至 (e)、第 3 条及第 10 条 (f) 还涉及使用责任、受限用途、知识产权及出口管制。
+
+- 高通的 `libQnn*.so`（含 Stub、Skel）由设备直接从上述 AAR 分段获取，限本应用内部加载。APK 和 PocketOSC 的公开 ZIP 均不包含这些库。首次需要这些文件时，可在下载确认中打开许可原件。网页版提示在手机上查看。
+- `libpocketosc_qnn_asr.so` 是针对 PocketOSC 的识别接口，使用经许可的 API 声明构建，保留 Happenmasss 的 Apache 2.0 许可及 NOTICE。构建目标只依赖 Android 系统的 `libc`、`libdl`、`liblog` 和 `libm`，在运行时加载已校验的 QNN。公开包中没有厂商 SDK、头文件、模型图或高通运行库。
+- APK 内 `assets/licenses/QNN-LICENSE.pdf` 的 SHA-256 为 `ec1dccfdcba5c6e64126e84199b8362bf4999107bfa567ebe831dbb4c461692b`。`QNN-NOTICE.txt` 使用所下载 AAR 随附的版本，摘要为 `0c5e8aad3506d0ab881cabaf0dae8de64e1784dc1ee6c873caf24a78fbf01924`。可用[固定输入摘要](../tools/qnn-probe/inputs.sha256)核对。
+
+### Hexagon SDK Community 6.7.0.0
 
 `-Phexagon=true` 的自用构建包含同一版本 llama.cpp 的 [ggml-hexagon 后端和 HTP 计算程序](https://github.com/ggml-org/llama.cpp/tree/5ddea817bd72a4963cc769c8c81ca11a7e0a6b40/ggml/src/ggml-hexagon)，源码按 MIT 许可使用。[DSP 构建脚本](../tools/build-hexagon.sh)使用 Qualcomm Hexagon SDK 6.7.0.0 与 Hexagon Tools 21.0.04。所用的 [Linux x86_64 SDK 归档](https://github.com/snapdragon-toolchain/hexagon-sdk/releases/tag/v6.7.0.0) SHA-256 为 `00725fc449916d7b9af2c2a3c6b54d61f3c872d5dbc1d3ca3fd2f839b1d5dc70`。SDK、头文件、QAIC 生成代码和编译结果保存在本地。
 
-**公开分发前需单独确认高通许可。** 本项目未核实 SDK 所含库、生成代码及 DSP 产物的公开再分发授权。请对照取得 SDK 时的协议核实自己的使用范围。默认构建关闭此选项。另行下载的 QNN Runtime 授权见下文。
+核对的是[高通软件中心的 Linux 完整包](https://softwarecenter.qualcomm.com/api/download/software/sdks/Hexagon_SDK/Linux/Debian/6.7.0.0/Hexagon_SDK_Linux_6.7.0.zip)内的 `Readme File for Hexagon SDK-Community Version (06-11-2025).pdf`，SHA-256 为 `1b9ef827d4ced48888ccfeb208c51b88dd33ad689b1dfc8d80a23b29da6ceca5`。第 1.1 条将 SDK 用途限于指定平台的内部测试、评估和开发。第 1.2 条限制文档分发。第 2.1、3.1、3.2 条保留未授予的权利，限制许可材料或其部分的分发及特定开源用法。未找到足以涵盖本项目 QAIC 生成文件及可能包含 SDK 材料的 DSP 程序的独立再分发授权。此判断不推及所有编译产物。项目不公开 SDK 文档、含本地 QAIC 桩的旧适配器或旧版七文件 ZIP。
 
-[打包工具](../tools/engine_pack.py)将五个 DSP 程序分别压缩到运行库 ZIP 中。安装 GGUF 运行库时，应用仅提取本机架构对应的程序，核对文件长度和摘要后写入只读组件。
+### 公开构建的 GGUF 加速
+
+[公开包](../app/engines/inference.txt)只带 `libpocketosc_mt.so`、`libpocketosc_qnn_asr.so` 和三份声明或许可。GGUF 适配器使用 `-PupstreamHexagon=true`，只在独立的 NPU 进程加载后端。用户选择 NPU 时，应用从 [ggml-org/llama.cpp b13726](https://github.com/ggml-org/llama.cpp/releases/tag/b13726) 的 Android ARM64 Snapdragon 归档获取 `libggml-base.so`、`libggml-hexagon.so` 和一份匹配的 HTP 程序。上游版本与应用所用源码提交 `5ddea817bd72a4963cc769c8c81ca11a7e0a6b40` 一致。整包长 76,923,141 字节，SHA-256 为 `007820b29425eba2ef84393fc40b5f71b83c772ab202ae999a0710ac957e54ab`。应用仅内置[区间和摘要](../app/src/main/assets/hexagon.txt)，不镜像或重新打包上游二进制。llama.cpp 的 MIT 许可适用于其代码，第三方材料仍按各自条款处理。
+
+[打包工具](../tools/engine_pack.py)会拒绝为本地 SDK 模式生成在线地址，并检查公开构建的链接目标与库文件。升级时请依照[构建与发布检查](development.zh-CN.md#按需分发)复验。
 
 ## 共享运行库、身体追踪和界面
 

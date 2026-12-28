@@ -2,6 +2,25 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
+## v0.6.1 按需下载
+
+2026 年 12 月 28 日在 OnePlus PJZ110（Android 16、SM8750、Adreno 830、Hexagon V79）验证。配套运行库已发布到 [engines-b13726-1](https://github.com/ccc007ccc/PocketOSC/releases/tag/engines-b13726-1)，不参与 APK 更新比较。应用正式签名包仅本机安装，GitHub 最新正式版仍为 v0.3.0。
+
+| 内容 | 字节 | 验证结果 |
+| --- | ---: | --- |
+| 压缩后 APK | 3,908,688 | 3.73 MiB，原签名，版本号 13，四语，压缩前后 432 项内容与存储方式一致 |
+| [公开适配器包](../app/engines/inference.txt) | 4,384,653 | 仅两个 ARM64 适配器和三份声明或许可，无厂商运行库、模型或本地 SDK 文件 |
+| GGUF 适配器 | 4,236,049 | 仅取所需区间，独立加载 CPU、Vulkan 并翻译 |
+| QNN 识别适配器 | 135,129 | 从 PocketOSC 获取，厂商运行库从官方 Maven AAR 获取 |
+| [可选 V79 扩展](../app/src/main/assets/hexagon.txt) | 6,295,861 | 直接取自 llama.cpp b13726，下载不改变已安装的 GGUF 文件 |
+
+- APK SHA-256 为 `2745081d94b840e340c84c0cebb8fe7d7dba0de9b7a4103543d47a1aea8ab674`。正式包覆盖安装后冷启动成功。为保留当前设备已有功能，先将隔离包联网取得的五个只读运行库文件按新修订放入正式包，分别核对长度、摘要、属主和 SELinux 标签。原有 35 份组件文件、3 份偏好与授权状态在启动前后保持一致。
+- 公开 ZIP 的 SHA-256 为 `a613b3ed2b8f597412c529447f54d143acb78bf3163afbeba543c754ee953fb6`。GitHub 返回的摘要、整包下载和 APK 内索引一致。两个区间和从区间中途继续下载均返回 HTTP 206，压缩与解压摘要一致。独立网络复验出现过超时，重试成功。
+- 隔离包首次安装两个适配器实际读取 4,371,178 个压缩字节。用真实归档的前 64 KiB 模拟 GGUF 下载中断后，手机只补齐 4,170,513 字节，并成功加载。再次加载两个适配器及已就绪的 V79 扩展时，新增下载均为 0。备用 ZIP 导入覆盖取消、损坏与正确文件。按完整 Snapdragon 归档校验了 V73、V75、V79、V81、V85 的全部七段文件。只有 V79 完成实机推理。
+- 空白安装可打字回环发送，打开语音、翻译、字幕和追踪准备页及取消不会拉取模型。手机从已有 Q4 权重的状态只补 GGUF 运行库，保留输入草稿。已有 QNN 图时单独补齐识别适配器和上游依赖。QNN 许可三页均可离线查看，翻页、缩放和返回下载确认正常。
+- 模型中心和独立测速能提示并取消 NPU 扩展下载。装好后检查了取消试跑、重新选择、跨页切换和回到 CPU。使用固定英文合成样音及 Hy-MT3 Q4，后三轮中位数为 QNN 1.7B 识别加 GGUF NPU 翻译 972 毫秒、GGUF 1.7B 识别加 GGUF NPU 翻译 1,025 毫秒。单独 NPU 翻译中位 275 毫秒。测试时系统报告热状态 2。以上数值仅代表这台手机和此样例。
+- 374 项 JVM 测试、Debug 与 Release Lint、依赖目录及签名、JNI 导出、APK 图像与隐私清单、16 KiB 段对齐检查通过。两个上游 ARM64 库的 LOAD 段也为 16 KiB 对齐。打包脚本拒绝为本地 SDK 模式配置公开下载。隔离包验证了已装模型独立测速、窄窗主题、网页授权与更新检查。Chromium 回环覆盖四语、320 像素布局、模型下载确认、授权撤回、离线翻译、草稿与分页中断。未使用真实游戏、私人素材、现场录音或在线服务密钥。
+
 ## v0.6.0 轻量版
 
 2026 年 12 月 28 日在 OnePlus PJZ110（Android 16、骁龙 8 Elite、SM8750、Adreno 830）复验。本次构建供本机验证，APK 和配套 ZIP 没有发布到 GitHub。
@@ -123,7 +142,7 @@ Fit1 主图在三个抽样帧上的 CPU 与 NPU 对照共 51 个关节点，髋�
 
 ## 复验
 
-按[构建说明](../README.zh-CN.md#从源码构建)准备依赖。手机开发环境中的依赖、Gradle 任务、样片下载和浏览器脚本均在同一个真实 Ubuntu chroot 会话中运行。涉及 QNN 识别时，构建前还要配置 [QAIRT SDK](qnn-asr.zh-CN.md)。在仓库根目录构建隔离包和仪器测试包。
+按[构建说明](../README.zh-CN.md#从源码构建)准备依赖。手机开发环境中的依赖、Gradle 任务、样片下载和浏览器脚本均在同一个真实 Ubuntu chroot 会话中运行。在仓库根目录构建隔离包和仪器测试包。
 
 ```sh
 ./gradlew -PcomponentCheck :core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
@@ -131,16 +150,33 @@ Fit1 主图在三个抽样帧上的 CPU 与 NPU 对照共 51 个关节点，髋�
 
 在 Android 设备上安装对应的 `io.pocketosc.check` 和 `io.pocketosc.check.test`。普通 Debug 的包名为 `io.pocketosc.debug`。以下 `su` 命令从手机 Termux 的仓库根目录运行，调用 Android 自带的仪器测试。每项检查应返回 `result=PASS` 和 `INSTRUMENTATION_CODE: -1`。测试入口见 [DeviceChecks](../app/src/androidTest/java/io/pocketosc/DeviceChecks.java)。
 
-复验加速功能前，按[可选原生后端](development.zh-CN.md#可选原生后端)准备本地构建输入，按需给上面的 Gradle 命令加 `-Pvulkan=true -Phexagon=true` 并设置 `QAIRT_SDK_ROOT`。不同构建的设备选项会随编译配置和芯片变化。
+默认使用已发布的索引。若要测试自行编译的适配器，按[可选原生后端](development.zh-CN.md#可选原生后端)准备输入。每次构建传入相同的选项。设备列表还取决于芯片和驱动。
 
 Android 14 及以上可对支持的机内检查增加 `-e fixtureWindow yes`，在[私有测试显示屏](../app/src/androidTest/kotlin/io/pocketosc/FixtureDisplay.kt)上启动测试包的窗口。不镜像物理屏幕，不需要解锁设备。截图通过 PixelCopy 获取隔离包自己的窗口，软键盘使用窗口边距模拟。相机、系统通知和熄屏检查不可与此参数组合。系统限制后台活动时，仍需核实测试进程是否受限。
 
 ### 轻量安装和检查更新
 
-以下检查使用没有配置 `engineBaseUrl` 的本地构建。检查的目标始终是 `io.pocketosc.check`。按不同状态分别运行，避免改动正式包。空白检查在未安装任何组件时运行，验证打字回环、缺失提示、取消后保留草稿，以及进程没有加载 GGUF 或 QNN 适配器。
+检查目标始终是 `io.pocketosc.check`。空白检查支持默认在线版与仅供本地导入的开发版。未安装组件时验证打字回环、缺失提示、取消后保留草稿，以及进程没有加载 GGUF 或 QNN 适配器。默认在线版还会检查 QNN 下载前的许可阅读器。
 
 ```sh
 su -c 'am instrument -w -e fixtureWindow yes -e engineSetup empty io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
+公开源复验会真实联网。用普通构建时，在 Ubuntu 运行 `python3 tools/verify-engine-host.py --save` 以核对托管和续传，再在 Android 上按需选择下列仪器检查。对在线界面验收先给隔离包授予通知权限，避免系统弹窗影响测试窗口。文件选择器均替换为隔离的测试夹具。
+
+| 参数 | 准备与结果 |
+| --- | --- |
+| `-e engineSetup hosted` | 空白安装获取并加载两个适配器，匹配芯片才包含 QNN 适配器。重复运行验证复用 |
+| `-e engineSetup online` | 只预置 Hy-MT3 Q4 权重，点下载补齐唯一缺失的适配器。不会打开选择器 |
+| `-e engineSetup qnn` | 匹配 QNN 且默认选中该模型，仅预置相应模型图。验证许可并下载缺失的适配器和 Maven 依赖 |
+| `-e benchmark addon` | 预置 Q4 和 GGUF，尚未安装 NPU 扩展。从性能测试打开下载确认后取消 |
+| `-e engineSetup htp` | 已安装 GGUF，下载并复验本机扩展。重复运行检查下载量为 0 |
+| `-e modelDevices yes` | 预置 Q4 和 GGUF。扩展缺失时验证取消，已安装时验证试跑、切换设备和跨页操作 |
+
+```sh
+su -c 'pm grant --user 0 io.pocketosc.check android.permission.POST_NOTIFICATIONS'
+su -c 'am instrument -w -e fixtureWindow yes -e engineSetup hosted io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am instrument -w -e fixtureWindow yes -e engineSetup htp io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 ```
 
 导入检查要求隔离包已持有标准 Hy-MT3 Q4 权重，尚未安装这次构建的 GGUF 和 QNN 识别适配器。先放入配套运行库 ZIP，确认只找到一个文件。[选择器夹具](../app/src/androidTest/kotlin/io/pocketosc/TestDocumentPicker.kt)用临时、待发布的 MediaStore 条目测试取消、损坏文件和正确内容，使用后删除条目。验证原权重复用、按需安装和两个运行库互相独立。

@@ -18,10 +18,10 @@
 
 ### 按需安装推理库
 
-打字和发送不需要推理库。首次选择听写、翻译或字幕功能时，可先查看当前任务缺少的组件和存储空间，再决定是否安装或换用别的模型。GGUF 识别和翻译共用 **PocketOSC · GGUF**。配套的 Hexagon 构建仅在匹配的骁龙设备上安装一份对应的 DSP 程序。QNN 识别单独需要 **PocketOSC · QNN ASR**，两档 QNN 识别共用它。
+打字和发送不需要推理库。首次点听写、翻译或字幕时，确认页会列出当前任务缺少的文件、流量和空间。点 **下载** 即可，不需要手工找文件。
 
-- **下载** 适用于配置了下载源的构建。应用从配套 ZIP 只读取本机需要的压缩区间。已安装的库或权重可重复使用。
-- **导入 ZIP** 适用于手机上的配套文件。自用构建未设置下载源时，确认页显示要求的完整文件名和大小。保留原始 ZIP，点 **选择 ZIP** 或 **选择 ZIP 并下载**。系统选择器返回后先检查整个 ZIP，再提取所需文件。若还缺模型或上游运行库，校验通过后会继续下载已确认的内容。取消文件选择不会发起下载。
+- **按需下载**。默认从 [PocketOSC 的配套发布页](https://github.com/ccc007ccc/PocketOSC/releases/tag/engines-b13726-1)获取所需的压缩区间。GGUF 识别和翻译共用 **PocketOSC · GGUF**（约 4.04 MiB）。两档 QNN 识别共用 **PocketOSC · QNN ASR**（约 132 KiB），还需从 Maven Central 下载本机的高通运行库。涉及这些运行库时，确认页可离线查看 [QNN 条款](third-party.zh-CN.md#qnn-runtime-2530)。
+- **选用本地文件**。已有与本版匹配的原始 ZIP 时，在确认页展开 **文件明细 → 导入 ZIP**，点 **选择 ZIP** 或 **选择 ZIP 并下载**。应用会先核对完整文件，再提取需要的适配器。若还缺模型或上游运行库，校验通过后会继续下载已确认的内容。取消文件选择不会发起下载。没有配置下载地址的本地开发版会直接显示导入提示。
 - 导入 ZIP 不计入 **本次下载**，需要的磁盘空间仍会计入估算。下次安装另一个适配器时可能需要再次选择同一 ZIP。文件保存在下载目录时仍占用空间，确认不再需要导入后可以自行移除。网页端可提示缺少哪些文件，选择本地 ZIP 需在手机上完成。
 
 ### 识别和翻译选哪档
@@ -52,7 +52,9 @@
 | GPU · Vulkan | 含 Vulkan 的构建、系统报告 Vulkan 1.2 或更高、驱动支持 SPIR-V 1.5 且能执行模型 | 首次编译着色器可能较慢。重复推理也可能慢于 CPU |
 | NPU · Hexagon | 含 Hexagon 的构建、Android 12 及以上、匹配芯片和可用的 DSP 驱动 | 同一份 GGUF 交给骁龙的 Hexagon 处理，部分运算仍可能使用 CPU |
 
-**试运行只在本机进行。** 切换到 GGUF 加速设备时，应用检查首个解码层权重所在的设备，再识别内置英语样音或翻译固定短句，检查结果的关键词和长度。通过才保存选择。试运行失败或取消后，可继续用原来的设置。该检查用于识别明显的驱动或输出异常，不代表所有输入都能正确处理。建议在 **设置 → 性能测试** 比较实际输出和耗时。
+**GGUF 的 NPU 扩展按需安装。** 首次点 **NPU** 时会显示对应机型和下载量，SM8750 的 V79 扩展约 6.00 MiB。手机直接从 [llama.cpp b13726](https://github.com/ggml-org/llama.cpp/releases/tag/b13726) 取得两份共用库和一个匹配的 DSP 程序。安装后再次点 NPU 才会试跑。CPU、GPU 和 QNN 识别无需这个扩展。移除前请把使用它的识别和翻译都切回其他设备。
+
+**试运行只在本机进行。** 切换到加速设备时，应用检查首个解码层权重所在的设备，再识别内置英语样音或翻译固定短句，检查结果的关键词和长度。通过才保存选择。失败或取消后可继续用原来的设置。建议在 **设置 → 性能测试** 比较实际输出和耗时。
 
 **QNN HTP 识别**是单独的模型选项。它需要 QNN 识别适配器、Android 12 及以上和按具体芯片下载的预编译模型与运行库。GGUF 的 NPU 选项无需下载这些 QNN 文件。不同芯片可能共用同代运行库，但 QNN 模型仍要逐芯片匹配。
 
@@ -70,7 +72,7 @@
 
 - 想核对组件内容，点卡片底部的 **文件明细** 或本地占用量。展开后可查看各文件的名称和大小，部分模型还提供 **来源与许可** 链接。模型已安装且可切换时，点 **使用** 即可选用。
 - 手机上的下载确认页显示 **本次下载**、**新增占用**、**所需可用空间** 和 **当前可用**。前两项按选中的模型、已安装依赖和保留的部分文件计算。所需空间还考虑解压时临时保留的压缩数据，以及队列中其他下载的空间需求。展开确认页的 **文件明细** 可核对本次需要补齐的模型和运行库文件。
-- 最多同时下载两个组件。多个请求共享同一个依赖时只下载一次。暂时性网络故障最多重试三次。模型下载源无法续传时，该文件从头下载。在线获取运行库需要从上游 AAR 或配套 ZIP 读取指定字节区间，服务器必须支持分段读取。
+- 最多同时下载两个组件，多个请求共享同一个依赖时只下载一次。暂时性网络故障最多重试三次。模型下载源无法续传时，该文件从头下载。运行库要求上游正确返回 HTTP 206 和指定字节区间。服务器忽略区间时，应用停止本次请求，避免意外下载整个 AAR、ZIP 或 tar.gz。
 - **暂停** 保留进度，其他请求需要的共享下载继续。**取消下载** 清除当前请求独占的未完成数据。已安装的依赖会保留。系统限制后台下载时请将应用留在前台，中断后在模型中心点 **继续**。
 - 展开卡片底部的明细，可以 **清除进度** 或 **移除** 空闲的模型。移除会删除该模型的本地文件。闲置运行库可在 **运行库** 单独清理。组件仍有使用者、被其他组件依赖或正在变更时无法移除。Android 可能将已加载的原生库保留到进程退出，切换同名但内容不同的库时可能需要重启应用。
 
@@ -88,11 +90,11 @@
 
 ## 安装与加载
 
-1. [AppComponents](../app/src/main/kotlin/io/pocketosc/AppComponents.kt) 核验随 APK 提供的运行库清单签名，合并[姿态](../app/src/main/kotlin/io/pocketosc/pose/PoseCatalog.kt)、[基础语音与翻译](../app/src/main/kotlin/io/pocketosc/translation/TranslationCatalog.kt)、[翻译量化档](../app/src/main/kotlin/io/pocketosc/translation/TextModel.kt)和 [QNN 识别](../app/src/main/kotlin/io/pocketosc/translation/QnnAsrCatalog.kt)模型，标记不兼容项。签名验证失败时，依赖该清单的模型停用。配套 ZIP 的 [EngineCatalog](../app/src/main/kotlin/io/pocketosc/components/EngineCatalog.kt) 单独由 APK 签名保护。两份索引独立校验，追踪所用的上游清单出错不会影响 GGUF。
+1. [AppComponents](../app/src/main/kotlin/io/pocketosc/AppComponents.kt) 合并姿态、语音和翻译模型及三个独立索引。[基础运行库](../app/src/main/assets/runtimes.txt)有单独的签名。[配套适配器](../app/engines/inference.txt)和 [GGUF 加速扩展](../app/src/main/assets/hexagon.txt)由 APK 签名保护。扩展清单异常只会停用该加速路径，追踪清单异常不影响 GGUF。
 2. [Catalog](../app/src/main/kotlin/io/pocketosc/components/Catalog.kt) 检查重复 ID、缺失依赖和循环依赖。[ComponentLibrary](../app/src/main/kotlin/io/pocketosc/components/ComponentLibrary.kt) 为手机、网页和通知提供统一状态。[ComponentQueue](../app/src/main/kotlin/io/pocketosc/components/ComponentQueue.kt) 按依赖顺序调度，每个组件同时只有一个写入者。
 3. [Transfer](../app/src/main/kotlin/io/pocketosc/components/Transfer.kt) 处理 HTTPS 请求、范围校验和进度。[ComponentStore](../app/src/main/kotlin/io/pocketosc/components/ComponentStore.kt) 将不同修订的下载暂存到独立目录。安装前核验长度和 SHA-256，压缩区间和解压文件分别核验。完整组件设为只读后原子移动到应用私有、禁止备份的目录。修复多文件组件时会重新检查完好的文件，未完成的目录不能加载。
 4. [ComponentRepository](../app/src/main/kotlin/io/pocketosc/components/ComponentRepository.kt) 在 `acquire` 时为模型及其全部依赖登记使用者，并核对文件集合和完整性。[PoseEngine](../app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt) 与[离线模型管理器](../app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) 通过各自的适配器打开组件。推理结束、初始化失败或取消后，适配器负责关闭 `ComponentFiles`，释放占用。
-5. [GGUF 加速服务](../app/src/main/kotlin/io/pocketosc/translation/AcceleratorService.kt)在独立的应用私有进程中运行，通过 Binder 接收模型路径、合成样音或用户输入，模型文件仍由主进程登记使用。[HexagonKernels](../app/src/main/kotlin/io/pocketosc/translation/HexagonKernels.kt)负责按芯片选择程序。GGUF 运行库的 DSP 文件通过组件管理器安装，由 NPU 进程按需使用。
+5. [GGUF 加速服务](../app/src/main/kotlin/io/pocketosc/translation/AcceleratorService.kt)在独立的私有进程中运行。主进程在推理期间持有模型、运行库和所选扩展的使用权。子进程在加载原生代码前独立核对运行库。[HexagonKernels](../app/src/main/kotlin/io/pocketosc/translation/HexagonKernels.kt)负责选择架构，只有 NPU 进程按绝对路径加载 [UpstreamHexagon](../app/src/main/kotlin/io/pocketosc/components/UpstreamHexagon.kt) 中的后端。
 
 **校验结果仅在同一进程内复用。** 初次扫描、恢复检查和每次申请使用原生运行库时都完整核验摘要。已完整核验的模型文件须由应用持有、只读、只有一个硬链接，且文件状态已稳定，才可在后续加载时复用结果。[FileIdentity](../app/src/main/kotlin/io/pocketosc/components/FileIdentity.kt) 对比路径与已打开文件描述符的设备号、inode、长度、权限、归属和高精度时间。状态变化或时间精度不足时需重新核验，路径与描述符不符则拒绝加载。缓存不会写到磁盘或跨进程共享。
 
