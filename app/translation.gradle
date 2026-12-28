@@ -4,7 +4,9 @@ def hexagon = providers.gradleProperty('hexagon').map { it.toBoolean() }.orElse(
 def htpInputs = rootProject.file('.local/translation/hexagon')
 def mtSource = file('src/main/cpp')
 def mtBuild = layout.buildDirectory.dir('pocketosc-native').get().asFile
-def mtLib = layout.buildDirectory.dir('generated/translation-libs').get().asFile
+def engineAssets = layout.buildDirectory.dir('generated/inference-assets').get().asFile
+def engineOutput = layout.buildDirectory.dir('outputs/engines').get().asFile
+def engineBaseUrl = providers.gradleProperty('engineBaseUrl').orElse('').get()
 def mtNdk = providers.environmentVariable('ANDROID_NDK_HOME').orElse(
         providers.environmentVariable('ANDROID_HOME').map { "$it/ndk/30.0.16248370" })
 // Qualcomm SDK headers are supplied locally. Runtime libraries and model files remain optional downloads.
@@ -54,27 +56,29 @@ def compileQnn = qairt.isPresent() ? tasks.register('compileQnnAsr', Exec) {
     outputs.file(qnnLib)
     commandLine 'cmake', '--build', mtBuild, '--target', 'pocketosc_qnn_asr'
 } : null
-def packageMt = tasks.register('packageTranslationCpu', Sync) {
+// Only this index is embedded in the signed APK. The separate archive supports
+// both local imports and byte-range downloads of individual, verified files.
+def enginePack = tasks.register('packageInference', Exec) {
     dependsOn compileMt
-    from(new File(mtBuild, 'libpocketosc_mt.so')) { into 'arm64-v8a' }
+    def pack = rootProject.file('tools/engine_pack.py')
+    inputs.files(pack, new File(mtBuild, 'libpocketosc_mt.so'))
+    inputs.property('engineBaseUrl', engineBaseUrl)
+    inputs.property('qnnAsr', compileQnn != null)
+    inputs.property('hexagon', hexagon)
+    outputs.file(new File(engineAssets, 'inference.txt'))
+    outputs.dir(engineOutput)
+    commandLine 'python3', pack, '--native-dir', mtBuild, '--assets-dir', engineAssets, '--output-dir', engineOutput
+    if (engineBaseUrl) args '--base-url', engineBaseUrl
     if (compileQnn != null) {
         dependsOn compileQnn
-        from(qnnLib) { into 'arm64-v8a' }
+        inputs.file(qnnLib)
+        args '--qnn-asr'
     }
-    into mtLib
-}
-if (hexagon) {
-    def assets = layout.buildDirectory.dir('generated/dsp-assets').get().asFile
-    def dsp = tasks.register('packageHexagon', Exec) {
-        def pack = rootProject.file('tools/hexagon_assets.py')
+    if (hexagon) {
         def programs = new File(htpInputs, 'lib')
-        inputs.file(pack)
         inputs.dir(programs)
-        outputs.dir(assets)
-        commandLine 'python3', pack, programs, assets
+        args '--hexagon-dir', programs
     }
-    android.sourceSets.main.assets.srcDir(assets)
-    tasks.named('preBuild').configure { dependsOn dsp }
 }
-android.sourceSets.main.jniLibs.srcDir(mtLib)
-tasks.named('preBuild').configure { dependsOn packageMt }
+android.sourceSets.main.assets.srcDir(engineAssets)
+tasks.named('preBuild').configure { dependsOn enginePack }

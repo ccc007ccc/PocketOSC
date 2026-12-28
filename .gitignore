@@ -11,6 +11,7 @@ local.properties
 *.aar
 *.idsig
 *.so
+PocketOSC-engine-*-arm64.zip
 
 # Signing and per-machine configuration
 *.jks

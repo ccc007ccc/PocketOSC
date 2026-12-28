@@ -34,6 +34,7 @@ android {
         buildConfigField 'boolean', 'HEXAGON', providers.gradleProperty('hexagon').map {
             it.toBoolean().toString()
         }.orElse('false').get()
+        buildConfigField 'boolean', 'QNN_ASR', providers.environmentVariable('QAIRT_SDK_ROOT').isPresent().toString()
         minSdk = 28
         targetSdk = 37
         testInstrumentationRunner = 'io.pocketosc.DeviceChecks'
@@ -71,7 +72,6 @@ android {
 
 dependencies {
     implementation project(':core')
-    implementation 'org.tukaani:xz:1.13'
     implementation 'androidx.activity:activity-compose:1.13.1'
     implementation platform('androidx.compose:compose-bom:2026.09.00')
     implementation 'io.github.neoruaa.glasmio:glasmio-ui:0.1.7'

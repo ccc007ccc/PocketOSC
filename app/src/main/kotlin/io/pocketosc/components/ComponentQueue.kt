@@ -34,6 +34,9 @@ internal class ComponentQueue(
     private val saved = ids.associateWith { Stored(0, false) }.toMutableMap()
     private val requests = linkedSetOf<String>()
     private val writers = mutableMapOf<String, Writer>()
+    // A single in-memory archive may serve two dependencies. Drop it as soon as
+    // both writers finish, including cancellation or failure of a preceding task.
+    private val imports = mutableMapOf<String, EngineInput>()
     private val errors = mutableMapOf<String, String>()
     private val removing = mutableSetOf<String>()
     private val canceling = mutableSetOf<String>()
@@ -75,11 +78,18 @@ internal class ComponentQueue(
     fun download(id: String) = downloadAll(listOf(id))
 
     /** Admit a set of roots together. Never start half of a rejected batch. */
-    fun downloadAll(roots: Collection<String>): Boolean {
+    fun downloadAll(roots: Collection<String>, input: EngineInput? = null): Boolean {
         val ids = roots.distinct()
         if (ids.isEmpty() || ids.any { states[it]?.canDownload != true }) return false
-        if (ids.flatMap(catalog::plan).any { it in checking || it in removing || it in canceling ||
+        val plan = ids.flatMap(catalog::plan).distinct()
+        if (plan.any { it in checking || it in removing || it in canceling ||
             writers[it]?.stopping == true }) return false
+        val engines = plan.filter { !saved.getValue(it).ready && catalog[it].files.first().engine != null }
+        if (input != null) {
+            if (engines.isEmpty() || engines.any { it in writers ||
+                    catalog[it].files.any { file -> file.engine != input.archive } }) return false
+            engines.forEach { imports[it] = input }
+        } else if (engines.any { it !in imports && catalog[it].files.first().engine?.url == null }) return false
         errors.keys.removeAll(ids.toSet())
         requests.addAll(ids)
         reconcile()
@@ -144,7 +154,8 @@ internal class ComponentQueue(
         requests.removeAll { pending(it) == null }
         val next = requests.mapNotNull(::pending).distinct().filter { it !in writers && it !in removing }
         for (id in next.take(parallelism - writers.size)) {
-            val writer = Writer(newTransfer(), saved.getValue(id).bytes)
+            val transfer = imports[id]?.let { Transfer(it) } ?: newTransfer()
+            val writer = Writer(transfer, saved.getValue(id).bytes)
             writers[id] = writer
             errors.remove(id)
             scope.launch { runWriter(id, writer) }
@@ -251,6 +262,7 @@ internal class ComponentQueue(
     }
 
     private fun publish() {
+        imports.keys.removeAll { !needed(it) || saved.getValue(it).ready }
         states = snapshot()
         changed(states)
     }

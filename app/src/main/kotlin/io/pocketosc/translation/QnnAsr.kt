@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.system.Os
 import androidx.annotation.Keep
+import io.pocketosc.BuildConfig
 import io.pocketosc.components.ComponentRepository
 import io.pocketosc.components.NativeLibraries
 import java.util.function.BooleanSupplier
@@ -16,12 +17,7 @@ import kotlinx.coroutines.job
 
 @Keep
 internal object QnnAsrNative {
-    val available = try {
-        System.loadLibrary("pocketosc_qnn_asr")
-        true
-    } catch (_: LinkageError) {
-        false
-    }
+    val available get() = BuildConfig.QNN_ASR
 
     external fun open(runtime: ByteArray, model: ByteArray, arch: Int): Long
     external fun infer(handle: Long, pcm: ShortArray, warm: Boolean, performance: Boolean, cancelled: BooleanSupplier): ByteArray?

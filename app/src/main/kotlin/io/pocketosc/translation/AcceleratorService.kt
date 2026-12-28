@@ -13,6 +13,9 @@ import android.os.Looper
 import android.os.IBinder
 import android.os.Process
 import io.pocketosc.BuildConfig
+import io.pocketosc.AppComponents
+import io.pocketosc.components.GGUF_RUNTIME
+import io.pocketosc.components.NativeLibraries
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -101,8 +104,14 @@ internal abstract class AcceleratorService(private val suffix: String) : Service
             if (gpu) check(hasVulkan())
             require(threads in 1..8 && maxSteps == (if (projector == null) 1024 else 256))
             val session = inference {
-                val path = if (gpu) null else HexagonKernels.prepare(this@AcceleratorService)
-                Session(LocalGguf(modelPath(model), projector?.let(::modelPath), threads, maxSteps, gpu, path))
+                // The parent keeps its lease for the whole IPC session. This process
+                // independently verifies and loads the same catalog-pinned runtime.
+                AppComponents.get(this@AcceleratorService).acquire(GGUF_RUNTIME).use { files ->
+                    if (!gpu) checkNotNull(HexagonKernels.architecture)
+                    NativeLibraries.prepare(files)
+                    val path = if (gpu) null else files.directory(GGUF_RUNTIME)
+                    Session(LocalGguf(modelPath(model), projector?.let(::modelPath), threads, maxSteps, gpu, path))
+                }
             }
             synchronized(lock) {
                 if (!stopping) {

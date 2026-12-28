@@ -25,8 +25,8 @@ internal class OfflineModels(
     private val translating: () -> Boolean,
 ) {
     private val repository = AppComponents.get(app)
-    val gpuSupported = app.hasVulkan() && CpuNative.available
-    val npuSupported = HexagonKernels.architecture != null && CpuNative.available
+    val gpuSupported = app.hasVulkan()
+    val npuSupported = HexagonKernels.architecture != null
     val devices = buildList {
         add(GgufDevice.CPU)
         if (gpuSupported) add(GgufDevice.VULKAN)
@@ -122,10 +122,14 @@ internal class OfflineModels(
             }.collect {
                 // Finish scanning before choosing an installed fallback. Keep usable user selections.
                 if (!offlineBenchmarkBlocked && !components.checking) {
-                    if (!dictationReady && components[speechBackend.component].phase == Phase.MISSING) {
+                    // An installed model missing only its runtime stays selected.
+                    // The setup action can then offer just the missing dependency.
+                    if (!dictationReady && !components[speechBackend.component].installed &&
+                        components[speechBackend.component].phase == Phase.MISSING) {
                         (listOf(recommended) + SpeechBackend.entries).firstOrNull(::backendReady)?.let { selectSpeechBackend(it) }
                     }
-                    if (!translationModelReady && components[textModel.component].phase == Phase.MISSING) {
+                    if (!translationModelReady && !components[textModel.component].installed &&
+                        components[textModel.component].phase == Phase.MISSING) {
                         (listOf(recommendedText) + TextModel.entries).firstOrNull(::textReady)?.let { selectTextModel(it) }
                     }
                 }
@@ -173,12 +177,11 @@ internal class OfflineModels(
     }
 
     fun backendSupported(backend: SpeechBackend): Boolean {
-        if (backend.gguf && !CpuNative.available) return false
         return components.catalog.plan(backend.component).all { components.catalog[it].incompatibility.isEmpty() }
     }
 
     fun backendReady(backend: SpeechBackend) = backendSupported(backend) && components[backend.component].ready
-    fun textReady(model: TextModel) = CpuNative.available && components[model.component].ready
+    fun textReady(model: TextModel) = components[model.component].ready
     val dictationReady get() = !switching && removing != speechBackend.component && backendReady(speechBackend)
     val speechReady get() = dictationReady && translationModelReady
     val translationModelReady get() = !switching && removing != textModel.component && textReady(textModel)

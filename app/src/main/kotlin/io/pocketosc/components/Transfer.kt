@@ -15,6 +15,9 @@ internal class DownloadError(message: String, val retryable: Boolean = false) : 
 internal class Transfer(private val connect: (String) -> HttpURLConnection = {
     URL(it).openConnection() as HttpsURLConnection
 }) {
+    private var local: EngineInput? = null
+    constructor(input: EngineInput) : this() { local = input }
+
     @Volatile private var connection: HttpURLConnection? = null
     @Volatile private var stopped = false
 
@@ -29,6 +32,9 @@ internal class Transfer(private val connect: (String) -> HttpURLConnection = {
     }
 
     suspend fun fetch(file: Artifact, part: File, progress: suspend (Long) -> Unit) {
+        checkActive()
+        local?.let { return it.copy(file, part, this, progress) }
+        check(file.url.isNotEmpty()) { "This runtime needs the matching file" }
         val offset = part.length()
         val length = file.transferBytes
         require(offset in 0 until length)

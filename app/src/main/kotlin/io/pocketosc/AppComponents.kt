@@ -18,15 +18,32 @@ internal object AppComponents {
         val abiSupported = android.os.Process.is64Bit() && "arm64-v8a" in Build.SUPPORTED_64_BIT_ABIS
         val soc = qnnDeviceSoc
         val profile = soc ?: "SM8750"
+        // This second index belongs to the APK signature. Invalid engine metadata
+        // must not disable the separately signed tracking and SenseVoice runtimes.
+        val engines = if (!abiSupported) emptyList() else try {
+            val index = app.assets.open("inference.txt").bufferedReader().use { it.readText() }
+            EngineCatalog.read(index, HexagonKernels.architecture, BuildConfig.QNN_ASR, BuildConfig.HEXAGON)
+                .filter { it.id != QNN_ASR_RUNTIME || soc != null }
+        } catch (error: Exception) {
+            Log.e("PocketOSC", "Invalid inference index", error)
+            emptyList()
+        }
+        fun Component.requiringEngine(id: String): Component =
+            if (engines.any { it.id == id }) copy(requires = listOf(id) + requires)
+            else copy(incompatibility = "运行库清单验证失败，请重新安装应用。")
         val qnnAsr = listOf(qnnAsrComponent(profile), qnnLiteComponent(profile)).map {
             when {
                 !abiSupported || soc == null -> it.copy(incompatibility = "此设备没有匹配的 QNN 语音识别模型。")
                 !QnnAsrNative.available -> it.copy(incompatibility = "当前应用未包含 QNN 语音识别适配器。")
-                else -> it
+                else -> it.requiringEngine(QNN_ASR_RUNTIME)
             }
         }
         val models = poseComponents() + (translationComponents() + textComponents()).map {
-            if (abiSupported) it else it.copy(incompatibility = "离线翻译需要 ARM64 手机和 64 位应用。")
+            when {
+                !abiSupported -> it.copy(incompatibility = "离线翻译需要 ARM64 手机和 64 位应用。")
+                it.files.any { file -> file.name.endsWith(".gguf") } -> it.requiringEngine(GGUF_RUNTIME)
+                else -> it
+            }
         } + qnnAsr
         val catalog = try {
             val runtimes = RuntimeCatalog.read { name -> app.assets.open(name).use { it.readBytes() } }
@@ -41,12 +58,12 @@ internal object AppComponents {
                         it.copy(incompatibility = "需要高通 HTP V79，请使用 Full 或 Lite。")
                     else -> it
                 }
-            } + models)
+            } + engines + models)
         } catch (error: Exception) {
             Log.e("PocketOSC", "Invalid runtime catalog", error)
             // Only models relying on the signed runtime catalog must be disabled.
-            Catalog(models.map {
-                if (it.requires.isEmpty()) it
+            Catalog(engines + models.map {
+                if (it.requires.all { dep -> engines.any { engine -> dep == engine.id } }) it
                 else it.copy(requires = emptyList(), incompatibility = "运行库清单验证失败，请重新安装应用。")
             })
         }

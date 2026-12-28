@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Recompress a verified Gradle release for direct download, then sign it again.
+# The inference ZIP is checked alongside each APK. Never repack it or change its ranges.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${ANDROID_HOME:?Set ANDROID_HOME}"
@@ -50,6 +51,9 @@ with ZipFile(before) as original, ZipFile(after) as compact:
         if entry.compress_type != copy.compress_type or original.read(entry) != compact.read(copy):
             sys.exit(f"Changed entry {entry.filename}")
     print(f"PASS same signer, storage modes and {len(original.infolist())} identical entries")
+    fields = compact.read("assets/inference.txt").decode("ascii").splitlines()[0].split("\t")
+    source = "local import" if fields[5] == "-" else "HTTPS and local import"
+    print(f"Optional inference pack for {source} · {fields[4]} · {int(fields[3]):,} bytes")
 size = Path(after).stat().st_size
 saved = Path(before).stat().st_size - size
 if saved <= 0:

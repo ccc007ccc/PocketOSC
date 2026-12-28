@@ -17,7 +17,11 @@ internal object NativeLibraries {
                 if (file.name in runtime.deferredLibraries) continue
                 val previous = loaded[file.name]
                 if (previous == null) {
-                    System.load(File(dir, file.name).absolutePath)
+                    try {
+                        System.load(File(dir, file.name).absolutePath)
+                    } catch (error: LinkageError) {
+                        throw IllegalStateException("Incompatible native runtime: ${runtime.id}", error)
+                    }
                     loaded[file.name] = file.digest
                 } else check(previous == file.digest) { "Restart required to change runtime versions" }
             }

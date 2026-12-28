@@ -22,10 +22,12 @@ internal data class Slice(val offset: Long, val length: Long, val archiveSize: L
 
 /** Only a catalog entry can name a file or URL. UI and web requests select component IDs. */
 internal data class Artifact(val name: String, val bytes: Long, val digest: String, val url: String,
-                             val slice: Slice? = null) {
+                             val slice: Slice? = null, val engine: EngineArchive? = null) {
     init {
-        val uri = URI(url)
-        require(uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.userInfo == null && uri.fragment == null)
+        if (engine == null) {
+            val uri = URI(url)
+            require(uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.userInfo == null && uri.fragment == null)
+        } else require(url == engine.url.orEmpty() && slice?.archiveSize == engine.bytes)
         require(name.matches(safeName) && !name.endsWith(".part") && !name.endsWith(".tmp"))
         require(bytes > 0 && digest.matches(sha256))
     }

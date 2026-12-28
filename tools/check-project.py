@@ -61,6 +61,7 @@ def project_errors(files):
             yield f"{path}: missing source file or symbolic link"
             continue
         if path not in FIXTURES and (path.name.lower().endswith(tuple(LOCAL)) or
+                path.match("PocketOSC-engine-*.zip") or path.match("app/src/*/assets/inference.txt") or
                 path.name in {"local.properties", "keystore.properties", ".env"} or path.name.startswith(".env.") or
                 {".local", ".gradle", ".kotlin", "build", ".cxx"} & set(path.parts)):
             yield f"{path}: private data or build output in checkout"

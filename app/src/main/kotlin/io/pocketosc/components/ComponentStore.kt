@@ -252,7 +252,7 @@ internal class ComponentStore(
             if (file.target().isFile && file.target().length() == file.bytes) continue
             val partial = file.partial().length().coerceIn(0, file.transferBytes)
             val remaining = file.transferBytes - partial
-            download += remaining
+            if (file.url.isNotEmpty()) download += remaining
             peak = maxOf(peak, growth + remaining + if (file.slice != null) file.bytes else 0L)
             growth += file.bytes - partial
         }

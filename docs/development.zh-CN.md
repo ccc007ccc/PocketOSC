@@ -28,7 +28,15 @@
 
 ## 可选原生后端
 
-[Gradle 构建脚本](../app/translation.gradle)调用 [CMake](../app/src/main/cpp/CMakeLists.txt) 编译 Android ARM64 原生库。在仓库根目录先完成[基础构建准备](../README.zh-CN.md#从源码构建)。默认 GGUF 使用 CPU。下列选项独立生效，每次运行 Gradle 都要传入需要的属性。切换构建配置后应核对 APK 内实际包含的库和资源。
+[Gradle 构建脚本](../app/translation.gradle)调用 [CMake](../app/src/main/cpp/CMakeLists.txt) 编译 Android ARM64 原生库。在仓库根目录先完成[基础构建准备](../README.zh-CN.md#从源码构建)。默认 GGUF 使用 CPU。下列选项独立生效，每次运行 Gradle 都要传入需要的属性。切换配置后核对 APK 索引与运行库 ZIP，二者需要来自同一次构建。
+
+### 按需分发
+
+`:app:packageInference` 使用 [engine_pack.py](../tools/engine_pack.py) 生成 `app/build/outputs/engines/PocketOSC-engine-…-arm64.zip` 和签入 APK 的 `assets/inference.txt`。前者包含本次启用的适配器与 DSP 程序。后者列出文件名、版本、长度、偏移以及压缩前后的 SHA-256。应用无法用其他构建的不同内容替代对应文件。切换构建选项前请另存需要保留的配套产物。
+
+- 本地开发默认使用文件导入，索引首行的来源为 `-`。把配套 ZIP 交给设备即可。不要在测试时将下载目录中的同名文件直接当作已安装组件。
+- 有权分发且已准备好托管时，给 Gradle 传入 `-PengineBaseUrl`，值为无凭据、查询串和片段的 HTTPS 目录地址。脚本追加 ZIP 文件名。服务器需能按原始字节响应单个 Range 请求，保留各版本的文件。发布前用实际地址核验压缩区间和 SHA-256。
+- `verify-apk.py` 默认从输出目录查找索引指定的 ZIP，也可用 `--engine-pack` 指定副本。保留相同的编译参数与本机输出以便检查各段。构建和校验均不会自动创建 GitHub Release。
 
 ### Vulkan
 
@@ -41,13 +49,13 @@
 1. 在已获 SDK 使用授权的 x86_64 Linux 构建环境中，将 `HEXAGON_SDK_ROOT` 指向 SDK 根目录。本项目使用 DECK 时，这一步和 DSP 编译都在该机的 `dev` 容器内执行。
 2. 在同版本仓库根目录运行 `bash tools/fetch-translation.sh`，再运行 `bash tools/build-hexagon.sh`。[脚本](../tools/build-hexagon.sh)会核对归档摘要，生成 V73、V75、V79、V81、V85 的 DSP 程序、QAIC 接口和本地编译所需头文件。可通过前两个位置参数分别指定 llama.cpp 归档和输出目录。
 3. 如果在另一个有权使用这些输入的环境中构建 Android 应用，请把生成目录下的 `include`、`interface`、`lib` 放到该环境仓库的 `.local/translation/hexagon/`。Android 依赖及工具链仍由该主机自行准备。不要将整个 SDK、头文件、接口或二进制产物提交到仓库。
-4. 构建时加 `-Phexagon=true`。[资源打包脚本](../tools/hexagon_assets.py)检查 ELF 和路径信息，生成索引和一个 XZ 归档。校验和重压缩时加 `--hexagon`，保留同一构建的本地 DSP 文件，以便逐项比对解压内容。
+4. 构建时加 `-Phexagon=true`。[打包脚本](../tools/engine_pack.py)检查 ELF 和路径信息，将五个 DSP 程序作为独立条目加入运行库 ZIP。校验和重压缩时加 `--hexagon`，保留同一构建的本地 DSP 文件，以便逐项比对解压内容。
 
 **含 Hexagon 的构建用于本地验证。** 公开分发前须另行确认适用的 Qualcomm 许可和再分发范围。[第三方许可](third-party.zh-CN.md)列出模型、推理引擎和依赖的来源。
 
 ### QNN 识别
 
-将 `QAIRT_SDK_ROOT` 指向有权使用的 Qualcomm QAIRT 2.53.0 SDK，其中应有 `include/QNN/QnnInterface.h`。Gradle 检测到该变量时编译 [QNN 适配器](../app/src/main/cpp/qnn_asr/README.md)。未启用时请取消该环境变量。运行库和按芯片预编译的识别模型在应用内按需下载，无需构建 GGUF 的 Hexagon 后端。校验和重压缩时加 `--qnn-asr`。
+将 `QAIRT_SDK_ROOT` 指向有权使用的 Qualcomm QAIRT 2.53.0 SDK，其中应有 `include/QNN/QnnInterface.h`。Gradle 检测到该变量时编译 [QNN 适配器](../app/src/main/cpp/qnn_asr/README.md)。未启用时请取消该环境变量。适配器进入单独的运行库 ZIP。高通运行库和按芯片预编译的识别模型在应用内按需下载，无需构建 GGUF 的 Hexagon 后端。校验和重压缩时加 `--qnn-asr`。
 
 ### 同时启用三项
 

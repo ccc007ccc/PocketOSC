@@ -2,6 +2,7 @@ package io.pocketosc.translation
 
 import androidx.annotation.Keep
 import io.pocketosc.components.ComponentRepository
+import io.pocketosc.components.NativeLibraries
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -10,7 +11,6 @@ import java.io.File
 
 @Keep
 internal object CpuNative {
-    val available = try { System.loadLibrary("pocketosc_mt"); true } catch (_: LinkageError) { false }
     external fun open(path: ByteArray, projector: ByteArray?, threads: Int, maxSteps: Int, gpu: Boolean, dspDirectory: ByteArray?): Long
     external fun device(handle: Long): String
     external fun begin(handle: Long, start: ByteArray, prompt: ByteArray, end: ByteArray): Boolean
@@ -31,9 +31,9 @@ private class GgufModel(
     @Volatile var loadedDevice = ""
         private set
     private val native = NativeModel<GgufSession>(owner, acquire = {
-        check(CpuNative.available)
         repository.acquire(component)
     }, open = { files ->
+        if (accelerator == null) NativeLibraries.prepare(files)
         fun path(name: String) = File(files.directory(component), name).absolutePath
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 6)
         val session = if (accelerator == null) LocalGguf(path(model), projector?.let(::path), threads, maxSteps)

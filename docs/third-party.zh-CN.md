@@ -1,6 +1,6 @@
 # 第三方组件与模型许可
 
-在手机上打开 **设置 → 关于 PocketOSC → 开源许可与模型来源** 即可查看[应用内声明](../app/src/main/assets/THIRD_PARTY_NOTICES.txt)。APK 含推理代码、许可和一段[合成测速样音](offline-benchmark.zh-CN.md#合成样音来源)。权重、词表、音频投影和追踪所需的原生运行库由用户在模型中心选择后从上游下载。[组件安装流程](components.zh-CN.md#安装与加载)会核对每个文件的大小和 SHA-256。
+在手机上打开 **设置 → 关于 PocketOSC → 开源许可与模型来源** 即可查看[应用内声明](../app/src/main/assets/THIRD_PARTY_NOTICES.txt)。APK 含组件索引、许可和一段[合成测速样音](offline-benchmark.zh-CN.md#合成样音来源)。PocketOSC 的原生推理适配器按需从配套的运行库 ZIP 安装。权重、词表、音频投影和追踪所需的原生运行库由用户在模型中心选择后从上游下载。[组件安装流程](components.zh-CN.md#安装与加载)会核对每个文件的大小和 SHA-256。
 
 下表链接指向项目固定的下载版本。各项条款只适用于相应的模型、代码或数据。[Apache License 2.0 全文](../app/src/main/assets/QNN-ASR-LICENSE.txt)随每个 APK 提供。
 
@@ -50,7 +50,7 @@ APK 保留了 [llama.cpp 汇总的 Shaderc 与依赖声明](https://github.com/g
 
 **公开分发前需单独确认高通许可。** 本项目未核实 SDK 所含库、生成代码及 DSP 产物的公开再分发授权。请对照取得 SDK 时的协议核实自己的使用范围。默认构建关闭此选项。另行下载的 QNN Runtime 授权见下文。
 
-[打包工具](../tools/hexagon_assets.py)将五个 DSP 程序合并为一个 XZ 流。[XZ for Java 1.13](https://tukaani.org/xz/java.html) 按 [0BSD](https://tukaani.org/xz/xz-java-0bsd.txt) 许可使用。启用 NPU 时仅将本机架构对应的程序解压、核对并写入应用的代码缓存。
+[打包工具](../tools/engine_pack.py)将五个 DSP 程序分别压缩到运行库 ZIP 中。安装 GGUF 运行库时，应用仅提取本机架构对应的程序，核对文件长度和摘要后写入只读组件。
 
 ## 共享运行库、身体追踪和界面
 

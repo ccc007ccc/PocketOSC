@@ -1,4 +1,4 @@
-"""Reject bundled model weights, private files and unexpected native runtimes."""
+"""Verify the lightweight APK and the matching standalone inference ZIP."""
 
 import argparse
 import base64
@@ -8,21 +8,22 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zlib
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
-import hexagon_assets
+import engine_pack
 
 LICENSES = {'SAM-LICENSE.txt', 'QNN-LICENSE.pdf', 'QNN-NOTICE.txt',
             'ONNXRuntime-LICENSE.txt', 'ONNXRuntime-ThirdPartyNotices.txt',
             'ONNXRuntime-QNN-LICENSE.txt', 'ONNXRuntime-QNN-ThirdPartyNotices.txt'}
-BASE_LIBRARIES = {'libpocketosc_mt.so', 'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so',
+BASE_LIBRARIES = {'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so',
                   'libsurface_util_jni.so', 'libglasmio_liquid_menu_sdf.so'}
 SOURCE_ASSETS = {'assets/runtimes.txt', 'assets/runtimes.sig', 'assets/runtimes.pub',
                  'assets/web/controller.html', 'assets/web/controller.js', 'assets/web/controller-i18n.js', 'assets/web/controller.css',
                  'assets/THIRD_PARTY_NOTICES.txt', 'assets/FIT1-NOTICES.md',
                  'assets/QNN-ASR-LICENSE.txt', 'assets/QNN-ASR-NOTICE.txt'}
-QNN_ASR_LIBRARY = 'lib/arm64-v8a/libpocketosc_qnn_asr.so'
+ENGINE_INDEX = 'assets/' + engine_pack.INDEX
 PROFILES = {'assets/dexopt/baseline.prof', 'assets/dexopt/baseline.profm'}
 BENCHMARK_PCM_SHA256 = 'c2bc16d40d5ea85099cf630bebf936a39784425746b4ad6f2c9a5cad449c20fa'
 BENCHMARK_PCM_BYTES = 94_560
@@ -32,6 +33,7 @@ PRIVATE = ('.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.3gp', '.jpg', '.jp
 
 
 ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / 'app/build'
 BRIDGES = {'libpocketosc_mt.so': ('CpuNative', 'OfflineCpu.kt'),
            'libpocketosc_qnn_asr.so': ('QnnAsrNative', 'QnnAsr.kt')}
 
@@ -64,7 +66,7 @@ def check_native(archive, lib, directory, readelf):
         raise ValueError(f'{lib}: JNI exports differ from {file}: {sorted(actual ^ expected)}')
 
 
-def check_release(apk):
+def check_release(apk, engines):
     """Check the final, signed distribution with the same SDK used to build it."""
     gradle = (ROOT / 'app/build.gradle').read_text(encoding='utf-8')
 
@@ -97,14 +99,18 @@ def check_release(apk):
     readelf = shutil.which('llvm-readelf') or shutil.which('readelf')
     if not readelf:
         raise ValueError('--release requires llvm-readelf or readelf')
-    with ZipFile(apk) as archive, tempfile.TemporaryDirectory() as directory:
+    with ZipFile(apk) as archive, ZipFile(engines) as pack, tempfile.TemporaryDirectory() as directory:
         for lib in archive.namelist():
             if lib.endswith('.so'):
                 check_native(archive, lib, directory, readelf)
+        for lib in pack.namelist():
+            # Hexagon DSP images are validated as ELF32 by engine_pack.verify.
+            if lib in BRIDGES:
+                check_native(pack, lib, directory, readelf)
     print('PASS release signature, manifest, packaged locales, JNI exports and 16 KiB alignment')
 
 
-def check(apk, qnn_asr=False, hexagon=False):
+def check(apk, qnn_asr=False, hexagon=False, engines=None):
     manifest = ROOT / 'tools/qnn-probe/inputs.sha256'
     expected = {}
     for line in manifest.read_text(encoding='utf-8').splitlines():
@@ -115,15 +121,9 @@ def check(apk, qnn_asr=False, hexagon=False):
         raise ValueError('License list differs from the pinned inputs')
     for name in SOURCE_ASSETS:
         expected[name] = hashlib.sha256((ROOT / 'app/src/main' / name).read_bytes()).hexdigest()
-    assets = set(expected)
-    if hexagon:
-        assets.update('assets/' + name for name in [hexagon_assets.INDEX, hexagon_assets.BUNDLE])
+    assets = set(expected) | {ENGINE_INDEX}
     required = {'lib/arm64-v8a/' + name for name in BASE_LIBRARIES}
-    if qnn_asr:
-        required.add(QNN_ASR_LIBRARY)
     with ZipFile(apk) as archive:
-        if hexagon:
-            hexagon_assets.verify(ROOT / '.local/translation/hexagon/lib', archive)
         entries = archive.namelist()
         if len(entries) != len(set(entries)):
             raise ValueError('duplicate entries')
@@ -141,7 +141,7 @@ def check(apk, qnn_asr=False, hexagon=False):
             raise ValueError(f'invalid benchmark audio entry {fixture}')
         expected[fixture] = BENCHMARK_PCM_SHA256
         models = {s for s in entries if s.lower().endswith(('.onnx', '.onnx.data', '.task', '.tflite', '.gguf', '.i32', '.f32', '.int8', '.sfc'))}
-        runtime = {s for s in entries if s.lower().endswith(('.so', '.aar', '.task', '.apk'))}
+        runtime = {s for s in entries if s.lower().endswith(('.so', '.aar', '.task', '.apk', '.xz', '.zip'))}
         if models or runtime != required:
             raise ValueError(f'unexpected or missing entries {sorted(models | (runtime ^ required))}')
         with tempfile.TemporaryDirectory() as temporary:
@@ -161,19 +161,26 @@ def check(apk, qnn_asr=False, hexagon=False):
                     digest.update(block)
             if digest.hexdigest() != expected_hash:
                 raise ValueError(f'invalid digest for {path}')
+        if archive.getinfo(ENGINE_INDEX).file_size > 16 * 1024:
+            raise ValueError('Unexpected inference manifest size')
+        index = archive.read(ENGINE_INDEX)
+        return engine_pack.verify(index, BUILD / 'pocketosc-native', qnn_asr,
+                                  ROOT / '.local/translation/hexagon/lib' if hexagon else None,
+                                  BUILD / 'outputs/engines', engines)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk', type=Path)
-    parser.add_argument('--hexagon', action='store_true', help='verify packaged GGUF DSP kernels')
+    parser.add_argument('--engine-pack', type=Path, help='ZIP path, defaults to the APK-pinned file in app/build/outputs/engines/')
+    parser.add_argument('--hexagon', action='store_true', help='verify GGUF DSP kernels in the inference ZIP')
     parser.add_argument('--qnn-asr', action='store_true', help='require the optional QNN ASR adapter')
     parser.add_argument('--release', action='store_true', help='also check the signed release using SDK tools and readelf')
     args = parser.parse_args()
     try:
-        check(args.apk, qnn_asr=args.qnn_asr, hexagon=args.hexagon)
+        engines = check(args.apk, qnn_asr=args.qnn_asr, hexagon=args.hexagon, engines=args.engine_pack)
         if args.release:
-            check_release(args.apk)
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+            check_release(args.apk, engines)
+    except (ValueError, OSError, BadZipFile, zlib.error, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(f'PASS {args.apk}')
