@@ -2,7 +2,9 @@ package io.pocketosc.translation
 
 import io.pocketosc.online.OnlineError
 import io.pocketosc.online.OnlineException
+import io.pocketosc.online.OnlineRetry
 import io.pocketosc.online.notice
+import io.pocketosc.online.temporary
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,8 +24,10 @@ internal class VoiceDictation(
     private val recognizer: Recognizer,
     private val live: Boolean = true,
     private val online: Boolean = false,
+    onOnlineError: () -> Unit = {},
     private val feedback: (Cue) -> Unit = {},
 ) {
+    private val speechRetry = OnlineRetry(onOnlineError)
     enum class Stage { STARTING, RECORDING, PROCESSING, COMPLETE, FAILED }
     enum class Cue { LISTENING, RELEASED, CANCELLED, WARNING, FAILED }
 
@@ -74,7 +78,7 @@ internal class VoiceDictation(
                     when {
                         duration < MIN_MS -> fail("说话时间太短。请长按按钮说完一句，再松开。")
                         result.isBlank() && !sawSegment -> fail("没有听清声音。请靠近麦克风再试一次。")
-                        result.isBlank() && online -> fail(OnlineException(OnlineError.NO_SPEECH).notice())
+                        result.isBlank() && online -> fail(interruption.ifBlank { OnlineException(OnlineError.NO_SPEECH).notice() })
                         result.isBlank() -> fail("未能识别清楚，或离线识别超时。试一段较短、清晰的话。")
                         else -> {
                             original = result
@@ -209,14 +213,17 @@ internal class VoiceDictation(
     private suspend fun recognize(audio: AudioSegment): String? {
         val provisional = audio.reason == AudioSegment.End.PAUSE
         return try {
-            val result = withTimeoutOrNull(if (provisional) 4_000L else 15_000L) {
+            val result = if (online) speechRetry.run {
+                cleanTranscript(recognizer.recognize(audio).text)
+            } else withTimeoutOrNull(if (provisional) 4_000L else 15_000L) {
                 cleanTranscript(recognizer.recognize(audio).text)
             }
-            if (result == null && online) throw OnlineException(OnlineError.TIMEOUT)
             if (result == null && !provisional) warnGap()
             result?.takeIf { it.hasSpeech() }?.let(PagePlanner::normalize)?.takeIf { it.hasSpeech() }
         } catch (failure: OnlineException) {
-            if (failure.reason != OnlineError.NO_SPEECH) throw failure
+            // Keep the press alive, but never auto-post a transcript with a gap.
+            if (failure.temporary) interruption = failure.notice()
+            else if (failure.reason != OnlineError.NO_SPEECH) throw failure
             null
         } catch (_: Exception) {
             // Propagate gesture cancellation, but don't stop capture for a failed model request.

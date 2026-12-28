@@ -70,6 +70,7 @@
     <string name="models_account_help">Alibaba Cloud、SiliconFlow、OpenAI などのアカウントを保存してから、ここで選択できます。</string>
     <string name="models_send_speech">長押し入力と字幕では、ボタンを離す前から音声が分割されて %1$s に送信されます。料金がかかる場合があります。</string>
     <string name="models_send_text">チャット翻訳と字幕はテキストを %1$s に送信します。ライブ表示では入力中にも送信され、翻訳先ごとに料金がかかる場合があります。</string>
+    <string name="models_retry_cost">接続に失敗すると最大 2 回再試行します。リクエストごとに料金がかかる場合があります。</string>
     <string name="models_consent">同意して使う</string>
     <string name="models_consent_title">オンライン処理を許可しますか？</string>
     <string name="models_no_warm">オンライン処理の準備は不要です</string>

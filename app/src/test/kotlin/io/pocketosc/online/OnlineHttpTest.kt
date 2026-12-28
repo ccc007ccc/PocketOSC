@@ -57,6 +57,31 @@ class OnlineHttpTest {
         throw AssertionError("Expected $reason")
     }
 
+    @Test fun retryRebuildsTheSameTranslationAndRechecksTheOriginalGrant() = runBlocking {
+        val seen = mutableListOf<Fixture>()
+        val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { url ->
+            val status = if (seen.size == 1) 200 else 503
+            Fixture(url, """{"choices":[{"message":{"content":"Hello"}}]}""", status).also { seen += it }
+        })
+        service.save(draft, sample)
+        val adapter = service.translator(draft)
+        val line = TranslationLine("zh", "你好")
+        var alerts = 0
+        val retry = OnlineRetry { alerts++ }
+        assertEquals("Hello", retry.run { adapter.translate(line, "en") })
+        assertEquals(2, seen.size)
+        assertTrue(seen.all { it.posted.toString().contains(line.text) && it.closed.count == 0L })
+        assertArrayEquals(seen.first().posted.toByteArray(), seen.last().posted.toByteArray())
+        val waiting = CompletableDeferred<Unit>()
+        val changing = launch { waiting.await(); service.deleteKey(draft.provider) }
+        expect(OnlineError.KEY_REQUIRED) {
+            retry.run(retrying = { waiting.complete(Unit) }) { adapter.translate(line, "en") }
+        }
+        changing.join()
+        assertEquals(3, seen.size)
+        assertEquals(2, alerts)
+    }
+
     @Test fun noImplicitRequestsAndNoSpeechTextOrProfileMutationDuringDiscovery() = runBlocking {
         val seen = mutableListOf<Fixture>()
         val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { url ->

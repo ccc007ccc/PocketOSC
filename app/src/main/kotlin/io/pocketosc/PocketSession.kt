@@ -22,7 +22,9 @@ import io.pocketosc.network.OscDiscovery
 import io.pocketosc.network.OscSettings
 import io.pocketosc.network.OscTarget
 import io.pocketosc.online.ModelRouting
+import io.pocketosc.online.OnlineChime
 import io.pocketosc.online.OnlineModels
+import io.pocketosc.online.OnlineRetry
 import io.pocketosc.pose.PoseModels
 import io.pocketosc.pose.benchmarkPose
 import io.pocketosc.quest.QuestMonitor
@@ -61,6 +63,8 @@ internal class PocketSession internal constructor(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val onlineChime = OnlineChime(scope)
+    private var chatRetry = OnlineRetry(onlineChime::play)
     private val prefs = app.getSharedPreferences(name, Context.MODE_PRIVATE)
     val ui = TrackingState().apply {
         height = prefs.getString("height", "").orEmpty()
@@ -93,6 +97,7 @@ internal class PocketSession internal constructor(
         occupied = ::modelsOccupied, captioning = { voice != null }, translating = { chat.translate })
     private fun modelsOccupied() = dictation?.busy == true || chat.live || chat.locked || chat.composing || ui.active
     val routes = ModelRouting(accounts, { offlineBenchmarkBlocked }) { speech, text ->
+        chatRetry = OnlineRetry(onlineChime::play)
         offline.localTasks(speech, text)
     }
     private fun currentRecognizer(): Recognizer = routes.speech?.let(routes.accounts::recognizer) ?: offline.recognizer
@@ -135,7 +140,17 @@ internal class PocketSession internal constructor(
     fun canWarm(speech: Boolean) = offline.canWarm(speech)
     fun warmManually(speech: Boolean) = offline.warmManually(speech)
     val chat: ChatSession = ChatSession(prefs, scope, monitor, osc,
-        translator = Translator { source, target -> currentTranslator().translate(source, target) },
+        translator = Translator { source, target ->
+            val selected = routes.translation
+            if (selected == null) offline.translator.translate(source, target)
+            else {
+                val adapter = routes.accounts.translator(selected)
+                chatRetry.run {
+                    if (routes.translation != selected) throw CancellationException("Online route changed")
+                    adapter.translate(source, target)
+                }
+            }
+        },
         installed = { translationModelReady }, allowed = { lanGranted }, online = { routes.translation != null },
         inferenceReserved = { benchmarkRunning || offline.switching }, voiceActive = { voice != null }, dictationActive = { dictation?.busy == true },
         manualPriority = { holdMs ->
@@ -261,7 +276,8 @@ internal class PocketSession internal constructor(
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         if (!chat.takeEditor(false)) return false
         dictation?.cancel()
-        dictation = VoiceDictation(source, currentRecognizer(), live = routes.speech == null, online = routes.speech != null, feedback = feedback)
+        dictation = VoiceDictation(source, currentRecognizer(), live = routes.speech == null, online = routes.speech != null,
+            onOnlineError = onlineChime::play, feedback = feedback)
             .also { it.start(scope) }
         return true
     }
@@ -296,6 +312,7 @@ internal class PocketSession internal constructor(
         val ticket = voiceTickets.incrementAndGet()
         val run = VoiceTranslation(scope, source, currentRecognizer(), currentTranslator(), choices,
             onlineSpeech = routes.speech != null, onlineText = routes.translation != null,
+            onOnlineError = onlineChime::play,
             onCaption = { generation, block, pages ->
                 if (voiceTicket == ticket) {
                     if (chat.locked) voice?.discardUnsent(generation)

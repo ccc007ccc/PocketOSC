@@ -18,11 +18,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import io.pocketosc.online.*
 import io.pocketosc.translation.AudioSegment
+import io.pocketosc.translation.AudioSource
+import io.pocketosc.translation.Segmenter
 import io.pocketosc.translation.TranslationLine
+import io.pocketosc.translation.TranslationOptions
+import io.pocketosc.translation.VoiceTranslation
 import io.pocketosc.ui.GlassKit
 import io.pocketosc.ui.ToolboxTheme
 import io.pocketosc.ui.models.OnlineAccounts
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -79,6 +83,7 @@ internal object OnlineChecks {
                 val segment = AudioSegment(1, 1, 0, 20, ShortArray(320), 0, AudioSegment.End.SILENCE)
                 check(restored.recognizer(custom).recognize(segment) == firstText)
                 check(restored.recognizer(second).recognize(segment) == firstText)
+                checkRecovery(context, id, custom)
                 val changed = custom.copy(baseUrl = "https://another.example/v1")
                 check(!restored.hasKey(changed))
                 expect(OnlineError.KEY_REQUIRED) { restored.listModels(changed) }
@@ -129,7 +134,40 @@ internal object OnlineChecks {
         }
     }
 
-    private class SyntheticConnection(url: URL) : HttpsURLConnection(url) {
+    /** Real speech and translation adapters, synthetic input and responses. No recording or OSC. */
+    private suspend fun checkRecovery(context: Context, id: UUID, profile: OnlineProfile) = withContext(Dispatchers.Main) {
+        val speech = AtomicInteger()
+        val translation = AtomicInteger()
+        val models = OnlineModels(androidOnlineVault(context, id), OnlineHttp { url ->
+            val status = when (url.path) {
+                "/v1/audio/transcriptions" -> if (speech.incrementAndGet() == 1) 504 else 200
+                "/v1/chat/completions" -> if (translation.incrementAndGet() <= 3) 503 else 200
+                else -> error("Unexpected model route")
+            }
+            SyntheticConnection(url, status)
+        })
+        val frames = AtomicInteger()
+        val source = AudioSource {
+            SystemClock.sleep(Segmenter.FRAME_MS.toLong())
+            val index = frames.getAndIncrement()
+            ShortArray(Segmenter.FRAME_SAMPLES) { if (index in 2..12 || index in 140..150) 1500 else 0 }
+        }
+        val sent = mutableListOf<String>()
+        var alerts = 0
+        val caption = VoiceTranslation(this, source, models.recognizer(profile), models.translator(profile),
+            TranslationOptions(), onlineSpeech = true, onlineText = true, onOnlineError = { alerts++ },
+            onCaption = { _, _, pages -> sent.addAll(pages) }, onFailure = { error(it) })
+        try {
+            caption.start()
+            withTimeout(8_000) { while (sent.isEmpty()) delay(20) }
+            check(sent == listOf("Hello") && caption.captureReady)
+            check(speech.get() == 3 && translation.get() == 4 && alerts == 2)
+        } finally { caption.stop() }
+        val played = withContext(Dispatchers.IO) { OnlineChime.playOnce(gain = 0f) }
+        check(played == OnlineChime.ding().size) { "Short cue played $played frames" }
+    }
+
+    private class SyntheticConnection(url: URL, private val code: Int = 200) : HttpsURLConnection(url) {
         private val body = ByteArrayOutputStream()
         private var authorized = false
         override fun connect() = Unit
@@ -153,7 +191,7 @@ internal object OnlineChecks {
 
         override fun getResponseCode(): Int {
             check(authorized && !instanceFollowRedirects && !useCaches)
-            return 200
+            return code
         }
 
         override fun getInputStream(): InputStream {

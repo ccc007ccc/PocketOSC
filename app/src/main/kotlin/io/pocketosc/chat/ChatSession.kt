@@ -8,6 +8,7 @@ import io.pocketosc.network.OscSettings
 import io.pocketosc.quest.QuestMonitor
 import io.pocketosc.online.OnlineException
 import io.pocketosc.online.notice
+import io.pocketosc.online.temporary
 import io.pocketosc.translation.*
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
@@ -470,7 +471,7 @@ internal class ChatSession(
             } catch (e: CancellationException) { throw e }
             catch (e: OnlineException) {
                 if (job !== coroutineContext.job) return@launch
-                if (live) setLive(false)
+                if (live && !e.temporary) setLive(false)
                 output = e.notice() + if (onFailure?.invoke() == true) " 已保留语音草稿。" else ""
             }
             catch (e: ManualProblem) {

@@ -22,7 +22,51 @@ class SpeechPreviewTest {
         override suspend fun needsFinal(message: PlannedMessage, sound: Boolean) = true
     }
 
-    @Test fun liveFailureSurvivesCloseAndRejectsLaterWordsAndAutomaticPosting() = runBlocking {
+    @Test fun liveTranslationWaitsForNewWordsAfterExhaustingNetworkRetries() = runBlocking {
+        val network = OnlineException(OnlineError.NETWORK)
+        val missed = CompletableDeferred<Unit>()
+        val recovered = CompletableDeferred<String>()
+        val requests = mutableListOf<String>()
+        val live = Publication(this, Translator { line, _ ->
+            requests += line.text
+            if (line.text == draft.text) throw network
+            "Hello again."
+        }, update = { _, status -> if (status == network.notice()) missed.complete(Unit) },
+            send = { recovered.complete(it) })
+        try {
+            live.offer(draft)
+            withTimeout(1_000) { missed.await() }
+            assertNull(live.failure)
+            live.offer(draft)
+            yield()
+            val next = draft.copy(text = "你好。又见面了。")
+            live.offer(next)
+            assertEquals("Hello again.", withTimeout(1_000) { recovered.await() })
+            live.release()
+            assertTrue(live.claim())
+            assertEquals("Hello again.", live.take(next)?.text)
+            assertEquals(listOf(draft.text, next.text), requests)
+        } finally { live.close() }
+    }
+
+    @Test fun releaseAfterAnOutageDoesNotLaunchAnotherPaidRequest() = runBlocking {
+        val timeout = OnlineException(OnlineError.TIMEOUT)
+        val warned = CompletableDeferred<Unit>()
+        var calls = 0
+        val live = Publication(this, Translator { _, _ -> calls++; throw timeout }, update = { _, status ->
+            if (status == timeout.notice()) warned.complete(Unit)
+        })
+        try {
+            live.offer(draft)
+            withTimeout(1_000) { warned.await() }
+            live.release()
+            assertFalse(live.claim())
+            assertEquals(timeout.notice(), live.failure)
+            assertEquals(1, calls)
+        } finally { live.close() }
+    }
+
+    @Test fun rateLimitSurvivesCloseAndRejectsLaterWordsAndAutomaticPosting() = runBlocking {
         var calls = 0
         val statuses = mutableListOf<String>()
         val failed = CompletableDeferred<Unit>()

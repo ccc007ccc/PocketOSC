@@ -16,6 +16,10 @@ internal fun StatusMessages.voiceMessages() {
         "サービスのアドレスを確認できません。ドメインと証明書を確認してください。", "서비스 주소를 확인할 수 없습니다. 도메인과 인증서를 확인하세요.")
     text("在线请求受限，请检查账号额度和模型权限。", "Request denied. Check your quota and model access.", "オンライン要求が制限されました。利用枠とモデルの権限を確認してください。", "요청이 제한되었습니다. 잔여 한도와 모델 권한을 확인하세요.")
     text("在线服务连接失败或超时，请稍后重试。", "The service is unreachable or timed out. Try again later.", "接続できないか、時間切れになりました。後でお試しください。", "온라인 연결에 실패했거나 시간 초과되었습니다. 나중에 다시 시도하세요.")
+    text("在线服务连接不稳，正在重试…", "Connection interrupted. Retrying…",
+        "接続が不安定です。再試行中…", "연결이 불안정해요. 다시 시도 중…")
+    text("在线服务暂时不可用，已跳过这句。继续聆听。", "Service unavailable. Skipped this phrase. Still listening.",
+        "接続できないため、この文をスキップしました。録音は続いています。", "서비스에 연결할 수 없어 이 문장을 건너뛰었어요. 계속 듣고 있어요.")
     text("找不到在线模型，请检查接口与模型 ID。", "Online model unavailable. Check the API and model ID.", "オンラインモデルが見つかりません。API とモデル ID を確認してください。", "온라인 모델을 찾을 수 없습니다. API와 모델 ID를 확인하세요.")
     text("在线服务返回异常，已停止请求。请检查地址和接口。", "Invalid service response. Requests stopped. Check the URL and API.", "応答が正しくないためリクエストを停止しました。URL と API を確認してください。", "응답이 올바르지 않아 요청을 중지했습니다. 주소와 API를 확인하세요.")
     text("云端语音识别中…", "Transcribing online…", "オンラインで音声認識中…", "온라인 음성 인식 중…")

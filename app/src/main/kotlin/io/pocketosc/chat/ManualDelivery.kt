@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.pocketosc.online.OnlineException
 import io.pocketosc.online.notice
+import io.pocketosc.online.temporary
 import io.pocketosc.translation.*
 import java.net.InetSocketAddress
 import kotlinx.coroutines.*
@@ -98,6 +99,7 @@ internal abstract class LiveSpeech(
     private val preview = SpeechPreview(translator)
     private val queue = Channel<ManualDraft>(Channel.CONFLATED)
     private var pending: Job? = null
+    private var missed: Pair<ManualDraft, String>? = null
     private var claimed = false
     private val sendGate = Any()
     @Volatile private var released = false
@@ -121,13 +123,14 @@ internal abstract class LiveSpeech(
             is ManualProblem -> error.reason
             else -> "实时翻译或发送失败。"
         }
-        // Publish the error once. Further ASR updates and release must never clear or retry it.
+        // Terminal errors and failed sends cannot be retried by new words or by releasing.
         close()
     }
 
     private val worker = scope.launch {
         for (draft in queue) {
-            if (!current(draft)) continue
+            if (!current(draft) || missed?.first == draft) continue
+            missed = null
             try {
                 if (online && draft.language != null) update("", ONLINE_TRANSLATING)
                 val (page, rolled) = preview.render(draft)
@@ -139,7 +142,15 @@ internal abstract class LiveSpeech(
                     try { publish(draft, page) }
                     catch (error: Exception) { ensureActive(); failed(error) }
                 }
-            } catch (error: Exception) { ensureActive(); failed(error) }
+            } catch (error: Exception) {
+                ensureActive()
+                if (error is OnlineException && error.temporary && current(draft)) {
+                    // A later settled transcript may recover. Release must never replay this draft.
+                    pending?.cancel()
+                    missed = draft to error.notice()
+                    update("", error.notice())
+                } else failed(error)
+            }
         }
     }
 
@@ -156,6 +167,8 @@ internal abstract class LiveSpeech(
         }
         queue.close()
         pending?.cancel()
+        if (failure == null) failure = missed?.second
+        missed = null
         if (!online) worker.cancel()
         update("", failure.orEmpty())
     }
@@ -241,7 +254,7 @@ internal class ManualDelivery(
                 if (candidate?.result === task) {
                     candidate = null
                     if (e is OnlineException) {
-                        stopLive()
+                        if (!e.temporary) stopLive()
                         preview("", e.notice())
                     } else preview("", (e as? ManualProblem)?.reason ?: "实时翻译或发送失败，未改发原文。")
                 }

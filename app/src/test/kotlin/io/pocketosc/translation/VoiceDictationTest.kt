@@ -125,7 +125,35 @@ class VoiceDictationTest {
         } finally { run.cancel() }
     }
 
-    @Test fun firstCloudFailureStopsThePressWithoutRetryOrOfflineFallback() = runBlocking {
+    @Test fun transientFailureDoesNotEndTheHoldOrAutoPostAnIncompleteDraft() = runBlocking {
+        val source = Source()
+        var requests = 0
+        var alerts = 0
+        val run = VoiceDictation(source, Recognizer {
+            if (++requests <= 3) throw OnlineException(OnlineError.TIMEOUT)
+            TranslationLine("zh", "保留这一句。")
+        }, online = true, onOnlineError = { alerts++ })
+        try {
+            run.start(this)
+            source.record(30, 1200)
+            source.record(16, 0, 30)
+            waitUntil { requests == 1 }
+            source.record(20, 1600, 46)
+            source.record(16, 0, 66)
+            withTimeout(3_000L) { while (run.stable.isEmpty()) delay(2) }
+            assertTrue(run.isHeld && run.incomplete)
+            assertEquals(VoiceDictation.Stage.RECORDING, run.stage)
+            run.finish()
+            source.give(0)
+            waitUntil { !run.busy }
+            assertEquals(4, requests)
+            assertEquals(1, alerts)
+            assertEquals("保留这一句。", run.original)
+            assertTrue(run.incomplete && run.interruption.contains("超时"))
+        } finally { run.cancel() }
+    }
+
+    @Test fun authenticationFailureStopsThePressWithoutRetryOrOfflineFallback() = runBlocking {
         val source = Source()
         val expected = OnlineException(OnlineError.AUTH, 401)
         var calls = 0

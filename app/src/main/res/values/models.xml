@@ -70,6 +70,7 @@
     <string name="models_account_help">支持百炼、硅基流动、OpenAI 等。保存账号后，在这里选择要使用的服务。</string>
     <string name="models_send_speech">长按说话和头顶字幕会把语音分段发送给 %1$s 识别。松手前就可能上传。服务商可能按量收费。</string>
     <string name="models_send_text">聊天翻译和头顶字幕会把文字发给 %1$s。实时显示会在输入过程中多次提交，多个目标语言会分别请求，可能产生费用。</string>
+    <string name="models_retry_cost">在线连接失败时最多重试两次，每次请求都可能计费。</string>
     <string name="models_consent">同意并使用</string>
     <string name="models_consent_title">允许在线处理？</string>
     <string name="models_no_warm">在线任务无需预热</string>

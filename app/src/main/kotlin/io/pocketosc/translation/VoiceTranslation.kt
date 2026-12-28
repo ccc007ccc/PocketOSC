@@ -2,7 +2,9 @@ package io.pocketosc.translation
 
 import io.pocketosc.online.OnlineError
 import io.pocketosc.online.OnlineException
+import io.pocketosc.online.OnlineRetry
 import io.pocketosc.online.notice
+import io.pocketosc.online.temporary
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,8 +41,11 @@ internal class VoiceTranslation(
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val onlineSpeech: Boolean = false,
     private val onlineText: Boolean = false,
+    onOnlineError: () -> Unit = {},
     private val onFailure: (String) -> Unit,
 ) {
+    private val speechRetry = OnlineRetry(onOnlineError)
+    private val textRetry = OnlineRetry(onOnlineError)
     var status by mutableStateOf("")
         private set
     var pages by mutableStateOf<List<TranslationPage>>(emptyList())
@@ -305,16 +310,19 @@ internal class VoiceTranslation(
                         }
                         if (translationWork == null) showWork(generation, if (onlineSpeech) "云端语音识别中…" else "正在离线识别…")
                         val line = work(generation, recognition = true) {
-                            withTimeoutOrNull(remaining(audio.endMs)) { recognizer.recognize(audio) }
-                                ?: if (onlineSpeech) throw OnlineException(OnlineError.TIMEOUT) else null
+                            if (onlineSpeech) request(speechRetry, generation, audio.endMs) { recognizer.recognize(audio) }
+                            else withTimeoutOrNull(remaining(audio.endMs)) { recognizer.recognize(audio) }
                         }
                         if (!current(generation)) continue
                         val clean = line?.text?.let(::cleanTranscript)
                         if (line == null || clean.isNullOrBlank() || !clean.hasSpeech() || !fresh(audio.endMs)) {
                             // Never strip an apparent overlap across a blank, failed or expired recognition.
                             finish()
-                            if (translationWork == null) showWork(generation,
-                                if (fresh(audio.endMs)) "未识别出语音，或识别超时。" else SKIPPED)
+                            if (translationWork == null) showWork(generation, when {
+                                line == null && speechRetry.failing -> ONLINE_SKIPPED
+                                !fresh(audio.endMs) -> SKIPPED
+                                else -> "未识别出语音，或识别超时。"
+                            })
                             continue
                         }
                         transcriptGeneration = generation
@@ -339,6 +347,12 @@ internal class VoiceTranslation(
 
     private fun remaining(endMs: Long) = VoiceCaptionDelivery.MAX_AGE_MS - (nowMs() - endMs).coerceAtLeast(0)
     private fun fresh(endMs: Long) = remaining(endMs) > 0
+
+    private suspend fun <T : Any> request(retry: OnlineRetry, generation: Long, endMs: Long, call: suspend () -> T): T =
+        retry.run(remainingMs = {
+            if (!current(generation)) throw CancellationException("Caption superseded")
+            remaining(endMs)
+        }, retrying = { showWork(generation, ONLINE_RETRYING) }, request = call)
 
     private fun offer(generation: Long, block: VoiceBlocks.Block) {
         if (!current(generation) || !fresh(block.endMs)) return
@@ -416,7 +430,7 @@ internal class VoiceTranslation(
                 }
             } finally {
                 activeUpdate = null
-                if (!fresh(block.endMs)) showWork(generation, SKIPPED)
+                if (!fresh(block.endMs)) showWork(generation, if (textRetry.failing) ONLINE_SKIPPED else SKIPPED)
             }
         }
     }
@@ -424,32 +438,49 @@ internal class VoiceTranslation(
     private suspend fun translateLine(generation: Long, source: TranslationLine, endMs: Long): TranslatedSentence? =
         work(generation, recognition = false) {
             // All languages share one capture deadline, including time already spent in ASR.
-            val lines = options.targets.filterNot { it.equals(source.language, true) }.mapNotNull { target ->
+            val lines = mutableListOf<TranslationLine>()
+            for (target in options.targets) {
+                if (target.equals(source.language, true)) continue
                 val text = try {
-                    withTimeoutOrNull(remaining(endMs)) {
-                        PagePlanner.normalize(translator.translate(source, target))
-                    } ?: if (onlineText) throw OnlineException(OnlineError.TIMEOUT) else null
+                    val translated = if (onlineText) request(textRetry, generation, endMs) {
+                        translator.translate(source, target)
+                    } else withTimeoutOrNull(remaining(endMs)) { translator.translate(source, target) }
+                    translated?.let(PagePlanner::normalize)
                 } catch (e: CancellationException) { throw e }
-                catch (failure: OnlineException) { throw failure }
+                catch (failure: OnlineException) {
+                    if (!failure.temporary) throw failure
+                    // Keep successful targets. Record even an empty result so a later revision
+                    // or the closing boundary cannot restart this failed sentence.
+                    if (lines.isEmpty()) showWork(generation, ONLINE_SKIPPED)
+                    break
+                }
                 catch (_: Exception) { null }
-                text?.takeIf(String::isNotBlank)?.let { TranslationLine(target, it) }
+                if (!text.isNullOrBlank()) lines += TranslationLine(target, text)
             }
             TranslatedSentence(source, lines)
         }
 
     private suspend fun publish(update: Update, skip: Int, sentences: List<TranslatedSentence>, phase: VoiceStreamPhase) {
         val (generation, block) = update
-        val count = if (phase == VoiceStreamPhase.FINAL) block.source.size else skip + sentences.size
+        // A failed cloud sentence must not renew an older caption or expose the failed original.
+        fun missing(part: TranslatedSentence) = part.translations.isEmpty() &&
+            options.targets.any { !it.equals(part.source.language, true) }
+        val through = if (onlineText) sentences.indexOfLast { !missing(it) } + 1 else sentences.size
+        if (through == 0) return
+        val count = if (!onlineText && phase == VoiceStreamPhase.FINAL) block.source.size else skip + through
+        val skippedTail = through < sentences.size
+        if (skippedTail && published == Published(generation, block.id, count)) return
+        val ready = if (onlineText) sentences.take(through).filterNot(::missing) else sentences
         val capturedAt = block.captureEnds[count - 1]
         fun valid() = current(generation) && fresh(capturedAt) && update.skip() <= skip && !update.outpaced() &&
             !(phase == VoiceStreamPhase.PARTIAL && pending[block.id]?.block?.closed == true)
         if (!valid()) return
-        val result = withContext(Dispatchers.Default) { formatVoice(sentences, options, caption) }
+        val result = withContext(Dispatchers.Default) { formatVoice(ready, options, caption) }
         if (!valid()) return
         // Rolling text belongs to one live context. Never append unconfirmed rows from older blocks.
         if (published?.generation != generation || published?.block != block.id) clearCaption()
         pages = result.pages
-        showWork(generation, result.notice)
+        showWork(generation, if (skippedTail) ONLINE_SKIPPED else result.notice)
         if (pages.isEmpty()) {
             stream = stream.copy(phase = phase)
             return
@@ -458,7 +489,7 @@ internal class VoiceTranslation(
         published = Published(generation, block.id, count)
         captionCapturedAt = capturedAt
         stream = VoiceStreamView(caption.text, phase)
-        val outgoing = if (phase == VoiceStreamPhase.FINAL && sentences.size == 1 &&
+        val outgoing = if (phase == VoiceStreamPhase.FINAL && ready.size == 1 &&
             pages.size in 2..VoiceCaptionDelivery.MAX_PAGES) pages.map { it.text } else listOf(caption.text)
         onCaption(generation, block.id, outgoing)
     }
@@ -480,7 +511,7 @@ internal class VoiceTranslation(
             ensureActive()
             null
         } catch (failure: OnlineException) {
-            if (current(generation) && !(recognition && failure.reason == OnlineError.NO_SPEECH)) {
+            if (current(generation) && !failure.temporary && !(recognition && failure.reason == OnlineError.NO_SPEECH)) {
                 // Stop before notifying the owner. A second queued clip must not launch another request.
                 stop()
                 onFailure(failure.notice())
@@ -496,6 +527,8 @@ internal class VoiceTranslation(
     }
 
     companion object {
+        private const val ONLINE_RETRYING = "在线服务连接不稳，正在重试…"
+        private const val ONLINE_SKIPPED = "在线服务暂时不可用，已跳过这句。继续聆听。"
         private const val STARTING = "正在启动手机麦克风…"
         private const val SKIPPED = "已跳过积压的语音，继续聆听。"
         private const val MAX_BLOCKS_QUEUED = 3

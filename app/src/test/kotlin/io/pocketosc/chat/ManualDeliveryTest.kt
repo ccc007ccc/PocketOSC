@@ -1,5 +1,8 @@
 package io.pocketosc.chat
 
+import io.pocketosc.online.OnlineError
+import io.pocketosc.online.OnlineException
+import io.pocketosc.online.notice
 import io.pocketosc.translation.Translator
 import java.net.InetSocketAddress
 import kotlinx.coroutines.*
@@ -8,6 +11,29 @@ import org.junit.Test
 
 class ManualDeliveryTest {
     private val source = ManualDraft(1, InetSocketAddress("127.0.0.1", 9000), "等我。", true, false, "en", false)
+
+    @Test fun liveTypingSurvivesTemporaryErrorsAndOnlyPublishesTheNextEdit() = runBlocking {
+        val owner = CoroutineScope(coroutineContext + SupervisorJob())
+        val sent = mutableListOf<String>()
+        var stops = 0
+        val failure = OnlineException(OnlineError.TIMEOUT)
+        val warned = CompletableDeferred<Unit>()
+        val manual = ManualDelivery(owner, { draft ->
+            if (draft.revision == 1L) throw failure
+            PlannedMessage("Next.", listOf("Next."))
+        }, { _, text, _, _ -> sent += text }, { _, notice ->
+            if (notice == failure.notice()) warned.complete(Unit)
+        }, pause = {}, online = { true }, stopLive = { stops++ })
+        try {
+            manual.update(source)
+            withTimeout(1_000) { warned.await() }
+            assertTrue(sent.isEmpty())
+            manual.update(source.copy(revision = 2, text = "下一句。"))
+            withTimeout(1_000) { while (sent.isEmpty()) delay(1) }
+            assertEquals(listOf("Next."), sent)
+            assertEquals(0, stops)
+        } finally { owner.cancel() }
+    }
 
     @Test fun postTakesOverRunningInferenceWithoutCancellingIt() = runBlocking {
         val started = CompletableDeferred<Unit>()

@@ -70,6 +70,7 @@
     <string name="models_account_help">Add Alibaba Cloud, SiliconFlow, OpenAI or another provider, then select it here.</string>
     <string name="models_send_speech">Hold-to-talk and live captions send audio segments to %1$s, including while you hold the button. Usage fees may apply.</string>
     <string name="models_send_text">Chat translation and captions send text to %1$s. Live display sends updates as you type or speak. Each target language uses a separate request. Fees may apply.</string>
+    <string name="models_retry_cost">Connection failures trigger up to two retries. Each attempt may incur a charge.</string>
     <string name="models_consent">Allow and use</string>
     <string name="models_consent_title">Allow online processing?</string>
     <string name="models_no_warm">Online tasks don’t need warmup</string>

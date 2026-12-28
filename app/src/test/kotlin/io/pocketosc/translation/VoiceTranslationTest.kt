@@ -91,10 +91,12 @@ class VoiceTranslationTest {
             onlineSpeech: Boolean = false,
             onlineText: Boolean = false,
             readGameMute: (suspend () -> Boolean?)? = null,
+            options: TranslationOptions = TranslationOptions(),
+            onOnlineError: () -> Unit = {},
             onFailure: (String) -> Unit = { error(it) },
         ) {
-            voice = VoiceTranslation(scope, source, recognizer, translator, TranslationOptions(),
-                onCaption, invalidate, source.clock::get, onlineSpeech, onlineText, onFailure)
+            voice = VoiceTranslation(scope, source, recognizer, translator, options,
+                onCaption, invalidate, source.clock::get, onlineSpeech, onlineText, onOnlineError, onFailure)
             assertEquals(0, source.opened.get())
             voice.start(readGameMute)
             eventually { source.opened.get() == 1 }
@@ -183,7 +185,7 @@ class VoiceTranslationTest {
                         socket.soTimeout = 1_000
                         val reader = socket.getInputStream().bufferedReader()
                         assertEquals("GET /avatar/parameters/MuteSelf?VALUE HTTP/1.1", reader.readLine())
-                        while (!reader.readLine().isNullOrEmpty()) Unit
+                        while (!reader.readLine().isNullOrEmpty()) { /* consume headers */ }
                         socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: " +
                             json.length + "\r\n\r\n" + json).toByteArray())
                     }
@@ -254,7 +256,187 @@ class VoiceTranslationTest {
         assertEquals(2, attempts)
     }
 
-    @Test fun onlineFailureStopsTheCaptureWithoutSendingOrRetrying() = recording {
+    @Test fun onlineAsrRetriesOnlyTheFailedClipAndRingsOnce() = recording {
+        val clips = mutableListOf<AudioSegment>()
+        var rings = 0
+        start(onlineSpeech = true, onOnlineError = { rings++ }, recognizer = Recognizer { segment ->
+            clips += segment
+            assertTrue(segment.pcm.any { it.toInt() == 1400 })
+            when (clips.size) {
+                1 -> throw OnlineException(OnlineError.NETWORK)
+                2 -> throw OnlineException(OnlineError.TIMEOUT, 504)
+                else -> TranslationLine("zh", "等一下。")
+            }
+        })
+        source.sentence()
+        eventually { rings == 1 && voice.status.contains("重试") }
+        source.feed(0, 29)
+        eventually { voice.stream.phase == VoiceStreamPhase.FINAL }
+        assertEquals(3, clips.size)
+        assertTrue(clips.all { it === clips.first() && it.pcm.all { value -> value.toInt() == 0 } })
+        assertEquals(1, rings)
+        assertTrue(voice.captureReady && voice.status.isEmpty())
+        assertEquals(listOf("One moment."), captions)
+    }
+
+    @Test fun failedOnlineAsrSkipsOneClipAndRecoversWithoutReopeningTheMic() = recording {
+        var attempts = 0
+        var rings = 0
+        start(onlineSpeech = true, onOnlineError = { rings++ }, recognizer = Recognizer {
+            if (++attempts <= 3) throw OnlineException(OnlineError.SERVER, 503)
+            TranslationLine("zh", "继续。")
+        })
+        source.sentence()
+        eventually { voice.status.contains("跳过这句") }
+        assertEquals(3, attempts)
+        assertTrue(captions.isEmpty() && voice.captureReady)
+        source.sentence()
+        eventually { captions.isNotEmpty() }
+        assertEquals(4, attempts)
+        assertEquals(1, rings)
+        assertEquals(1, source.opened.get())
+        assertEquals(0, source.closed.get())
+    }
+
+    @Test fun translationRetriesOnlyTheFailedLanguageNotCompletedOnes() = recording {
+        val targets = mutableListOf<String>()
+        var rings = 0
+        start(onlineText = true, options = TranslationOptions(listOf("en", "ja")),
+            onOnlineError = { rings++ }, translator = Translator { _, target ->
+                targets += target
+                if (targets.size == 2) throw OnlineException(OnlineError.TIMEOUT)
+                if (target == "en") "Wait." else "待って。"
+            })
+        source.sentence()
+        eventually { targets.size == 2 }
+        source.feed(0, 29)
+        eventually { voice.stream.phase == VoiceStreamPhase.FINAL }
+        assertEquals(listOf("en", "ja", "ja"), targets)
+        assertEquals(listOf("Wait.\n待って。"), captions)
+        assertEquals(1, rings)
+    }
+
+    @Test fun failedTranslationIsNotReplayedByNewSpeechOrAClosingRevision() = recording {
+        var heard = 0
+        val requests = mutableListOf<String>()
+        start(onlineText = true, options = TranslationOptions(showOriginal = true), recognizer = Recognizer {
+            TranslationLine("zh", if (++heard == 1) "不要发。" else "继续。")
+        }, translator = Translator { line, _ ->
+            requests += line.text
+            if (line.text == "不要发。") throw OnlineException(OnlineError.NETWORK)
+            "Continue."
+        })
+        source.sentence()
+        eventually { requests.size == 1 }
+        source.sentence()
+        source.feed(0, 29)
+        eventually { voice.stream.phase == VoiceStreamPhase.FINAL }
+        assertEquals(listOf("不要发。", "不要发。", "不要发。", "继续。"), requests)
+        assertEquals(listOf("继续。\nContinue."), captions)
+        assertTrue(voice.status.isEmpty())
+        assertTrue(voice.captureReady)
+    }
+
+    @Test fun laterCloudFailureDoesNotResendAnOlderSuccessfulCaption() = recording {
+        var heard = 0
+        val requests = mutableListOf<String>()
+        start(onlineText = true, recognizer = Recognizer {
+            TranslationLine("zh", if (++heard == 1) "第一句。" else "第二句。")
+        }, translator = Translator { line, _ ->
+            requests += line.text
+            if (line.text == "第二句。") throw OnlineException(OnlineError.SERVER)
+            "First."
+        })
+        source.sentence()
+        eventually { captions.isNotEmpty() }
+        val captured = voice.captionCapturedAt
+        source.sentence()
+        source.feed(0, 29)
+        eventually { voice.status.contains("跳过这句") }
+        assertEquals(listOf("第一句。", "第二句。", "第二句。", "第二句。"), requests)
+        assertEquals(listOf("First."), captions)
+        assertEquals(captured, voice.captionCapturedAt)
+    }
+
+    @Test fun lostGameMicStatusCancelsTheRetryWithoutAnExtraAlert() = recording {
+        var muted: Boolean? = false
+        var calls = 0
+        var alerts = 0
+        start(readGameMute = { muted }, onlineSpeech = true, onOnlineError = { alerts++ },
+            recognizer = Recognizer {
+                if (++calls == 1) throw OnlineException(OnlineError.TIMEOUT)
+                TranslationLine("zh", "等一下。")
+            })
+        eventually { voice.gameMic == GameMic.OPEN }
+        source.sentence()
+        eventually { voice.status.contains("重试") }
+        muted = null
+        eventually { voice.gameMic == GameMic.WAITING }
+        delay(400)
+        assertEquals(1, calls)
+        assertEquals(1, alerts)
+        assertTrue(captions.isEmpty())
+        muted = false
+        eventually { voice.gameMic == GameMic.OPEN }
+        source.sentence()
+        eventually { captions.size == 1 }
+        assertEquals(2, calls)
+    }
+
+    @Test fun stoppingDuringBackoffPreventsAnotherUploadAndClearsTheClip() = recording {
+        val clips = mutableListOf<AudioSegment>()
+        start(onlineSpeech = true, recognizer = Recognizer {
+            clips += it
+            throw OnlineException(OnlineError.NETWORK)
+        })
+        source.sentence()
+        eventually { voice.status.contains("重试") }
+        voice.stop()
+        delay(450)
+        assertTrue(clips.single().pcm.all { it.toInt() == 0 })
+        assertTrue(captions.isEmpty() && voice.status.isEmpty())
+    }
+
+    @Test fun manualPriorityCancelsCloudBackoffAndNewAudioStillWorks() = recording {
+        val requests = mutableListOf<String>()
+        var heard = 0
+        start(onlineText = true, recognizer = Recognizer {
+            TranslationLine("zh", if (++heard == 1) "旧句。" else "新句。")
+        }, translator = Translator { line, _ ->
+            requests += line.text
+            if (line.text == "旧句。") throw OnlineException(OnlineError.NETWORK)
+            "New."
+        })
+        source.sentence()
+        eventually { voice.status.contains("重试") }
+        voice.manualPriority()
+        source.feed(0, 2)
+        source.sentence()
+        eventually { captions.isNotEmpty() }
+        delay(400)
+        assertEquals(listOf("旧句。", "新句。"), requests)
+        assertEquals(listOf("New."), captions)
+    }
+
+    @Test fun expiredCloudRetryDoesNotExtendCaptureDeadline() = recording {
+        var attempts = 0
+        start(onlineText = true, translator = Translator { _, _ ->
+            if (++attempts == 1) throw OnlineException(OnlineError.TIMEOUT)
+            "New."
+        })
+        source.sentence()
+        eventually { voice.status.contains("重试") }
+        source.clock.addAndGet(13_000L)
+        eventually { voice.status.contains("跳过") }
+        assertEquals(1, attempts)
+        assertTrue(captions.isEmpty())
+        source.sentence()
+        eventually { captions.isNotEmpty() }
+        assertEquals(2, attempts)
+        assertEquals(listOf("New."), captions)
+    }
+
+    @Test fun rateLimitStopsTheCaptureWithoutSendingOrRetrying() = recording {
         var attempts = 0
         val stopped = CompletableDeferred<String>()
         val rateLimit = OnlineException(OnlineError.RATE_LIMIT, 429)

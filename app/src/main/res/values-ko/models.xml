@@ -70,6 +70,7 @@
     <string name="models_account_help">Alibaba Cloud, SiliconFlow, OpenAI 등의 계정을 저장한 뒤 여기에서 선택하세요.</string>
     <string name="models_send_speech">길게 눌러 말하기와 자막은 손을 떼기 전부터 음성을 나눠 %1$s에 보냅니다. 요금이 부과될 수 있습니다.</string>
     <string name="models_send_text">채팅 번역과 자막이 텍스트를 %1$s에 보냅니다. 실시간 표시 중에는 입력과 함께 여러 번 전송됩니다. 언어별 요청에 요금이 부과될 수 있습니다.</string>
+    <string name="models_retry_cost">연결 실패 시 최대 두 번 다시 시도합니다. 요청마다 요금이 부과될 수 있습니다.</string>
     <string name="models_consent">동의하고 사용</string>
     <string name="models_consent_title">온라인 처리를 허용할까요?</string>
     <string name="models_no_warm">온라인 작업에는 예열이 필요하지 않습니다</string>

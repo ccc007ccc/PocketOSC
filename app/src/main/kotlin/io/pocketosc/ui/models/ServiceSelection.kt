@@ -80,6 +80,7 @@ internal fun ServiceSelection(tools: PocketSession, request: (ModelRequest) -> U
                     Note(profile.baseUrl)
                     Text(stringResource(if (speech) R.string.models_send_speech else R.string.models_send_text,
                         providerTitle(profile.provider)), style = MaterialTheme.typography.bodyMedium)
+                    Note(stringResource(R.string.models_retry_cost))
                 }
             }, confirmButton = {
                 TextButton(enabled = routes.editable, onClick = { choose(speech, profile); dismiss() }) {

@@ -186,6 +186,7 @@ private fun ConfirmCaptions(request: CaptionRequest, reason: Int, dismiss: () ->
                     Text(stringResource(R.string.cap_follow_consent))
                     Note(stringResource(if (cloud) R.string.cap_follow_cloud else R.string.cap_follow_local))
                 } else Text(stringResource(if (cloud) R.string.cap_cloud_consent else R.string.cap_consent))
+                if (cloud) Note(stringResource(R.string.models_retry_cost))
                 Note(stringResource(R.string.cap_consent_note))
                 if (reason != 0) Note(stringResource(reason), error = true)
             }
