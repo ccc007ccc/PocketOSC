@@ -26,4 +26,9 @@
     <string name="translation_on">送信時に翻訳</string>
     <string name="bench_title">性能テスト</string>
     <string name="warmup_title">モデルの準備</string>
+    <string name="qnn_license_failed">端末内の QNN ライセンスを開けません。</string>
+    <string name="qnn_previous">前のページ</string>
+    <string name="qnn_next">次のページ</string>
+    <string name="qnn_zoom_out">縮小</string>
+    <string name="qnn_zoom_in">拡大</string>
 </resources>

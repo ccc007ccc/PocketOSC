@@ -26,4 +26,9 @@
     <string name="translation_on">보낼 때 번역</string>
     <string name="bench_title">성능 테스트</string>
     <string name="warmup_title">모델 예열</string>
+    <string name="qnn_license_failed">기기에 저장된 QNN 라이선스를 열 수 없어요.</string>
+    <string name="qnn_previous">이전 페이지</string>
+    <string name="qnn_next">다음 페이지</string>
+    <string name="qnn_zoom_out">축소</string>
+    <string name="qnn_zoom_in">확대</string>
 </resources>

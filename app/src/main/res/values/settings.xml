@@ -26,4 +26,9 @@
     <string name="translation_on">发送时翻译</string>
     <string name="bench_title">性能测试</string>
     <string name="warmup_title">模型预热</string>
+    <string name="qnn_license_failed">无法打开本地 QNN 许可文件。</string>
+    <string name="qnn_previous">上一页</string>
+    <string name="qnn_next">下一页</string>
+    <string name="qnn_zoom_out">缩小</string>
+    <string name="qnn_zoom_in">放大</string>
 </resources>

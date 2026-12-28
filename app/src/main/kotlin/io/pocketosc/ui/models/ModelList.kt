@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -27,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import io.pocketosc.MainActivity
+import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.components.*
 import io.pocketosc.pose.*
@@ -88,7 +88,7 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                         description, request, selected, offline.offlineBenchmarkBlocked, detail, select = {
                             if (!tools.useLocalModel(backend, null, device)) unavailable()
                         }, benchmark = { test = BenchmarkInventory(tools).recognition(backend) }, deviceChoice = {
-                            if (backend.gguf) DeviceChoice(offline, backend.component, device) {
+                            if (backend.gguf) DeviceChoice(tools, backend.component, device) {
                                 if (!tools.useLocalModel(backend, null, it)) unavailable()
                             }
                         })
@@ -107,7 +107,7 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                         }), select = {
                             if (!tools.useLocalModel(null, model, device)) unavailable()
                         }, benchmark = { test = BenchmarkInventory(tools).translation(model) }, deviceChoice = {
-                            DeviceChoice(offline, model.component, device) {
+                            DeviceChoice(tools, model.component, device) {
                                 if (!tools.useLocalModel(null, model, it)) unavailable()
                             }
                         }, removalBlocked = selected && tools.chat.translate)
@@ -133,7 +133,11 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
             ModelSection.RUNTIMES -> {
                 item("runtime-info") { Intro(stringResource(R.string.models_usage_note)) }
                 items(library.runtimes, key = { it.id }) { runtime ->
-                    ComponentCard(library, runtime.id, Glyph.Models, "v" + runtime.version.replace("-", " · EP "), request)
+                    val npu = runtime.id == offline.npuDownloadId
+                    ComponentCard(library, runtime.id, if (npu) Glyph.Bolt else Glyph.Models,
+                        if (npu) runtime.version else "v" + runtime.version.replace("-", " · EP "), request,
+                        extra = if (npu) stringResource(R.string.models_npu_about) else "",
+                        removalBlocked = tools.npuRuntimeInUse(runtime.id))
                 }
             }
         }
@@ -221,7 +225,7 @@ private fun ComponentCard(
                             color = colors.primary, style = MaterialTheme.typography.labelMedium)
                         Symbol(Glyph.Down, Modifier.rotate(rotation), size = 16.dp, tint = colors.primary)
                     }
-                    if (current && (inUse || removalBlocked) && state.removable) Note(stringResource(R.string.status_in_use))
+                    if ((current && inUse || removalBlocked) && state.removable) Note(stringResource(R.string.status_in_use))
                     if (state.ready && benchmark != null) {
                         TextButton(onClick = benchmark, contentPadding = PaddingValues(horizontal = 10.dp)) {
                             Symbol(Glyph.Chart, size = 16.dp)
@@ -257,16 +261,12 @@ private fun ComponentCard(
 
 @Composable
 private fun DeviceChoice(
-    models: OfflineModels, id: String, current: GgufDevice, select: (GgufDevice) -> Unit,
+    tools: PocketSession, id: String, current: GgufDevice, select: (GgufDevice) -> Unit,
 ) {
+    val models = tools.offline
     if (models.devices.size <= 1) return
     Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (mode in models.devices) CompactChoice(mode.label, mode == current,
-                Modifier.weight(1f), enabled = !models.offlineBenchmarkBlocked) {
-                if (mode != current) select(mode)
-            }
-        }
+        GgufDeviceButtons(tools, current, !models.offlineBenchmarkBlocked, select = select)
         when {
             models.checkingModel == id -> {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -284,8 +284,9 @@ private fun DeviceChoice(
             current == GgufDevice.VULKAN -> Note(stringResource(R.string.models_device_gpu))
             current == GgufDevice.HEXAGON -> Note(listOfNotNull(models.hexagonLabel,
                 if (!models.recommendNpu) stringResource(R.string.models_unverified) else null).joinToString(" · "))
-            models.recommendNpu -> Note(stringResource(R.string.models_device_recommend, models.hexagonLabel))
+            models.recommendNpu && models.npuReady -> Note(stringResource(R.string.models_device_recommend, models.hexagonLabel))
         }
+        NpuDownloadStatus(tools)
     }
 }
 
@@ -322,7 +323,7 @@ private fun ComponentButton(
 }
 
 @Composable
-private fun ComponentProgress(state: ComponentState, remaining: Long) {
+internal fun ComponentProgress(state: ComponentState, remaining: Long) {
     val fraction = (state.bytes.toFloat() / state.total.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val animated by animateFloatAsState(fraction, tween(160), label = "download")
     LinearProgressIndicator({ animated }, Modifier.fillMaxWidth())

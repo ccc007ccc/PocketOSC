@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="models_archive_online">Download online instead</string>
+    <string name="models_qnn_terms">Qualcomm provides the QNN runtime. Please read and accept the terms below before downloading.</string>
     <string name="models_speech">Speech</string>
     <string name="models_body">Tracking</string>
     <string name="models_runtimes">Runtimes</string>
@@ -93,4 +95,7 @@
     <string name="models_pair_size">%1$s of model files</string>
     <string name="models_switching">Switching models…</string>
     <string name="models_device_canceling">Canceling the check…</string>
+    <string name="models_npu_download">Tap NPU to download the GGUF extension (%1$s).</string>
+    <string name="models_npu_about">This extension accelerates GGUF speech recognition and translation on the NPU. It comes from llama.cpp releases on GitHub.</string>
+    <string name="models_npu_use">Your current selection stays active. Tap NPU again after installation to try it.</string>
 </resources>

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="models_archive_online">改用在线下载</string>
+    <string name="models_qnn_terms">QNN 运行库由高通提供。请阅读并同意以下条款后再下载。</string>
     <string name="models_speech">语音翻译</string>
     <string name="models_body">身体追踪</string>
     <string name="models_runtimes">运行库</string>
@@ -93,4 +95,7 @@
     <string name="models_pair_size">模型文件 %1$s</string>
     <string name="models_switching">正在切换模型…</string>
     <string name="models_device_canceling">正在取消验证…</string>
+    <string name="models_npu_download">点 NPU 可下载 GGUF 加速扩展（%1$s）。</string>
+    <string name="models_npu_about">为 GGUF 语音识别和翻译提供 NPU 加速。扩展来自 llama.cpp 的 GitHub 发布页。</string>
+    <string name="models_npu_use">安装后再次点选 NPU 即可试用，当前选项会保留。</string>
 </resources>

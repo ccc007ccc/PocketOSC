@@ -22,7 +22,7 @@ internal data class LanguageTest(val selection: BenchmarkSelection) : BenchmarkT
         BenchmarkRequest.SPEECH_TRANSLATION -> null
     }
     override fun available(tools: PocketSession) = with(tools.offline) {
-        selection.available(devices, ::backendReady, ::textReady)
+        selection.available(readyDevices, ::backendReady, ::textReady)
     }
 }
 
@@ -40,14 +40,18 @@ internal class BenchmarkInventory(tools: PocketSession) {
     val empty get() = speech.isEmpty() && text.isEmpty() && tracking.isEmpty()
     val canPair get() = speech.isNotEmpty() && text.isNotEmpty()
 
+    fun defaultDevice(model: SpeechBackend) = readyDevice(models.preferredDevice(model))
+    fun defaultDevice(model: TextModel) = readyDevice(models.preferredDevice(model))
+    private fun readyDevice(device: GgufDevice) = if (device in models.readyDevices) device else GgufDevice.CPU
+
     fun recognition(model: SpeechBackend) = LanguageTest(BenchmarkSelection(
-        speech = model, speechDevice = models.preferredDevice(model)))
+        speech = model, speechDevice = defaultDevice(model)))
     fun translation(model: TextModel) = LanguageTest(BenchmarkSelection(
-        text = model, textDevice = models.preferredDevice(model)))
+        text = model, textDevice = defaultDevice(model)))
     fun pair(): LanguageTest {
         val asr = models.speechBackend.takeIf { it in speech } ?: speech.first()
         val mt = models.textModel.takeIf { it in text } ?: text.first()
-        return LanguageTest(BenchmarkSelection(asr, mt, models.preferredDevice(asr), models.preferredDevice(mt)))
+        return LanguageTest(BenchmarkSelection(asr, mt, defaultDevice(asr), defaultDevice(mt)))
     }
 }
 

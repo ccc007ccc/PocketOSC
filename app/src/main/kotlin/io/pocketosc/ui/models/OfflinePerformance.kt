@@ -19,7 +19,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -182,32 +181,33 @@ private fun BenchmarkRow(session: BenchmarkSession, entry: BenchmarkTarget, titl
 @Composable
 private fun LanguageOptions(tools: PocketSession, inventory: BenchmarkInventory, selection: BenchmarkSelection,
                             session: BenchmarkSession) {
-    val models = tools.offline
     val pair = selection.request == BenchmarkRequest.SPEECH_TRANSLATION
     fun change(next: BenchmarkSelection) = session.select(LanguageTest(next))
     selection.speech?.let { speech ->
         StageOptions(Glyph.Voice, R.string.warm_asr, if (pair) inventory.speech else listOf(speech),
-            speech, tools::speechName, { change(selection.copy(speech = it, speechDevice = models.preferredDevice(it))) },
-            models, speech.gguf, selection.speechDevice, speech.engine(selection.speechDevice), !session.running) {
+            speech, tools::speechName, { change(selection.copy(speech = it, speechDevice = inventory.defaultDevice(it))) },
+            tools, speech.gguf, selection.speechDevice, speech.engine(selection.speechDevice), !session.running) {
             change(selection.copy(speechDevice = it))
         }
     }
     selection.text?.let { text ->
         StageOptions(Glyph.Translate, R.string.warm_mt, if (pair) inventory.text else listOf(text),
-            text, { tools.modelName(it.component) }, { change(selection.copy(text = it, textDevice = models.preferredDevice(it))) },
-            models, true, selection.textDevice, selection.textDevice.label, !session.running) {
+            text, { tools.modelName(it.component) }, { change(selection.copy(text = it, textDevice = inventory.defaultDevice(it))) },
+            tools, true, selection.textDevice, selection.textDevice.label, !session.running) {
             change(selection.copy(textDevice = it))
         }
     }
+    if (!session.running && (selection.speech?.gguf == true || selection.text != null))
+        NpuDownloadStatus(tools, Modifier.padding(horizontal = 9.dp))
 }
 
 @Composable
 private fun <T> StageOptions(icon: Glyph, task: Int, choices: List<T>, model: T, name: (T) -> String, select: (T) -> Unit,
-                              models: OfflineModels, gguf: Boolean, device: GgufDevice, deviceName: String,
+                              tools: PocketSession, gguf: Boolean, device: GgufDevice, deviceName: String,
                               enabled: Boolean, chooseDevice: (GgufDevice) -> Unit) {
     var expanded by remember(model, enabled) { mutableStateOf(false) }
     val multiple = choices.size > 1
-    val adjustable = gguf && models.devices.size > 1
+    val adjustable = gguf && tools.offline.devices.size > 1
     val taskName = stringResource(task)
     val caption = listOfNotNull(taskName.takeIf { multiple }, deviceName.takeUnless { adjustable }).joinToString(" · ")
     Group {
@@ -227,16 +227,8 @@ private fun <T> StageOptions(icon: Glyph, task: Int, choices: List<T>, model: T,
                     }) { Text(name(choice)) }
             }
         }
-        if (adjustable) Row(Modifier.fillMaxWidth().selectableGroup()
-            .padding(start = 14.dp, end = 14.dp, top = 3.dp, bottom = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            for (option in models.devices) key(option) {
-                CompactChoice(option.label, option == device, Modifier.weight(1f)
-                    .semantics { contentDescription = "$taskName · ${option.label}" }, enabled) {
-                    if (option != device) chooseDevice(option)
-                }
-            }
-        }
+        if (adjustable) GgufDeviceButtons(tools, device, enabled,
+            Modifier.padding(start = 14.dp, end = 14.dp, top = 3.dp, bottom = 14.dp), taskName, chooseDevice)
     }
 }
 

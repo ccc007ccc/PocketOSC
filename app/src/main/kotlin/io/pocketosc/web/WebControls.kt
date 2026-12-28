@@ -21,6 +21,7 @@ import io.pocketosc.chat.intervals
 import io.pocketosc.chat.splitCycleRange
 import io.pocketosc.chat.splitIntervals
 import io.pocketosc.chat.textProblem
+import io.pocketosc.components.GGUF_HTP_RUNTIME
 import io.pocketosc.components.Kind
 import io.pocketosc.components.modelSource
 import io.pocketosc.i18n.statusText
@@ -49,8 +50,11 @@ private const val MODEL_PERMISSION = "请在手机的网页控制中允许管理
 private const val ENGINE_FILE = "请在手机的模型中心导入与当前版本匹配的运行库 ZIP。"
 
 // A speech or translation runtime can be requested directly, without naming a model.
+private fun PocketSession.inferenceRuntime(id: String) =
+    id == GGUF_HTP_RUNTIME || components.catalog[id].files.first().engine != null
+
 private fun PocketSession.needsModelGrant(ids: List<String>) =
-    !webModelControl && ids.any { it in offlineModelIds || components.catalog[it].files.first().engine != null }
+    !webModelControl && ids.any { it in offlineModelIds || inferenceRuntime(it) }
 
 private fun PocketSession.needsPhoneFile(ids: List<String>) =
     components.engineArchive?.url == null && components.missingEngines(ids).isNotEmpty()
@@ -82,11 +86,12 @@ internal suspend fun PocketSession.webEstimate(q: JSONObject): JSONObject {
     if (needsModelGrant(ids)) return error(MODEL_PERMISSION)
     if (needsPhoneFile(ids)) return error(ENGINE_FILE)
     if (webComponents(q) != ids || ids.any { !components[it].canDownload }) return error(COMPONENT_CHANGED)
-    val runtimes = ids.flatMap(components.catalog::plan).distinct().filter {
-        it !in ids && components.catalog[it].kind == Kind.RUNTIME && !components[it].installed
+    val missingRuntimes = ids.flatMap(components.catalog::plan).distinct().filter {
+        components.catalog[it].kind == Kind.RUNTIME && !components[it].installed
     }
     return JSONObject().put("title", ids.joinToString(" + ") { components.catalog[it].title })
-        .put("runtimes", JSONArray(runtimes))
+        .put("runtimes", JSONArray(missingRuntimes.filterNot { it in ids }))
+        .put("qnnLicense", components.needsQnnLicense(missingRuntimes))
         .put("download", estimate.cost.download).put("required", estimate.required)
         .put("free", estimate.free).put("sufficient", estimate.sufficient)
 }
@@ -199,7 +204,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
                 asr?.qnn == true -> return error(UNAVAILABLE)
                 value == "CPU" -> GgufDevice.CPU
                 value == "VULKAN" && offline.gpuSupported && asr?.gguf != false -> GgufDevice.VULKAN
-                value == "HEXAGON" && offline.npuSupported && asr?.gguf != false -> GgufDevice.HEXAGON
+                value == "HEXAGON" && offline.npuReady && asr?.gguf != false -> GgufDevice.HEXAGON
                 else -> return error(UNAVAILABLE)
             }
             val accepted = if (asr != null) {
@@ -320,6 +325,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (action == "download" && needsPhoneFile(ids)) return error(ENGINE_FILE)
             if (action == "remove" && ids.any { it in offlineModelIds }) return error("请在手机上移除语音和翻译模型。")
             val id = ids.first()
+            if (action == "remove" && npuRuntimeInUse(id)) return error(COMPONENT_CHANGED)
             if (action == "remove" && ui.cameraOpen && id in components.catalog.plan(ui.model.componentId))
                 return error("相机正在使用这个组件。")
             val accepted = when (action) {
@@ -405,6 +411,7 @@ private fun PocketSession.offlineState(component: (String) -> JSONObject): JSONO
         .put("captionPack", JSONArray(captionPack()))
         .put("backend", speechBackend.name).put("recommended", offline.recommended.name)
         .put("gpuSupported", offline.gpuSupported).put("npuSupported", offline.npuSupported)
+        .put("npuReady", offline.npuReady).put("npuDownloadId", offline.npuDownloadId)
         .put("checkingModel", offline.checkingModel).put("failedModel", offline.failedModel)
         .put("lowMemory", offline.lowMemory)
         .put("textModel", offline.textModel.component)
@@ -444,8 +451,10 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
             .put("phase", state.phase.name).put("bytes", state.bytes).put("total", state.total)
             .put("disk", state.disk).put("ownBytes", state.ownBytes).put("speed", state.speed)
             .put("detail", notice(state.detail)).put("error", notice(state.error)).put("installed", state.installed)
-            .put("canPause", state.canPause).put("removable", state.removable).put("resumable", state.resumable)
-        if (spec.files.first().engine != null) result.put("inferenceRuntime", true)
+            .put("canPause", state.canPause).put("removable", state.removable && !npuRuntimeInUse(id))
+            .put("resumable", state.resumable)
+        if (inferenceRuntime(id)) result.put("inferenceRuntime", true)
+        if (id == GGUF_HTP_RUNTIME && offline.npuSelected) result.put("selected", true)
         if (state.canDownload && components.engineArchive?.url == null) {
             val imports = components.missingEngines(listOf(id))
             if (imports.isNotEmpty()) result.put("imports", JSONArray(imports))

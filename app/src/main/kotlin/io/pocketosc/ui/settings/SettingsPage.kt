@@ -195,6 +195,7 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
         }
         SettingsCard.CREDITS -> PocketSheet(stringResource(R.string.source_credits), { card = SettingsCard.ABOUT }) {
             val text = remember { activity.assets.open("THIRD_PARTY_NOTICES.txt").bufferedReader().use { it.readText() } }
+            QnnLicenseLink()
             SelectionContainer { Text(text, style = MaterialTheme.typography.bodySmall) }
         }
         null -> Unit

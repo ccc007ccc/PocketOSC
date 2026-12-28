@@ -110,7 +110,7 @@ internal class BenchmarkChecks(
 
     private fun language() {
         check(speech.isNotEmpty() || text.isNotEmpty())
-        val accelerated = if (GgufDevice.HEXAGON in models.devices) "NPU" else "CPU"
+        val accelerated = if (GgufDevice.HEXAGON in models.readyDevices) "NPU" else "CPU"
         for (model in speech) {
             select(speechName(model))
             check(!visible("文字翻译") && !visible("组合测试"))
@@ -152,11 +152,11 @@ internal class BenchmarkChecks(
         capture("choose-text")
         val translation = text.first { it != models.textModel }
         select(tools.modelName(translation.component))
-        if (GgufDevice.HEXAGON in models.devices) select("文字翻译 · NPU")
+        if (GgufDevice.HEXAGON in models.readyDevices) select("文字翻译 · NPU")
         check(visible(speechName(other)) && visible(tools.modelName(translation.component)))
         capture("combination")
         measure("pair", pair = true)
-        if (GgufDevice.HEXAGON in models.devices) check(find { it.text?.startsWith("文字翻译 · Hexagon") == true } != null)
+        if (GgufDevice.HEXAGON in models.readyDevices) check(find { it.text?.startsWith("文字翻译 · Hexagon") == true } != null)
         select("返回")
     }
 
@@ -236,6 +236,19 @@ internal class BenchmarkChecks(
         check(activity.packageName == "io.pocketosc.check")
         capture("catalog-$mode")
         when (mode) {
+            "addon" -> {
+                val addon = checkNotNull(models.npuDownloadId)
+                check(!models.npuReady)
+                select(tools.modelName(text.first().component))
+                select("文字翻译 · NPU")
+                await("NPU add-on") { visible(tools.components.catalog[addon].title) && visible("下载") }
+                capture("npu-addon")
+                select("返回")
+                await("Return to benchmark") { visible("开始测试") }
+                check(tools.components.requested.isEmpty() && !models.npuReady)
+                unchanged()
+                select("返回")
+            }
             "language" -> language()
             "pair" -> pair()
             "tracking" -> tracking()

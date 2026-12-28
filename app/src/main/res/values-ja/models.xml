@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="models_archive_online">オンラインでダウンロード</string>
+    <string name="models_qnn_terms">QNN ランタイムは Qualcomm が提供します。以下の規約を読み、同意の上ダウンロードしてください。</string>
     <string name="models_speech">音声翻訳</string>
     <string name="models_body">トラッキング</string>
     <string name="models_runtimes">ランタイム</string>
@@ -93,4 +95,7 @@
     <string name="models_pair_size">モデル容量 %1$s</string>
     <string name="models_switching">モデルを切り替え中…</string>
     <string name="models_device_canceling">確認を中止しています…</string>
+    <string name="models_npu_download">NPU をタップして GGUF 用の拡張機能（%1$s）をダウンロードできます。</string>
+    <string name="models_npu_about">GGUF の音声認識と翻訳を NPU で高速化します。GitHub の llama.cpp リリースから取得します。</string>
+    <string name="models_npu_use">現在の設定は維持されます。インストール後にもう一度 NPU をタップしてお試しください。</string>
 </resources>

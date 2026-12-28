@@ -19,7 +19,7 @@ import io.pocketosc.ui.LocalOpenModels
 import io.pocketosc.ui.ModelSection
 import io.pocketosc.ui.Note
 import io.pocketosc.ui.PocketAlert
-import io.pocketosc.ui.Segments
+import io.pocketosc.ui.settings.QnnLicenseLink
 import io.pocketosc.ui.settings.rememberOpenLink
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -80,18 +80,21 @@ internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, bus
                 }
                 failed || !valid -> Note(stringResource(R.string.models_changed), true)
                 installing -> {
-                    if (error != 0) Note(stringResource(error), error = true)
+                    if (importing && error != 0) Note(stringResource(error), error = true)
+                    if (ids.size == 1 && ids.first() == tools.offline.npuDownloadId) {
+                        Note(stringResource(R.string.models_npu_about))
+                        Note(stringResource(R.string.models_npu_use))
+                    }
                     if (request.feature != null) {
                         Note(stringResource(R.string.models_manual_help))
                         TextButton(onClick = { dismiss(); open(ModelSection.VOICE) }) {
                             Text(stringResource(R.string.models_alternatives))
                         }
                     }
-                    if (archive != null && archive.url != null) {
-                        Segments(listOf(stringResource(R.string.models_download), stringResource(R.string.models_archive_import)),
-                            selected = if (local) 1 else 0) { local = it == 1 }
-                    }
                     if (importing) {
+                        if (archive.url != null) TextButton(onClick = { local = false }) {
+                            Text(stringResource(R.string.models_archive_online))
+                        }
                         FileGroup(R.string.models_archive_import, library, engines)
                         Note(stringResource(R.string.models_archive_help, storageSize(archive.bytes)))
                         SelectionContainer {
@@ -100,7 +103,10 @@ internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, bus
                         }
                         if (network.isNotEmpty()) Note(stringResource(R.string.models_archive_then_download))
                     }
-                    if (network.isNotEmpty()) FileGroup(R.string.models_download, library, network)
+                    // A one-file prompt already names the component in its heading and quotes its size below.
+                    if (network.isNotEmpty() && (request.feature != null || network != ids || ids.size > 1)) {
+                        FileGroup(R.string.models_download, library, network)
+                    }
                     if (plan.size < all.size) {
                         val reused = ids.filter { library[it].installed }
                         if (reused.isNotEmpty()) Text(reused.joinToString(" · ") { library.catalog[it].title },
@@ -120,10 +126,14 @@ internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, bus
                         if (!quote.sufficient) Note(stringResource(R.string.models_insufficient), true)
                     } else Note(stringResource(R.string.models_calculating))
                     if (network.isNotEmpty()) {
+                        if (library.needsQnnLicense(network)) {
+                            Note(stringResource(R.string.models_qnn_terms))
+                            QnnLicenseLink()
+                        }
                         Note(stringResource(R.string.models_download_help))
                         if (ids.any { library[it].resumable }) Note(stringResource(R.string.models_resume_help))
                     }
-                    FileList(library, ids, plan)
+                    FileList(library, ids, plan, canImport = archive?.url != null && !importing) { local = true }
                 }
                 action == ModelAction.CANCEL -> Note(stringResource(R.string.models_cancel_confirm))
                 else -> Note(stringResource(R.string.models_remove_confirm, storageSize(state.disk)))
@@ -153,7 +163,8 @@ private fun QuoteRow(title: String, bytes: Long) {
 }
 
 @Composable
-private fun FileList(library: ComponentLibrary, ids: List<String>, plan: List<String>) {
+private fun FileList(library: ComponentLibrary, ids: List<String>, plan: List<String>, canImport: Boolean,
+                     importInstead: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val link = rememberOpenLink()
     TextButton(onClick = { expanded = !expanded }) {
@@ -161,6 +172,9 @@ private fun FileList(library: ComponentLibrary, ids: List<String>, plan: List<St
     }
     Disclosure(expanded) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (canImport) TextButton(onClick = { expanded = false; importInstead() }) {
+                Text(stringResource(R.string.models_archive_import))
+            }
             for (id in plan) {
                 val component = library.catalog[id]
                 Text(component.title, fontWeight = FontWeight.SemiBold)
@@ -170,7 +184,8 @@ private fun FileList(library: ComponentLibrary, ids: List<String>, plan: List<St
     }
     for (id in ids) modelSource(id)?.let { url ->
         TextButton(onClick = { link(url) }) {
-            Text(library.catalog[id].title + " · " + stringResource(R.string.models_source))
+            val source = stringResource(R.string.models_source)
+            Text(if (ids.size == 1) source else library.catalog[id].title + " · " + source)
         }
     }
 }

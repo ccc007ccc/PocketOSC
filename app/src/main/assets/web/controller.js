@@ -1478,7 +1478,9 @@ function populateLibrary(s) {
     return node;
   }
   $('models').replaceChildren(...s.downloads.map((state,i) => card(state,'pose',s.poseDescriptions[i],s.poseNotices[i])));
-  $('runtimes').replaceChildren(...s.runtimes.map(state => card(state,'library','v'+state.version.replace('-', ' · EP '))));
+  $('runtimes').replaceChildren(...s.runtimes.map(state => state.id === s.offline.npuDownloadId ?
+    card(state,'bolt',state.version,t('仅供 GGUF 的 NPU 加速使用。CPU、GPU 和 QNN 语音模型无需此扩展。')) :
+    card(state,'library','v'+state.version.replace('-', ' · EP '))));
   // Sort only when loading the catalog. An arriving status must not move a button under a finger.
   const priority = state => !state.supported ? 2 : state.recommended ? 0 : 1;
   for (const speech of [true,false]) {
@@ -1628,7 +1630,7 @@ function renderEngineGuide(s) {
     !offline.allowed && s.runtimes.some(row => row.inferenceRuntime && !row.installed) ?
       t('请在手机「网页控制」中授权管理模型。') : '');
 }
-async function reviewDownload(key) {
+async function reviewDownload(key, hint = '') {
   const visit = modelVisit;
   const quote = await request('estimate', key);
   if (!quote || document.hidden || !modelDialog.open || visit !== modelVisit) return;
@@ -1638,9 +1640,26 @@ async function reviewDownload(key) {
     t('手机存储空间不足，请清理后重试。');
   const dependencies = quote.runtimes?.length ?
     t('还将安装 {0}。',runtimeList(snapshot,quote.runtimes))+' ' : '';
+  const license = quote.qnnLicense &&
+    t('QNN 2.53.0 适用 Qualcomm AI Stack License。请先在手机「设置 → 关于 PocketOSC → 开源许可与模型来源」阅读条款，同意后再下载。');
   confirmAction(t('下载 {0}？',quote.title),t('还需下载 {0}',size(quote.download)),
-    dependencies + storage + ' ' + note, t('下载'), () => request('download',key));
+    [dependencies + storage, note, license, hint].filter(Boolean).join(' '), t('下载'), () => request('download',key));
   $('accept').disabled = !quote.sufficient;
+}
+// The optional GGUF accelerator is shared by speech and translation. QNN has its own runtime.
+function ggufExtension(s) {
+  const {npuSupported,npuReady,npuDownloadId} = s.offline;
+  if (!npuSupported || !npuDownloadId) return;
+  const row = s.runtimes.find(item => item.id === npuDownloadId);
+  if (!row) return;
+  const available = row.phase === 'MISSING' || row.phase === 'FAILED';
+  const percent = Math.min(100, Math.floor(100*row.bytes/Math.max(1,row.total)));
+  const status = npuReady ? t('已就绪') :
+    row.phase === 'CHECKING' || row.phase === 'VERIFYING' ? t('校验中…') :
+    row.phase === 'REMOVING' ? t('移除中…') : row.phase === 'UNSUPPORTED' ? t('不可用') :
+    row.phase === 'PAUSING' ? t('暂停中…') : t('正在下载 · {0}%',percent);
+  const title = available ? t('下载 NPU 扩展（{0}）', size(row.total-row.bytes)) : 'NPU · Hexagon · '+status;
+  return {id:row.id, title, available, error:row.error};
 }
 function renderModels(s) {
   const warmStates = {COLD:t('未预热'), LOADING:t('载入中…'), WARMING:t('预热中…'), READY:t('已预热'), FAILED:t('预热失败')};
@@ -1669,7 +1688,9 @@ function renderModels(s) {
   const devices = ['CPU', offline.gpuSupported && 'GPU (Vulkan)', offline.npuSupported && 'NPU (Hexagon)'].filter(Boolean);
   const guide = devices.length === 1 ? t('这台手机上的 GGUF 模型使用 CPU。') :
     t('{0} 共用一份 GGUF 文件。手机会用内置样例检查加速是否可用。',devices.join(' / '));
-  set('deviceGuide', guide + ($('asrChoices').hidden ? '' : ' '+t('QNN 语音模型需单独下载，仅适用于已适配的芯片。')));
+  const extension = ggufExtension(s);
+  set('deviceGuide', [guide, extension?.title, extension?.error,
+    !$('asrChoices').hidden && t('QNN 语音模型需单独下载，仅适用于已适配的芯片。')].filter(Boolean).join(' '));
   renderEngineGuide(s);
   $('packReady').hidden = offline.asrCloud || offline.mtCloud || !offline.asr.ready || !offline.mt.ready;
   set('poseIntro', s.active ? t('将停止当前追踪，切换后需要重新校准。') :
@@ -1687,11 +1708,11 @@ function renderModels(s) {
   if (s.downloading >= 0) progress.value = s.downloading;
   else progress.removeAttribute('value');
   set('transferLabel',s.downloading >= 0 ? t('正在下载 · {0}%',s.downloading) : t('下载中…'));
-  s.offline.models.forEach((state,i) => renderComponent(s,state,i,'voice'));
+  s.offline.models.forEach((state,i) => renderComponent(s,state,i,'voice',extension));
   s.downloads.forEach((state,i) => renderComponent(s,state,i,'pose'));
   s.runtimes.forEach((state,i) => renderComponent(s,state,i,'runtime'));
 }
-function renderComponent(s, state, index, kind) {
+function renderComponent(s, state, index, kind, extension) {
   const runtime = kind === 'runtime', offline = kind === 'voice', pose = kind === 'pose';
   const node = modelCards.get(state.id);
   const primary = node.querySelector('.modelAction'), remove = node.querySelector('.remove');
@@ -1704,7 +1725,7 @@ function renderComponent(s, state, index, kind) {
   const selectable = pose || offline;
   const cloud = offline && (state.backend === 'MT' ? s.offline.mtCloud : s.offline.asrCloud);
   const supported = state.phase !== 'UNSUPPORTED' && (!offline || state.supported);
-  const selected = ready && supported && (pose ? s.model === index : offline && !cloud && state.selected);
+  const selected = ready && supported && (pose ? s.model === index : !cloud && !!state.selected);
   const granted = !(offline || state.inferenceRuntime) || s.offline.allowed;
   const canSelect = granted && ready && supported && selectable && !cloud &&
     !(offline && (s.offline.blocked || s.offline.checkingModel));
@@ -1735,13 +1756,20 @@ function renderComponent(s, state, index, kind) {
     node.classList.toggle('recommended',recommended);
     for (const option of devices.children) {
       const device = option.dataset.device, current = selected && state.device === device;
-      pressed(option,current);
+      const needsExtension = device === 'HEXAGON' && !s.offline.npuReady;
+      if (device === 'HEXAGON') {
+        option.classList.toggle('needDownload',!!(needsExtension && extension?.available));
+        option.title = extension?.title || 'NPU · Hexagon';
+        option.setAttribute('aria-label',option.title);
+      }
+      pressed(option,current && !needsExtension);
       option.hidden = device === 'VULKAN' && !s.offline.gpuSupported || device === 'HEXAGON' && !s.offline.npuSupported;
-      option.disabled = devices.hidden || option.hidden || !canSelect || current;
-      option.onclick = () => request('selectModel',{...key,device});
+      option.disabled = devices.hidden || option.hidden || !canSelect || (needsExtension ? !extension?.available : current);
+      option.onclick = needsExtension ? () => reviewDownload({runtime:extension.id},
+        t('安装后再次选择 NPU 即可试用，当前设置保持不变。')) : () => request('selectModel',{...key,device});
     }
   }
-  const names = {CHECKING:t('校验中…'), READY:!selectable ? t('已安装') : selected ? t('已选用') : t('使用'), PAUSING:t('暂停中…'),
+  const names = {CHECKING:t('校验中…'), READY:selected ? t('已选用') : !selectable ? t('已安装') : t('使用'), PAUSING:t('暂停中…'),
     REMOVING:t('移除中…'), UNSUPPORTED:t('不可用'), VERIFYING:t('校验中…'), FAILED:t('重试'),
     MISSING:state.resumable ? t('继续') : state.installed ? t('补齐') : t('下载')};
   label(primary,needsFile ? t('手机导入') : state.canPause ? t('暂停') : !supported ? t('不可用') : names[state.phase] || t('下载中…'));
@@ -1772,10 +1800,10 @@ function renderComponent(s, state, index, kind) {
   label('.modelProblem',state.error);
   label('.more',compactTransfer ? transfer : state.disk ? t('本地 {0}',size(state.disk)) : t('文件明细'));
   label('.inUse',used ? t('相机使用中') : recommended ? t('推荐') : '');
-  remove.hidden = offline || !granted || used || !state.removable || state.canPause;
+  remove.hidden = offline || !granted || used || runtime && selected || !state.removable || state.canPause;
   label(remove,state.installed ? t('移除') : t('清除进度'));
   remove.onclick = () => confirmAction(t('移除 {0}？',state.title), '',
-    state.inferenceRuntime && s.engineArchive ?
+    state.inferenceRuntime && state.id !== s.offline.npuDownloadId && s.engineArchive ?
       t('将清除 {0}。再次使用前，请在手机上重新导入配套 ZIP。',size(state.disk)) :
       t('将清除手机上 {0} 的本地文件。需要时可重新下载。',size(state.disk)),
     t('移除'), () => request('remove',key), true);

@@ -32,6 +32,7 @@ public final class DeviceChecks extends Instrumentation {
     private boolean camera, replay, stability, partial, foreground, controller, screenOff, layout, notifications, components;
     private int screenSeconds;
     private String review, quest, downloads, acceleration, engineSetup, benchmark;
+    private String hostedSettings;
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, questWindow, qnnAsr;
@@ -100,6 +101,13 @@ public final class DeviceChecks extends Instrumentation {
             if (fixtureWindow) {
                 require(!camera && !screenOff && !notifications, "Only in-app fixture windows");
                 display = new FixtureDisplay(this, landscape, shallow, "localized".equals(benchmark));
+            }
+            if ("hosted".equals(engineSetup) || "htp".equals(engineSetup)) {
+                require(fixtureWindow, "Hosted runtime checks require the isolated fixture window");
+                hostedSettings = TEST_SETTINGS + ".hosted-" + SystemClock.elapsedRealtimeNanos();
+                HostedEngineChecks.run(this, hostedSettings, results, "htp".equals(engineSetup));
+                results.putString("result", "PASS");
+                return;
             }
             if (dictation) {
                 DictationChecks.run(this, TEST_SETTINGS, results);
@@ -172,7 +180,8 @@ public final class DeviceChecks extends Instrumentation {
                 return;
             }
             if (benchmark != null || releaseCheck || engineSetup != null || modelDevices || gallery || layout || translationOnly || motion || glass) {
-                require(engineSetup == null || fixtureWindow && ("empty".equals(engineSetup) || "install".equals(engineSetup)),
+                require(engineSetup == null || fixtureWindow && ("empty".equals(engineSetup) ||
+                        "install".equals(engineSetup) || "online".equals(engineSetup) || "qnn".equals(engineSetup)),
                         "Engine setup uses the isolated fixture window only");
                 require(benchmark == null || fixtureWindow, "Benchmark UI uses the isolated fixture window only");
                 LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion, glass, landscape,
@@ -274,7 +283,9 @@ public final class DeviceChecks extends Instrumentation {
     private static final String MANUAL_SPEECH_SETTINGS = TEST_SETTINGS + ".manual-speech";
 
     @Override public void callActivityOnCreate(Activity activity, Bundle savedInstanceState) {
-        if (activity instanceof MainActivity main) main.settingsName = manualSpeech ? MANUAL_SPEECH_SETTINGS : TEST_SETTINGS;
+        if (activity instanceof MainActivity main) {
+            main.settingsName = hostedSettings != null ? hostedSettings : manualSpeech ? MANUAL_SPEECH_SETTINGS : TEST_SETTINGS;
+        }
         super.callActivityOnCreate(activity, savedInstanceState);
     }
 

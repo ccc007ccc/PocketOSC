@@ -1114,12 +1114,63 @@ internal object LayoutChecks {
                 val empty = engineSetup == "empty"
                 val archive = checkNotNull(library.engineArchive)
                 val file = File(context.cacheDir, "engine-fixture.zip")
-                check(archive.url == null)
+                val hosted = archive.url != null
                 await("Engine setup inventory", 90_000) { !library.checking }
+                val speech = activity.tools.offline.speechBackend
+                fun revealButton(label: String) {
+                    settle()
+                    if (button(label, true) != null) return
+                    fun scroll(node: AccessibilityNodeInfo?): Boolean {
+                        if (node == null) return false
+                        if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+                        return (0 until node.childCount).any { scroll(node.getChild(it)) }
+                    }
+                    check(scroll(activeWindow()))
+                    settle()
+                }
+                fun checkLicense() {
+                    val license = "QNN 2.53.0 · AI Stack License"
+                    revealButton(license)
+                    click(license, true)
+                    await("License first page") { find("$license · 1 / 3") != null }
+                    settle()
+                    capture("qnn-license", true).recycle()
+                    click("放大", true)
+                    await("License zoom") { find("150%", exact = true) != null }
+                    for (number in 2..3) {
+                        click("下一页", true)
+                        await("License page $number") { find("$license · $number / 3") != null }
+                        check(find("150%", exact = true) != null)
+                    }
+                    click("上一页", true)
+                    await("License page back") { find("$license · 2 / 3") != null }
+                    click("缩小", true)
+                    await("License original scale") { find("100%", exact = true) != null }
+                    click("关闭", true)
+                    await("License viewer did not return to quote") { button("下载", true)?.isEnabled == true }
+                    settle()
+                }
+                if (engineSetup == "qnn") {
+                    check(hosted && speech.qnn && library[speech.component].installed && !library[speech.component].ready)
+                    val missing = library.catalog.plan(speech.component).filterNot { library[it].installed }
+                    check(missing.all { it == QNN_ASR_RUNTIME || it == "onnx" || it == "qnn" || it.startsWith("qnn-v") })
+                    check(missing.any { it == "qnn" || it.startsWith("qnn-v") })
+                    click("切换到语音输入", true)
+                    click("离线语音模型", true)
+                    await("No QNN setup") { button("下载", true)?.isEnabled == true }
+                    checkLicense()
+                    check(library.requested.isEmpty())
+                    click("下载", true)
+                    await("QNN runtime installation failed", 300_000) {
+                        check(library[speech.component].error.isEmpty()) { library[speech.component].error }
+                        library[speech.component].ready && library.requested.isEmpty()
+                    }
+                    check(picker.launches == 0 && activity.tools.dictation == null && activity.tools.voice == null)
+                    return
+                }
                 check(!library[GGUF_RUNTIME].installed && library[MT_COMPONENT].installed != empty)
                 val startDisk = library.disk
                 if (empty) check(startDisk == 0L)
-                val speech = activity.tools.offline.speechBackend
                 fun checkLightweight() {
                     check(!activity.ui.cameraOpen && activity.tools.voice == null && activity.tools.dictation == null)
                     check(library.disk == startDisk && library.requested.isEmpty())
@@ -1145,6 +1196,30 @@ internal object LayoutChecks {
                 click("翻译设置", true)
                 click("需要离线翻译模型", true)
                 val choose = if (empty) "选择 ZIP 并下载" else "选择 ZIP"
+                if (hosted) {
+                    await("Missing direct download") { button("下载", true)?.isEnabled == true }
+                    settle()
+                    val tree = activeWindow()
+                    check(find(archive.name, tree) == null && find("导入 ZIP", tree) == null && find(choose, tree) == null)
+                    check(find("PocketOSC · GGUF", tree) != null && find("本次下载", tree) != null)
+                    capture("engine-online-$engineSetup", true).recycle()
+                    checkLightweight()
+                    if (engineSetup == "online") {
+                        check(library.missingEngines(listOf(MT_COMPONENT)) == listOf(GGUF_RUNTIME))
+                        click("下载", true)
+                        await("Online setup failed", 120_000) {
+                            check(library[MT_COMPONENT].error.isEmpty()) { library[MT_COMPONENT].error }
+                            library[MT_COMPONENT].ready && root.hasWindowFocus()
+                        }
+                        check(library.disk == startDisk + library.catalog[GGUF_RUNTIME].installedBytes)
+                        check(picker.launches == 0 && activity.chat.input.plain == "保留我的草稿")
+                        return
+                    }
+                    revealButton("文件明细")
+                    click("文件明细", true)
+                    revealButton("导入 ZIP")
+                    click("导入 ZIP", true)
+                } else check(engineSetup != "online")
                 await("Missing runtime selection prompt") { button(choose, true)?.isEnabled == true }
                 settle()
                 capture("engine-${engineSetup}-quote", true).recycle()
@@ -1168,7 +1243,7 @@ internal object LayoutChecks {
                         val archiveNeeded = library.missingEngines(ids).isNotEmpty()
                         await("Missing $name estimate") {
                             find(title, exact = true) != null &&
-                                button(if (archiveNeeded) "选择 ZIP 并下载" else "下载", true)?.isEnabled == true
+                                button(if (archiveNeeded && !hosted) "选择 ZIP 并下载" else "下载", true)?.isEnabled == true
                         }
                         settle()
                         capture("engine-empty-$name", true).recycle()
@@ -1179,12 +1254,13 @@ internal object LayoutChecks {
                                 "Unexpected component list for $name at $id"
                             }
                         }
-                        check((find(archive.name, tree, exact = true) != null) == archiveNeeded)
+                        check((find(archive.name, tree, exact = true) != null) == (archiveNeeded && !hosted))
                         checkLightweight()
                     }
                     click("切换到语音输入", true)
                     click("离线语音模型", true)
                     quote("speech", "准备语音识别", listOf(speech.component))
+                    if (hosted && speech.qnn) checkLicense()
                     click("返回", true)
                     click("切换到键盘", true)
                     hideKeyboard()
@@ -1250,7 +1326,9 @@ internal object LayoutChecks {
                 val target = if (models.npuSupported) GgufDevice.HEXAGON else GgufDevice.VULKAN
                 check(target in models.devices)
                 page(Page.TRACKING)
-                click(activity.ui.model.label, true)
+                val entry = if (activity.models.ready(activity.ui.model)) activity.ui.model.label
+                    else activity.getString(R.string.model_title)
+                click(entry, true)
                 await("Model center missing") { find("运行库", exact = true) != null }
                 settle()
                 tapModal("语音翻译")
@@ -1263,6 +1341,21 @@ internal object LayoutChecks {
                 check((button("NPU", true) != null) == models.npuSupported)
                 capture("device-cpu", true).recycle()
                 tapModal(target.label)
+                if (models.npuSupported && !models.npuReady) {
+                    val library = activity.tools.components
+                    val addon = checkNotNull(models.npuDownloadId)
+                    await("Missing NPU download quote") {
+                        button("下载", true)?.isEnabled == true && find(library.catalog[addon].title, exact = true) != null
+                    }
+                    settle()
+                    check(find("本次下载") != null && find("选择 ZIP") == null && !models.switching)
+                    capture("device-npu-download", true).recycle()
+                    click("返回", true)
+                    await("NPU cancellation did not restore selector") { button(target.label, true) != null }
+                    check(models.textDevice == GgufDevice.CPU && !models.npuReady && library.requested.isEmpty())
+                    closeSheet()
+                    return
+                }
                 await("No compatibility check") { button("取消", true) != null && models.checkingModel.isNotEmpty() }
                 check(models.textDevice == GgufDevice.CPU)
                 capture("device-check", true).recycle()
@@ -1284,7 +1377,7 @@ internal object LayoutChecks {
                 checkCompactSwitch(target.label, checked = true)
                 checkCompactSwitch("CPU", checked = false)
                 closeSheet()
-                click(activity.ui.model.label, true)
+                click(entry, true)
                 settle()
                 tapModal("语音翻译")
                 await("New device absent from overview") { find("文字翻译 · " + target.label, exact = true) != null }

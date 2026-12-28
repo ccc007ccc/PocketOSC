@@ -26,4 +26,9 @@
     <string name="translation_on">Translate on send</string>
     <string name="bench_title">Performance test</string>
     <string name="warmup_title">Warm-up</string>
+    <string name="qnn_license_failed">Could not open the local QNN license.</string>
+    <string name="qnn_previous">Previous page</string>
+    <string name="qnn_next">Next page</string>
+    <string name="qnn_zoom_out">Zoom out</string>
+    <string name="qnn_zoom_in">Zoom in</string>
 </resources>

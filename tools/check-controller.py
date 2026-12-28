@@ -215,9 +215,9 @@ def check(page, url, receiver, quest, screenshots):
         assert all(status.values()), status
 
     def model_preview():
-        # Render synthetic READY/blocked/download states. Intercept every action in this synchronous
-        # frame so testing device selection never changes the actual phone or starts a transfer.
-        status = page.evaluate('''() => {
+        # Use synthetic states and intercept every request, including the download estimate.
+        # The preview never changes phone preferences or starts a real transfer.
+        status = page.evaluate('''async () => {
             const real = snapshot, original = request, calls = [];
             const oldTask = $('mtChoices').hidden ? 'asr' : 'mt';
             const scroll = $('voiceModels').scrollTop;
@@ -236,7 +236,7 @@ def check(page, url, receiver, quest, screenshots):
             const notice = m => row(m).querySelector('.modelNotice');
             const locked = m => !devices(m).querySelector('button:enabled') && primary(m).disabled;
             const setup = {allowed:true, blocked:false, asrCloud:false, mtCloud:false, gpuSupported:true,
-                npuSupported:true, checkingModel:'', failedModel:'',
+                npuSupported:true, npuReady:true, npuDownloadId:null, checkingModel:'', failedModel:'',
                 models, captionPack:[], backend:'CPU', speechDevice:'CPU', textDevice:'CPU', textModel:mt.id,
                 asr:{...real.offline.asr,canWarm:true,ready:true,state:'COLD'},
                 mt:{...real.offline.mt,canWarm:true,ready:true,state:'COLD'}};
@@ -378,6 +378,68 @@ def check(page, url, receiver, quest, screenshots):
                 const onlineRuntime = engineRows.every(item => !primary(item).disabled &&
                     !row(item).querySelector('.engineImport').textContent) &&
                     !$('captionPack').hidden && !$('captionPack').disabled && !$('voiceEngineGuide').textContent;
+                // On builds without a separate extension, reuse one existing runtime card as a fixture.
+                const htp = real.runtimes.find(item => item.id === real.offline.npuDownloadId) || runtime;
+                const total = 6*1024*1024;
+                function extension(phase, allowed=true, selected=false) {
+                    const installed = phase === 'READY';
+                    const bytes = installed ? total : phase === 'DOWNLOADING' ? total/2 : 0;
+                    snapshot = {...real,engineArchive:undefined,
+                        runtimes:real.runtimes.map(r => r===htp ? {...r,phase,bytes,total,installed,selected,
+                            removable:installed,imports:[],error:'',canPause:phase==='DOWNLOADING'} : r),
+                        offline:{...real.offline,...setup,npuReady:installed,npuDownloadId:htp.id,allowed}};
+                    renderModels(snapshot);
+                }
+                const accel = device(mt,'HEXAGON');
+                extension('MISSING',false);
+                const addOnLocked = accel.disabled && primary(htp).disabled;
+                accel.click();
+                extension('MISSING');
+                const noSwitch = !accel.disabled && !primary(htp).disabled && !primary(qnn).disabled &&
+                    !device(mt,'VULKAN').disabled && device(mt,'CPU').getAttribute('aria-pressed') === 'true' &&
+                    accel.querySelector('svg').getBoundingClientRect().width > 0 &&
+                    accel.getAttribute('aria-label').includes(size(total)) && validSize();
+                const downloads = [];
+                request = (action,data) => {
+                    downloads.push([action,data.runtime]);
+                    if (action === 'estimate') return {title:htp.title,download:total,required:total*2,
+                        free:total*10,sufficient:true};
+                };
+                accel.click();
+                await Promise.resolve();
+                const quoteOnly = $('confirm').open && $('confirmTitle').textContent.includes(htp.title) &&
+                    $('confirmPreview').textContent.includes(size(total)) && downloads.length === 1 &&
+                    !$('confirmInfo').textContent.includes('Qualcomm AI Stack License');
+                $('accept').click();
+                extension('DOWNLOADING');
+                const downloading = accel.disabled && !device(mt,'VULKAN').disabled && !primary(qnn).disabled &&
+                    accel.getAttribute('aria-label').includes('50%') && validSize();
+                accel.click();
+                extension('READY',true,true);
+                const addOnReady = !accel.disabled && !accel.querySelector('svg').getBoundingClientRect().width &&
+                    row(htp).querySelector('.remove').hidden && primary(htp).textContent === t('已选用') &&
+                    JSON.stringify(downloads) === JSON.stringify([['estimate',htp.id],['download',htp.id]]);
+                extension('READY');
+                const canRemove = !row(htp).querySelector('.remove').hidden;
+                const menu = {zh:'设置 → 关于 PocketOSC → 开源许可与模型来源',
+                    en:'Settings → About PocketOSC → Licenses and model sources',
+                    ja:'設定 → PocketOSC について → ライセンスとモデルの出典',
+                    ko:'설정 → PocketOSC 정보 → 라이선스 및 모델 출처'}[pocketLocale.language];
+                let license = true;
+                for (const [key,required] of [[{runtime:'qnn'},true],[{runtime:'qnn-v81'},true],
+                    [{offline:qnn.id},true],[{offline:qnn.id},false],[{runtime:'qnn-asr'},false]]) {
+                    request = (action,data) => {
+                        if (action !== 'estimate' || data !== key) throw Error('Unexpected license preview request');
+                        return {title:'QNN',download:total,required:total*2,free:total*10,
+                            sufficient:true,qnnLicense:required};
+                    };
+                    await reviewDownload(key);
+                    const info = $('confirmInfo').textContent;
+                    license &&= $('confirm').open && !$('accept').disabled &&
+                        info.includes('Qualcomm AI Stack License') === required &&
+                        info.includes('QNN 2.53.0') === required && info.includes(menu) === required;
+                    $('confirm').querySelector('[data-cancel]').click();
+                }
                 const expected = [['selectModel',cpu.id,'VULKAN'], ['selectModel',cpu.id,'HEXAGON'],
                     ['selectModel',qnn.id,'NPU'],
                     ['selectModel',sense.id,'CPU'], ...alternatives.map(m => ['selectModel',m.id,'CPU']),
@@ -386,8 +448,10 @@ def check(page, url, receiver, quest, screenshots):
                     ['selectModel',alternatives[0].id,'CPU'], ['pauseAllModels',null,null]];
                 const actions = JSON.stringify(calls) === JSON.stringify(expected);
                 return {choices,speechNpu,text,checking,failed,textNpu,selection,mtLocked,asrLocked,
+                    addOnLocked,noSwitch,quoteOnly,downloading,addOnReady,canRemove,license,
                     ungranted,noNpu,noGpu,cpuOnly,blocked,queue,fileOnly,ungrantedRuntime,onlineRuntime,actions};
             } finally {
+                if ($('confirm').open) $('confirm').close();
                 request = original;
                 snapshot = real;
                 renderCaptions(snapshot);
@@ -1024,7 +1088,8 @@ def check(page, url, receiver, quest, screenshots):
     assert library['recommended'] in {m['backend'] for m in voices}
     assert library['textModel'] in {m['id'] for m in translators}
     assert len({m['id'] for m in library['models']}) == len(library['models'])
-    assert all(isinstance(library[k],bool) for k in ['gpuSupported','npuSupported','lowMemory','asrCloud','mtCloud'])
+    assert all(isinstance(library[k],bool) for k in ['gpuSupported','npuSupported','npuReady','lowMemory','asrCloud','mtCloud'])
+    assert not library['npuReady'] or library['npuSupported']
     gguf_ids = {m['id'] for m in library['models'] if m['gguf']}
     assert all(library[k] in gguf_ids | {''} for k in ['checkingModel', 'failedModel'])
     supported_devices = {'CPU'}
@@ -1075,9 +1140,27 @@ def check(page, url, receiver, quest, screenshots):
         assert re.fullmatch(r'PocketOSC-engine-[0-9a-f]{12}-arm64\.zip', archive['name'])
     engine_ids = {r['id'] for r in shared['runtimes'] if r.get('inferenceRuntime')}
     assert 'gguf' in engine_ids
+    extension = library.get('npuDownloadId')
+    if extension:
+        assert extension == 'gguf-htp' and extension in engine_ids
+        addon = next(r for r in shared['runtimes'] if r['id'] == extension)
+        assert not addon.get('imports') and library['npuReady'] == (addon['phase'] == 'READY')
+        assert not addon.get('selected') or not addon['removable']
+        assert 'error' in command({'action':'download', 'runtime':extension})
     for component in library['models'] + shared['runtimes']:
         if component.get('imports'):
             assert 'engineArchive' in shared and set(component['imports']) <= engine_ids
+
+    def needs_qnn_license(runtime_ids):
+        rows = {r['id']: r for r in shared['runtimes']}
+        for runtime_id in runtime_ids:
+            if runtime_id == 'qnn' or runtime_id.startswith('qnn-v'):
+                runtime = rows[runtime_id]
+                own_total = runtime['total'] - (rows['onnx']['total'] if runtime_id == 'qnn' else 0)
+                if not runtime['installed'] and runtime['ownBytes'] < own_total:
+                    return True
+        return False
+
     for i, runtime in enumerate(shared['runtimes']):
         row = element('#runtimes .model').nth(i)
         expect(row).to_contain_text(runtime['title'])
@@ -1096,6 +1179,8 @@ def check(page, url, receiver, quest, screenshots):
         elif runtime['phase'] in ('MISSING','FAILED'):
             estimate = command({'action':'estimate','runtime':runtime['id']})
             assert estimate['title'] == runtime['title']
+            assert runtime['id'] not in estimate['runtimes']
+            assert estimate['qnnLicense'] == needs_qnn_license([runtime['id'], *estimate['runtimes']])
             assert estimate['sufficient'] == (estimate['free'] >= estimate['required'])
             assert estimate['download'] >= 0
     capture('shared-runtimes')
@@ -1180,8 +1265,15 @@ def check(page, url, receiver, quest, screenshots):
     click('#poseModels')
     for i, model in enumerate(state['downloads']):
         if model['phase'] in ('MISSING','FAILED'):
+            estimate = command({'action':'estimate','index':i})
+            assert estimate['qnnLicense'] == needs_qnn_license(estimate['runtimes'])
             element('#models .model').nth(i).locator('button').first.click()
+            # The previous dialog keeps its text while the next quote is in flight.
+            expect(element('#confirm')).to_be_visible()
+            expect(element('#confirmTitle')).to_contain_text(estimate['title'])
             expect(element('#confirmInfo')).to_contain_text('手机可用')
+            info = element('#confirmInfo').inner_text()
+            assert ('Qualcomm AI Stack License' in info) == estimate['qnnLicense'], (estimate, info)
             expect(element('#confirmPreview')).to_contain_text('还需下载')
             click('#confirm [data-cancel]')
             assert command({'action':'state'})['downloading'] == -1

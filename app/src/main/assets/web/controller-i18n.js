@@ -213,6 +213,15 @@ const pocketLocale = (() => {
       '{0} share the same GGUF file. Your phone checks acceleration with a built-in sample.',
       '{0} で同じ GGUF ファイルを使えます。スマホが内蔵サンプルで動作を確認します。',
       '{0} 모두 같은 GGUF 파일을 사용해요. 휴대폰에서 내장 샘플로 가속을 사용할 수 있는지 확인해요.'],
+    '下载 NPU 扩展（{0}）':['Download NPU extension ({0})','NPU 拡張機能をダウンロード（{0}）','NPU 확장 기능 다운로드({0})'],
+    '仅供 GGUF 的 NPU 加速使用。CPU、GPU 和 QNN 语音模型无需此扩展。':[
+      'Adds NPU acceleration for GGUF models. CPU, GPU and QNN speech models work without it.',
+      'GGUF の NPU 高速化用です。CPU、GPU や QNN 音声モデルでは不要です。',
+      'GGUF 모델의 NPU 가속에만 사용해요. CPU, GPU와 QNN 음성 모델에는 필요 없어요.'],
+    '安装后再次选择 NPU 即可试用，当前设置保持不变。':[
+      'After installation, select NPU again to try it. Your current settings stay unchanged.',
+      'インストール後、もう一度 NPU を選ぶと試せます。現在の設定は変わりません。',
+      '설치 후 NPU를 다시 선택하면 테스트할 수 있어요. 현재 설정은 그대로 유지돼요.'],
     'QNN 语音模型需单独下载，仅适用于已适配的芯片。':[
       'QNN speech models are separate downloads for supported chips.',
       'QNN 音声モデルは対応チップ専用で、別途ダウンロードが必要です。',
@@ -488,6 +497,10 @@ const pocketLocale = (() => {
     '下载中…':['Downloading…','取得中…','다운로드 중…'],
     '下载 {0}？':['Download {0}?','{0} を取得しますか？','{0} 다운로드할까요?'],
     '还需下载 {0}':['{0} to download','残り {0}','추가 다운로드 {0}'],
+    'QNN 2.53.0 适用 Qualcomm AI Stack License。请先在手机「设置 → 关于 PocketOSC → 开源许可与模型来源」阅读条款，同意后再下载。':[
+      'QNN 2.53.0 is covered by the Qualcomm AI Stack License. On your phone, go to Settings → About PocketOSC → Licenses and model sources. Read and accept the terms before downloading.',
+      'QNN 2.53.0 には Qualcomm AI Stack License が適用されます。スマホの「設定 → PocketOSC について → ライセンスとモデルの出典」で規約を読み、同意の上ダウンロードしてください。',
+      'QNN 2.53.0에는 Qualcomm AI Stack License가 적용됩니다. 휴대폰의 「설정 → PocketOSC 정보 → 라이선스 및 모델 출처」에서 약관을 읽고 동의한 후 다운로드하세요.'],
     '手机会从原始来源下载并校验组件。建议使用 Wi-Fi，移动网络可能产生流量费用。':[
       'The phone will download and verify components from the original source. Use Wi-Fi to avoid mobile data charges.',
       'スマホで配布元から取得し、検証します。モバイル通信料を避けるため Wi-Fi を推奨します。',

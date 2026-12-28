@@ -61,7 +61,7 @@ internal data class ModelRequest(val ids: List<String>, val action: ModelAction,
         ModelAction.DOWNLOAD -> if (feature != null) ids == feature.missing(tools)
             else ids.all { tools.components[it].canDownload }
         ModelAction.CANCEL -> tools.components[ids.first()].canPause
-        ModelAction.REMOVE -> tools.components[ids.first()].removable
+        ModelAction.REMOVE -> tools.components[ids.first()].removable && !tools.npuRuntimeInUse(ids.first())
     }
 }
 
@@ -184,7 +184,8 @@ internal fun ModelActionHost(activity: MainActivity, dialogs: ModelDialogs) {
                 val model = PoseModels.values().find { it.componentId == id }
                 if (model != null || library.catalog[id].kind == Kind.RUNTIME) {
                     dialogs.current = null
-                    if (model != null && activity.ui.model == model && activity.ui.cameraOpen || !library.remove(id))
+                    if (!operation.valid(tools) || model != null && activity.ui.model == model && activity.ui.cameraOpen ||
+                        !library.remove(id))
                         unavailable()
                 } else {
                     busy = true
