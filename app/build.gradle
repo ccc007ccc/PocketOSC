@@ -94,11 +94,17 @@ dependencies {
 // Android packages source-set assets even when Git ignores them. Replay clips and
 // photos stay outside the source tree. The only recording is a pinned synthetic phrase.
 def checkMediaInputs = tasks.register('checkMediaInputs') {
-    def media = fileTree('src') {
-        include '**/assets/**/*', '**/res/**/*', '**/resources/**/*'
+    def extensions = providers.fileContents(rootProject.layout.projectDirectory.file('tools/media-extensions.txt'))
+        .asText.get().tokenize().toSet()
+    extensions.add('.bin')
+    def media = fileTree(rootProject.projectDir) {
+        include 'app/src/*/assets/**', 'app/src/*/res/**', 'app/src/*/resources/**', 'core/src/*/resources/**'
     }.matching {
-        include { it.directory || it.name.toLowerCase(Locale.ROOT) ==~
-            /.*\.(mp4|mov|mkv|webm|m4v|avi|3gp|3g2|mts|m2ts|flv|wmv|mpg|mpeg|heic|heif|jpg|jpeg|avif|dng|wav|aac|m4a|mp3|oga|ogg|opus|flac|pcm|amr|aif|aiff|bin)/ }
+        include { entry ->
+            if (entry.directory) return true
+            def dot = entry.name.lastIndexOf('.')
+            dot >= 0 && extensions.contains(entry.name.substring(dot).toLowerCase(Locale.ROOT))
+        }
     }
     def phrase = file('src/main/res/raw/offline_benchmark_speech.pcm')
     inputs.files(media)

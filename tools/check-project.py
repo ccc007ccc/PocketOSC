@@ -11,11 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 MAIN = Path("app/src/main")
 WEB = MAIN / "assets/web"
 APP = MAIN / "kotlin/io/pocketosc"
-FIXTURES = {Path("gradle/wrapper/gradle-wrapper.jar"), MAIN / "res/raw/offline_benchmark_speech.pcm"}
+FIXTURES = {Path("gradle/wrapper/gradle-wrapper.jar"), MAIN / "res/raw/offline_benchmark_speech.pcm",
+            Path("docs/images/android-en.webp"), Path("docs/images/android-zh.webp")}
+MEDIA = (ROOT / "tools/media-extensions.txt").read_text(encoding="ascii").split()
 LOCAL = (".apk .idsig .apks .aab .aar .so .jar .gguf .tflite .task .onnx .onnx.data .bin .safetensors "
-         ".wav .aac .m4a .mp3 .ogg .flac .pcm .mp4 .mov .avi .mkv .webm .m4v .3gp .srt .ass .tsv "
-         ".3g2 .mts .m2ts .flv .wmv .mpg .mpeg .oga .opus .amr .aif .aiff .heif .avif .dng "
-         ".jpg .jpeg .heic .jks .keystore .p12 .pfx .pem .key .pass .log .pyc").split()
+         ".srt .ass .tsv .jks .keystore .p12 .pfx .pem .key .pass .log .pyc").split() + MEDIA
 
 
 def read(path):
@@ -56,6 +56,17 @@ def broken_links(path, files):
 
 
 def project_errors(files):
+    # Test ordinary and uppercase filenames even when no replay files exist locally.
+    probes = {f"frame{suffix}" for ext in MEDIA for suffix in (ext, ext.upper())}
+    ignored = subprocess.run(
+        ["git", "-c", f"safe.directory={ROOT}", "check-ignore", "--no-index", "--stdin"],
+        cwd=ROOT, input="\n".join(sorted(probes)) + "\n", text=True, stdout=subprocess.PIPE,
+    )
+    if ignored.returncode not in (0, 1):
+        ignored.check_returncode()
+    for name in sorted(probes - set(ignored.stdout.splitlines())):
+        yield f".gitignore: missing media rule for {name}"
+
     tracked = files | {parent for path in files for parent in path.parents}
     for path in sorted(files):
         if not (ROOT / path).is_file() or (ROOT / path).is_symlink():

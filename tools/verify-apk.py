@@ -27,13 +27,11 @@ ENGINE_INDEX = 'assets/' + engine_pack.INDEX
 PROFILES = {'assets/dexopt/baseline.prof', 'assets/dexopt/baseline.profm'}
 BENCHMARK_PCM_SHA256 = 'c2bc16d40d5ea85099cf630bebf936a39784425746b4ad6f2c9a5cad449c20fa'
 BENCHMARK_PCM_BYTES = 94_560
-MEDIA = ('.aac', '.aif', '.aiff', '.amr', '.flac', '.m4a', '.mp3', '.oga', '.ogg', '.opus', '.pcm', '.wav')
-PRIVATE = ('.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.3gp', '.jpg', '.jpeg', '.heic', '.heif', '.avif', '.dng',
-           '.3g2', '.mts', '.m2ts', '.flv', '.wmv', '.mpg', '.mpeg',
-           '.ass', '.srt', '.tsv', '.bin', '.log', '.jks', '.keystore', '.p12', '.pfx', '.pem', '.key', '.pass')
-
-
 ROOT = Path(__file__).resolve().parents[1]
+MEDIA = set((ROOT / 'tools/media-extensions.txt').read_text(encoding='ascii').split())
+# Libraries supply PNG controls and the unshrunk debug APK includes Glasmio WebP animations.
+PRIVATE = tuple(MEDIA - {'.png', '.webp', '.pcm'}) + (
+    '.ass', '.srt', '.tsv', '.bin', '.log', '.jks', '.keystore', '.p12', '.pfx', '.pem', '.key', '.pass')
 BUILD = ROOT / 'app/build'
 BRIDGES = {'libpocketosc_mt.so': ('CpuNative', 'OfflineCpu.kt'),
            'libpocketosc_qnn_asr.so': ('QnnAsrNative', 'QnnAsr.kt')}
@@ -65,6 +63,24 @@ def check_native(archive, lib, directory, readelf):
               if ' Java_' in line and ' UND ' not in line}
     if not expected or actual != expected:
         raise ValueError(f'{lib}: JNI exports differ from {file}: {sorted(actual ^ expected)}')
+
+
+def check_release_images(archive, resources):
+    # AAPT2 shortens filenames. Resolve each packaged bitmap back to its resource name.
+    # PocketOSC uses vector icons. The release only retains AppCompat control drawables.
+    images = {name for name in archive.namelist() if name.lower().endswith(('.png', '.webp'))}
+    controls = set()
+    current = ''
+    for line in resources.splitlines():
+        entry = re.match(r'\s*resource 0x[0-9a-fA-F]+ (\S+)', line)
+        if entry:
+            current = entry[1]
+        elif current.startswith('drawable/abc_'):
+            image = re.search(r'\(file\) (res/\S+\.png)\b', line)
+            if image:
+                controls.add(image[1])
+    if images != controls:
+        raise ValueError(f'unexpected or missing release images {sorted(images ^ controls)}')
 
 
 def check_release(apk, engines):
@@ -101,6 +117,8 @@ def check_release(apk, engines):
     if not readelf:
         raise ValueError('--release requires llvm-readelf or readelf')
     with ZipFile(apk) as archive, ZipFile(engines) as pack, tempfile.TemporaryDirectory() as directory:
+        resources = subprocess.check_output([tools / 'aapt2', 'dump', 'resources', apk], text=True)
+        check_release_images(archive, resources)
         for lib in archive.namelist():
             if lib.endswith('.so'):
                 check_native(archive, lib, directory, readelf)
@@ -108,7 +126,7 @@ def check_release(apk, engines):
             # Hexagon DSP images are validated as ELF32 by engine_pack.verify.
             if lib in BRIDGES:
                 check_native(pack, lib, directory, readelf)
-    print('PASS release signature, manifest, packaged locales, JNI exports and 16 KiB alignment')
+    print('PASS release signature, manifest, packaged locales, UI images, JNI exports and 16 KiB alignment')
 
 
 def check(apk, qnn_asr=False, hexagon=False, engines=None):
@@ -133,7 +151,7 @@ def check(apk, qnn_asr=False, hexagon=False, engines=None):
         actual = {s for s in entries if s.startswith('assets/') and not s.endswith('/')} - PROFILES
         if private or actual != assets:
             raise ValueError(f'private, unexpected or missing files {sorted(private | (actual ^ assets))}')
-        fixtures = {s for s in entries if s.lower().endswith(MEDIA)}
+        fixtures = {s for s in entries if s.lower().endswith('.pcm')}
         if len(fixtures) != 1:
             raise ValueError(f'unexpected or missing benchmark audio {sorted(fixtures)}')
         # Release builds shorten resource file names. Pin the content and file type.
