@@ -25,7 +25,9 @@
     <string name="online_account_fetch">接続を確認してモデルを取得</string>
     <string name="online_account_cancel_fetch">取得をキャンセル</string>
     <string name="online_account_fetch_note">上記の URL にモデル一覧だけを問い合わせます。文章や音声は送りません。一覧を取得できない場合は ID を手入力できます。</string>
-    <string name="online_account_fetched">%1$d 件のモデルを取得しました。料金と利用権限は別途ご確認ください。</string>
+    <plurals name="online_account_fetched">
+        <item quantity="other">%1$d 件のモデルを取得しました。料金と利用権限は別途ご確認ください。</item>
+    </plurals>
     <string name="online_account_pick">一覧から選択</string>
     <string name="online_account_search">モデル ID を絞り込む</string>
     <string name="online_account_no_match">一致するモデルがありません。ID を手入力できます。</string>

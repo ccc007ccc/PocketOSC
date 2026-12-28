@@ -1,5 +1,6 @@
 package io.pocketosc.online
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -34,6 +35,9 @@ private class Preferences(context: Context, name: String) : OnlineRecords {
         }
     }
 
+    // The KTX editor discards commit()'s boolean. Report a failed write before
+    // allowing the UI to treat a key change or deletion as durable.
+    @SuppressLint("UseKtx")
     override fun write(record: OnlineRecord) {
         val profile = record.profile
         val json = JSONObject()

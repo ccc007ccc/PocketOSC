@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -386,7 +387,7 @@ private fun ColumnScope.AccountEditor(
             Note(when {
                 ids == null -> stringResource(if (separate) R.string.online_account_task_note else R.string.online_account_fetch_note)
                 ids.isEmpty() -> stringResource(R.string.online_account_no_match)
-                else -> stringResource(R.string.online_account_fetched, ids.size)
+                else -> pluralStringResource(R.plurals.online_account_fetched, ids.size, ids.size)
             })
         }
         SectionTitle(stringResource(R.string.online_account_models))

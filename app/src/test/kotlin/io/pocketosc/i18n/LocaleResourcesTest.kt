@@ -33,6 +33,25 @@ class LocaleResourcesTest {
         format.findAll(value).map { it.value }.sorted().toList()
     }
 
+    @Test fun catalogCountsUseLocalPluralFormsAndKeepTheCount() {
+        for (dir in listOf("values") + LocalePreferences.choices.keys.map {
+            "values-" + Locale.forLanguageTag(it).language
+        }) {
+            val resource = elements("$dir/online.xml").single {
+                it.tagName == "plurals" && it.getAttribute("name") == "online_account_fetched"
+            }
+            val items = resource.getElementsByTagName("item")
+            val forms = List(items.length) { items.item(it) as Element }.associate {
+                it.getAttribute("quantity") to it.textContent
+            }
+            val expected = if (dir == "values-en") setOf("one", "other") else setOf("other")
+            assertEquals(dir, expected, forms.keys)
+            for ((quantity, text) in forms) {
+                assertEquals("$dir $quantity", listOf(listOf("%1\$d")), placeholders(listOf(text)))
+            }
+        }
+    }
+
     @Test fun androidAndAppOfferTheSameLanguages() {
         val android = elements("xml/locales_config.xml").map { it.getAttribute("android:name") }
         assertEquals(LocalePreferences.choices.keys.toList(), android)

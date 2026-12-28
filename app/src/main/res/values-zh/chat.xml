@@ -56,7 +56,6 @@
     <string name="chat_split_stop">停止轮播</string>
     <string name="translation_online">发送时由 %1$s 翻译。实时显示也会提交未定稿的文字，可能计费。失败时保留草稿。</string>
     <string name="dictation_online">正在分段上传语音，松手后可编辑。</string>
-    <string name="chat_models">选择翻译模型</string>
     <string name="chat_cloud_speech">云端语音识别</string>
     <string name="chat_cloud_translation">云端翻译</string>
     <string name="chat_cloud_both">云端语音识别和翻译</string>

@@ -25,7 +25,10 @@
     <string name="online_account_fetch">Check connection and list models</string>
     <string name="online_account_cancel_fetch">Cancel lookup</string>
     <string name="online_account_fetch_note">Queries the address above without sending messages or recordings. Enter model IDs manually if listing is unavailable.</string>
-    <string name="online_account_fetched">%1$d models listed. Check access and cost with the provider.</string>
+    <plurals name="online_account_fetched">
+        <item quantity="one">%1$d model listed. Check access and cost with the provider.</item>
+        <item quantity="other">%1$d models listed. Check access and cost with the provider.</item>
+    </plurals>
     <string name="online_account_pick">Choose from list</string>
     <string name="online_account_search">Filter model IDs</string>
     <string name="online_account_no_match">No matching models. You can enter an ID manually.</string>

@@ -25,7 +25,9 @@
     <string name="online_account_fetch">检查连接并获取模型</string>
     <string name="online_account_cancel_fetch">取消获取</string>
     <string name="online_account_fetch_note">只向上方地址查询模型，不发送聊天或录音。若不支持查询，可手填模型 ID。</string>
-    <string name="online_account_fetched">目录返回 %1$d 个模型。请另行确认额度和权限。</string>
+    <plurals name="online_account_fetched">
+        <item quantity="other">目录返回 %1$d 个模型。请另行确认额度和权限。</item>
+    </plurals>
     <string name="online_account_pick">从列表选择</string>
     <string name="online_account_search">筛选模型 ID</string>
     <string name="online_account_no_match">没有匹配的模型。可直接手填 ID。</string>
