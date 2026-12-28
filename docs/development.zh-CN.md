@@ -1,6 +1,42 @@
 # PocketOSC 开发约定
 
-[使用与构建](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [验收记录](validation.zh-CN.md)
+[首页](../README.zh-CN.md) · [使用指南](guide.zh-CN.md) · [English build guide](build.md) · [组件管理](components.zh-CN.md) · [验收记录](validation.zh-CN.md)
+
+## 从源码构建
+
+准备 JDK 21、Android SDK 37.2、Build-Tools 37.0.0、Bash、curl、unzip、sha256sum、Python 3 和 OpenSSL。将 `ANDROID_HOME` 指向 SDK。在仓库根目录运行以下命令。
+
+```sh
+unset QAIRT_SDK_ROOT
+bash tools/qnn-probe/fetch.sh
+./gradlew :app:assembleDebug
+```
+
+准备脚本校验[固定版本的 AAR 与许可](../tools/qnn-probe/inputs.sha256)。构建无需模型权重。调试包默认使用 `io.pocketosc.debug`，加 `-PcomponentCheck` 时使用 `io.pocketosc.check`。
+
+普通构建使用[已部署的下载清单](../app/engines/inference.txt)，无需自行编译推理库或准备高通 SDK。APK 签名保护下载地址、范围、大小及 SHA-256。若环境里设置过 `QAIRT_SDK_ROOT`，普通构建前先取消该变量。
+
+仅在重编译推理库时另备 NDK r30、CMake 3.22 或更高版本和 Ninja，设置 `ANDROID_NDK_HOME` 并运行 `bash tools/fetch-translation.sh`。可传 `-PlocalEngines` 构建 CPU 版，或按表配置。使用本地构建选项会生成独立 ZIP，默认只供导入。
+
+| 可选功能 | 构建准备 | Gradle 参数 | APK 校验和压缩参数 |
+| --- | --- | --- | --- |
+| GGUF · Vulkan | `bash tools/fetch-translation.sh --vulkan`，包括 Shaderc 源码 | `-Pvulkan=true` | 无 |
+| GGUF · 上游 Hexagon | 使用与 llama.cpp 源码对应的上游清单 | `-PupstreamHexagon=true` | 无 |
+| GGUF · 本地 SDK，仅供测试 | 在 x86_64 Linux 上设置 `HEXAGON_SDK_ROOT` 后执行 `bash tools/build-hexagon.sh` | `-Phexagon=true` | `--hexagon` |
+| QNN 识别 | 设置 `QAIRT_SDK_ROOT` 指向 QAIRT 2.53.0 SDK | 环境变量自动启用 | `--qnn-asr` |
+
+本地 SDK 模式使用 Qualcomm Hexagon SDK 6.7.0.0 和 Tools 21.0.04，不能与上游模式或 `-PengineBaseUrl` 同用。详见[构建和分发流程](#按需分发)及[高通运行库与分发范围](third-party.zh-CN.md#高通运行库与分发范围)。
+
+要构建签名正式版，在本地配置 `POCKETOSC_RELEASE_KEYSTORE` 和 `POCKETOSC_RELEASE_PASSWORD`。`POCKETOSC_RELEASE_ALIAS` 默认为 `pocketosc`。同一包名的升级需要匹配原签名。`--release` 会用 SDK Build-Tools 和 PATH 中的 `llvm-readelf` 或 `readelf` 检查签名、清单、语言、JNI 和 16 KiB 对齐。未配置签名时，请省略 `--release` 并把文件名替换为 `app-release-unsigned.apk`。
+
+```sh
+./gradlew :app:assembleRelease
+# 普通构建从公开地址复验并缓存配套 ZIP。本地重编译时跳过这一步。
+python3 tools/verify-engine-host.py --save app/build/outputs/apk/release/app-release.apk
+python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.apk
+```
+
+如需更小的直装包，保留签名环境变量，运行 `bash tools/compact-apk.sh`。校验和压缩命令都要按上表追加对应参数。脚本使用 SDK 的 Zopfli 重压缩并重新签名，核对证书、存储方式和每个文件的解压内容后写入 `app/build/outputs/compact/app-release.apk`，保留 Gradle 原包。
 
 ## 工程目录
 
@@ -15,7 +51,43 @@
 | `tools`、`docs` | 依赖准备和复验脚本、架构与使用说明 |
 | `.local` | 本地依赖缓存、临时回放和验收输出，Git 忽略 |
 
-环境准备见[构建指南](../README.zh-CN.md#从源码构建)。签名信息通过环境变量传入。`local.properties`、签名文件、真实设备数据、回放和下载缓存留在版本库外。
+签名信息通过环境变量传入。`local.properties`、签名文件、真实设备数据、回放和下载缓存留在版本库外。
+
+## 架构与数据流
+
+```mermaid
+flowchart TD
+    A[手机与 Quest 二维窗口] --> S[PocketSession]
+    B[浏览器] --> R[RemotePanel / WebControls]
+    R --> S
+    N[通知栏] --> S
+    S --> C[ChatSession]
+    S --> V[VoiceDictation / VoiceTranslation]
+    V --> M[ModelRouting]
+    C --> M
+    M --> O[OnlineModels]
+    M --> L[OfflineModels]
+    L --> F[ComponentRepository]
+    S --> D[ComponentLibrary / ComponentQueue]
+    D --> F
+    S --> Q[QuestMonitor]
+    Q --> C
+    V --> C
+    C --> G[VRChat OSC]
+    A --> T[MainActivity / CameraController]
+    T --> P[PoseEngine]
+    P --> F
+    P --> K[PoseSolver / TrackerOutput]
+    K --> G
+```
+
+| 场景 | 状态归属与职责 | 复验入口 |
+| --- | --- | --- |
+| 手机、网页和通知栏 | [PocketSession](../app/src/main/kotlin/io/pocketosc/PocketSession.kt) 在主线程协调目标、资源占用和授权。[Toolbox](../app/src/main/kotlin/io/pocketosc/ui/Toolbox.kt) 负责页面和弹窗，[WebControls](../app/src/main/kotlin/io/pocketosc/web/WebControls.kt) 处理浏览器请求。网页只获得允许公开的状态 | [网页回环](validation.zh-CN.md#网页) |
+| 聊天与字幕 | [ChatSession](../app/src/main/kotlin/io/pocketosc/chat/ChatSession.kt) 串行发送并协调阅读时间。[VoiceTranslation](../app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) 处理持续收音和分句。按住说话走独立的 [VoiceDictation](../app/src/main/kotlin/io/pocketosc/translation/VoiceDictation.kt) | [聊天、布局和识别](validation.zh-CN.md#聊天布局和识别) |
+| 模型与下载 | [ModelRouting](../app/src/main/kotlin/io/pocketosc/online/ModelRouting.kt) 分开选择识别和翻译。[OfflineModels](../app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) 管理设备、预热和释放。下载前端共享清单，[ComponentQueue](../app/src/main/kotlin/io/pocketosc/components/ComponentQueue.kt) 串行更新状态，存储和校验在 IO 线程执行 | [轻量安装](validation.zh-CN.md#轻量安装和检查更新) |
+| 监控与追踪 | [QuestMonitor](../app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) 提供广播模板读数。[MainActivity](../app/src/main/java/io/pocketosc/MainActivity.java) 管理相机权限与生命周期。[PoseEngine](../app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt) 输出关键点，由 [PoseSolver](../core/src/main/java/io/pocketosc/solve/PoseSolver.java) 解算，[TrackerOutput](../core/src/main/java/io/pocketosc/osc/TrackerOutput.java) 编码 | [公开回放](validation.zh-CN.md#公开样片) |
+| 版本检查 | [ReleaseCheck](../app/src/main/kotlin/io/pocketosc/updates/ReleaseCheck.kt) 仅在用户点击时查询正式版。和在线推理共用[有长度限制的 JSON 读取器](../app/src/main/kotlin/io/pocketosc/network/JsonResponse.kt)，各自处理响应字段和错误。GitHub 请求不带账号或凭据 | [版本比较与限流](../app/src/test/kotlin/io/pocketosc/updates/ReleaseCheckTest.kt) |
 
 ## 代码边界
 
@@ -30,11 +102,11 @@
 
 ## 可选原生后端
 
-完成[基础构建准备](../README.zh-CN.md#从源码构建)后，普通 Gradle 构建仅把[已部署的清单](../app/engines/inference.txt)复制为 `assets/inference.txt`。它声明 GGUF CPU、可选 Vulkan、可选上游 Hexagon 和 QNN 语音识别支持，无需编译原生库。默认运行设备仍是 CPU。
+完成[基础构建准备](#从源码构建)后，普通 Gradle 构建仅把[已部署的清单](../app/engines/inference.txt)复制为 `assets/inference.txt`。它声明 GGUF CPU、可选 Vulkan、可选上游 Hexagon 和 QNN 语音识别支持，无需编译原生库。默认运行设备仍是 CPU。
 
 ### 按需分发
 
-应用 v0.6.1 的适配器托管在 [engines-b13726-1](https://github.com/ccc007ccc/PocketOSC/releases/tag/engines-b13726-1)，仅用于组件下载。该预发布标签指向已有公开提交，不代表对应开发版源码或 APK 已发布。检查更新只看最新正式版。
+当前适配器托管在 [engines-b13726-1](https://github.com/ccc007ccc/PocketOSC/releases/tag/engines-b13726-1)，仅用于组件下载。适配器和应用有独立的版本号。检查更新只看最新正式版。
 
 普通构建用下列命令复验公开源。脚本以无账号的普通客户端身份核对 ZIP 全包摘要、两个 HTTP 206 区间、从各区间中途续传的内容和解压摘要。`--save` 仅在检查通过后把原件缓存到 `app/build/outputs/engines/`，供 APK 校验和重压缩复用。
 
@@ -105,3 +177,11 @@ git diff --check
 ```
 
 涉及网页时用 Chromium 验证回环服务。涉及交互时检查明暗主题、窄窗、软键盘、触控和方向键。使用 `-PcomponentCheck` 的隔离包，默认采用本机 OSC 回环、合成音频和公开回放。单独记录实体头显、真人收音、相机与真实游戏接收的实测范围。交付前检查正式签名、包名、四语资源、原生库和安装包内容。
+
+## 应用发布
+
+1. 同步 [versionName 和 versionCode](../app/build.gradle)。应用标签用 `v主版本.次版本.修订号`。普通版本使用仓库里的适配器索引。仅在 JNI 或运行库变化时按[按需分发](#按需分发)另发对应文件。
+2. 用干净工作树复验普通构建。运行上面的检查、`:app:lintRelease` 和[签名构建](#从源码构建)。核实正式包为 `io.pocketosc`，用 `apksigner verify --print-certs` 比对预期的签名证书。运行 `bash tools/compact-apk.sh` 后用直装版完成安装检查。
+3. 在新的空目录把通过校验的 APK 命名为 `PocketOSC.apk`，运行 `sha256sum PocketOSC.apk > SHA256SUMS`。将这两个文件放入对应提交的 GitHub Release 草稿。核对待公开的 Git 历史和附件中没有本地配置、测试回放、模型或签名材料。
+4. 说明按 `## 简体中文`、`## English`、`## 日本語`、`## 한국어` 分节。应用按界面语言显示相应小节的前四条，最多 240 个 UTF-16 单元。缺少该语言时优先使用英文。把首次安装方法和影响使用的变化放在各节开头。
+5. 从草稿下载附件，运行 `sha256sum -c SHA256SUMS`，比对原包和证书。正式发布后核对 latest、标签提交与公开附件。在[隔离包](validation.zh-CN.md#轻量安装和检查更新)运行 `-e releaseCheck yes`，同版本应报告 `update_current`。开发机可使用已登录的 GitHub CLI，移动端查询始终不携带开发者凭据。

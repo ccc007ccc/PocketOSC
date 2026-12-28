@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -45,14 +46,43 @@ def package_errors(path):
         yield f"{path}: keep Android code in app"
 
 
+@lru_cache(maxsize=None)
+def heading_ids(path):
+    """GitHub-style anchors for the ATX headings used in the project guides."""
+    anchors = set()
+    fence = None
+    for line in read(path).splitlines():
+        if fence:
+            if line.strip().startswith(fence):
+                fence = None
+            continue
+        if line.strip().startswith(("```", "~~~")):
+            fence = line.strip()[:3]
+            continue
+        heading = re.match(r"^#{1,6}\s+(.+)", line)
+        if not heading:
+            continue
+        base = re.sub(r"[^\w -]", "", heading[1].strip().lower()).replace(" ", "-")
+        anchor = base
+        suffix = 0
+        while anchor in anchors:
+            suffix += 1
+            anchor = f"{base}-{suffix}"
+        anchors.add(anchor)
+    return anchors
+
+
 def broken_links(path, files):
     for link in re.findall(r"\]\(([^)\s]+)\)", read(path)):
         url = urlsplit(link)
-        if not url.path or url.scheme or url.netloc:
+        if url.scheme or url.netloc:
             continue
-        target = (ROOT / path.parent / unquote(url.path)).resolve()
+        target = (ROOT / path.parent / unquote(url.path)).resolve() if url.path else ROOT / path
         if ROOT not in target.parents or target.relative_to(ROOT) not in files:
             yield f"{path}: missing or untracked link {link}"
+        elif url.fragment and target.suffix == ".md" and target.is_file():
+            if unquote(url.fragment) not in heading_ids(target.relative_to(ROOT)):
+                yield f"{path}: missing section {link}"
 
 
 def project_errors(files):
