@@ -180,11 +180,12 @@ internal class RemoteGguf(
             GgufDevice.VULKAN -> VulkanService::class.java
             GgufDevice.HEXAGON -> HexagonService::class.java
         }
-        check(app.bindService(Intent(app, worker), connection, Context.BIND_AUTO_CREATE))
         try {
+            check(app.bindService(Intent(app, worker), connection, Context.BIND_AUTO_CREATE))
             remote = checkNotNull(service.get(12, TimeUnit.SECONDS).open(model, projector, threads, steps))
         } catch (failure: Throwable) {
-            app.unbindService(connection)
+            // Android can register the connection even when bindService returns false.
+            closeNative(failure) { app.unbindService(connection) }
             throw failure
         }
     }
@@ -202,7 +203,7 @@ internal class RemoteGguf(
     override fun next() = remote.next()
     override fun ready() = remote.ready()
     override fun close() {
-        try { runCatching { remote.release() } }
+        try { remote.release() }
         finally { app.unbindService(connection) }
     }
 }

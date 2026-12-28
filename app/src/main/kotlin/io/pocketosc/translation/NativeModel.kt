@@ -9,6 +9,17 @@ import kotlinx.coroutines.sync.withLock
 
 internal enum class WarmState { COLD, LOADING, WARMING, READY, FAILED }
 
+/** Teardown may run in an idle job with no caller to catch driver errors.
+ * Preserve an earlier inference error when both operations fail. */
+internal inline fun closeNative(failure: Throwable?, close: () -> Unit): Boolean = try {
+    close()
+    true
+} catch (cleanup: Throwable) {
+    if (cleanup !is Exception && cleanup !is LinkageError) throw cleanup
+    if (cleanup !== failure) failure?.addSuppressed(cleanup)
+    false
+}
+
 /**
  * One serial native context. The component lease outlives every JNI call, including close.
  * A cancelled preview may leave a loaded handle for the next request. Engines reset
@@ -61,11 +72,13 @@ internal class NativeModel<Handle : Any>(
         }
     }
 
-    private fun release(next: WarmState = WarmState.COLD) {
+    private fun release(failure: Throwable? = null) {
         val previous = handle
         handle = null
+        var next = WarmState.FAILED
         try {
-            if (previous != null) close(previous)
+            val closed = previous == null || closeNative(failure) { close(previous) }
+            if (closed && failure == null) next = WarmState.COLD
         } finally {
             lease?.close()
             lease = null
@@ -131,7 +144,7 @@ internal class NativeModel<Handle : Any>(
                     if (!ready) state.value = WarmState.COLD
                     throw e
                 } catch (failure: Throwable) {
-                    release(WarmState.FAILED)
+                    release(failure)
                     // A native error may arrive after the user cancelled. Drop the damaged
                     // handle first, then let a cancelled caller finish as cancelled.
                     if (failure is Exception || failure is LinkageError) {

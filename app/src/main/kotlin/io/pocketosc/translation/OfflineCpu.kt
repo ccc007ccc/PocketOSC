@@ -41,9 +41,9 @@ private class GgufModel(
         try {
             loadedDevice = session.device
             session
-        } catch (e: Exception) {
-            session.close()
-            throw e
+        } catch (failure: Throwable) {
+            closeNative(failure) { session.close() }
+            throw failure
         }
     }, close = { loadedDevice = ""; it.close() })
 

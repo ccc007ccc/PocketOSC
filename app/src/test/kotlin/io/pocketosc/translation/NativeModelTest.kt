@@ -2,6 +2,7 @@ package io.pocketosc.translation
 
 import io.pocketosc.components.ComponentFiles
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
@@ -10,9 +11,13 @@ import java.util.concurrent.TimeUnit
 
 class NativeModelTest {
     private class Fixture {
-        val owner = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val uncaught = CopyOnWriteArrayList<Throwable>()
+        val owner = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e ->
+            uncaught += e
+        })
         val events = CopyOnWriteArrayList<String>()
         var open: () -> Long = { 1L }
+        var close: () -> Unit = {}
         val released = CompletableDeferred<Unit>()
 
         fun model(idleMs: Long = 60_000) = NativeModel(owner, acquire = {
@@ -24,7 +29,7 @@ class NativeModelTest {
         }, open = {
             events += "open"
             open()
-        }, close = { events += "close $it" }, idleMs = idleMs)
+        }, close = { events += "close $it"; close() }, idleMs = idleMs)
     }
 
     private fun exercise(body: suspend CoroutineScope.(Fixture) -> Unit) = runBlocking {
@@ -34,6 +39,7 @@ class NativeModelTest {
         } finally {
             fixture.owner.coroutineContext.job.cancelAndJoin()
         }
+        assertTrue(fixture.uncaught.toString(), fixture.uncaught.isEmpty())
     }
 
     @Test fun warmAndRegularInferenceShareOneLeaseUntilExplicitUnload() = exercise { f ->
@@ -147,6 +153,42 @@ class NativeModelTest {
             assertEquals(WarmState.FAILED, model.warmState.value)
         }
         assertEquals(List(2) { listOf("acquire", "open", "release") }.flatten(), f.events)
+    }
+
+    @Test fun failedCloseKeepsOriginalErrorAndReleasesLeaseForRetry() = exercise { f ->
+        val model = f.model()
+        val failure = IllegalStateException("inference failed")
+        val cleanup = UnsatisfiedLinkError("close failed")
+        f.close = { throw cleanup }
+        val error = runCatching { model.run<Unit> { throw failure } }.exceptionOrNull()
+        assertEquals(failure.message, error?.message)
+        assertSame(cleanup, failure.suppressed.single())
+        assertEquals(WarmState.FAILED, model.warmState.value)
+        assertEquals(listOf("acquire", "open", "close 1", "release"), f.events)
+        f.close = {}
+        f.open = { 2L }
+        assertEquals(2L, model.run { it })
+        model.unloadAndWait()
+        assertEquals(WarmState.COLD, model.warmState.value)
+    }
+
+    @Test fun idleAndOwnerCleanupFailuresCannotEscapeBackgroundJobs() = exercise { f ->
+        val model = f.model(idleMs = 20)
+        f.close = { error("driver refused close") }
+        model.warm { }
+        model.warmState.first { it == WarmState.FAILED }
+        assertEquals(listOf("acquire", "open", "close 1", "release"), f.events)
+        model.retain(true)
+        model.warm { }
+        f.owner.coroutineContext.job.cancelAndJoin()
+        assertEquals(WarmState.FAILED, model.warmState.value)
+        assertEquals(List(2) { listOf("acquire", "open", "close 1", "release") }.flatten(), f.events)
+    }
+
+    @Test fun cleanupDoesNotHideFatalErrors() {
+        assertThrows(AssertionError::class.java) {
+            closeNative(null) { throw AssertionError("fatal") }
+        }
     }
 
     @Test fun ownerShutdownWaitsForAnExternalRequestBeforeClosing() = exercise { f ->

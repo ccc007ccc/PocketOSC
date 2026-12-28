@@ -16,6 +16,14 @@ internal data class ModelPair(val speech: SpeechBackend, val text: TextModel) {
     val ids get() = listOf(speech.component, text.component)
 }
 
+/** Recover saved devices independently of the weights. Either task may be uninstalled. */
+internal fun recoverDevices(speech: GgufDevice, text: GgufDevice, available: Collection<GgufDevice>):
+    Pair<GgufDevice, GgufDevice>? {
+    if (speech in available && text in available) return null
+    fun recover(device: GgufDevice) = if (device in available) device else GgufDevice.CPU
+    return recover(speech) to recover(text)
+}
+
 /** One selection per task. Every available GGUF device shares the same files. */
 internal class OfflineModels(
     private val app: Application,
@@ -127,17 +135,15 @@ internal class OfflineModels(
     fun observe() {
         scope.launch {
             snapshotFlow {
-                Policy(asr, mt, dictationReady, translationModelReady, offlineBenchmarkBlocked,
+                Policy(asr, mt, dictationReady, translationModelReady, npuReady, offlineBenchmarkBlocked,
                     captioning(), components.checking, useSpeech, useText,
                     SpeechBackend.entries.map { components[it.component].phase },
                     TextModel.entries.map { components[it.component].phase })
             }.collect {
                 // Finish scanning before choosing an installed fallback. Keep usable user selections.
                 if (!offlineBenchmarkBlocked && !components.checking) {
-                    if (npuSelected && !npuReady) {
-                        val speech = if (speechDevice == GgufDevice.HEXAGON) asr.copy(device = GgufDevice.CPU) else asr
-                        val text = if (textDevice == GgufDevice.HEXAGON) mt.copy(device = GgufDevice.CPU) else mt
-                        select(speech, text) {}
+                    recoverDevices(speechDevice, textDevice, readyDevices)?.let { (speech, text) ->
+                        applySelection(asr.copy(device = speech), mt.copy(device = text)) {}
                     }
                     // An installed model missing only its runtime stays selected.
                     // The setup action can then offer just the missing dependency.
@@ -156,7 +162,8 @@ internal class OfflineModels(
     }
 
     private data class Policy(
-        val speech: Speech, val text: Text, val speechReady: Boolean, val textReady: Boolean, val busy: Boolean,
+        val speech: Speech, val text: Text, val speechReady: Boolean, val textReady: Boolean,
+        val npuReady: Boolean, val busy: Boolean,
         val captions: Boolean, val checking: Boolean, val localSpeech: Boolean, val localText: Boolean,
         val speechPhases: List<Phase>, val textPhases: List<Phase>,
     )
@@ -276,12 +283,16 @@ internal class OfflineModels(
     /** Release the previous handles before trying a different backend. A failed or
      * cancelled trial never becomes the saved choice or changes a cloud route. */
     private fun select(speech: Speech, text: Text, onSelected: () -> Unit): Boolean {
+        if (speech != asr && (!backendReady(speech.model) || speech.device !in readyDevices ||
+                !speech.model.gguf && speech.device != GgufDevice.CPU) ||
+            text != mt && (!textReady(text.model) || text.device !in readyDevices)) return false
+        return applySelection(speech, text, onSelected)
+    }
+
+    private fun applySelection(speech: Speech, text: Text, onSelected: () -> Unit): Boolean {
+        if (offlineBenchmarkBlocked) return false
         val changeAsr = speech != asr
         val changeMt = text != mt
-        if (offlineBenchmarkBlocked ||
-            changeAsr && (!backendReady(speech.model) || speech.device !in readyDevices ||
-                !speech.model.gguf && speech.device != GgufDevice.CPU) ||
-            changeMt && (!textReady(text.model) || text.device !in readyDevices)) return false
         failedModel = ""
         if (!changeAsr && !changeMt) {
             onSelected()

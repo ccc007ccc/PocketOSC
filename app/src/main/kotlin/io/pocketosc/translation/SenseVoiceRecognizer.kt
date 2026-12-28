@@ -76,7 +76,7 @@ private class SenseVoiceSession private constructor(
             try {
                 return SenseVoiceSession(env, session, directory)
             } catch (failure: Throwable) {
-                session.close()
+                closeNative(failure) { session.close() }
                 throw failure
             }
         }
