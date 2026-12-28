@@ -25,8 +25,10 @@ internal class ComponentRepository(
     @Synchronized fun reserveRemoval(id: String) = (users[id] ?: 0) == 0 && removing.add(id)
     @Synchronized fun endRemoval(id: String) { removing.remove(id) }
 
-    fun acquire(id: String): ComponentFiles {
-        val ids = catalog.plan(id)
+    /** Optional accelerator files are held for exactly the same lifetime as their model. */
+    fun acquire(id: String, accelerator: String? = null): ComponentFiles {
+        val ids = if (accelerator == null) catalog.plan(id)
+            else (catalog.plan(id) + catalog.plan(accelerator)).distinct()
         synchronized(this) {
             check(ids.none { it in removing }) { "A required component is being removed" }
             ids.forEach { users[it] = (users[it] ?: 0) + 1 }

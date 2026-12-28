@@ -1,0 +1,3 @@
+PocketOSC-engines-v1	arm64-v8a	a613b3ed2b8f597412c529447f54d143acb78bf3163afbeba543c754ee953fb6	4384653	PocketOSC-engine-a613b3ed2b8f-arm64.zip	https://github.com/ccc007ccc/PocketOSC/releases/download/engines-b13726-1/PocketOSC-engine-a613b3ed2b8f-arm64.zip
+gguf	1.0.0	libpocketosc_mt.so	10526600	51bd86063a03c4c9d63da80aeb56bb9046f943e4860f4947f29312cb84dc5412	48	4236049	01ba7e2421eb642d6b0d5049a84b9e65b4a3235ff7782f7b3c64a4522c0a1a87
+qnn-asr	1.0.0	libpocketosc_qnn_asr.so	334088	28c79bb479e44a2030c41fcadfa6db0ffbb720593aaac6a88d816f32cc734c46	4236150	135129	212fa0df4ac6db5f100fe4f29e10f22e6e0be60a62cfc08801353d92325e4d96

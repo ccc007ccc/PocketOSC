@@ -16,6 +16,7 @@ internal class ModelLibrary(private val components: ComponentLibrary) {
 }
 
 internal fun modelSource(id: String): String? = when (id) {
+    GGUF_HTP_RUNTIME -> UpstreamHexagon.source
     PoseModels.FULL.componentId, PoseModels.LITE.componentId ->
         "https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker"
     PoseModels.FIT1.componentId -> "https://huggingface.co/momolesang/InstantHMR"

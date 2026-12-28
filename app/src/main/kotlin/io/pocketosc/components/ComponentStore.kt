@@ -211,22 +211,39 @@ internal class ComponentStore(
                 if (!valid(part, slice.length, slice.digest, transfer)) reject()
                 val decoder = Inflater(true)
                 try {
+                    // A gzip member starts inside a continuous DEFLATE stream. For
+                    // indexed ranges only, start on a byte-aligned block and drop
+                    // all output that can depend on earlier history. The generator
+                    // compares the resulting window to a full tar decode. The
+                    // compressed range AND the exact output must match signed hashes.
+                    var prefix = slice.prefixBytes
+                    val window = prefix != 0
+                    if (window) decoder.setDictionary(ByteArray(32 * 1024))
                     InflaterInputStream(part.inputStream(), decoder, 64 * 1024).use { input ->
                         FileOutputStream(ready).use { output ->
                             val buffer = ByteArray(64 * 1024)
                             var remaining = file.bytes
-                            while (true) {
+                            while (!window || remaining > 0) {
                                 transfer?.checkActive()
-                                val n = input.read(buffer)
+                                val limit = if (window) minOf(buffer.size.toLong(), remaining + prefix).toInt()
+                                    else buffer.size
+                                val n = input.read(buffer, 0, limit)
                                 if (n < 0) break
-                                if (n > remaining) reject()
-                                output.write(buffer, 0, n)
-                                remaining -= n
+                                val drop = minOf(n, prefix)
+                                prefix -= drop
+                                if (n == 0 || n - drop > remaining) reject()
+                                output.write(buffer, drop, n - drop)
+                                remaining -= n - drop
                             }
-                            if (!decoder.finished() || remaining != 0L) reject()
+                            if (prefix != 0 || remaining != 0L) reject()
+                            if (!window && (!decoder.finished() || decoder.bytesRead != slice.length)) reject()
                             output.fd.sync()
                         }
                     }
+                } catch (_: java.io.EOFException) {
+                    reject()
+                } catch (_: java.util.zip.ZipException) {
+                    reject()
                 } finally { decoder.end() }
             }
             if (!valid(ready, file.bytes, file.digest, transfer)) reject()

@@ -9,6 +9,10 @@
 #ifdef POCKETOSC_HEXAGON
 #include <ggml-hexagon.h>
 #endif
+#ifdef POCKETOSC_UPSTREAM_HEXAGON
+#include <dlfcn.h>
+#include <ggml-backend-impl.h>
+#endif
 #if defined(POCKETOSC_VULKAN) || defined(POCKETOSC_HEXAGON)
 #include <llama-model.h>
 #include <ggml-backend.h>
@@ -26,6 +30,20 @@
 namespace {
 template<class T, void (*release)(T *)> using Owned = std::unique_ptr<T, decltype(release)>;
 constexpr int batch_tokens = 128;
+
+#ifdef POCKETOSC_UPSTREAM_HEXAGON
+// Only called inside the private HTP service after it rechecks the APK-pinned
+// files. Load by absolute path, in dependency order. Keep both handles alive
+// while the process owns the registered device and its function pointers.
+ggml_backend_reg_t upstream_hexagon(const std::string &directory) {
+    if (!dlopen((directory + "/libggml-base.so").c_str(), RTLD_NOW | RTLD_LOCAL)) return nullptr;
+    void *lib = dlopen((directory + "/libggml-hexagon.so").c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return nullptr;
+    auto init = reinterpret_cast<decltype(&ggml_backend_hexagon_reg)>(dlsym(lib, "ggml_backend_hexagon_reg"));
+    auto *reg = init ? init() : nullptr;
+    return reg && reg->api_version == GGML_BACKEND_API_VERSION ? reg : nullptr;
+}
+#endif
 
 // The Kotlin owner serializes all use (including destruction) and holds the model lease.
 struct Session {
@@ -107,7 +125,11 @@ Java_io_pocketosc_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray pa
             const std::string path = bytes(env, dsp_path);
             static ggml_backend_dev_t htp = [&path]() -> ggml_backend_dev_t {
                 if (setenv("GGML_HEXAGON_LIBHTP_DIR", path.c_str(), 1) != 0) return nullptr;
+#ifdef POCKETOSC_UPSTREAM_HEXAGON
+                auto *reg = upstream_hexagon(path);
+#else
                 auto *reg = ggml_backend_hexagon_reg();
+#endif
                 if (!reg || ggml_backend_reg_dev_count(reg) == 0) return nullptr;
                 auto *dev = ggml_backend_reg_dev_get(reg, 0);
                 if (!dev) return nullptr;

@@ -6,7 +6,9 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import androidx.core.content.edit
 import io.pocketosc.AppComponents
+import io.pocketosc.BuildConfig
 import io.pocketosc.components.ComponentLibrary
+import io.pocketosc.components.GGUF_HTP_RUNTIME
 import io.pocketosc.components.Phase
 import kotlinx.coroutines.*
 
@@ -26,12 +28,16 @@ internal class OfflineModels(
 ) {
     private val repository = AppComponents.get(app)
     val gpuSupported = app.hasVulkan()
-    val npuSupported = HexagonKernels.architecture != null
+    val npuDownloadId = components.runtimes.firstOrNull { it.id == GGUF_HTP_RUNTIME }?.id
+    val npuSupported = HexagonKernels.architecture != null && (BuildConfig.HEXAGON || npuDownloadId != null)
+    val npuReady get() = npuSupported && (npuDownloadId == null || components[npuDownloadId].ready)
+    val npuSelected get() = speechDevice == GgufDevice.HEXAGON || textDevice == GgufDevice.HEXAGON
     val devices = buildList {
         add(GgufDevice.CPU)
         if (gpuSupported) add(GgufDevice.VULKAN)
         if (npuSupported) add(GgufDevice.HEXAGON)
     }
+    val readyDevices get() = if (npuReady) devices else devices.filterNot { it == GgufDevice.HEXAGON }
     val deviceOptions = devices.joinToString(" / ") { it.label }
     val hexagonLabel get() = "NPU · Hexagon V" + HexagonKernels.architecture
     val recommendNpu = npuSupported && qnnDeviceSoc == "SM8750"
@@ -51,8 +57,14 @@ internal class OfflineModels(
     val compact get() = ModelPair(SpeechBackend.SENSE_VOICE, TextModel.LIGHT)
     private data class Speech(val model: SpeechBackend, val device: GgufDevice)
     private data class Text(val model: TextModel, val device: GgufDevice)
-    private fun savedDevice(key: String) = devices.firstOrNull { it.name == prefs.getString(key, null) }
-        ?: GgufDevice.CPU
+    private fun savedDevice(key: String): GgufDevice {
+        val saved = devices.firstOrNull { it.name == prefs.getString(key, null) } ?: return GgufDevice.CPU
+        // Do not stall CPU inference on a device without the optional download.
+        // Existing installs still have to pass the normal full digest scan.
+        if (saved == GgufDevice.HEXAGON && npuDownloadId != null &&
+            !repository[npuDownloadId].installed.isDirectory) return GgufDevice.CPU
+        return saved
+    }
     private val savedSpeech = SpeechBackend.entries.firstOrNull {
         it.name == prefs.getString("speechBackend", null) && backendSupported(it)
     } ?: recommended
@@ -122,6 +134,11 @@ internal class OfflineModels(
             }.collect {
                 // Finish scanning before choosing an installed fallback. Keep usable user selections.
                 if (!offlineBenchmarkBlocked && !components.checking) {
+                    if (npuSelected && !npuReady) {
+                        val speech = if (speechDevice == GgufDevice.HEXAGON) asr.copy(device = GgufDevice.CPU) else asr
+                        val text = if (textDevice == GgufDevice.HEXAGON) mt.copy(device = GgufDevice.CPU) else mt
+                        select(speech, text) {}
+                    }
                     // An installed model missing only its runtime stays selected.
                     // The setup action can then offer just the missing dependency.
                     if (!dictationReady && !components[speechBackend.component].installed &&
@@ -182,9 +199,11 @@ internal class OfflineModels(
 
     fun backendReady(backend: SpeechBackend) = backendSupported(backend) && components[backend.component].ready
     fun textReady(model: TextModel) = components[model.component].ready
-    val dictationReady get() = !switching && removing != speechBackend.component && backendReady(speechBackend)
+    val dictationReady get() = !switching && removing != speechBackend.component && backendReady(speechBackend) &&
+        (speechDevice != GgufDevice.HEXAGON || npuReady)
     val speechReady get() = dictationReady && translationModelReady
-    val translationModelReady get() = !switching && removing != textModel.component && textReady(textModel)
+    val translationModelReady get() = !switching && removing != textModel.component && textReady(textModel) &&
+        (textDevice != GgufDevice.HEXAGON || npuReady)
     val offlineBenchmarkBlocked get() = benchmarkRunning || switching || removing != null || captioning() || occupied()
 
     /** Claim the same main-thread reservation for every local benchmark. The
@@ -209,7 +228,7 @@ internal class OfflineModels(
 
     suspend fun benchmarkOfflineModels(selection: BenchmarkSelection,
                                        update: (BenchmarkProgress) -> Unit): BenchmarkResult = withBenchmarkSession {
-        check(selection.available(devices, ::backendReady, ::textReady))
+        check(selection.available(readyDevices, ::backendReady, ::textReady))
         val pcm = if (selection.speech != null) loadOfflineBenchmarkAudio(app) else null
         val speech = selection.speech?.let { engine(Speech(it, selection.speechDevice)) }
         val text = selection.text?.let { engine(Text(it, selection.textDevice)) }
@@ -260,9 +279,9 @@ internal class OfflineModels(
         val changeAsr = speech != asr
         val changeMt = text != mt
         if (offlineBenchmarkBlocked ||
-            changeAsr && (!backendReady(speech.model) || speech.device !in devices ||
+            changeAsr && (!backendReady(speech.model) || speech.device !in readyDevices ||
                 !speech.model.gguf && speech.device != GgufDevice.CPU) ||
-            changeMt && (!textReady(text.model) || text.device !in devices)) return false
+            changeMt && (!textReady(text.model) || text.device !in readyDevices)) return false
         failedModel = ""
         if (!changeAsr && !changeMt) {
             onSelected()

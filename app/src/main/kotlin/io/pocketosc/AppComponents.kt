@@ -20,7 +20,7 @@ internal object AppComponents {
         val profile = soc ?: "SM8750"
         // This second index belongs to the APK signature. Invalid engine metadata
         // must not disable the separately signed tracking and SenseVoice runtimes.
-        val engines = if (!abiSupported) emptyList() else try {
+        val adapters = if (!abiSupported) emptyList() else try {
             val index = app.assets.open("inference.txt").bufferedReader().use { it.readText() }
             EngineCatalog.read(index, HexagonKernels.architecture, BuildConfig.QNN_ASR, BuildConfig.HEXAGON)
                 .filter { it.id != QNN_ASR_RUNTIME || soc != null }
@@ -28,6 +28,17 @@ internal object AppComponents {
             Log.e("PocketOSC", "Invalid inference index", error)
             emptyList()
         }
+        val extension = HexagonKernels.architecture?.takeIf {
+            BuildConfig.UPSTREAM_HEXAGON && adapters.any { adapter -> adapter.id == GGUF_RUNTIME }
+        }?.let { arch ->
+            try {
+                UpstreamHexagon.read(app.assets.open("hexagon.txt").bufferedReader().use { it.readText() }, arch)
+            } catch (error: Exception) {
+                Log.e("PocketOSC", "Invalid optional GGML backend index", error)
+                null
+            }
+        }
+        val engines = adapters + listOfNotNull(extension)
         fun Component.requiringEngine(id: String): Component =
             if (engines.any { it.id == id }) copy(requires = listOf(id) + requires)
             else copy(incompatibility = "运行库清单验证失败，请重新安装应用。")

@@ -1,10 +1,11 @@
 PocketOSC · Third-party notices / 第三方组件说明
 
-模型与原生追踪运行库由用户选择后从上游下载。APK 内含推理接口、签名下载清单、
+模型、适配器与推理运行库按需下载。APK 内含推理接口、签名保护的下载清单、
 许可文件和一段合成的英文测速样音。各项许可仅适用于对应的组件或模型。
-PocketOSC downloads models and native tracking runtimes from upstream on
-request. The APK contains inference code, a signed download catalog, licenses
-and a synthetic English speech sample for benchmarking.
+PocketOSC downloads models, adapters and runtimes on request. The signed
+APK contains the download catalogs, licenses and a synthetic English speech
+sample for benchmarking. Paths below refer to the APK. The PocketOSC adapter
+archive also carries this notice and the QNN-ASR license and notice.
 
 Apache License 2.0 · Full text / Apache 2.0 许可全文
 assets/QNN-ASR-LICENSE.txt
@@ -43,7 +44,10 @@ QNN-enabled builds adapt Happenmasss's Apache-2.0 C++ worker to Android.
 PocketOSC adds in-memory input, cancellation and device-specific loading.
 assets/QNN-ASR-LICENSE.txt
 assets/QNN-ASR-NOTICE.txt
-Qualcomm QNN Runtime 2.53.0 has separate terms.
+Qualcomm QNN Runtime 2.53.0 is obtained directly from Qualcomm's Maven
+Central package. The AI Stack License, including sections 1 and 2, applies
+separately. No Qualcomm runtime is included in the PocketOSC adapter ZIP.
+https://repo.maven.apache.org/maven2/com/qualcomm/qti/qnn-runtime/2.53.0/
 assets/licenses/QNN-LICENSE.pdf
 assets/licenses/QNN-NOTICE.txt
 
@@ -301,13 +305,36 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Optional Hexagon backend / 可选的 Hexagon 推理后端
 
-启用 Hexagon 的本机构建通过 ggml-hexagon 使用高通 DSP。
-ggml 后端和 HTP 计算程序的源代码来自前述 llama.cpp 版本，适用其 MIT 许可。
-Hexagon SDK、工具链及生成代码另受高通许可条款约束。
-The ggml-hexagon backend and HTP compute kernels are built from the
-llama.cpp revision credited above under its MIT license. Qualcomm
-Hexagon SDK, tooling and generated code are subject to separate terms.
+选择 GGUF 的 NPU 加速时，应用从 llama.cpp 上游获取匹配的后端与 HTP 程序。
+PocketOSC 公开适配器包不含高通 SDK、本地 QAIC 生成文件或 DSP 程序。
+The optional GGUF backend and matching HTP program are fetched from the
+llama.cpp Android Snapdragon release. The MIT notice above applies to
+llama.cpp code. Separate terms may apply to Qualcomm SDK materials and
+toolchain outputs. PocketOSC does not rehost these binaries.
+https://github.com/ggml-org/llama.cpp/releases/tag/b13726
 https://developer.qualcomm.com/software/hexagon-dsp-sdk
+
+Android NDK runtime libraries / Android NDK 运行库
+
+The adapters use the LLVM Project's libc++, libc++abi and compiler runtime.
+Apache License 2.0 (assets/QNN-ASR-LICENSE.txt) with LLVM Exceptions
+https://github.com/llvm/llvm-project/blob/llvmorg-21.1.0/libcxx/LICENSE.TXT
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+As an exception, if, as a result of your compiling your source code, portions
+of this Software are embedded into an Object form of such source code, you
+may redistribute such embedded portions in such Object form without complying
+with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+In addition, if you combine or link compiled forms of this Software with
+software that is licensed under the GPLv2 ("Combined Software") and if a
+court of competent jurisdiction determines that the patent provision (Section
+3), the indemnity provision (Section 9) or other Section of the License
+conflicts with the conditions of the GPLv2, you may retroactively and
+prospectively choose to deem waived or otherwise exclude such Section(s) of
+the License, but only in their entirety and only with respect to the Combined
+Software.
 
 Optional Vulkan backend / 可选的 Vulkan 推理后端
 

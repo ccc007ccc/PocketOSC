@@ -106,10 +106,11 @@ internal abstract class AcceleratorService(private val suffix: String) : Service
             val session = inference {
                 // The parent keeps its lease for the whole IPC session. This process
                 // independently verifies and loads the same catalog-pinned runtime.
-                AppComponents.get(this@AcceleratorService).acquire(GGUF_RUNTIME).use { files ->
+                val extension = HexagonKernels.extension(!gpu)
+                AppComponents.get(this@AcceleratorService).acquire(GGUF_RUNTIME, extension).use { files ->
                     if (!gpu) checkNotNull(HexagonKernels.architecture)
                     NativeLibraries.prepare(files)
-                    val path = if (gpu) null else files.directory(GGUF_RUNTIME)
+                    val path = if (gpu) null else files.directory(extension ?: GGUF_RUNTIME)
                     Session(LocalGguf(modelPath(model), projector?.let(::modelPath), threads, maxSteps, gpu, path))
                 }
             }

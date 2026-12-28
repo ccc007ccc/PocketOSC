@@ -12,11 +12,13 @@ private val sha256 = Regex("[0-9a-f]{64}")
 
 internal fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
-/** A raw DEFLATE stream at a pinned byte interval in an upstream archive. */
-internal data class Slice(val offset: Long, val length: Long, val archiveSize: Long, val digest: String) {
+/** Raw DEFLATE. A nonzero prefix selects a validated window in a gzip stream. */
+internal data class Slice(val offset: Long, val length: Long, val archiveSize: Long, val digest: String,
+                          val prefixBytes: Int = 0) {
     init {
         require(length > 0 && archiveSize >= length && offset in 0..(archiveSize - length))
         require(digest.matches(sha256))
+        require(prefixBytes in 0..4 * 1024 * 1024)
     }
 }
 
@@ -27,7 +29,7 @@ internal data class Artifact(val name: String, val bytes: Long, val digest: Stri
         if (engine == null) {
             val uri = URI(url)
             require(uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.userInfo == null && uri.fragment == null)
-        } else require(url == engine.url.orEmpty() && slice?.archiveSize == engine.bytes)
+        } else require(url == engine.url.orEmpty() && slice?.archiveSize == engine.bytes && slice.prefixBytes == 0)
         require(name.matches(safeName) && !name.endsWith(".part") && !name.endsWith(".tmp"))
         require(bytes > 0 && digest.matches(sha256))
     }

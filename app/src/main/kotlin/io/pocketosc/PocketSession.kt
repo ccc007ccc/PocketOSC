@@ -101,6 +101,9 @@ internal class PocketSession internal constructor(
     val translationModelReady get() = !offline.switching && (routes.translation != null || offline.translationModelReady)
     val speechReady get() = dictationReady && translationModelReady
     val speechBackend get() = offline.speechBackend
+    /** The optional NPU extension is selected independently of a model's required files. */
+    fun npuRuntimeInUse(id: String) = id == offline.npuDownloadId &&
+        (offline.npuSelected || offline.switching || benchmarkRunning)
     /** Install only the selected recognizer and translator, skipping already verified files. */
     fun captionPack(pair: ModelPair? = null): List<String> {
         val ids = pair?.ids ?: buildList {

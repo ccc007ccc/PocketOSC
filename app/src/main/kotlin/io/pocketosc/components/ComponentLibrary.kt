@@ -57,6 +57,11 @@ internal class ComponentLibrary private constructor(private val app: Application
         catalog[it].files.first().engine != null && !this[it].installed
     }
 
+    /** A PocketOSC adapter or an already downloaded QNN file needs no new vendor transfer. */
+    fun needsQnnLicense(plan: Iterable<String>) = plan.any {
+        (it == "qnn" || it.startsWith("qnn-v")) && this[it].ownBytes < catalog[it].transferBytes
+    }
+
     /** A content URI selected on the phone is an input only. The app never
      * persists it, sends it over OSC, or accepts a user-specified executable path. */
     suspend fun installWithEngineFile(ids: Collection<String>, uri: Uri): Boolean {

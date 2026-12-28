@@ -31,7 +31,7 @@ private class GgufModel(
     @Volatile var loadedDevice = ""
         private set
     private val native = NativeModel<GgufSession>(owner, acquire = {
-        repository.acquire(component)
+        repository.acquire(component, HexagonKernels.extension(accelerator?.mode == GgufDevice.HEXAGON))
     }, open = { files ->
         if (accelerator == null) NativeLibraries.prepare(files)
         fun path(name: String) = File(files.directory(component), name).absolutePath

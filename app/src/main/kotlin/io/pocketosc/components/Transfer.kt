@@ -47,11 +47,14 @@ internal class Transfer(private val connect: (String) -> HttpURLConnection = {
             checkActive()
             http.connectTimeout = 15_000
             http.readTimeout = 25_000
+            http.useCaches = false
             http.setRequestProperty("Accept-Encoding", "identity")
             if (file.slice != null) http.setRequestProperty("Range", "bytes=${first + offset}-$last")
             else if (offset > 0) http.setRequestProperty("Range", "bytes=$offset-")
             val status = http.responseCode
             if (http.url.protocol != "https") throw DownloadError("下载地址不安全，已停止。")
+            if (status in 200..299 && http.contentEncoding?.equals("identity", ignoreCase = true) == false)
+                throw DownloadError("下载范围异常，请重试。")
             val start = when (status) {
                 HttpURLConnection.HTTP_OK -> {
                     if (file.slice != null) throw DownloadError("下载源不支持分段读取，请更换网络后重试。")

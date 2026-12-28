@@ -1,16 +1,49 @@
-// Compile our offline GGUF adapter from pinned source. No GGUF files are build inputs.
-def vulkan = providers.gradleProperty('vulkan').map { it.toBoolean() }.orElse(false).get()
+// Ordinary APK builds copy only the published index. Explicit engine options
+// switch to source builds, which never inherit URLs from a different build.
+def qairt = providers.environmentVariable('QAIRT_SDK_ROOT')
+def published = !qairt.isPresent() && !['localEngines', 'vulkan', 'hexagon', 'upstreamHexagon', 'engineBaseUrl']
+        .any { providers.gradleProperty(it).isPresent() }
+def vulkan = providers.gradleProperty('vulkan').map { it.toBoolean() }.orElse(published).get()
 def hexagon = providers.gradleProperty('hexagon').map { it.toBoolean() }.orElse(false).get()
+def upstreamHexagon = providers.gradleProperty('upstreamHexagon').map { it.toBoolean() }.orElse(published).get()
+android.defaultConfig {
+    buildConfigField 'boolean', 'VULKAN', vulkan.toString()
+    buildConfigField 'boolean', 'HEXAGON', hexagon.toString()
+    buildConfigField 'boolean', 'UPSTREAM_HEXAGON', upstreamHexagon.toString()
+    buildConfigField 'boolean', 'QNN_ASR', (published || qairt.isPresent()).toString()
+}
+if (published) {
+    def pinned = file('engines/inference.txt')
+    def destination = layout.buildDirectory.dir('generated/published-engines')
+    def prepare = tasks.register('preparePublishedEngines', Sync) {
+        from pinned
+        into destination
+        inputs.file(pinned)
+        doFirst {
+            def lines = pinned.readLines('US-ASCII')
+            if (lines.size() != 3 || lines[0].split('\t').size() != 6 ||
+                    !lines[0].split('\t')[5].startsWith('https://github.com/ccc007ccc/PocketOSC/releases/download/') ||
+                    !lines[1].startsWith('gguf\t') || !lines[2].startsWith('qnn-asr\t')) {
+                throw new GradleException('Missing or invalid published PocketOSC inference index')
+            }
+        }
+    }
+    android.sourceSets.main.assets.srcDir(destination.get().asFile)
+    tasks.named('preBuild').configure { dependsOn prepare }
+    return
+}
 def htpInputs = rootProject.file('.local/translation/hexagon')
 def mtSource = file('src/main/cpp')
 def mtBuild = layout.buildDirectory.dir('pocketosc-native').get().asFile
 def engineAssets = layout.buildDirectory.dir('generated/inference-assets').get().asFile
 def engineOutput = layout.buildDirectory.dir('outputs/engines').get().asFile
 def engineBaseUrl = providers.gradleProperty('engineBaseUrl').orElse('').get()
+if (hexagon && (engineBaseUrl || upstreamHexagon)) {
+    throw new GradleException('The local Hexagon SDK build is for private testing only. Use -PupstreamHexagon=true for hosted builds.')
+}
 def mtNdk = providers.environmentVariable('ANDROID_NDK_HOME').orElse(
         providers.environmentVariable('ANDROID_HOME').map { "$it/ndk/30.0.16248370" })
 // Qualcomm SDK headers are supplied locally. Runtime libraries and model files remain optional downloads.
-def qairt = providers.environmentVariable('QAIRT_SDK_ROOT')
 def qnnIncludes = qairt.map { new File(it, 'include/QNN') }
 def configureMt = tasks.register('configureTranslationCpu', Exec) {
     inputs.files(new File(mtSource, 'CMakeLists.txt'), new File(mtSource, 'Vulkan.cmake'),
@@ -19,6 +52,7 @@ def configureMt = tasks.register('configureTranslationCpu', Exec) {
     inputs.property('mtNdk', mtNdk.orElse(''))
     inputs.property('vulkan', vulkan)
     inputs.property('hexagon', hexagon)
+    inputs.property('upstreamHexagon', upstreamHexagon)
     if (vulkan) inputs.files(rootProject.fileTree('.local/translation/vulkan') { include '*.tar.gz' })
     inputs.property('qnnIncludes', qnnIncludes.map { it.absolutePath }.orElse(''))
     outputs.file(new File(mtBuild, 'build.ninja'))
@@ -28,6 +62,7 @@ def configureMt = tasks.register('configureTranslationCpu', Exec) {
                 "-DCMAKE_TOOLCHAIN_FILE=${mtNdk.get()}/build/cmake/android.toolchain.cmake",
                 '-DANDROID_ABI=arm64-v8a', '-DANDROID_PLATFORM=android-28',
                 "-DPOCKETOSC_HEXAGON=${hexagon ? 'ON' : 'OFF'}",
+                "-DPOCKETOSC_UPSTREAM_HEXAGON=${upstreamHexagon ? 'ON' : 'OFF'}",
                 "-DPOCKETOSC_VULKAN=${vulkan ? 'ON' : 'OFF'}",
                 '-DANDROID_STL=c++_static', '-DCMAKE_BUILD_TYPE=Release',
                 "-DPOCKETOSC_QNN_INCLUDE=${qnnIncludes.map { it.absolutePath }.orElse('').get()}"
@@ -62,6 +97,9 @@ def enginePack = tasks.register('packageInference', Exec) {
     dependsOn compileMt
     def pack = rootProject.file('tools/engine_pack.py')
     inputs.files(pack, new File(mtBuild, 'libpocketosc_mt.so'))
+    inputs.files('src/main/assets/THIRD_PARTY_NOTICES.txt', 'src/main/assets/QNN-ASR-LICENSE.txt',
+            'src/main/assets/QNN-ASR-NOTICE.txt')
+    if (engineBaseUrl) inputs.files(new File(mtBuild, 'CMakeCache.txt'), new File(mtBuild, 'build.ninja'))
     inputs.property('engineBaseUrl', engineBaseUrl)
     inputs.property('qnnAsr', compileQnn != null)
     inputs.property('hexagon', hexagon)

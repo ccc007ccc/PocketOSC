@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 project(pocketosc_mt LANGUAGES C CXX)
 
-# Source, never a downloaded .so. No server, curl, dynamic backends or client tools.
+# Build the core from source. No server, curl, plugin discovery or client tools.
 set(rev 5ddea817bd72a4963cc769c8c81ca11a7e0a6b40)
 set(archive "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.local/translation/llama.tar.gz")
 if(NOT EXISTS "${archive}")
@@ -40,7 +40,10 @@ set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
 set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
 # Optimize graph/model code for size. Keep CPU hot loops optimized for throughput
 # in both build types so isolated benchmark runs exercise the shipping kernels.
-add_compile_options(-Oz -flto=thin -fvisibility=hidden -ffunction-sections -fdata-sections
+# Assertion strings survive stripping. Keep local paths out of downloadable libraries.
+add_compile_options("-ffile-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=build"
+    "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=src" -g0
+    -Oz -flto=thin -fvisibility=hidden -ffunction-sections -fdata-sections
     "$<$<COMPILE_LANGUAGE:CXX>:-fvisibility-inlines-hidden>")
 add_link_options(-flto=thin -Wl,--icf=safe -Wl,--thinlto-jobs=8
     -Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,--strip-all -Wl,-z,max-page-size=16384)
@@ -52,11 +55,20 @@ add_library(pocketosc_mt SHARED translation.cpp)
 target_compile_features(pocketosc_mt PRIVATE cxx_std_17)
 target_link_libraries(pocketosc_mt PRIVATE mtmd)
 option(POCKETOSC_HEXAGON "Enable the optional GGUF Hexagon backend" OFF)
-if(POCKETOSC_VULKAN OR POCKETOSC_HEXAGON)
+option(POCKETOSC_UPSTREAM_HEXAGON "Use the separately verified upstream Hexagon backend" OFF)
+if(POCKETOSC_HEXAGON AND POCKETOSC_UPSTREAM_HEXAGON)
+    message(FATAL_ERROR "Choose either the local SDK or the upstream Hexagon backend")
+endif()
+if(POCKETOSC_VULKAN OR POCKETOSC_HEXAGON OR POCKETOSC_UPSTREAM_HEXAGON)
     target_include_directories(pocketosc_mt PRIVATE "${upstream}/src")
 endif()
 if(POCKETOSC_HEXAGON)
     include(Hexagon.cmake)
+elseif(POCKETOSC_UPSTREAM_HEXAGON)
+    # No SDK headers, QAIC output, DSP programs or vendor libraries in this target.
+    target_compile_definitions(pocketosc_mt PRIVATE POCKETOSC_HEXAGON=1 POCKETOSC_UPSTREAM_HEXAGON=1)
+    target_include_directories(pocketosc_mt PRIVATE "${upstream}/ggml/src")
+    target_link_libraries(pocketosc_mt PRIVATE dl)
 endif()
 if(POCKETOSC_VULKAN)
     # Opt in explicitly. The default CPU path must not initialize a GPU driver.
