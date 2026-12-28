@@ -32,11 +32,38 @@ internal object CpuAsrCheck {
                     engine.unloadAndWait()
                 }
                 check(engine.warmState.value == WarmState.COLD)
+                // Some Android allocators return large freed buffers asynchronously.
+                // Separate that tail from the next model's baseline and from live allocations.
                 results.putLong(key + "ReleasedPssKiB", Debug.getPss())
+                results.putLong(key + "ReleasedHeapKiB", Debug.getNativeHeapAllocatedSize() / 1024)
+                kotlinx.coroutines.delay(350)
+                results.putLong(key + "After350PssKiB", Debug.getPss())
+                kotlinx.coroutines.delay(1_650)
+                results.putLong(key + "After2000PssKiB", Debug.getPss())
+                results.putLong(key + "After2000HeapKiB", Debug.getNativeHeapAllocatedSize() / 1024)
             }
         } finally {
             owner.cancel()
         }
+    }
+
+    // Five consecutive copies of a synthetic phrase test context length. Count all
+    // errors instead of relying on the presence of two words somewhere in the clip.
+    private fun repeatedPhraseErrors(text: String): Int {
+        fun words(line: String) = Regex("[a-z]+").findAll(line.lowercase()).map { it.value }.toList()
+        val expected = words("$OFFLINE_BENCHMARK_REFERENCE ".repeat(5))
+        val actual = words(text)
+        var prev = IntArray(expected.size + 1) { it }
+        for ((i, word) in actual.withIndex()) {
+            val row = IntArray(prev.size)
+            row[0] = i + 1
+            for (j in expected.indices) {
+                val edit = if (word == expected[j]) 0 else 1
+                row[j + 1] = minOf(row[j] + 1, prev[j + 1] + 1, prev[j] + edit)
+            }
+            prev = row
+        }
+        return prev.last()
     }
 
     suspend fun measure(engine: OfflineRecognizer, pcm: ShortArray, key: String, results: Bundle) {
@@ -69,7 +96,9 @@ internal object CpuAsrCheck {
         val longLine = engine.recognize(segment(longClip))
         results.putLong(key + "LongClipMs", SystemClock.elapsedRealtime() - start)
         results.putLong(key + "LongClipPssKiB", Debug.getPss())
-        check(longLine.language == "en" && longLine.text.contains("blue portal", ignoreCase = true)) {
+        val errors = repeatedPhraseErrors(longLine.text)
+        results.putInt(key + "LongClipWordErrors", errors)
+        check(longLine.language == "en" && errors <= 5) {
             "Unexpected 16-second fixture transcript for $key: $longLine"
         }
         check(engine.recognize(segment(pcm)) == line) { "Stale context after long audio for $key" }

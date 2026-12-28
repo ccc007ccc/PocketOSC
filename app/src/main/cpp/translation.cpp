@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <malloc.h>
 #include <llama.h>
 #include <mtmd-helper.h>
 #ifdef POCKETOSC_VULKAN
@@ -290,5 +291,9 @@ Java_io_pocketosc_translation_CpuNative_ready(JNIEnv *, jobject, jlong handle) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_pocketosc_translation_CpuNative_close(JNIEnv *, jobject, jlong handle) {
+    if (!handle) return;
     delete reinterpret_cast<Session *>(handle);
+    // The allocator can keep gigabytes of freed model buffers resident. A
+    // session is closed off the UI thread, on unload or a model switch only.
+    mallopt(M_PURGE, 0);
 }
