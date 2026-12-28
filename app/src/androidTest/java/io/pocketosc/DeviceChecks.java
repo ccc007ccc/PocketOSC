@@ -31,11 +31,11 @@ import io.pocketosc.components.Phase;
 public final class DeviceChecks extends Instrumentation {
     private boolean camera, replay, stability, partial, foreground, controller, screenOff, layout, notifications, components;
     private int screenSeconds;
-    private String review, quest, downloads, acceleration;
+    private String review, quest, downloads, acceleration, engineSetup;
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, questWindow, qnnAsr;
-    private boolean modelDevices, screenProtection, gallery, motion, glass, landscape, shallow, cpuAsr, senseVoice, online, webRoutes, dictation, fixtureWindow;
+    private boolean releaseCheck, modelDevices, screenProtection, gallery, motion, glass, landscape, shallow, cpuAsr, senseVoice, online, webRoutes, dictation, fixtureWindow;
     private final Bundle results = new Bundle();
     private MainActivity screen;
     private FixtureDisplay display;
@@ -46,6 +46,8 @@ public final class DeviceChecks extends Instrumentation {
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        releaseCheck = arguments != null && "yes".equals(arguments.getString("releaseCheck"));
+        engineSetup = arguments == null ? null : arguments.getString("engineSetup");
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
         motion = arguments != null && "yes".equals(arguments.getString("motion"));
         shallow = arguments != null && "yes".equals(arguments.getString("shallow"));
@@ -168,8 +170,10 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
-            if (modelDevices || gallery || layout || translationOnly || motion || glass) {
-                LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion, glass, landscape, modelDevices);
+            if (releaseCheck || engineSetup != null || modelDevices || gallery || layout || translationOnly || motion || glass) {
+                require(engineSetup == null || fixtureWindow && ("empty".equals(engineSetup) || "install".equals(engineSetup)),
+                        "Engine setup uses the isolated fixture window only");
+                LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion, glass, landscape, modelDevices, engineSetup, releaseCheck);
                 results.putString("result", "PASS");
                 return;
             }

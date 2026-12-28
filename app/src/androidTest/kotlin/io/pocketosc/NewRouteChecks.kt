@@ -89,6 +89,7 @@ internal object NewRouteChecks {
                     ui {
                         check(session.lanGranted) { "Allow local network access in the check APK" }
                         check(session.setTarget(OscTarget(LOCAL_OSC_HOST, udp.localPort)))
+                        browser.runtimeControls()
                         browser.cloudControls()
                         browser.webLive()
                         browser.phoneLive()
@@ -167,6 +168,31 @@ internal object NewRouteChecks {
         private fun preferences(previous: JSONObject) = JSONObject().put("previous", previous)
             .put("preferences", JSONObject().put("targets", JSONArray(captions.targets))
                 .put("original", captions.showOriginal).put("labels", captions.labels))
+
+        fun runtimeControls() {
+            check(!session.webModelControl)
+            val library = session.components
+            val engines = library.runtimes.filter { it.files.first().engine != null }
+            check(engines.isNotEmpty())
+            for (runtime in engines) {
+                // No active transfers in this fixture. Pause is safe even with a broken guard.
+                request("pause", JSONObject().put("runtime", runtime.id), NO_GRANT)
+            }
+            val archive = library.engineArchive
+            val state = request("state", JSONObject().put("full", true))
+            if (archive != null && archive.url == null) {
+                val info = state.getJSONObject("engineArchive")
+                check(info.keys().asSequence().toSet() == setOf("name", "bytes"))
+                check(info.getString("name") == archive.name && info.getLong("bytes") == archive.bytes)
+                session.webModelControl = true
+                try {
+                    for (id in library.missingEngines(engines.map { it.id })) {
+                        request("download", JSONObject().put("runtime", id), "请在手机的模型中心导入与当前版本匹配的运行库 ZIP。")
+                    }
+                    check(library.requested.isEmpty())
+                } finally { session.webModelControl = false }
+            } else check(!state.has("engineArchive"))
+        }
 
         fun cloudControls() {
             check(!routes.online && !session.webModelControl)

@@ -28,12 +28,29 @@ internal object ComponentChecks {
         val plan = roots.flatMap(library.catalog::plan).distinct()
         val request = JSONObject().put("action", "estimate").put("captionPack", JSONArray(roots))
         check(!session.webModelControl && session.webEstimate(request).has("error"))
+        val engines = library.missingEngines(roots)
+        val engineRequests = engines.map { JSONObject().put("runtime", it) }
+        for (query in engineRequests) {
+            check(session.webEstimate(query).has("error"))
+            check(session.webRequest(query.put("action", "download")).has("error"))
+        }
         session.webModelControl = true
         try {
             val quote = session.webEstimate(request)
-            check(quote.getLong("download") == plan.sumOf { library.catalog[it].transferBytes })
-            check(quote.getLong("required") > 0)
-            check(quote.getBoolean("sufficient") == (quote.getLong("free") >= quote.getLong("required")))
+            if (library.engineArchive?.url == null && engines.isNotEmpty()) {
+                // A grant alone cannot turn a local-only runtime into a network transfer.
+                val model = JSONObject().put("offline", MT_COMPONENT)
+                for (query in engineRequests + listOf(model, request)) {
+                    check(session.webEstimate(query).has("error"))
+                    check(session.webRequest(query.put("action", "download")).has("error"))
+                }
+            } else {
+                check(quote.getLong("download") == plan.sumOf { library.catalog[it].transferBytes })
+                check(quote.getLong("required") > 0)
+                check(quote.getBoolean("sufficient") == (quote.getLong("free") >= quote.getLong("required")))
+                val runtimes = quote.getJSONArray("runtimes")
+                check(List(runtimes.length()) { runtimes.getString(it) } == plan.filterNot { it in roots })
+            }
             val stale = JSONObject().put("captionPack", JSONArray(listOf(MT_COMPONENT)))
             check(session.webEstimate(stale).has("error"))
             check(library.requested.isEmpty() && library.disk == 0L)
@@ -151,7 +168,7 @@ internal object ComponentChecks {
             AppComponents.get(app).acquire(fit.componentId).use { check(request("remove", fit).has("error")) }
             await("notification stopped") { notification() == null }
             val status = request("state")
-            check(status.getJSONArray("runtimes").length() == 4)
+            check(status.getJSONArray("runtimes").length() == library.runtimes.size)
             val installed = listOf(full, lite, fit).flatMap { library.catalog.plan(it.componentId) }.toSet()
             check(status.getLong("componentDisk") == installed.sumOf { library.catalog[it].installedBytes })
             results.putLong("installedBytes", status.getLong("componentDisk"))

@@ -25,6 +25,10 @@ import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
 import androidx.activity.compose.setContent
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import io.pocketosc.components.GGUF_RUNTIME
+import io.pocketosc.components.QNN_ASR_RUNTIME
+import io.pocketosc.translation.MT_COMPONENT
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,6 +48,7 @@ import io.pocketosc.network.LOCAL_OSC_HOST
 import io.pocketosc.network.OscTarget
 import io.pocketosc.network.readOscNode
 import io.pocketosc.network.vrchatOscPort
+import io.pocketosc.pose.componentId
 import io.pocketosc.ui.ToolboxContent
 import io.pocketosc.web.webRequest
 import java.io.File
@@ -60,7 +65,7 @@ import kotlinx.coroutines.cancel
 /** Draw only our app with synthetic preferences. Do not capture the display, keyboard or camera. */
 internal object LayoutChecks {
     @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean, motion: Boolean,
-                       glass: Boolean, landscapeOnly: Boolean, modelDevices: Boolean) {
+                       glass: Boolean, landscapeOnly: Boolean, modelDevices: Boolean, engineSetup: String?, releaseCheck: Boolean) {
         check(Build.VERSION.SDK_INT >= 29 && test.targetContext.packageName == "io.pocketosc.check")
         val context = test.targetContext
         val prefs = context.getSharedPreferences(settings, Context.MODE_PRIVATE)
@@ -82,6 +87,7 @@ internal object LayoutChecks {
         output.listFiles()?.filter { it.extension == "png" }?.forEach { it.delete() }
         val activity = test.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        val picker = if (engineSetup == null) null else TestEnginePicker(context)
         val dark = mutableStateOf(false)
         val narrow = mutableStateOf(false)
         val root = activity.window.decorView
@@ -972,7 +978,8 @@ internal object LayoutChecks {
                     val config = Configuration(LocalConfiguration.current)
                     val nightMode = if (dark.value) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
                     config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMode
-                    CompositionLocalProvider(LocalConfiguration provides config) {
+                    CompositionLocalProvider(LocalConfiguration provides config,
+                        LocalActivityResultRegistryOwner provides (picker ?: activity)) {
                         Box(if (narrow.value) Modifier.widthIn(max = 320.dp) else Modifier) { ToolboxContent(activity) }
                     }
                 }
@@ -1004,6 +1011,152 @@ internal object LayoutChecks {
 
             await("Default text page missing") {
                 activity.ui.page == Page.TEXT && editor() != null && button(Page.QUEST.title) != null
+            }
+            if (releaseCheck) {
+                // Explicit opt-in only. This reaches public GitHub, never opens a browser or APK.
+                page(Page.SETTINGS)
+                repeat(3) { if (button("检查更新", true) == null) scrollContent(true) }
+                capture("check-updates").recycle()
+                click("检查更新", true)
+                await("Missing update sheet") { find("应用更新", exact = true) != null }
+                val labels = listOf(R.string.update_ahead, R.string.update_current, R.string.update_available,
+                    R.string.update_limited, R.string.update_timeout, R.string.update_network,
+                    R.string.update_unpublished, R.string.update_invalid)
+                var status: Int? = null
+                await("GitHub did not respond", timeoutMs = 52_000) {
+                    status = labels.firstOrNull { find(context.getString(it), exact = true) != null }
+                    status != null
+                }
+                settle()
+                capture("update-result", true).recycle()
+                check(find(BuildConfig.VERSION_NAME, exact = true) != null)
+                check(status in labels.take(3)) { "Could not verify live release: ${status?.let(context::getString)}" }
+                check((button(context.getString(R.string.update_open)) == null) == (status == R.string.update_ahead))
+                closeSheet()
+                return
+            }
+            if (picker != null) {
+                val library = activity.tools.components
+                val empty = engineSetup == "empty"
+                val archive = checkNotNull(library.engineArchive)
+                val file = File(context.cacheDir, "engine-fixture.zip")
+                check(archive.url == null)
+                await("Engine setup inventory", 90_000) { !library.checking }
+                check(!library[GGUF_RUNTIME].installed && library[MT_COMPONENT].installed != empty)
+                val startDisk = library.disk
+                if (empty) check(startDisk == 0L)
+                val speech = activity.tools.offline.speechBackend
+                fun checkLightweight() {
+                    check(!activity.ui.cameraOpen && activity.tools.voice == null && activity.tools.dictation == null)
+                    check(library.disk == startDisk && library.requested.isEmpty())
+                    check(File("/proc/self/maps").useLines { lines ->
+                        lines.none { "/libpocketosc_mt.so" in it || "/libpocketosc_qnn_asr.so" in it }
+                    })
+                }
+                DatagramSocket(0, InetAddress.getByName(LOCAL_OSC_HOST)).use { socket ->
+                    socket.soTimeout = 4000
+                    test.runOnMainSync { check(activity.setOscTarget(OscTarget(LOCAL_OSC_HOST, socket.localPort))) }
+                    settle()
+                    type("无需模型也能直接发送")
+                    click("发送一次", true)
+                    val packet = DatagramPacket(ByteArray(1024), 1024)
+                    socket.receive(packet)
+                    val data = String(packet.data, 0, packet.length, Charsets.UTF_8)
+                    check(data.startsWith("/chatbox/input") && "无需模型也能直接发送" in data)
+                    await("Text send did not finish") { !activity.chat.locked && activity.chat.input.plain.isEmpty() }
+                }
+                checkLightweight()
+                type("保留我的草稿")
+                page(Page.SETTINGS)
+                click("翻译设置", true)
+                click("需要离线翻译模型", true)
+                val choose = if (empty) "选择 ZIP 并下载" else "选择 ZIP"
+                await("Missing runtime selection prompt") { button(choose, true)?.isEnabled == true }
+                settle()
+                capture("engine-${engineSetup}-quote", true).recycle()
+                check(find(archive.name, exact = true) != null)
+                check(find("PocketOSC · GGUF") != null)
+                if (!empty) check(find("0 B", exact = true) != null && find("已安装的文件会直接复用。") != null)
+                click(choose, true)
+                await("Cancel did not preserve prompt") { picker.launches == 1 && button(choose, true)?.isEnabled == true }
+                checkLightweight()
+                if (empty) {
+                    click("返回", true)
+                    await("Could not dismiss setup") { root.hasWindowFocus() }
+                    page(Page.TEXT)
+                    check(activity.chat.input.plain == "保留我的草稿")
+                    checkLightweight()
+
+                    // Each entry point must explain only its own requirements. Never
+                    // request mic or camera permission just to look at download costs.
+                    fun quote(name: String, title: String, ids: List<String>) {
+                        val plan = ids.flatMap(library.catalog::plan).distinct()
+                        val archiveNeeded = library.missingEngines(ids).isNotEmpty()
+                        await("Missing $name estimate") {
+                            find(title, exact = true) != null &&
+                                button(if (archiveNeeded) "选择 ZIP 并下载" else "下载", true)?.isEnabled == true
+                        }
+                        settle()
+                        capture("engine-empty-$name", true).recycle()
+                        val tree = activeWindow()
+                        for (id in (plan + MT_COMPONENT + speech.component + GGUF_RUNTIME + QNN_ASR_RUNTIME).distinct()) {
+                            val component = library.catalog.components.firstOrNull { it.id == id } ?: continue
+                            check((find(component.title, tree, exact = true) != null) == (id in plan)) {
+                                "Unexpected component list for $name at $id"
+                            }
+                        }
+                        check((find(archive.name, tree, exact = true) != null) == archiveNeeded)
+                        checkLightweight()
+                    }
+                    click("切换到语音输入", true)
+                    click("离线语音模型", true)
+                    quote("speech", "准备语音识别", listOf(speech.component))
+                    click("返回", true)
+                    click("切换到键盘", true)
+                    hideKeyboard()
+                    page(Page.CAPTIONS)
+                    click("准备离线模型", true)
+                    quote("captions", "准备头顶字幕", listOf(speech.component, MT_COMPONENT))
+                    click("其他模型和在线服务", true)
+                    await("Alternative models missing") { find("运行库", exact = true) != null }
+                    closeSheet()
+                    page(Page.TRACKING)
+                    click("选择姿态模型", true)
+                    await("Tracking library missing") { find("MediaPipe Full", exact = true) != null }
+                    click("下载", true)
+                    quote("tracking", activity.ui.model.label, listOf(activity.ui.model.componentId))
+                    click("返回", true)
+                    await("Body tab missing after cancellation") { find("运行库", exact = true) != null }
+                    closeSheet()
+                    page(Page.TEXT)
+                    check(picker.launches == 1 && activity.chat.input.plain == "保留我的草稿")
+                    checkLightweight()
+                    return
+                }
+                check(file.length() == archive.bytes) { "Stage the matching engine ZIP first" }
+                picker.selection(null) {
+                    click(choose, true)
+                    await("Wrong file was not rejected") { find("无法读取或校验运行库包。") != null }
+                    settle()
+                    capture("engine-invalid", true).recycle()
+                }
+                checkLightweight()
+                picker.selection(file) {
+                    click(choose, true)
+                    await("Runtime import failed", 20_000) { library[MT_COMPONENT].ready && root.hasWindowFocus() }
+                }
+                check(library[GGUF_RUNTIME].installed && library.requested.isEmpty())
+                check(library.disk == startDisk + library.catalog[GGUF_RUNTIME].installedBytes)
+                check(activity.chat.input.plain == "保留我的草稿" && activity.tools.offline.speechBackend == speech)
+                val qnn = library.runtimes.firstOrNull { it.id == QNN_ASR_RUNTIME }
+                if (qnn != null) {
+                    check(!library[qnn.id].installed)
+                    kotlinx.coroutines.runBlocking { check(library.installWithEngineFile(listOf(qnn.id)) { file.inputStream() }) }
+                    await("QNN adapter import failed", 20_000) { library[qnn.id].ready && library.requested.isEmpty() }
+                    check(library.disk == startDisk + library.catalog[GGUF_RUNTIME].installedBytes + qnn.installedBytes)
+                }
+                check(file.delete())
+                return
             }
             if (modelDevices) {
                 val models = activity.tools.offline
