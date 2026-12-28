@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_check">업데이트 확인</string>
+    <string name="update_title">앱 업데이트</string>
+    <string name="update_loading">GitHub 확인 중…</string>
+    <string name="update_available">새 버전이 있습니다</string>
+    <string name="update_current">최신 버전입니다</string>
+    <string name="update_ahead">설치된 버전이 최신 배포판보다 높습니다</string>
+    <string name="update_unpublished">아직 정식 버전이 없습니다</string>
+    <string name="update_limited">GitHub 요청 한도에 도달했습니다</string>
+    <string name="update_timeout">연결 시간이 초과되었습니다</string>
+    <string name="update_network">GitHub에 연결할 수 없습니다</string>
+    <string name="update_invalid">버전 정보가 올바르지 않습니다</string>
+    <string name="update_installed">설치된 버전</string>
+    <string name="update_published">최신 정식 버전</string>
+    <string name="update_later">잠시 후 다시 시도하세요.</string>
+    <string name="update_try_again">네트워크 연결을 확인하거나 잠시 후 다시 시도하세요.</string>
+    <string name="update_summary">업데이트 내용</string>
+    <string name="update_open">GitHub에서 릴리스 보기</string>
+</resources>

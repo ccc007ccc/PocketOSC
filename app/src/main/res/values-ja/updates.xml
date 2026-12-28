@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_check">更新を確認</string>
+    <string name="update_title">アプリの更新</string>
+    <string name="update_loading">GitHub を確認中…</string>
+    <string name="update_available">新しいバージョンがあります</string>
+    <string name="update_current">最新バージョンです</string>
+    <string name="update_ahead">最新の公開版より新しいバージョンです</string>
+    <string name="update_unpublished">正式版はまだ公開されていません</string>
+    <string name="update_limited">GitHub のリクエスト上限に達しました</string>
+    <string name="update_timeout">接続がタイムアウトしました</string>
+    <string name="update_network">GitHub に接続できません</string>
+    <string name="update_invalid">バージョン情報が無効です</string>
+    <string name="update_installed">インストール済み</string>
+    <string name="update_published">最新の正式版</string>
+    <string name="update_later">しばらくしてからもう一度お試しください。</string>
+    <string name="update_try_again">通信環境を確認するか、しばらくしてからもう一度お試しください。</string>
+    <string name="update_summary">更新内容</string>
+    <string name="update_open">GitHub でリリースを見る</string>
+</resources>
