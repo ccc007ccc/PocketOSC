@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -93,15 +94,45 @@ internal fun ActionRow(title: String, modifier: Modifier = Modifier, subtitle: S
         .padding(horizontal = 15.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (icon != null) GlyphTile(icon, tint)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = if (enabled) colors.onSurface else colors.onSurfaceVariant,
-                fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
-            if (subtitle.isNotBlank()) Note(subtitle)
-        }
-        if (value.isNotBlank()) Text(value, Modifier.widthIn(max = 126.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-            fontSize = 13.sp, lineHeight = 16.sp, color = colors.onSurfaceVariant)
+        ActionLabels(Modifier.weight(1f), title, subtitle, value, enabled)
         if (trailing != null) trailing()
         else if (onClick != null) Symbol(Glyph.Chevron, size = 16.dp, tint = colors.outline)
+    }
+}
+
+/** Measure both labels at the actual font scale. A long value moves below
+ * the label instead of forcing a translated title into a sliver of the row. */
+@Composable
+private fun ActionLabels(modifier: Modifier, title: String, subtitle: String, value: String, enabled: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val labels: @Composable ColumnScope.() -> Unit = {
+        Text(title, color = if (enabled) colors.onSurface else colors.onSurfaceVariant,
+            fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+        if (subtitle.isNotBlank()) Note(subtitle)
+    }
+    val spacing = Arrangement.spacedBy(3.dp)
+    if (value.isBlank()) {
+        Column(modifier, verticalArrangement = spacing, content = labels)
+        return
+    }
+    Layout(modifier = modifier, content = {
+        Column(verticalArrangement = spacing, content = labels)
+        Text(value, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
+            lineHeight = 16.sp, color = colors.onSurfaceVariant)
+    }) { children, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val label = children[0].measure(loose)
+        val detail = children[1].measure(loose)
+        val required = label.width + 12.dp.roundToPx() + detail.width
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else required
+        val inline = required <= width
+        val height = if (inline) maxOf(label.height, detail.height)
+            else label.height + 3.dp.roundToPx() + detail.height
+        layout(width, height) {
+            label.placeRelative(0, if (inline) (height - label.height) / 2 else 0)
+            detail.placeRelative(if (inline) width - detail.width else 0,
+                if (inline) (height - detail.height) / 2 else height - detail.height)
+        }
     }
 }
 

@@ -331,11 +331,7 @@ private enum class TrackingPicker { LENS, POINTS, SMOOTHING }
 @Composable
 private fun SettingRow(title: String, value: String, icon: Glyph, tint: Color,
                        enabled: Boolean = true, action: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stacked = maxWidth / LocalDensity.current.fontScale < 320.dp || value.length > 16
-        ActionRow(title, value = if (stacked) "" else value, subtitle = if (stacked) value else "",
-            icon = icon, tint = tint, enabled = enabled, onClick = action)
-    }
+    ActionRow(title, value = value, icon = icon, tint = tint, enabled = enabled, onClick = action)
 }
 
 @Composable
