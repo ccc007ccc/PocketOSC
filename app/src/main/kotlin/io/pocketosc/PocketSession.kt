@@ -20,6 +20,8 @@ import io.pocketosc.network.OscDevice
 import io.pocketosc.network.OscDiscovery
 import io.pocketosc.network.OscSettings
 import io.pocketosc.network.OscTarget
+import io.pocketosc.online.ModelRouting
+import io.pocketosc.online.OnlineModels
 import io.pocketosc.pose.PoseModels
 import io.pocketosc.quest.QuestMonitor
 import io.pocketosc.service.SessionService
@@ -38,7 +40,11 @@ import kotlinx.coroutines.future.future
 import org.json.JSONObject
 
 /** One main-thread session shared by the phone, notification and local Wi-Fi controller. */
-internal class PocketSession private constructor(private val app: Application, val name: String) {
+internal class PocketSession internal constructor(
+    private val app: Application,
+    val name: String,
+    accounts: OnlineModels = OnlineModels(app),
+) {
     companion object {
         private val voiceTickets = AtomicLong()
         var current: PocketSession? = null
@@ -46,9 +52,7 @@ internal class PocketSession private constructor(private val app: Application, v
         @JvmStatic fun get(context: Context, name: String): PocketSession {
             current?.let {
                 if (it.name == name) return it
-                it.stopAll()
-                it.discovery.stop()
-                it.scope.cancel()
+                it.close()
             }
             return PocketSession(context.applicationContext as Application, name).also { current = it }
         }
@@ -86,13 +90,21 @@ internal class PocketSession private constructor(private val app: Application, v
     val offline = OfflineModels(app, prefs, components, scope,
         occupied = ::modelsOccupied, captioning = { voice != null }, translating = { chat.translate })
     private fun modelsOccupied() = dictation?.busy == true || chat.live || chat.locked || chat.composing || ui.active
-    val dictationReady get() = offline.dictationReady
-    val translationModelReady get() = offline.translationModelReady
-    val speechReady get() = offline.speechReady
+    val routes = ModelRouting(accounts, { offlineBenchmarkBlocked }) { speech, text ->
+        offline.localTasks(speech, text)
+    }
+    private fun currentRecognizer(): Recognizer = routes.speech?.let(routes.accounts::recognizer) ?: offline.recognizer
+    private fun currentTranslator(): Translator = routes.translation?.let(routes.accounts::translator) ?: offline.translator
+    val dictationReady get() = !offline.switching && (routes.speech != null || offline.dictationReady)
+    val translationModelReady get() = !offline.switching && (routes.translation != null || offline.translationModelReady)
+    val speechReady get() = dictationReady && translationModelReady
     val speechBackend get() = offline.speechBackend
     /** Install only the selected recognizer and translator, skipping already verified files. */
-    fun captionPack(): List<String> {
-        val ids = listOf(speechBackend.component, MT_COMPONENT)
+    fun captionPack(pair: ModelPair? = null): List<String> {
+        val ids = pair?.ids ?: buildList {
+            if (routes.speech == null) add(speechBackend.component)
+            if (routes.translation == null) add(offline.textModel.component)
+        }
         if (ids.any { !components[it].ready && !components[it].canDownload }) return emptyList()
         return ids.filter { components[it].canDownload }
     }
@@ -100,14 +112,22 @@ internal class PocketSession private constructor(private val app: Application, v
     val offlineBenchmarkBlocked get() = offline.offlineBenchmarkBlocked
     fun backendReady(backend: SpeechBackend) = offline.backendReady(backend)
     fun backendSupported(backend: SpeechBackend) = offline.backendSupported(backend)
-    fun selectSpeechBackend(backend: SpeechBackend) = offline.selectSpeechBackend(backend)
+    fun selectSpeechBackend(backend: SpeechBackend) = routes.speech == null && offline.selectSpeechBackend(backend)
+    fun useLocalModel(speech: SpeechBackend?, text: TextModel?, device: GgufDevice): Boolean {
+        if (!routes.editable || (speech == null) == (text == null)) return false
+        return if (speech != null) offline.backendReady(speech) &&
+            offline.selectSpeechBackend(speech, device) { routes.returnToLocal(true) }
+        else text != null && offline.textReady(text) &&
+            offline.selectTextModel(text, device) { routes.returnToLocal(false) }
+    }
     fun warmState(speech: Boolean) = offline.warmState(speech)
     fun autoWarm(speech: Boolean) = offline.autoWarm(speech)
     fun canWarm(speech: Boolean) = offline.canWarm(speech)
     fun warmManually(speech: Boolean) = offline.warmManually(speech)
-    val chat: ChatSession = ChatSession(prefs, scope, monitor, osc, translator = offline.translator,
-        installed = { offline.translationModelReady }, allowed = { lanGranted },
-        inferenceReserved = { benchmarkRunning }, voiceActive = { voice != null }, dictationActive = { dictation?.busy == true },
+    val chat: ChatSession = ChatSession(prefs, scope, monitor, osc,
+        translator = Translator { source, target -> currentTranslator().translate(source, target) },
+        installed = { translationModelReady }, allowed = { lanGranted }, online = { routes.translation != null },
+        inferenceReserved = { benchmarkRunning || offline.switching }, voiceActive = { voice != null }, dictationActive = { dictation?.busy == true },
         manualPriority = { holdMs ->
             voice?.manualPriority()
             captionDelivery?.yieldToManual(holdMs)
@@ -222,7 +242,7 @@ internal class PocketSession private constructor(private val app: Application, v
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         if (!chat.takeEditor(false)) return false
         dictation?.cancel()
-        dictation = VoiceDictation(source, offline.recognizer, feedback = feedback)
+        dictation = VoiceDictation(source, currentRecognizer(), live = routes.speech == null, online = routes.speech != null, feedback = feedback)
             .also { it.start(scope) }
         return true
     }
@@ -255,7 +275,8 @@ internal class PocketSession private constructor(private val app: Application, v
             return
         }
         val ticket = voiceTickets.incrementAndGet()
-        val run = VoiceTranslation(scope, source, offline.recognizer, offline.translator, choices,
+        val run = VoiceTranslation(scope, source, currentRecognizer(), currentTranslator(), choices,
+            onlineSpeech = routes.speech != null, onlineText = routes.translation != null,
             onCaption = { generation, block, pages ->
                 if (voiceTicket == ticket) {
                     if (chat.locked) voice?.discardUnsent(generation)
@@ -398,9 +419,17 @@ internal class PocketSession private constructor(private val app: Application, v
         serviceError = "无法启动后台服务，请在手机前台重新开启。"
     }
 
+    internal fun close() {
+        stopAll()
+        discovery.stop()
+        scope.cancel()
+        if (current === this) current = null
+    }
+
     fun stopAll() {
         stopping = true
         offline.stop()
+        routes.clear()
         cancelDictation()
         stopVoice()
         components.pauseAll()

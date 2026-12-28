@@ -32,6 +32,9 @@ internal class SenseVoiceRecognizer(repository: ComponentRepository, owner: Coro
 
     override suspend fun recognize(segment: AudioSegment): TranslationLine {
         require(segment.pcm.size in 400..16 * 16_000)
+        // The CTC graph sometimes emits a word for a digitally muted buffer.
+        // Keep the silence floor well below even the weakest VAD onset.
+        if (segment.pcm.none { it > 16 || it < -16 }) return TranslationLine("und", "")
         return model.run { it.predict(segment.pcm) }
     }
 }

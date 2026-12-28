@@ -42,6 +42,8 @@ internal data class BenchmarkResult(
     val total: BenchmarkTimings,
     val transcript: TranslationLine?,
     val translated: String?,
+    val recognitionDevice: String? = null,
+    val translationDevice: String? = null,
 )
 
 internal const val OFFLINE_BENCHMARK_ROUNDS = 4

@@ -23,13 +23,17 @@ internal object QnnAsrNative {
         false
     }
 
-    external fun open(runtime: ByteArray, model: ByteArray): Long
+    external fun open(runtime: ByteArray, model: ByteArray, arch: Int): Long
     external fun infer(handle: Long, pcm: ShortArray, warm: Boolean, performance: Boolean, cancelled: BooleanSupplier): ByteArray?
     external fun close(handle: Long)
 }
 
-// The current context binary targets only SM8750. open() also verifies the HTP architecture.
-internal fun qnnAsrDeviceSupported() = Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL.equals("SM8750", ignoreCase = true)
+// Select a pinned, SoC-specific context and confirm the DSP generation again at open.
+internal val qnnDeviceSoc: String? by lazy {
+    if (Build.VERSION.SDK_INT < 31) null else Build.SOC_MODEL.trim().uppercase().takeIf { qnnArch(it) != null }
+}
+
+internal fun qnnAsrDeviceSupported() = qnnDeviceSoc != null
 
 /** A graph error must retire the context even when cancellation raced with JNI.
  * Cooperative cancellation returns an empty array and is propagated by the job. */
@@ -43,17 +47,20 @@ internal class QnnRecognizer(
     context: Context,
     repository: ComponentRepository,
     owner: CoroutineScope,
+    private val backend: SpeechBackend = SpeechBackend.QNN,
 ) : OfflineRecognizer {
     private val power = context.getSystemService(PowerManager::class.java)
     private val native = NativeModel(owner, acquire = {
         check(QnnAsrNative.available && qnnAsrDeviceSupported()) { "QNN ASR unavailable" }
-        repository.acquire(ASR_QNN_COMPONENT)
+        require(backend.qnn)
+        repository.acquire(backend.component)
     }, open = { files ->
-        val runtime = files.directory("qnn").absolutePath
-        val model = files.directory(ASR_QNN_COMPONENT).absolutePath
+        val soc = checkNotNull(qnnDeviceSoc)
+        val runtime = files.directory(qnnRuntimeId(soc)).absolutePath
+        val model = files.directory(backend.component).absolutePath
         Os.setenv("ADSP_LIBRARY_PATH", "$runtime;/vendor/lib/rfsa/adsp;/vendor/dsp", true)
         NativeLibraries.prepare(files)
-        QnnAsrNative.open(runtime.toByteArray(), model.toByteArray())
+        QnnAsrNative.open(runtime.toByteArray(), model.toByteArray(), checkNotNull(qnnArch(soc)))
     }, close = { QnnAsrNative.close(it) })
 
     override val warmState = native.warmState

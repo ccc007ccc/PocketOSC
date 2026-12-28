@@ -11,6 +11,8 @@ import tempfile
 from pathlib import Path
 from zipfile import ZipFile
 
+import hexagon_assets
+
 LICENSES = {'SAM-LICENSE.txt', 'QNN-LICENSE.pdf', 'QNN-NOTICE.txt',
             'ONNXRuntime-LICENSE.txt', 'ONNXRuntime-ThirdPartyNotices.txt',
             'ONNXRuntime-QNN-LICENSE.txt', 'ONNXRuntime-QNN-ThirdPartyNotices.txt'}
@@ -47,6 +49,10 @@ def check_native(archive, lib, directory, readelf):
         raise ValueError(f'{lib}: requires 16 KiB LOAD segment alignment')
     if path.name not in BRIDGES:
         return
+    if path.name == 'libpocketosc_mt.so':
+        dependencies = subprocess.check_output([readelf, '-dW', path], text=True)
+        if re.search(r'NEEDED.*\[(?:libvulkan|libcdsprpc|libadsprpc)\.so\]', dependencies):
+            raise ValueError(f'{lib}: optional accelerators must not prevent CPU startup')
     cls, file = BRIDGES[path.name]
     source = (ROOT / 'app/src/main/kotlin/io/pocketosc/translation' / file).read_text(encoding='utf-8')
     methods = re.findall(r'\bexternal\s+fun\s+(\w+)\(', source)
@@ -98,7 +104,7 @@ def check_release(apk):
     print('PASS release signature, manifest, packaged locales, JNI exports and 16 KiB alignment')
 
 
-def check(apk, qnn_asr=False):
+def check(apk, qnn_asr=False, hexagon=False):
     manifest = ROOT / 'tools/qnn-probe/inputs.sha256'
     expected = {}
     for line in manifest.read_text(encoding='utf-8').splitlines():
@@ -110,10 +116,14 @@ def check(apk, qnn_asr=False):
     for name in SOURCE_ASSETS:
         expected[name] = hashlib.sha256((ROOT / 'app/src/main' / name).read_bytes()).hexdigest()
     assets = set(expected)
+    if hexagon:
+        assets.update('assets/' + name for name in [hexagon_assets.INDEX, hexagon_assets.BUNDLE])
     required = {'lib/arm64-v8a/' + name for name in BASE_LIBRARIES}
     if qnn_asr:
         required.add(QNN_ASR_LIBRARY)
     with ZipFile(apk) as archive:
+        if hexagon:
+            hexagon_assets.verify(ROOT / '.local/translation/hexagon/lib', archive)
         entries = archive.namelist()
         if len(entries) != len(set(entries)):
             raise ValueError('duplicate entries')
@@ -156,11 +166,12 @@ def check(apk, qnn_asr=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk', type=Path)
+    parser.add_argument('--hexagon', action='store_true', help='verify packaged GGUF DSP kernels')
     parser.add_argument('--qnn-asr', action='store_true', help='require the optional QNN ASR adapter')
     parser.add_argument('--release', action='store_true', help='also check the signed release using SDK tools and readelf')
     args = parser.parse_args()
     try:
-        check(args.apk, qnn_asr=args.qnn_asr)
+        check(args.apk, qnn_asr=args.qnn_asr, hexagon=args.hexagon)
         if args.release:
             check_release(args.apk)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:

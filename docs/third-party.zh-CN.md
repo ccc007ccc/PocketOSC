@@ -8,11 +8,10 @@
 
 | 模型 | 发布者与来源 | 许可与署名 |
 | --- | --- | --- |
-| [Zhiyi MT V5-1226-0.5B · Q4_K_M](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B/tree/505f1b3a329e384b9280c4218b048f43645e7f80) | Zhiyi IME Contributors 在 [NiuTrans LMT-60-0.6B](https://huggingface.co/NiuTrans/LMT-60-0.6B/tree/dd189845cdc73346cef33c7a94f4b8bd8efdd4eb) 的基础上保留 20 层并继续训练 | [Apache 2.0](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B/blob/505f1b3a329e384b9280c4218b048f43645e7f80/LICENSE) · [上游 NOTICE](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B/blob/505f1b3a329e384b9280c4218b048f43645e7f80/NOTICE) |
 | [Hy-MT3-1.8B · Q4_K_M](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/tree/02969629feae5b30a9c084179517a5de188f8862) | 腾讯混元提供官方 GGUF 版本 | [Apache 2.0](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/blob/02969629feae5b30a9c084179517a5de188f8862/LICENSE.txt) |
 | [Hy-MT3-1.8B · Q3_K_M](https://huggingface.co/Xylolabs/Hy-MT3-1.8B-GGUF/tree/4110d0381c8bd0f9f1d78bc9db3bf0303590de6c) | Jiyong Youn（hletrd，Xylolabs Inc.）使用 llama.cpp 转换和量化[腾讯原始模型](https://huggingface.co/tencent/Hy-MT3-1.8B/tree/3e6f986e50bc409f31168973183bf653b236174d) | [Apache 2.0](https://huggingface.co/Xylolabs/Hy-MT3-1.8B-GGUF/blob/4110d0381c8bd0f9f1d78bc9db3bf0303590de6c/LICENSE.txt) · [转换者 NOTICE](https://huggingface.co/Xylolabs/Hy-MT3-1.8B-GGUF/blob/4110d0381c8bd0f9f1d78bc9db3bf0303590de6c/NOTICE) |
 
-Zhiyi 使用普通 `zhiyi-mt-v5-1226-Q4_K_M.gguf`。PocketOSC 按作者的[提示格式](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B/blob/505f1b3a329e384b9280c4218b048f43645e7f80/README.md#prompt)组装独立句子，省略输入法前文和词性标注组件。上游声明还列出训练时参考的模型和语料，各有独立条款。文件及模板见[翻译模型配置](../app/src/main/kotlin/io/pocketosc/translation/TextModel.kt)和[基础下载清单](../app/src/main/kotlin/io/pocketosc/translation/TranslationCatalog.kt)。
+混元翻译的文件及模板见[翻译模型配置](../app/src/main/kotlin/io/pocketosc/translation/TextModel.kt)和[基础下载清单](../app/src/main/kotlin/io/pocketosc/translation/TranslationCatalog.kt)。
 
 ## 离线语音识别
 
@@ -44,6 +43,14 @@ Zhiyi 使用普通 `zhiyi-mt-v5-1226-Q4_K_M.gguf`。PocketOSC 按作者的[提�
 | [SPIRV-Headers 04fd3ca](https://github.com/KhronosGroup/SPIRV-Headers/blob/04fd3caa1e8267e4d95c806cad901181728e1006/LICENSE) | 生成的 SPIR-V 头文件，MIT 和 Khronos 头文件声明 |
 
 APK 保留了 [llama.cpp 汇总的 Shaderc 与依赖声明](https://github.com/ggml-org/llama.cpp/blob/5ddea817bd72a4963cc769c8c81ca11a7e0a6b40/licenses/LICENSE-shaderc)，其中的 Apache 2.0 正文与其他组件共用。生成的解析器骨架适用 GPL-3.0-or-later 和 Bison 例外。该例外允许 PocketOSC 按自己的条款分发包含此解析器的应用。单独再分发解析器骨架时应核对原协议。
+
+## 可选 Hexagon 加速
+
+`-Phexagon=true` 的自用构建包含同一版本 llama.cpp 的 [ggml-hexagon 后端和 HTP 计算程序](https://github.com/ggml-org/llama.cpp/tree/5ddea817bd72a4963cc769c8c81ca11a7e0a6b40/ggml/src/ggml-hexagon)，源码按 MIT 许可使用。[DSP 构建脚本](../tools/build-hexagon.sh)使用 Qualcomm Hexagon SDK 6.7.0.0 与 Hexagon Tools 21.0.04。所用的 [Linux x86_64 SDK 归档](https://github.com/snapdragon-toolchain/hexagon-sdk/releases/tag/v6.7.0.0) SHA-256 为 `00725fc449916d7b9af2c2a3c6b54d61f3c872d5dbc1d3ca3fd2f839b1d5dc70`。SDK、头文件、QAIC 生成代码和编译结果保存在本地。
+
+**公开分发前需单独确认高通许可。** 本项目未核实 SDK 所含库、生成代码及 DSP 产物的公开再分发授权。请对照取得 SDK 时的协议核实自己的使用范围。默认构建关闭此选项。另行下载的 QNN Runtime 授权见下文。
+
+[打包工具](../tools/hexagon_assets.py)将五个 DSP 程序合并为一个 XZ 流。[XZ for Java 1.13](https://tukaani.org/xz/java.html) 按 [0BSD](https://tukaani.org/xz/xz-java-0bsd.txt) 许可使用。启用 NPU 时仅将本机架构对应的程序解压、核对并写入应用的代码缓存。
 
 ## 共享运行库、身体追踪和界面
 

@@ -11,8 +11,9 @@ import java.io.File
 @Keep
 internal object CpuNative {
     val available = try { System.loadLibrary("pocketosc_mt"); true } catch (_: LinkageError) { false }
-    external fun open(path: ByteArray, projector: ByteArray?, threads: Int, maxSteps: Int): Long
-    external fun begin(handle: Long, prompt: ByteArray): Boolean
+    external fun open(path: ByteArray, projector: ByteArray?, threads: Int, maxSteps: Int, gpu: Boolean, dspDirectory: ByteArray?): Long
+    external fun device(handle: Long): String
+    external fun begin(handle: Long, start: ByteArray, prompt: ByteArray, end: ByteArray): Boolean
     external fun audio(handle: Long, pcm: ShortArray): Boolean
     external fun ready(handle: Long): Boolean
     external fun next(handle: Long): ByteArray?
@@ -21,42 +22,52 @@ internal object CpuNative {
 
 internal val mtLanguages = mapOf("zh" to "中文", "en" to "英语", "ja" to "日语", "ko" to "韩语")
 
-/** CPU model adapter. JNI advances bounded prefill blocks or individual output tokens. */
-private class CpuModel(
+/** One GGUF file set per adapter. JNI advances bounded prefill blocks or individual output tokens. */
+private class GgufModel(
     repository: ComponentRepository, owner: CoroutineScope,
-    component: String, model: String, projector: String? = null,
+    component: String, model: String, projector: String? = null, accelerator: Accelerator? = null,
 ) {
     private val maxSteps = if (projector == null) 1024 else 256
-    private val native = NativeModel(owner, acquire = {
+    @Volatile var loadedDevice = ""
+        private set
+    private val native = NativeModel<GgufSession>(owner, acquire = {
         check(CpuNative.available)
         repository.acquire(component)
     }, open = { files ->
-        fun path(name: String) = File(files.directory(component), name).absolutePath.toByteArray()
+        fun path(name: String) = File(files.directory(component), name).absolutePath
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 6)
-        CpuNative.open(path(model), projector?.let(::path), threads, maxSteps)
-    }, close = { CpuNative.close(it) })
+        val session = if (accelerator == null) LocalGguf(path(model), projector?.let(::path), threads, maxSteps)
+            else RemoteGguf(accelerator, path(model), projector?.let(::path), threads, maxSteps)
+        try {
+            loadedDevice = session.device
+            session
+        } catch (e: Exception) {
+            session.close()
+            throw e
+        }
+    }, close = { loadedDevice = ""; it.close() })
 
     val warmState = native.warmState
     fun unload() = native.unload()
     suspend fun unloadAndWait() = native.unloadAndWait()
     fun retain(value: Boolean) = native.retain(value)
 
-    suspend fun warm(begin: (Long) -> Boolean) = native.warm { handle ->
+    suspend fun warm(begin: (GgufSession) -> Boolean) = native.warm { handle ->
         check(begin(handle))
         currentCoroutineContext().ensureActive()
-        checkNotNull(CpuNative.next(handle))
+        checkNotNull(handle.next())
     }
 
-    suspend fun run(begin: (Long) -> Boolean): String {
+    suspend fun run(begin: (GgufSession) -> Boolean): String {
         val bytes = native.run generate@ { handle ->
             check(begin(handle))
             val output = ByteArrayOutputStream()
             val context = currentCoroutineContext()
             repeat(maxSteps) {
                 context.ensureActive()
-                val piece = checkNotNull(CpuNative.next(handle))
+                val piece = checkNotNull(handle.next())
                 if (piece.isEmpty()) {
-                    if (!CpuNative.ready(handle)) return@repeat
+                    if (!handle.ready()) return@repeat
                     return@generate output.toByteArray()
                 }
                 output.write(piece)
@@ -72,36 +83,40 @@ private class CpuModel(
     }
 }
 
-internal class HyTranslator(repository: ComponentRepository, owner: CoroutineScope) : Translator {
-    private val model = CpuModel(repository, owner, MT_COMPONENT, MT_FILE)
+internal class GgufTranslator(repository: ComponentRepository, owner: CoroutineScope,
+                            choice: TextModel = TextModel.STANDARD, accelerator: Accelerator? = null) : Translator {
+    private val model = GgufModel(repository, owner, choice.component, choice.file, accelerator = accelerator)
+    val loadedDevice get() = model.loadedDevice
     fun unload() = model.unload()
     suspend fun unloadAndWait() = model.unloadAndWait()
     fun retainWarm(value: Boolean) = model.retain(value)
     val warmState = model.warmState
-    suspend fun warm() = model.warm { CpuNative.begin(it, prompt("Hello.", "zh")) }
+    suspend fun warm() = model.warm { it.begin(translationPrompt(TranslationLine("en", "Hello."), "zh")) }
 
     override suspend fun translate(source: TranslationLine, target: String): String {
-        require(source.text.isNotBlank() && '\u0000' !in source.text)
-        val request = prompt(source.text, target)
-        val text = model.run { CpuNative.begin(it, request) }
-        check("<｜hy_" !in text)
+        val request = translationPrompt(source, target)
+        val text = model.run { it.begin(request) }
+        check("<｜hy_" !in text && "<|im_" !in text && "<think>" !in text)
         return text
     }
-
-    private fun prompt(source: String, target: String): ByteArray =
-        "将以下文本翻译为${mtLanguages.getValue(target)}，注意只需要输出翻译后的结果，不要额外解释：\n\n$source".toByteArray()
 }
 
-internal class QwenRecognizer(repository: ComponentRepository, owner: CoroutineScope) : OfflineRecognizer {
-    private val model = CpuModel(repository, owner, ASR_COMPONENT, ASR_FILE, ASR_PROJECTOR)
+internal class QwenRecognizer(repository: ComponentRepository, owner: CoroutineScope,
+                              backend: SpeechBackend = SpeechBackend.CPU, accelerator: Accelerator? = null) : OfflineRecognizer {
+    private val model = when (backend) {
+        SpeechBackend.CPU -> GgufModel(repository, owner, backend.component, ASR_FILE, ASR_PROJECTOR, accelerator)
+        SpeechBackend.CPU_LITE -> GgufModel(repository, owner, backend.component, ASR_LITE_FILE, ASR_LITE_PROJECTOR, accelerator)
+        else -> error("Qwen GGUF model required")
+    }
+    val loadedDevice get() = model.loadedDevice
     fun unload() = model.unload()
     override suspend fun unloadAndWait() = model.unloadAndWait()
     override fun retainWarm(value: Boolean) = model.retain(value)
     override val warmState = model.warmState
-    override suspend fun warm() = model.warm { CpuNative.audio(it, ShortArray(16_000)) }
+    override suspend fun warm() = model.warm { it.audio(ShortArray(16_000)) }
     override suspend fun recognize(segment: AudioSegment): TranslationLine {
         require(segment.pcm.size in 1..16 * 16000)
-        val result = model.run { CpuNative.audio(it, segment.pcm) }
+        val result = model.run { it.audio(segment.pcm) }
         return parseQwenTranscript(result)
     }
 }

@@ -1,8 +1,21 @@
 #include <jni.h>
 #include <llama.h>
 #include <mtmd-helper.h>
+#ifdef POCKETOSC_VULKAN
+#include "VulkanLoader.h"
+#include <ggml-vulkan.h>
+#endif
+#ifdef POCKETOSC_HEXAGON
+#include <ggml-hexagon.h>
+#endif
+#if defined(POCKETOSC_VULKAN) || defined(POCKETOSC_HEXAGON)
+#include <llama-model.h>
+#include <ggml-backend.h>
+#endif
 
 #include <algorithm>
+#include <cstdlib>
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -20,6 +33,8 @@ struct Session {
     Owned<llama_context, llama_free> ctx{nullptr, llama_free};
     Owned<llama_batch_ext, llama_batch_ext_free> batch{nullptr, llama_batch_ext_free};
     std::vector<llama_token> input;
+    // llama retains a pointer to the device list for its entire lifetime.
+    ggml_backend_dev_t devices[2] = {};
     int capacity = 0;
     int prompt_limit = 0;
     int pos = 0;
@@ -69,7 +84,7 @@ std::string bytes(JNIEnv *env, jbyteArray value) {
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_io_pocketosc_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray path, jbyteArray projector,
-                                             jint threads, jint max_steps) {
+                                             jint threads, jint max_steps, jboolean gpu, jbyteArray dsp_path) {
     try {
         static std::once_flag init;
         std::call_once(init, [] {
@@ -82,8 +97,79 @@ Java_io_pocketosc_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray pa
         auto model = llama_model_default_params();
         model.n_gpu_layers = 0;
         model.load_mode = LLAMA_LOAD_MODE_MMAP;
+        model.devices = s->devices;
+        if (dsp_path) {
+#ifdef POCKETOSC_HEXAGON
+            // One private process per backend. The GGML runtime asks FastRPC for
+            // the actual DSP architecture. Do not override it based on a marketing name.
+            if (gpu) return 0;
+            const std::string path = bytes(env, dsp_path);
+            static ggml_backend_dev_t htp = [&path]() -> ggml_backend_dev_t {
+                if (setenv("GGML_HEXAGON_LIBHTP_DIR", path.c_str(), 1) != 0) return nullptr;
+                auto *reg = ggml_backend_hexagon_reg();
+                if (!reg || ggml_backend_reg_dev_count(reg) == 0) return nullptr;
+                auto *dev = ggml_backend_reg_dev_get(reg, 0);
+                if (!dev) return nullptr;
+                if (!ggml_backend_reg_by_name(ggml_backend_reg_name(reg))) ggml_backend_register(reg);
+                return dev;
+            }();
+            if (!htp) return 0;
+            s->devices[0] = htp;
+#else
+            return 0;
+#endif
+        } else if (gpu) {
+#ifdef POCKETOSC_VULKAN
+            // The GPU service runs in its own process. Register once, explicitly.
+            static ggml_backend_dev_t device = []() -> ggml_backend_dev_t {
+                if (!loadVulkan()) return nullptr;
+                auto *reg = ggml_backend_vk_reg();
+                if (!reg || ggml_backend_reg_dev_count(reg) == 0) return nullptr;
+                auto *dev = ggml_backend_reg_dev_get(reg, 0);
+                if (!dev) return nullptr;
+                const auto type = ggml_backend_dev_type(dev);
+                if (type != GGML_BACKEND_DEVICE_TYPE_GPU && type != GGML_BACKEND_DEVICE_TYPE_IGPU) return nullptr;
+                // Adreno 830 rejects the floating-point Q4_K matvec pipeline. Its
+                // fused Qwen3 graph can also decode unrelated, repeating tokens even
+                // though Vulkan reports success. Limit both workarounds to Adreno
+                // and to this private process, before ggml creates its first device.
+                const char *name = ggml_backend_dev_description(dev);
+                if (name && std::string(name).find("Adreno") != std::string::npos) {
+                    setenv("GGML_VK_FORCE_MMVQ", "1", 0);
+                    setenv("GGML_VK_DISABLE_FUSION", "1", 0);
+                }
+                if (!ggml_backend_reg_by_name(ggml_backend_reg_name(reg))) ggml_backend_register(reg);
+                return dev;
+            }();
+            if (!device) return 0;
+            s->devices[0] = device;
+#else
+            return 0;
+#endif
+        }
+        if (s->devices[0]) {
+            model.n_gpu_layers = -1;
+            model.split_mode = LLAMA_SPLIT_MODE_NONE;
+            model.load_mode = LLAMA_LOAD_MODE_AUTO;
+        }
         s->model.reset(llama_model_load_from_file(bytes(env, path).c_str(), model));
         if (!s->model) return 0;
+#if defined(POCKETOSC_VULKAN) || defined(POCKETOSC_HEXAGON)
+        // A registered device can still decline every tensor. Verify where the
+        // first decoder block actually lives before reporting hardware offload.
+        if (s->devices[0]) {
+            bool offloaded = false;
+            for (const auto *key : {"blk.0.ffn_down.weight", "blk.0.attn_q.weight", "blk.0.ffn_up.weight"}) {
+                const auto *tensor = s->model->get_tensor(key);
+                if (tensor && tensor->buffer && ggml_backend_buft_get_device(
+                    ggml_backend_buffer_get_type(tensor->buffer)) == s->devices[0]) {
+                    offloaded = true;
+                    break;
+                }
+            }
+            if (!offloaded) return 0;
+        }
+#endif
         auto params = llama_context_default_params();
         // Qwen3-ASR uses 13 audio tokens per second. Even a 16 s clip fits
         // with the template and 256 generated tokens. Hy-MT3 accepts longer text.
@@ -97,7 +183,7 @@ Java_io_pocketosc_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray pa
         s->prompt_limit = s->capacity - max_steps;
         if (projector) {
             auto audio = mtmd_context_params_default();
-            audio.use_gpu = false;
+            audio.use_gpu = s->devices[0] != nullptr;
             audio.print_timings = false;
             audio.warmup = false;
             audio.n_threads = params.n_threads;
@@ -109,16 +195,25 @@ Java_io_pocketosc_translation_CpuNative_open(JNIEnv *env, jobject, jbyteArray pa
     } catch (...) { return 0; }
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_io_pocketosc_translation_CpuNative_device(JNIEnv *env, jobject, jlong handle) {
+    if (!handle) return nullptr;
+    const auto &s = *reinterpret_cast<Session *>(handle);
+    return env->NewStringUTF(s.devices[0] ? ggml_backend_dev_description(s.devices[0]) : "CPU");
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
-Java_io_pocketosc_translation_CpuNative_begin(JNIEnv *env, jobject, jlong handle, jbyteArray prompt) {
+Java_io_pocketosc_translation_CpuNative_begin(JNIEnv *env, jobject, jlong handle, jbyteArray prefix,
+                                              jbyteArray prompt, jbyteArray suffix) {
     try {
         if (!handle || !prompt) return false;
         auto &s = *reinterpret_cast<Session *>(handle);
         if (s.audio) return false;
         s.reset();
-        // Fixed Hy-MT3 single-user chat template. Never parse controls in user text.
-        return s.append("<｜hy_begin▁of▁sentence｜><｜hy_User｜>", true) &&
-               s.append(bytes(env, prompt), false) && s.append("<｜hy_Assistant｜>", true);
+        // Isolate template controls from user input, even if the text
+        // contains strings which look exactly like special tokens.
+        return s.append(bytes(env, prefix), true) && s.append(bytes(env, prompt), false) &&
+               s.append(bytes(env, suffix), true);
     } catch (...) { return false; }
 }
 
@@ -164,7 +259,7 @@ Java_io_pocketosc_translation_CpuNative_next(JNIEnv *env, jobject, jlong handle)
             if (remaining > batch_tokens) return env->NewByteArray(0); // prefill; Kotlin checks ready()
         }
         const auto *vocab = llama_model_get_vocab(s.model.get());
-        // This CPU context has no backend sampler. Match llama_sampler_greedy_apply's
+        // This context has no backend sampler. Match llama_sampler_greedy_apply's
         // first-maximum rule directly on the logits, avoiding a vocabulary-sized
         // temporary array of {id, logit, probability} for every output token.
         const auto *logits = llama_get_logits_ith(s.ctx.get(), -1);
@@ -174,6 +269,7 @@ Java_io_pocketosc_translation_CpuNative_next(JNIEnv *env, jobject, jlong handle)
         for (llama_token i = 1; i < count; ++i) {
             if (logits[i] > logits[id]) id = i;
         }
+        if (!std::isfinite(logits[id])) return nullptr;
         if (llama_vocab_is_eog(vocab, id)) return env->NewByteArray(0);
         if (!s.audio && llama_vocab_is_control(vocab, id)) return nullptr;
         char piece[1024];

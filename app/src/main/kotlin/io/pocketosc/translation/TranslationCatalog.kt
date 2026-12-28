@@ -34,7 +34,7 @@ internal const val SENSE_SOURCE = "$SENSE_REPOSITORY/tree/$SENSE_REVISION"
 
 /** Independent download roots. Publish and lease the ASR model and its projector as one revision. */
 internal fun translationComponents() = listOf(
-    Component(MT_COMPONENT, "Hy-MT3-1.8B", MT_REVISION, Kind.MODEL, listOf(
+    Component(MT_COMPONENT, "Hy-MT3-1.8B · Q4", MT_REVISION, Kind.MODEL, listOf(
         Artifact(MT_FILE, 1_348_432_160L,
             "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
             "$MT_REPOSITORY/resolve/$MT_REVISION/$MT_FILE")

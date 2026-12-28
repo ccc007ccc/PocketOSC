@@ -26,6 +26,8 @@
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <uses-native-library android:name="libadsprpc.so" android:required="false" />
         <provider android:name="ai.onnxruntime.TelemetryInitializer" tools:node="remove" />
+        <service android:name=".translation.VulkanService" android:exported="false" android:process=":gpu" />
+        <service android:name=".translation.HexagonService" android:exported="false" android:process=":htp" />
         <service android:name=".service.SessionService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".service.DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".service.VoiceTranslationService" android:exported="false" android:foregroundServiceType="microphone" />

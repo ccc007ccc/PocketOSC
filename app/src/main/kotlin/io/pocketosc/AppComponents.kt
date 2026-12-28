@@ -5,10 +5,7 @@ import android.os.Build
 import android.util.Log
 import io.pocketosc.components.*
 import io.pocketosc.pose.poseComponents
-import io.pocketosc.translation.QnnAsrNative
-import io.pocketosc.translation.qnnAsrComponent
-import io.pocketosc.translation.qnnAsrDeviceSupported
-import io.pocketosc.translation.translationComponents
+import io.pocketosc.translation.*
 import java.io.File
 
 /** Application composition root. New tools contribute catalog entries and their own session adapters. */
@@ -19,25 +16,29 @@ internal object AppComponents {
         instance?.let { return it }
         val app = context.applicationContext
         val abiSupported = android.os.Process.is64Bit() && "arm64-v8a" in Build.SUPPORTED_64_BIT_ABIS
-        val qnnAsr = qnnAsrComponent().let {
+        val soc = qnnDeviceSoc
+        val profile = soc ?: "SM8750"
+        val qnnAsr = listOf(qnnAsrComponent(profile), qnnLiteComponent(profile)).map {
             when {
-                !abiSupported || !qnnAsrDeviceSupported() -> it.copy(incompatibility = "此语音识别模型仅支持骁龙 8 Elite（SM8750）。")
+                !abiSupported || soc == null -> it.copy(incompatibility = "此设备没有匹配的 QNN 语音识别模型。")
                 !QnnAsrNative.available -> it.copy(incompatibility = "当前应用未包含 QNN 语音识别适配器。")
                 else -> it
             }
         }
-        val models = poseComponents() + translationComponents().map {
+        val models = poseComponents() + (translationComponents() + textComponents()).map {
             if (abiSupported) it else it.copy(incompatibility = "离线翻译需要 ARM64 手机和 64 位应用。")
         } + qnnAsr
         val catalog = try {
             val runtimes = RuntimeCatalog.read { name -> app.assets.open(name).use { it.readBytes() } }
             val manufacturer = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER.lowercase() else ""
+            val arch = if (Build.VERSION.SDK_INT >= 31) HexagonKernels.architectureFor(Build.SOC_MODEL) else null
             val knownOther = manufacturer.isNotBlank() && manufacturer != "unknown" &&
                 !manufacturer.contains("qualcomm") && manufacturer != "qti"
-            Catalog(runtimes.map {
+            Catalog(runtimes.filter { !it.id.startsWith("qnn-v") || it.id == qnnRuntimeId(profile) }.map {
                 when {
                     !abiSupported -> it.copy(incompatibility = "当前运行库需要 ARM64 手机。")
-                    it.id == "qnn" && knownOther -> it.copy(incompatibility = "需要高通 HTP V79，请使用 Full 或 Lite。")
+                    it.id == "qnn" && (knownOther || arch != null && arch != 79) ->
+                        it.copy(incompatibility = "需要高通 HTP V79，请使用 Full 或 Lite。")
                     else -> it
                 }
             } + models)

@@ -30,16 +30,19 @@ import io.pocketosc.pose.description
 import io.pocketosc.pose.hardwareNotice
 import io.pocketosc.quest.localEndpoint
 import io.pocketosc.solve.PoseSolver.Smoothing
-import io.pocketosc.translation.ASR_COMPONENT
-import io.pocketosc.translation.ASR_QNN_COMPONENT
-import io.pocketosc.translation.MT_COMPONENT
+import io.pocketosc.online.model
+import io.pocketosc.translation.GgufDevice
+import io.pocketosc.translation.TextModel
+import io.pocketosc.translation.qnnDeviceSoc
 import io.pocketosc.translation.SpeechBackend
 import io.pocketosc.translation.TranslationOptions
 import io.pocketosc.translation.mtLanguages
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val offlineModelIds = listOf(ASR_COMPONENT, ASR_QNN_COMPONENT, MT_COMPONENT)
+private val offlineModelIds = SpeechBackend.entries.map { it.component } + TextModel.entries.map { it.component }
+private const val PHONE_ONLY = "在线服务只能在手机上使用。"
+private const val UNAVAILABLE = "模型或运行设备不可用，请检查下载与使用状态。"
 private const val COMPONENT_CHANGED = "组件正在使用或状态已变化，请刷新后重试。"
 private const val MODEL_PERMISSION = "请在手机的网页控制中允许管理离线模型。"
 
@@ -143,6 +146,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (!chat.configureSplit(seconds, cycles)) return error("请先在手机上完成当前输入。")
         }
         "configureTranslation" -> {
+            if (routes.translation != null) return error(PHONE_ONLY)
             if (q.getLong("revision") != chat.revision) return error("手动翻译设置已变化，请重新确认。")
             if (chat.locked || chat.live || chat.composing || dictation?.busy == true)
                 return error("请先完成输入并停止发送和实时显示。")
@@ -151,6 +155,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             chat.configureTranslation(language, q.getBoolean("showOriginal"))
         }
         "captionPreferences" -> {
+            if (routes.online) return error(PHONE_ONLY)
             if (q.getJSONObject("previous").captionPreferences() != captionOptions)
                 return error("字幕设置已变化，请确认后重试。")
             if (!setCaptionOptions(q.getJSONObject("preferences").captionPreferences()))
@@ -161,8 +166,36 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
                 return error("字幕会话已变化，请刷新后重试。")
             stopVoice()
         }
+        "pauseAllModels" -> {
+            if (!webModelControl) return error(MODEL_PERMISSION)
+            components.pauseAll()
+        }
+        "selectModel" -> {
+            if (!webModelControl) return error(MODEL_PERMISSION)
+            val id = q.optString("offline")
+            if (id !in offlineModelIds || offlineBenchmarkBlocked) return error(UNAVAILABLE)
+            val asr = SpeechBackend.entries.find { it.component == id }
+            if (routes.forTask(asr != null) != null) return error(PHONE_ONLY)
+            val value = q.optString("device")
+            val device = when {
+                asr?.qnn == true && value == "NPU" -> GgufDevice.CPU // NPU is a separate, dedicated graph.
+                asr?.qnn == true -> return error(UNAVAILABLE)
+                value == "CPU" -> GgufDevice.CPU
+                value == "VULKAN" && offline.gpuSupported && asr?.gguf != false -> GgufDevice.VULKAN
+                value == "HEXAGON" && offline.npuSupported && asr?.gguf != false -> GgufDevice.HEXAGON
+                else -> return error(UNAVAILABLE)
+            }
+            val accepted = if (asr != null) {
+                backendReady(asr) && offline.selectSpeechBackend(asr, device)
+            } else {
+                val mt = TextModel.entries.first { it.component == id }
+                offline.textReady(mt) && offline.selectTextModel(mt, device)
+            }
+            if (!accepted) return error(UNAVAILABLE)
+        }
         "speechBackend", "warmModel" -> {
             if (!webModelControl) return error(MODEL_PERMISSION)
+            if (routes.forTask(action == "speechBackend" || q.optBoolean("speech")) != null) return error(PHONE_ONLY)
             if (q.optString("previous") != speechBackend.name) return error("识别后端已变化，请重新确认。")
             if (action == "speechBackend") {
                 val selected = SpeechBackend.entries.find { it.name == q.optString("backend") }
@@ -179,6 +212,10 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             val live = q.getBoolean("live")
             val translate = q.getBoolean("translate")
             val split = q.getBoolean("split")
+            // Stopping a phone-initiated live session must remain available on the web.
+            // This is the only translated option that cannot start or refresh an upload.
+            val stopOnly = chat.live && !live && chat.translate && split == chat.split
+            if (translate && routes.translation != null && !stopOnly) return error(PHONE_ONLY)
             if (chat.locked || chat.input.telemetry) return error("请先结束发送并切回手动输入。")
             if (chat.composing) return error("请先在手机上完成输入法组字。")
             if (dictation?.busy == true) return error("请先结束手机上的语音输入。")
@@ -204,6 +241,10 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (chat.composing) return error("请先在手机上完成输入法组字。")
             if (q.getLong("revision") != chat.revision) return error("文字已在手机上修改，请重新载入后确认。")
             val realtime = action == "edit" && q.optBoolean("realtime")
+            // Editing a non-live draft does not trigger inference. A remote action
+            // must never be able to upload text or consume the phone's API credit.
+            if (routes.translation != null && chat.translate &&
+                (realtime || action == "post" && !q.getBoolean("telemetry"))) return error(PHONE_ONLY)
             if (realtime && !chat.ownsWebLive(liveTicket)) return error("网页实时显示已停止。")
             if ((action != "edit" || realtime) && !sameTarget())
                 return error("OSC 目标已变化，请重新确认。")
@@ -334,19 +375,46 @@ private fun PocketSession.captionState(): JSONObject {
 }
 
 private fun PocketSession.offlineState(component: (String) -> JSONObject): JSONObject {
-    fun engine(speech: Boolean) = JSONObject().put("ready", if (speech) dictationReady else translationModelReady)
-        .put("state", warmState(speech).value.name).put("automatic", autoWarm(speech))
-        .put("canWarm", webModelControl && !autoWarm(speech) && canWarm(speech))
-        .put("label", if (speech) speechBackend.title else "CPU")
+    val asrDevice = if (speechBackend.qnn) "NPU" else offline.speechDevice.name
+    fun engine(speech: Boolean): JSONObject {
+        val online = routes.forTask(speech)
+        val label = if (online != null) online.provider.title + " · " + online.model(speech)
+            else if (speech) offline.speechLabel else offline.textLabel
+        return JSONObject().put("ready", if (speech) dictationReady else translationModelReady)
+            .put("state", warmState(speech).value.name).put("automatic", autoWarm(speech))
+            .put("canWarm", webModelControl && !autoWarm(speech) && canWarm(speech))
+            .put("label", label)
+    }
     return JSONObject().put("allowed", webModelControl)
         .put("captionPack", JSONArray(captionPack()))
         .put("backend", speechBackend.name).put("recommended", offline.recommended.name)
+        .put("gpuSupported", offline.gpuSupported).put("npuSupported", offline.npuSupported)
+        .put("checkingModel", offline.checkingModel).put("failedModel", offline.failedModel)
+        .put("lowMemory", offline.lowMemory)
+        .put("textModel", offline.textModel.component)
+        .put("speechDevice", asrDevice).put("textDevice", offline.textDevice.name)
+        .put("asrCloud", routes.speech != null).put("mtCloud", routes.translation != null)
         .put("blocked", offlineBenchmarkBlocked)
         .put("asr", engine(true)).put("mt", engine(false))
         .put("models", JSONArray(offlineModelIds.map { id ->
-            val backend = SpeechBackend.entries.find { it.component == id }
-            component(id).put("backend", backend?.name ?: "MT")
-                .put("engine", backend?.title ?: "CPU")
+            val asr = SpeechBackend.entries.find { it.component == id }
+            val mt = TextModel.entries.find { it.component == id }
+            val selected = asr == speechBackend || mt == offline.textModel
+            val device = when {
+                asr?.qnn == true -> "NPU"
+                !selected -> "CPU"
+                asr != null -> asrDevice
+                else -> offline.textDevice.name
+            }
+            val label = if (asr != null) {
+                if (selected) offline.speechLabel else asr.title
+            } else if (selected) offline.textLabel else "CPU · " + checkNotNull(mt).title
+            component(id).put("backend", asr?.name ?: "MT").put("engine", label)
+                .put("gguf", asr?.gguf != false).put("selected", selected)
+                .put("recommended", asr == offline.recommended || mt == offline.recommendedText)
+                .put("device", device)
+                .put("experimental", device == "VULKAN" || (asr?.qnn == true || device == "HEXAGON") && qnnDeviceSoc != "SM8750")
+                .put("supported", if (asr == null) components.catalog[id].incompatibility.isEmpty() else backendSupported(asr))
         }))
 }
 

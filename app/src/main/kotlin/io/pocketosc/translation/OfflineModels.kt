@@ -1,5 +1,6 @@
 package io.pocketosc.translation
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.SharedPreferences
 import androidx.compose.runtime.*
@@ -9,8 +10,11 @@ import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.components.Phase
 import kotlinx.coroutines.*
 
-/** One owner for backend selection, engine retention, removal and exclusive benchmarks.
- * All policy transitions run on the session dispatcher. Native calls dispatch to IO. */
+internal data class ModelPair(val speech: SpeechBackend, val text: TextModel) {
+    val ids get() = listOf(speech.component, text.component)
+}
+
+/** One selection per task. Every available GGUF device shares the same files. */
 internal class OfflineModels(
     private val app: Application,
     private val prefs: SharedPreferences,
@@ -21,42 +25,109 @@ internal class OfflineModels(
     private val translating: () -> Boolean,
 ) {
     private val repository = AppComponents.get(app)
-    val translator = HyTranslator(repository, scope)
-    private val cpuRecognizer = QwenRecognizer(repository, scope)
-    private val qnnRecognizer = QnnRecognizer(app, repository, scope)
-    private val cpuWarmup = Warmup(scope, cpuRecognizer::retainWarm, cpuRecognizer::warm)
-    private val qnnWarmup = Warmup(scope, qnnRecognizer::retainWarm, qnnRecognizer::warm)
-    val recommended get() = if (backendSupported(SpeechBackend.QNN)) SpeechBackend.QNN else SpeechBackend.CPU
-    var speechBackend by mutableStateOf(SpeechBackend.entries.firstOrNull {
-        prefs.getString("speechBackend", null) == it.name && backendSupported(it)
-    } ?: recommended)
-        private set
-    val recognizer get() = recognizer(speechBackend)
-    private val mtWarmup = Warmup(scope, translator::retainWarm, translator::warm)
+    val gpuSupported = app.hasVulkan() && CpuNative.available
+    val npuSupported = HexagonKernels.architecture != null && CpuNative.available
+    val devices = buildList {
+        add(GgufDevice.CPU)
+        if (gpuSupported) add(GgufDevice.VULKAN)
+        if (npuSupported) add(GgufDevice.HEXAGON)
+    }
+    val deviceOptions = devices.joinToString(" / ") { it.label }
+    val hexagonLabel get() = "NPU · Hexagon V" + HexagonKernels.architecture
+    val recommendNpu = npuSupported && qnnDeviceSoc == "SM8750"
+    private val memory = ActivityManager.MemoryInfo().also {
+        app.getSystemService(ActivityManager::class.java).getMemoryInfo(it)
+    }.totalMem
+    val lowMemory = memory < 5_500_000_000L
+    val recommended = when {
+        lowMemory && backendSupported(SpeechBackend.SENSE_VOICE) -> SpeechBackend.SENSE_VOICE
+        qnnDeviceSoc == "SM8750" && backendSupported(SpeechBackend.QNN_LITE) ->
+            if (memory >= 10_000_000_000L) SpeechBackend.QNN else SpeechBackend.QNN_LITE
+        else -> SpeechBackend.CPU_LITE
+    }
+    // Keep the original Hy-MT3 Q4 quality on every device. Q3 is opt-in.
+    val recommendedText = TextModel.STANDARD
+    val suggested get() = ModelPair(recommended, recommendedText)
+    val compact get() = ModelPair(SpeechBackend.SENSE_VOICE, TextModel.LIGHT)
+    private data class Speech(val model: SpeechBackend, val device: GgufDevice)
+    private data class Text(val model: TextModel, val device: GgufDevice)
+    private fun savedDevice(key: String) = devices.firstOrNull { it.name == prefs.getString(key, null) }
+        ?: GgufDevice.CPU
+    private val savedSpeech = SpeechBackend.entries.firstOrNull {
+        it.name == prefs.getString("speechBackend", null) && backendSupported(it)
+    } ?: recommended
+    private var asr by mutableStateOf(Speech(savedSpeech, if (savedSpeech.gguf)
+        savedDevice("speechDevice") else GgufDevice.CPU))
+    private var mt by mutableStateOf(Text(TextModel.entries.firstOrNull {
+        it.name == prefs.getString("textModel", null)
+    } ?: recommendedText, savedDevice("textDevice")))
+    val speechBackend get() = asr.model
+    val speechDevice get() = asr.device
+    val textModel get() = mt.model
+    val textDevice get() = mt.device
+    fun preferredDevice(model: SpeechBackend) = if (model == speechBackend) speechDevice else GgufDevice.CPU
+    fun preferredDevice(model: TextModel) = if (model == textModel) textDevice else GgufDevice.CPU
+    val speechLabel get() = if (speechBackend.gguf)
+        "${speechDevice.label} · GGUF · " + speechBackend.title.substringAfter(" · ") else speechBackend.title
+    val textLabel get() = textDevice.label + " · Hy-MT3 1.8B " + textModel.title.substringBefore('_')
+    private val speechEngines = mutableMapOf<Speech, OfflineRecognizer>()
+    private val textEngines = mutableMapOf<Text, GgufTranslator>()
+    private fun engine(key: Speech) = speechEngines.getOrPut(key) {
+        when (key.model) {
+            SpeechBackend.CPU, SpeechBackend.CPU_LITE -> QwenRecognizer(repository, scope, key.model,
+                key.device.takeUnless { it == GgufDevice.CPU }?.let { Accelerator(app, it) })
+            SpeechBackend.QNN, SpeechBackend.QNN_LITE -> QnnRecognizer(app, repository, scope, key.model)
+            SpeechBackend.SENSE_VOICE -> SenseVoiceRecognizer(repository, scope)
+        }
+    }
+    val recognizer get() = engine(asr)
+    private fun engine(key: Text) = textEngines.getOrPut(key) {
+        GgufTranslator(repository, scope, key.model,
+            key.device.takeUnless { it == GgufDevice.CPU }?.let { Accelerator(app, it) })
+    }
+    val translator get() = engine(mt)
+    private fun speechWarmup() = Warmup(scope, recognizer::retainWarm, recognizer::warm)
+    private fun textWarmup() = Warmup(scope, translator::retainWarm, translator::warm)
+    private var asrWarmup = speechWarmup()
+    private var mtWarmup = textWarmup()
     private var warmForeground by mutableStateOf(false)
     private var asrAutoWarm by mutableStateOf(prefs.getBoolean("asrAutoWarm", false))
     private var mtAutoWarm by mutableStateOf(prefs.getBoolean("mtAutoWarm", false))
     private var suppressWarmup by mutableStateOf(false)
     var benchmarkRunning by mutableStateOf(false)
         private set
-    private var switchingSpeechBackend by mutableStateOf(false)
+    var switching by mutableStateOf(false)
+        private set
+    var checkingModel by mutableStateOf("")
+        private set
+    var cancellingCheck by mutableStateOf(false)
+        private set
+    var failedModel by mutableStateOf("")
+        private set
+    var checkDevice by mutableStateOf(GgufDevice.CPU)
+        private set
+    private var switchJob: Job? = null
     private var benchmarkJob: Job? = null
-
     private var removing by mutableStateOf<String?>(null)
+    private var useSpeech by mutableStateOf(true)
+    private var useText by mutableStateOf(true)
 
     fun observe() {
         scope.launch {
             snapshotFlow {
-                Policy(warmForeground, asrAutoWarm, mtAutoWarm, speechBackend, dictationReady, translationModelReady,
-                    modelWorkActive, suppressWarmup, captioning(), components[ASR_COMPONENT].phase,
-                    components[ASR_QNN_COMPONENT].phase)
-            }.collect { state ->
-                // A previously installed CPU model should keep working on an upgraded device.
-                // Never switch an active request or override a usable explicit selection.
-                if (!modelWorkActive && !dictationReady &&
-                    state.cpu != Phase.CHECKING && state.qnn != Phase.CHECKING &&
-                    components[speechBackend.component].phase == Phase.MISSING) {
-                    SpeechBackend.entries.firstOrNull(::backendReady)?.let { selectSpeechBackend(it) }
+                Policy(asr, mt, dictationReady, translationModelReady, offlineBenchmarkBlocked,
+                    captioning(), components.checking, useSpeech, useText,
+                    SpeechBackend.entries.map { components[it.component].phase },
+                    TextModel.entries.map { components[it.component].phase })
+            }.collect {
+                // Finish scanning before choosing an installed fallback. Keep usable user selections.
+                if (!offlineBenchmarkBlocked && !components.checking) {
+                    if (!dictationReady && components[speechBackend.component].phase == Phase.MISSING) {
+                        (listOf(recommended) + SpeechBackend.entries).firstOrNull(::backendReady)?.let { selectSpeechBackend(it) }
+                    }
+                    if (!translationModelReady && components[textModel.component].phase == Phase.MISSING) {
+                        (listOf(recommendedText) + TextModel.entries).firstOrNull(::textReady)?.let { selectTextModel(it) }
+                    }
                 }
                 reconcileWarmup()
             }
@@ -64,9 +135,9 @@ internal class OfflineModels(
     }
 
     private data class Policy(
-        val foreground: Boolean, val asrAuto: Boolean, val mtAuto: Boolean,
-        val backend: SpeechBackend, val asrReady: Boolean, val mtReady: Boolean,
-        val busy: Boolean, val suppressed: Boolean, val captions: Boolean, val cpu: Phase, val qnn: Phase,
+        val speech: Speech, val text: Text, val speechReady: Boolean, val textReady: Boolean, val busy: Boolean,
+        val captions: Boolean, val checking: Boolean, val localSpeech: Boolean, val localText: Boolean,
+        val speechPhases: List<Phase>, val textPhases: List<Phase>,
     )
 
     fun foreground(visible: Boolean) {
@@ -75,41 +146,43 @@ internal class OfflineModels(
         reconcileWarmup()
     }
 
+    fun localTasks(speech: Boolean, text: Boolean) {
+        if (!speech && useSpeech) scope.launch { recognizer.unloadAndWait() }
+        if (!text && useText) translator.unload()
+        useSpeech = speech
+        useText = text
+        reconcileWarmup()
+    }
+
     fun cancelBenchmark() { benchmarkJob?.cancel() }
+
+    fun cancelCheck() {
+        if (checkingModel.isEmpty() || cancellingCheck) return
+        cancellingCheck = true
+        switchJob?.cancel()
+    }
 
     fun stop() {
         cancelBenchmark()
+        cancelCheck()
         suppressWarmup = true
-        cpuWarmup.clear()
-        qnnWarmup.clear()
+        asrWarmup.clear()
         mtWarmup.clear()
-        cpuRecognizer.unload()
-        qnnRecognizer.unload()
-        translator.unload()
+        speechEngines.values.toList().forEach { engine -> scope.launch { engine.unloadAndWait() } }
+        textEngines.values.forEach { it.unload() }
     }
 
-    private fun recognizer(backend: SpeechBackend): OfflineRecognizer = when (backend) {
-        SpeechBackend.CPU -> cpuRecognizer
-        SpeechBackend.QNN -> qnnRecognizer
+    fun backendSupported(backend: SpeechBackend): Boolean {
+        if (backend.gguf && !CpuNative.available) return false
+        return components.catalog.plan(backend.component).all { components.catalog[it].incompatibility.isEmpty() }
     }
 
-    private fun speechWarmup(backend: SpeechBackend) = when (backend) {
-        SpeechBackend.CPU -> cpuWarmup
-        SpeechBackend.QNN -> qnnWarmup
-    }
-
-    fun backendSupported(backend: SpeechBackend) = when (backend) {
-        SpeechBackend.CPU -> CpuNative.available
-        SpeechBackend.QNN -> components.catalog.plan(ASR_QNN_COMPONENT).all {
-            components.catalog[it].incompatibility.isEmpty()
-        }
-    }
     fun backendReady(backend: SpeechBackend) = backendSupported(backend) && components[backend.component].ready
-    val dictationReady get() = !switchingSpeechBackend && removing != speechBackend.component && backendReady(speechBackend)
+    fun textReady(model: TextModel) = CpuNative.available && components[model.component].ready
+    val dictationReady get() = !switching && removing != speechBackend.component && backendReady(speechBackend)
     val speechReady get() = dictationReady && translationModelReady
-    val translationModelReady get() = removing != MT_COMPONENT && CpuNative.available && components[MT_COMPONENT].ready
-    val offlineBenchmarkBlocked get() = benchmarkRunning || switchingSpeechBackend || removing != null || captioning() || occupied()
-    private val modelWorkActive get() = offlineBenchmarkBlocked
+    val translationModelReady get() = !switching && removing != textModel.component && textReady(textModel)
+    val offlineBenchmarkBlocked get() = benchmarkRunning || switching || removing != null || captioning() || occupied()
 
     suspend fun benchmarkOfflineModels(request: BenchmarkRequest, backend: SpeechBackend,
                                        update: (BenchmarkProgress) -> Unit): BenchmarkResult {
@@ -121,13 +194,28 @@ internal class OfflineModels(
         try {
             reconcileWarmup()
             val pcm = if (request.speech) loadOfflineBenchmarkAudio(app) else null
-            val speech = recognizer(backend)
+            val speech = if (backend == speechBackend) recognizer else engine(Speech(backend, GgufDevice.CPU))
             val measure: suspend () -> BenchmarkResult = {
                 if (request.translation) mtWarmup.unloadForBenchmark(translator::unloadAndWait)
-                runOfflineBenchmark(speech, translator, request, pcm, update)
+                val result = runOfflineBenchmark(speech, translator, request, pcm, update)
+                // Capture the actual worker identity before releasing any temporary benchmark sessions.
+                fun device(name: String) = when (name) {
+                    "", "CPU" -> null
+                    "Hexagon" -> "Hexagon V" + HexagonKernels.architecture
+                    else -> name
+                }
+                result.copy(
+                    recognitionDevice = when {
+                        !request.speech -> null
+                        speech is QnnRecognizer -> qnnDeviceSoc
+                        speech is QwenRecognizer -> device(speech.loadedDevice)
+                        else -> null
+                    },
+                    translationDevice = if (request.translation) device(translator.loadedDevice) else null,
+                )
             }
             if (!request.speech) return measure()
-            return speechWarmup(speechBackend).withBenchmarkRecognizer(recognizer, speech, measure)
+            return asrWarmup.withBenchmarkRecognizer(recognizer, speech, measure)
         } finally {
             benchmarkJob = null
             benchmarkRunning = false
@@ -136,40 +224,113 @@ internal class OfflineModels(
     }
 
     private fun reconcileWarmup() {
-        // An explicitly started caption session may run in the background. Prepare
-        // both engines during capture, even if auto-warm is off.
         val session = captioning() && !suppressWarmup
         val foreground = (warmForeground || session) && !suppressWarmup
-        val blocked = if (session) benchmarkRunning || removing != null else modelWorkActive
-        cpuWarmup.reconcile(foreground, speechBackend == SpeechBackend.CPU && dictationReady, asrAutoWarm || session, blocked)
-        qnnWarmup.reconcile(foreground, speechBackend == SpeechBackend.QNN && dictationReady, asrAutoWarm || session, blocked)
-        mtWarmup.reconcile(foreground, translationModelReady, mtAutoWarm || session, blocked)
+        val blocked = if (session) benchmarkRunning || removing != null || switching else offlineBenchmarkBlocked
+        asrWarmup.reconcile(foreground, useSpeech && dictationReady, asrAutoWarm || session, blocked)
+        mtWarmup.reconcile(foreground, useText && translationModelReady, mtAutoWarm || session, blocked)
     }
 
-    fun selectSpeechBackend(backend: SpeechBackend): Boolean {
-        if (backend == speechBackend) return true
-        if (modelWorkActive || !backendReady(backend)) return false
-        val previous = speechBackend
-        val previousModel = recognizer
-        switchingSpeechBackend = true
-        speechBackend = backend
-        prefs.edit { putString("speechBackend", backend.name) }
-        speechWarmup(previous).clear()
-        scope.launch {
-            try { previousModel.unloadAndWait() }
-            finally {
-                switchingSpeechBackend = false
-                reconcileWarmup()
+    fun selectSpeechBackend(backend: SpeechBackend, device: GgufDevice = GgufDevice.CPU,
+                            onSelected: () -> Unit = {}) = select(Speech(backend, device), mt, onSelected)
+
+    fun selectTextModel(model: TextModel, device: GgufDevice = GgufDevice.CPU,
+                        onSelected: () -> Unit = {}) = select(asr, Text(model, device), onSelected)
+
+    fun selectPair(pair: ModelPair): Boolean {
+        if (!backendReady(pair.speech) || !textReady(pair.text)) return false
+        return select(Speech(pair.speech, preferredDevice(pair.speech)), Text(pair.text, preferredDevice(pair.text))) {}
+    }
+
+    /** Release the previous handles before trying a different backend. A failed or
+     * cancelled trial never becomes the saved choice or changes a cloud route. */
+    private fun select(speech: Speech, text: Text, onSelected: () -> Unit): Boolean {
+        val changeAsr = speech != asr
+        val changeMt = text != mt
+        if (offlineBenchmarkBlocked ||
+            changeAsr && (!backendReady(speech.model) || speech.device !in devices ||
+                !speech.model.gguf && speech.device != GgufDevice.CPU) ||
+            changeMt && (!textReady(text.model) || text.device !in devices)) return false
+        failedModel = ""
+        if (!changeAsr && !changeMt) {
+            onSelected()
+            return true
+        }
+        val oldAsr = if (changeAsr) recognizer else null
+        val oldMt = if (changeMt) translator else null
+        val testSpeech = changeAsr && speech.device != GgufDevice.CPU
+        val testText = changeMt && text.device != GgufDevice.CPU
+        checkingModel = when {
+            testSpeech -> speech.model.component
+            testText -> text.model.component
+            else -> ""
+        }
+        checkDevice = if (testSpeech) speech.device else text.device
+        switching = true
+        if (changeAsr) asrWarmup.clear()
+        if (changeMt) mtWarmup.clear()
+        fun commit() {
+            if (changeAsr) {
+                asr = speech
+                asrWarmup = speechWarmup()
+            }
+            if (changeMt) {
+                mt = text
+                mtWarmup = textWarmup()
+            }
+            prefs.edit {
+                putString("speechBackend", speech.model.name)
+                putString("speechDevice", speech.device.name)
+                putString("textModel", text.model.name)
+                putString("textDevice", text.device.name)
+            }
+            onSelected()
+        }
+        val trial = testSpeech || testText
+        // Non-accelerated changes are synchronous for controller snapshots.
+        if (!trial) commit()
+        switchJob = scope.launch(start = CoroutineStart.LAZY) {
+            var accepted = false
+            try {
+                oldAsr?.unloadAndWait()
+                oldMt?.unloadAndWait()
+                if (testSpeech) AcceleratorCheck.speech(app, engine(speech))
+                if (testText) AcceleratorCheck.text(engine(text))
+                ensureActive()
+                if (trial) {
+                    check(!occupied() && !captioning())
+                    commit()
+                }
+                accepted = true
+            } catch (_: TimeoutCancellationException) {
+                failedModel = checkingModel
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failedModel = checkingModel
+            } finally {
+                try {
+                    if (!accepted && trial) withContext(NonCancellable) {
+                        if (testSpeech) engine(speech).unloadAndWait()
+                        if (testText) engine(text).unloadAndWait()
+                    }
+                } finally {
+                    switchJob = null
+                    cancellingCheck = false
+                    checkingModel = ""
+                    switching = false
+                    reconcileWarmup()
+                }
             }
         }
-        reconcileWarmup()
+        switchJob?.start()
         return true
     }
 
     fun autoWarm(speech: Boolean) = if (speech) asrAutoWarm else mtAutoWarm
     fun warmState(speech: Boolean) = if (speech) recognizer.warmState else translator.warmState
-    fun canWarm(speech: Boolean) = warmForeground && !modelWorkActive &&
-        if (speech) dictationReady else translationModelReady
+    fun canWarm(speech: Boolean) = warmForeground && !offlineBenchmarkBlocked &&
+        if (speech) useSpeech && dictationReady else useText && translationModelReady
 
     fun setAutoWarm(speech: Boolean, enabled: Boolean) {
         if (speech) asrAutoWarm = enabled else mtAutoWarm = enabled
@@ -181,21 +342,21 @@ internal class OfflineModels(
     fun warmManually(speech: Boolean) {
         if (!canWarm(speech) || autoWarm(speech) && warmState(speech).value != WarmState.FAILED) return
         suppressWarmup = false
-        (if (speech) speechWarmup(speechBackend) else mtWarmup).requestManual()
+        (if (speech) asrWarmup else mtWarmup).requestManual()
         reconcileWarmup()
     }
 
     suspend fun removeOfflineModel(id: String): Boolean {
-        if (modelWorkActive || id == MT_COMPONENT && translating() || !components[id].removable) return false
+        val selectedText = id == mt.model.component
+        if (offlineBenchmarkBlocked || selectedText && translating() && useText || !components[id].removable) return false
+        if (SpeechBackend.entries.none { it.component == id } && TextModel.entries.none { it.component == id }) return false
         removing = id
         try {
-            when (id) {
-                ASR_COMPONENT -> { cpuWarmup.clear(); cpuRecognizer.unloadAndWait() }
-                ASR_QNN_COMPONENT -> { qnnWarmup.clear(); qnnRecognizer.unloadAndWait() }
-                MT_COMPONENT -> { mtWarmup.clear(); translator.unloadAndWait() }
-                else -> return false
-            }
-            return !occupied() && !captioning() && (id != MT_COMPONENT || !translating()) && components.remove(id)
+            if (id == speechBackend.component) asrWarmup.clear()
+            if (selectedText) mtWarmup.clear()
+            speechEngines.filterKeys { it.model.component == id }.values.forEach { it.unloadAndWait() }
+            textEngines.filterKeys { it.model.component == id }.values.forEach { it.unloadAndWait() }
+            return !occupied() && !captioning() && (!selectedText || !translating() || !useText) && components.remove(id)
         } finally {
             removing = null
             reconcileWarmup()
