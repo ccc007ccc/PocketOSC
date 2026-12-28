@@ -31,11 +31,11 @@ import io.pocketosc.components.Phase;
 public final class DeviceChecks extends Instrumentation {
     private boolean camera, replay, stability, partial, foreground, controller, screenOff, layout, notifications, components;
     private int screenSeconds;
-    private String review, quest, downloads, acceleration, engineSetup, benchmark;
+    private String review, quest, downloads, acceleration, engineSetup, benchmark, gameMic;
     private String hostedSettings;
     private int stance = -1;
     private int stride = 1;
-    private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, questWindow, qnnAsr;
+    private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, captionRoute, questWindow, qnnAsr;
     private boolean releaseCheck, modelDevices, screenProtection, gallery, motion, glass, landscape, shallow, cpuAsr, senseVoice, online, webRoutes, dictation, fixtureWindow;
     private final Bundle results = new Bundle();
     private MainActivity screen;
@@ -64,6 +64,8 @@ public final class DeviceChecks extends Instrumentation {
         manualSpeech = arguments != null && "yes".equals(arguments.getString("manualSpeech"));
         speechCpu = arguments != null && "yes".equals(arguments.getString("speechCpu"));
         voiceCapture = arguments != null && "yes".equals(arguments.getString("voiceCapture"));
+        captionRoute = arguments != null && "yes".equals(arguments.getString("captionRoute"));
+        gameMic = arguments == null ? null : arguments.getString("gameMic");
         dictation = arguments != null && "yes".equals(arguments.getString("dictation"));
         webRoutes = arguments != null && "yes".equals(arguments.getString("webRoutes"));
         online = arguments != null && "yes".equals(arguments.getString("online"));
@@ -155,8 +157,19 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
-            // Some phones suspend long-running instrumentation without a visible activity.
-            // The setup screen alone needs neither camera access nor a tracking session.
+            if (gameMic != null) {
+                // Keep the read-only poll alive on phones that suspend windowless instrumentation.
+                if (fixtureWindow) preview = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                VoiceDeviceCheck.gameMic(this, gameMic, results);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (captionRoute) {
+                VoiceDeviceCheck.route(this, results);
+                results.putString("result", "PASS");
+                return;
+            }
             if (voiceCapture) {
                 VoiceDeviceCheck.run(this, TEST_SETTINGS, results);
                 results.putString("result", "PASS");

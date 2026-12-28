@@ -407,6 +407,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
 private fun PocketSession.captionState(): JSONObject {
     val active = voice
     return JSONObject().put("active", active != null)
+        .put("followGameMic", followGameMic)
         .put("capturing", active?.captureReady == true).put("ticket", voiceTicket.toString())
         .put("caption", if (active != null) lastVoiceCaption else "")
         .put("preferences", JSONObject().put("targets", JSONArray(captionOptions.targets))

@@ -1,6 +1,7 @@
 package io.pocketosc.network
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -21,9 +22,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Suppress("DEPRECATION") // NSD on API 28–32 doesn't identify the network.
+internal fun ConnectivityManager?.ownsAddress(address: Inet4Address, network: Network?): Boolean {
+    val manager = this ?: return false
+    return try {
+        val networks = if (network != null) arrayOf(network) else manager.allNetworks
+        networks.any { link -> manager.getLinkProperties(link)?.linkAddresses?.any { it.address == address } == true }
+    } catch (_: SecurityException) { false }
+}
+
 /** Discover local VRChat services and settle the candidate list before changing the default. */
 internal class OscDiscovery(context: Context, private val scope: CoroutineScope, private val changed: () -> Unit) {
     private val nsd = context.getSystemService(NsdManager::class.java)
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executor { main.post(it) }
     private val browsers = mutableMapOf<OscService, NsdManager.DiscoveryListener>()
@@ -184,7 +195,7 @@ internal class OscDiscovery(context: Context, private val scope: CoroutineScope,
         record.query = scope.launch {
             val port = withContext(Dispatchers.IO) { oscQueryPort(key.network, address, info.port) }
             if (records[key] !== record || record.revision != revision) return@launch
-            record.device = port?.let { OscDevice(key.name, OscTarget(address.hostAddress!!, it), key.type, key.network) }
+            record.device = port?.let { OscDevice(key.name, OscTarget(address.hostAddress!!, it), key.type, key.network, info.port) }
             publish(true)
         }
     }
@@ -196,7 +207,8 @@ internal class OscDiscovery(context: Context, private val scope: CoroutineScope,
 
     private fun publish(wait: Boolean) {
         main.removeCallbacks(settle)
-        devices = oscDevices(records.values.mapNotNull { it.device })
+        // Merge by the advertised endpoint first, before mapping the local game to loopback.
+        devices = oscDevices(records.values.mapNotNull { it.device }).map { it.routeLocal(connectivity::ownsAddress) }
         searching = wait
         if (wait) main.postDelayed(settle, if (devices.isEmpty()) 2400 else 1600)
         changed()

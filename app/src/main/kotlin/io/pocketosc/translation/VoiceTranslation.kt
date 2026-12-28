@@ -50,6 +50,8 @@ internal class VoiceTranslation(
     /** Visible only to the phone UI. None of these readings is persisted. */
     var captureReady by mutableStateOf(false)
         private set
+    var gameMic by mutableStateOf(GameMic.OFF)
+        private set
     var level by mutableFloatStateOf(0f)
         private set
     var transcript by mutableStateOf("")
@@ -83,13 +85,10 @@ internal class VoiceTranslation(
     private var process: Job? = null
     private var translate: Job? = null
     private var watchdog: Job? = null
+    private var pollGame: Job? = null
     private val sourceReady = AtomicBoolean(false)
     private val meter = SpeechMeter()
-    private val gate: MicGate = MicGate(source, nowMs, vad = { frame ->
-        // An opened AudioRecord may still be silenced, stalled or returning invalid frames.
-        sourceReady.set(true)
-        meter.accept(frame)
-    }, onSegment = { segment ->
+    private val gate: MicGate = MicGate(source, nowMs, vad = meter::accept, onSegment = { segment ->
         queuedSamples.addAndGet(segment.pcm.size)
         enqueue(Event.Segment(segment))
     }, onSilence = { enqueue(Event.Boundary(it)) }, onCancel = ::invalidate)
@@ -98,9 +97,26 @@ internal class VoiceTranslation(
     private var statusGeneration = 0L
 
     /** On main after foreground service promotion; the blocking capture operations run on IO. */
-    fun start() {
+    fun start(readGameMute: (suspend () -> Boolean?)? = null) {
         check(process == null && accepting.compareAndSet(false, true))
-        gate.start()
+        gate.start(readGameMute != null)
+        gameMic = gate.gameMic
+        if (readGameMute != null) pollGame = scope.launch {
+            while (accepting.get()) {
+                val requested = nowMs()
+                val muted = readGameMute()
+                ensureActive()
+                gate.observe(muted, requested)
+                gameMic = gate.gameMic
+                if (gameMic != GameMic.OPEN) meter.reset()
+                val interval = when (gameMic) {
+                    GameMic.OPEN -> 150L
+                    GameMic.MUTED -> 250L
+                    else -> 500L
+                }
+                delay((interval - (nowMs() - requested)).coerceAtLeast(40L))
+            }
+        }
         status = STARTING
         process = scope.launch { recognize() }
         translate = scope.launch { translate() }
@@ -117,6 +133,7 @@ internal class VoiceTranslation(
                             while (accepting.get()) {
                                 ensureActive()
                                 if (!gate.read()) break
+                                sourceReady.set(true)
                             }
                         } finally {
                             sourceReady.set(false)
@@ -135,6 +152,10 @@ internal class VoiceTranslation(
         }
         watchdog = scope.launch {
             while (accepting.get()) {
+                if (readGameMute != null) {
+                    gate.expire()
+                    gameMic = gate.gameMic
+                }
                 captureReady = sourceReady.get()
                 level = if (captureReady) meter.level else 0f
                 if (status == STARTING && captureReady) status = ""
@@ -174,6 +195,8 @@ internal class VoiceTranslation(
         if (!accepting.getAndSet(false)) return
         gate.stop()
         watchdog?.cancel()
+        pollGame?.cancel()
+        gameMic = GameMic.OFF
         capture?.cancel()
         process?.cancel()
         translate?.cancel()

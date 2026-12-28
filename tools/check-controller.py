@@ -528,6 +528,13 @@ def check(page, url, receiver, quest, screenshots):
                  'ko':('시작','번역','음소거','취소'), 'en':('Starting','listening','mute','cancel')}
         labels = (started, listening, notice, cancel)
         assert controls and started and all(word in line for word, line in zip(clues[language], labels)), (language, labels)
+        assert page.evaluate('''() => {
+            try {
+                renderCaptions({...snapshot, voice:{...snapshot.voice, active:true, capturing:true, followGameMic:true}});
+                return $('micState').textContent === t('手机正在收音，识别跟随游戏麦克风') &&
+                    $('voiceHint').textContent === t('仅识别游戏开麦时的语音。关麦前的最后一句仍会发出。此选项只能在手机上修改。');
+            } finally { renderCaptions(snapshot) }
+        }''')
         expect(element('#stopVoice')).to_be_hidden()
 
     def framing_preview(language):
@@ -784,7 +791,8 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#pageTitle')).to_have_text('字幕')
     expect(element('#captions')).to_be_visible()
     expect(element('#stopVoice')).to_be_hidden()
-    assert set(initial['voice']) == {'active', 'capturing', 'ticket', 'caption', 'preferences'}
+    assert set(initial['voice']) == {'active', 'capturing', 'ticket', 'caption', 'preferences', 'followGameMic'}
+    assert initial['voice']['followGameMic'] is False
     assert initial['voice']['capturing'] is False
     expect(element('#micState')).to_have_text('在手机上开启头顶字幕')
     caption_preview('zh')

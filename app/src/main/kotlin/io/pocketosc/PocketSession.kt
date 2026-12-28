@@ -148,6 +148,15 @@ internal class PocketSession internal constructor(
         private set
     // One explicit phone grant per web session. It is never persisted.
     var webModelControl by mutableStateOf(false)
+    var followGameMic by mutableStateOf(prefs.getBoolean("followGameMic", false))
+        private set
+
+    fun followGameMic(enabled: Boolean) {
+        if (voice != null || ui.page != Page.CAPTIONS) return
+        followGameMic = enabled
+        prefs.edit { putBoolean("followGameMic", enabled) }
+    }
+
     var captionOptions by mutableStateOf(TranslationOptions(
         prefs.getString("translationTargets", null).orEmpty().split(',')
             .filter { it in mtLanguages }.distinct().ifEmpty { listOf("en") },
@@ -279,8 +288,8 @@ internal class PocketSession internal constructor(
             return
         }
         val detected = if (osc.automatic) discovery.devices.singleOrNull { it.target == expectedTarget } else null
-        val bind = captionRoute.open(peer, detected)
-        if (bind == null) {
+        val connection = captionRoute.open(peer, detected)
+        if (connection == null) {
             voiceNotice = "目标与手机不在同一可用的 Wi-Fi 或以太网子网。"
             return
         }
@@ -302,7 +311,7 @@ internal class PocketSession internal constructor(
         }
         captionDelivery = VoiceCaptionDelivery(scope, emit = { generation, page, isLatest ->
             if (voiceTicket != ticket) false else {
-                chat.sendVoice(address, page, bind) { send ->
+                chat.sendVoice(address, page, connection.bind) { send ->
                     run.sendIfCurrent(generation, isLatest, send)
                 }
             }
@@ -315,7 +324,10 @@ internal class PocketSession internal constructor(
         voice = run
         startVoiceCapture = {
             voiceNotice = ""
-            run.start()
+            val readMute: (suspend () -> Boolean?)? = if (followGameMic) {
+                { connection.readMuted(expectedTarget) { discovery.devices } }
+            } else null
+            run.start(readMute)
         }
         try {
             app.startForegroundService(Intent(app, VoiceTranslationService::class.java).putExtra(VoiceTranslationService.TICKET, ticket))
@@ -354,8 +366,9 @@ internal class PocketSession internal constructor(
 
     private fun applyDiscoveredTarget() {
         if (!discovery.searching) captionRoute.checkSource(discovery.devices)
-        if (targetLocked || !osc.automatic || discovery.searching) return
-        osc.applyDiscovery(osc.preferred(discovery.devices))
+        if (targetLocked || discovery.searching) return
+        if (osc.automatic) osc.applyDiscovery(osc.preferred(discovery.devices))
+        else osc.matchLocalGame(discovery.devices)
     }
 
     fun selectTarget(device: OscDevice): Boolean {
@@ -383,6 +396,7 @@ internal class PocketSession internal constructor(
     fun setTarget(target: OscTarget): Boolean {
         if (targetLocked) return false
         osc.save(target)
+        osc.matchLocalGame(discovery.devices)
         chat.stop()
         return true
     }

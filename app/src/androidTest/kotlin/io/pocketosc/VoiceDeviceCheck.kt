@@ -5,12 +5,20 @@ import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.SystemClock
+import io.pocketosc.chat.Chatbox
 import io.pocketosc.chat.textProblem
+import io.pocketosc.network.CaptionRoute
 import io.pocketosc.network.LOCAL_OSC_HOST
+import io.pocketosc.network.OscDevice
+import io.pocketosc.network.OscDiscovery
+import io.pocketosc.network.OscService
 import io.pocketosc.network.OscTarget
 import io.pocketosc.translation.AudioSource
+import io.pocketosc.translation.GameMic
 import io.pocketosc.translation.Segmenter
 import io.pocketosc.translation.TranslationOptions
 import io.pocketosc.translation.VoiceStreamPhase
@@ -18,11 +26,17 @@ import io.pocketosc.translation.loadOfflineBenchmarkAudio
 import io.pocketosc.translation.voiceCaptureLock
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /** Real foreground service, models and UDP output. Only the bundled synthetic PCM can enter capture. */
 internal object VoiceDeviceCheck {
@@ -61,9 +75,96 @@ internal object VoiceDeviceCheck {
         val fields = String(packet.data, 0, packet.length, Charsets.UTF_8).split('\u0000').filter(String::isNotEmpty)
         check(packet.address == localAddress && packet.length % 4 == 0 && fields.size == 3 &&
             fields[0] == "/chatbox/input" && fields[1] == ",sTF" && textProblem(fields[2]).isEmpty()) {
-            "Expected a silent OSC chatbox post from loopback"
+            "Expected a silent OSC chatbox post from this device"
         }
         return fields[2]
+    }
+
+    /** Exercise real LAN binding, including VPN policy, without sending anything off this phone. */
+    @Suppress("DEPRECATION")
+    @JvmStatic fun route(test: Instrumentation, results: Bundle) {
+        val app = test.targetContext
+        check(app.packageName == "io.pocketosc.check")
+        val manager = checkNotNull(app.getSystemService(ConnectivityManager::class.java))
+        results.putBoolean("vpn", manager.getNetworkCapabilities(manager.activeNetwork)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true)
+        val (network, local) = checkNotNull(manager.allNetworks.firstNotNullOfOrNull { network ->
+            val caps = manager.getNetworkCapabilities(network) ?: return@firstNotNullOfOrNull null
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
+                !(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return@firstNotNullOfOrNull null
+            manager.getLinkProperties(network)?.linkAddresses?.firstOrNull {
+                it.address is Inet4Address && it.address.isSiteLocalAddress && it.prefixLength in 1..30
+            }?.let { network to it.address }
+        }) { "Connect the test device to a private IPv4 LAN" }
+        // The synthetic neighbor is only for route selection. Both packets go to our own address.
+        val peer = InetAddress.getByAddress(local.address.apply { this[3] = (this[3].toInt() xor 3).toByte() }) as Inet4Address
+        val route = CaptionRoute(app) { error(it) }
+        DatagramSocket(0, local).use { socket ->
+            val target = InetSocketAddress(local, socket.localPort)
+            Chatbox.send(target, "manual", true)
+            check(socket.caption(2_000) == "manual")
+            results.putString("manual", "PASS")
+            val device = OscDevice("VRChat", OscTarget(peer.hostAddress!!), OscService.UDP, network)
+            for (source in listOf(null, device)) {
+                val message = if (source == null) "caption" else "discovered"
+                try {
+                    val bind = checkNotNull(route.open(peer, source)).bind
+                    check(Chatbox.send(target, message, true, false, bind) { send -> send(); true })
+                    check(socket.caption(2_000) == message)
+                    results.putString(message, "PASS")
+                } finally { route.close() }
+            }
+            check(socket.caption(250) == null) { "Duplicate caption" }
+        }
+    }
+
+    /** Opt-in, read-only test against a running VRChat client. No recording or chat posts. */
+    @JvmStatic fun gameMic(test: Instrumentation, host: String, results: Bundle) = runBlocking {
+        val app = test.targetContext
+        check(app.packageName == "io.pocketosc.check")
+        val peer = OscTarget(host).endpoint?.address as Inet4Address
+        check(peer.isSiteLocalAddress || host == LOCAL_OSC_HOST)
+        withContext(Dispatchers.Main) {
+            val discovery = OscDiscovery(app, this) {}
+            var disconnected = false
+            val route = CaptionRoute(app) { disconnected = true }
+            try {
+                discovery.start()
+                withTimeout(15_000) {
+                    while (discovery.searching || discovery.devices.none { it.target.host == host && it.queryPort != null }) delay(100)
+                }
+                val device = discovery.devices.single { it.target.host == host && it.queryPort != null }
+                check((device.localAddress != null) == peer.isLoopbackAddress)
+                results.putBoolean("sameDevice", peer.isLoopbackAddress)
+                results.putInt("oscPort", device.target.port)
+                if (peer.isLoopbackAddress) {
+                    val manual = checkNotNull(route.open(peer, null))
+                    check(manual.readMuted(device.target) { discovery.devices } != null) { "Manual loopback lost OSCQuery" }
+                    results.putString("manualLoopback", "PASS")
+                    route.close()
+                }
+                val connection = checkNotNull(route.open(peer, device))
+                var valid = 0
+                var changes = 0
+                var previous: Boolean? = null
+                repeat(40) {
+                    val muted = connection.readMuted(device.target) { discovery.devices }
+                    if (muted != null) {
+                        if (previous != null && previous != muted) changes++
+                        previous = muted
+                        valid++
+                    }
+                    delay(180)
+                }
+                results.putInt("validReadings", valid)
+                results.putInt("changes", changes)
+                check(!disconnected && valid >= 38) { "Unstable VRChat microphone status" }
+            } finally {
+                route.close()
+                discovery.stop()
+            }
+        }
     }
 
     @JvmStatic fun run(test: Instrumentation, settings: String, results: Bundle) {
@@ -155,6 +256,32 @@ internal object VoiceDeviceCheck {
                 check(source.opens.get() == 1 && source.closes.get() == 1 && source.frames.get() == frames)
                 check(ui { session.voice == null && session.lastVoiceCaption.isEmpty() })
                 results.putInt("voiceReadFrames", frames)
+                // A loopback target has no discovered game. The follow switch must keep even a
+                // complete fixture out of recognition while the phone service is running.
+                val unknown = FixtureSource(runBlocking { loadOfflineBenchmarkAudio(app) })
+                val waiting = ui {
+                    session.followGameMic(true)
+                    check(session.followGameMic)
+                    session.startVoice(target, session.captionOptions, source = unknown)
+                    checkNotNull(session.voice) { session.voiceNotice }
+                }
+                await(reason = notice) { ui { waiting.captureReady && waiting.gameMic == GameMic.WAITING } }
+                ui {
+                    session.followGameMic(false)
+                    check(session.followGameMic)
+                }
+                unknown.play()
+                check(socket.caption(4_500) == null) { "Caption sent without any game mic status" }
+                check(unknown.frames.get() >= 150)
+                ui {
+                    check(session.voice === waiting && waiting.captureReady && waiting.gameMic == GameMic.WAITING)
+                    check(waiting.transcript.isEmpty() && waiting.level == 0f && session.lastVoiceCaption.isEmpty())
+                    session.stopVoice()
+                    session.followGameMic(false)
+                    check(!session.followGameMic)
+                }
+                await(reason = { "Waiting capture was not released" }) { unknown.closes.get() == 1 && !voiceCaptureLock.isLocked }
+                results.putString("unknownGameMic", "PASS")
                 results.putString("voiceCapture", "PASS")
             } finally {
                 ui { session.stopAll(); activity.finish() }

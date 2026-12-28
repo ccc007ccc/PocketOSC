@@ -45,4 +45,14 @@
     <string name="cap_settings_hint">システム設定からこのアプリのマイク権限を変更してください。</string>
     <string name="cap_cloud_consent">連続で録音します。選んだサービスへ送る音声やテキストに料金がかかる場合があります。VRChat でミュートしても周囲に字幕が公開されます。</string>
     <string name="cap_prepare">認識と翻訳のモデルを選択</string>
+    <string name="cap_follow">VRChat のマイクがオンの時だけ認識</string>
+    <string name="cap_follow_cloud">選んだオンラインサービスに音声またはテキストを送ります。料金が発生する場合があります。</string>
+    <string name="cap_follow_consent">スマホは集音を続け、ゲームのマイクがオンと判定された音声だけを認識・翻訳し、周囲に公開します。ミュート直前の発話は送信されます。判定に遅れがあり、短い切り替えは検出できない場合があります。</string>
+    <string name="cap_follow_hint">スマホは集音を続けます。ミュート中や状態が不明な間は認識を休止し、ミュート直前の発話は翻訳して送信します。</string>
+    <string name="cap_follow_local">音声認識と翻訳は端末内で行います。</string>
+    <string name="cap_follow_notice">集音中です。VRChat のマイクがオンの時だけ認識し、ミュート後に最後の発話を送信する場合があります。</string>
+    <string name="cap_game_muted">ミュート中 · 音声認識を休止</string>
+    <string name="cap_game_open">マイクオン · 音声認識中</string>
+    <string name="cap_wait_hint">音声認識は休止中です。VRChat で OSC を有効にし、選択した端末が自動検出されるか確認してください。</string>
+    <string name="cap_wait_mic">VRChat のマイク状態を確認中</string>
 </resources>

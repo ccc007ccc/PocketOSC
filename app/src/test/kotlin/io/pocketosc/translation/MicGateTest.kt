@@ -34,6 +34,102 @@ class MicGateTest {
         }
     }
 
+    @Test fun gameMicRequiresFreshConfirmationAndFlushesOnlyTheOpenTail() = Frames().run {
+        gate.start(followGameMic = true)
+        feed(1100, 24)
+        gate.observe(true, now)
+        feed(1200, 24)
+        assertTrue(segments.isEmpty())
+        gate.observe(false, now)
+        feed(1300, 3, ageMs = 100)
+        feed(1400, 8)
+        val requested = now
+        feed(1500, 3) // captured while the HTTP response is still in flight
+        gate.observe(false, requested)
+        feed(1600, 4)
+        gate.observe(true, now)
+        gate.observe(true, now)
+        val tail = segments.single()
+        assertEquals(AudioSegment.End.MUTED, tail.reason)
+        assertEquals(requested, tail.endMs)
+        assertEquals(setOf(1400), tail.pcm.map(Short::toInt).toSet())
+        assertEquals(listOf(tail.generation), boundaries)
+        assertTrue(gate.deliver(tail.generation) { true })
+        feed(1700, 10)
+        gate.observe(false, now)
+        feed(1800, 7)
+        feed(0, 16)
+        assertEquals(1, segments.size)
+        gate.observe(false, now)
+        assertEquals(listOf(1800, 0), segments.last().pcm.map(Short::toInt).distinct())
+        gate.stop()
+    }
+
+    @Test fun lostOrExpiredStatusCannotReplayUnverifiedSpeech() = Frames().run {
+        gate.start(followGameMic = true)
+        gate.observe(false, now)
+        feed(1300, 10)
+        gate.observe(false, now)
+        feed(1400, 8)
+        gate.observe(null, now)
+        assertEquals(GameMic.WAITING, gate.gameMic)
+        assertFalse(gate.deliver(cancelled.single()) { error("Delivered after loss") })
+        feed(1500, 8)
+        gate.observe(false, now)
+        val delayed = now
+        feed(1600, 45)
+        gate.observe(false, delayed)
+        assertEquals(GameMic.WAITING, gate.gameMic)
+        assertTrue(segments.isEmpty() && boundaries.isEmpty())
+        gate.observe(false, now)
+        feed(1700, 10)
+        gate.observe(false, now)
+        now += 1_000
+        gate.expire()
+        assertEquals(GameMic.WAITING, gate.gameMic)
+        assertTrue(segments.isEmpty())
+        gate.observe(false, now)
+        feed(1800, 8)
+        gate.observe(false, now)
+        gate.observe(true, now)
+        assertEquals(setOf(1800), segments.single().pcm.map(Short::toInt).toSet())
+        gate.stop()
+    }
+
+    @Test fun manualInterruptionAndExplicitStopNeverFlushTheTail() = Frames().run {
+        gate.start(followGameMic = true)
+        gate.observe(false, now)
+        feed(1000, 10)
+        gate.observe(false, now)
+        feed(1200, 3)
+        gate.reset()
+        assertEquals(GameMic.WAITING, gate.gameMic)
+        gate.observe(false, now - 10)
+        assertEquals(GameMic.WAITING, gate.gameMic)
+        gate.observe(false, now)
+        feed(1400, 5)
+        gate.observe(false, now)
+        gate.stop()
+        gate.observe(true, now)
+        assertTrue(segments.isEmpty() && boundaries.isEmpty())
+    }
+
+    @Test fun delayedPollCannotSendOrReviveAnExpiredTailBeforeTheWatchdogRuns() = Frames().run {
+        gate.start(followGameMic = true)
+        gate.observe(false, now)
+        feed(1400, 8)
+        gate.observe(false, now)
+        gate.observe(true, now)
+        val tail = segments.single().generation
+        assertTrue(gate.deliver(tail) { true })
+        now += 801
+        assertFalse(gate.deliver(tail) { error("Expired tail sent") })
+        gate.observe(false, now)
+        assertEquals(GameMic.WAITING, gate.gameMic)
+        assertEquals(listOf(tail), cancelled)
+        gate.stop()
+    }
+
     @Test fun continuousCaptureHasNoGameOrElapsedTimeDependency() = Frames().run {
         assertFalse(gate.read())
         gate.start()

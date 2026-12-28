@@ -10,6 +10,8 @@ internal fun interface AudioSource {
     fun captureTime(readStartedMs: Long): CaptureTime? = CaptureTime(readStartedMs, readStartedMs + Segmenter.FRAME_MS)
 }
 
+internal enum class GameMic { OFF, WAITING, OPEN, MUTED }
+
 internal data class CaptureTime(val startMs: Long, val endMs: Long)
 
 /**
@@ -30,8 +32,15 @@ internal class MicGate(
     private var boundary = false
     private var pendingBoundary: Long? = null
 
-    @Synchronized fun start() {
+    private class PendingFrame(val time: CaptureTime, val pcm: ShortArray)
+    private val pending = ArrayDeque<PendingFrame>()
+    private var confirmedMs = 0L
+    @Volatile var gameMic = GameMic.OFF
+        private set
+
+    @Synchronized fun start(followGameMic: Boolean = false) {
         check(segmenter == null)
+        gameMic = if (followGameMic) GameMic.WAITING else GameMic.OFF
         generation++
         earliestMs = nowMs()
         if (generation > 1) pendingBoundary = earliestMs
@@ -43,7 +52,7 @@ internal class MicGate(
     @Synchronized fun reset(): Long? {
         if (segmenter == null) return null
         stop()
-        start()
+        start(gameMic != GameMic.OFF)
         return generation
     }
 
@@ -51,13 +60,73 @@ internal class MicGate(
         val active = segmenter ?: return
         segmenter = null
         boundary = false
+        discardPending()
         active.clear()
         onCancel(generation)
     }
 
+    private fun discardPending() {
+        while (pending.isNotEmpty()) pending.removeFirst().pcm.fill(0)
+    }
+
+    /** Only audio bracketed by fresh OPEN readings may enter VAD, ASR or cloud requests. */
+    @Synchronized fun observe(muted: Boolean?, requestedMs: Long) {
+        val active = segmenter ?: return
+        if (gameMic == GameMic.OFF || requestedMs < earliestMs) return
+        val now = nowMs()
+        if (muted == null || now - requestedMs !in 0..MAX_GAP_MS || stale(now)) {
+            if (gameMic != GameMic.WAITING) reset()
+            return
+        }
+        confirmedMs = requestedMs
+        if (muted) {
+            val wasOpen = gameMic == GameMic.OPEN
+            gameMic = GameMic.MUTED
+            if (wasOpen) {
+                // Only a normal mute finishes the confirmed tail. Keep existing work alive
+                // but never carry pre-roll, overlap or sentence context across a mute.
+                discardPending()
+                val tail = active.finish()
+                active.clear()
+                if (tail != null) onSegment(tail)
+                if (segmenter === active) onSilence(generation)
+            }
+        } else if (gameMic != GameMic.OPEN) {
+            gameMic = GameMic.OPEN
+            earliestMs = now
+            pendingBoundary = now
+        } else {
+            while (pending.isNotEmpty() && pending.first().time.endMs <= confirmedMs) {
+                val frame = pending.removeFirst()
+                try { push(frame.pcm, frame.time) } finally { frame.pcm.fill(0) }
+            }
+        }
+    }
+
+    private fun stale(now: Long) = (gameMic == GameMic.OPEN || gameMic == GameMic.MUTED) &&
+        now - confirmedMs > MAX_GAP_MS
+
+    @Synchronized fun expire() {
+        if (stale(nowMs())) reset()
+    }
+
+    private fun push(pcm: ShortArray, time: CaptureTime) {
+        val expected = generation
+        val segment = checkNotNull(segmenter).push(pcm, time.startMs)
+        if (boundary) {
+            boundary = false
+            onSilence(expected)
+        }
+        if (segment != null) {
+            if (current(expected)) onSegment(segment) else segment.pcm.fill(0)
+        }
+    }
+
     @Synchronized fun current(expected: Long) = segmenter != null && generation == expected
 
-    @Synchronized fun deliver(expected: Long, send: () -> Boolean) = current(expected) && send()
+    // The IO send may beat the next main-thread watchdog tick after a stalled status request.
+    @Synchronized fun deliver(expected: Long, send: () -> Boolean) =
+        current(expected) && (gameMic == GameMic.OFF || !stale(nowMs())) && send()
 
     /** False ends capture on a lost input. Frames owned by an earlier generation are discarded. */
     fun read(): Boolean {
@@ -78,18 +147,24 @@ internal class MicGate(
             val time = source.captureTime(started) ?: return true
             synchronized(this) {
                 if (!current(expected) || time.startMs < earliestMs) return segmenter != null
-                val segment = checkNotNull(segmenter).push(pcm, time.startMs)
-                if (boundary) {
-                    boundary = false
-                    onSilence(expected)
-                }
-                if (segment != null) {
-                    if (current(expected)) onSegment(segment) else segment.pcm.fill(0)
+                when (gameMic) {
+                    GameMic.OFF -> push(pcm, time)
+                    GameMic.WAITING, GameMic.MUTED -> Unit
+                    GameMic.OPEN -> when {
+                        stale(nowMs()) || pending.size >= MAX_FRAMES -> reset()
+                        time.endMs <= confirmedMs && pending.isEmpty() -> push(pcm, time)
+                        else -> pending.addLast(PendingFrame(time, pcm.copyOf()))
+                    }
                 }
                 return segmenter != null
             }
         } finally {
             pcm.fill(0)
         }
+    }
+
+    private companion object {
+        const val MAX_GAP_MS = 800L
+        const val MAX_FRAMES = (MAX_GAP_MS / Segmenter.FRAME_MS).toInt() + 1
     }
 }

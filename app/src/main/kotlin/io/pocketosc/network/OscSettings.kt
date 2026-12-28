@@ -50,6 +50,11 @@ internal class OscSettings(private val prefs: SharedPreferences) {
 
     fun preferred(devices: List<OscDevice>) = preferredOscDevice(devices, previousName, previousTarget)
 
+    /** Keep the user's stored manual address intact. Only the live session uses loopback. */
+    fun matchLocalGame(devices: List<OscDevice>) {
+        if (!automatic) target = target.localGame(devices)
+    }
+
     fun applyDiscovery(device: OscDevice?) {
         if (!automatic) return
         target = device?.target ?: OscTarget()

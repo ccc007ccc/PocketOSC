@@ -1,6 +1,11 @@
 package io.pocketosc.translation
 
 import io.pocketosc.chat.Chatbox
+import io.pocketosc.network.CaptionConnection
+import io.pocketosc.network.OscDevice
+import io.pocketosc.network.OscService
+import io.pocketosc.network.OscTarget
+import io.pocketosc.network.queryGameMuted
 import io.pocketosc.online.OnlineException
 import io.pocketosc.online.OnlineError
 import io.pocketosc.online.notice
@@ -8,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -17,8 +23,11 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -81,12 +90,13 @@ class VoiceTranslationTest {
             open: Boolean = true,
             onlineSpeech: Boolean = false,
             onlineText: Boolean = false,
+            readGameMute: (suspend () -> Boolean?)? = null,
             onFailure: (String) -> Unit = { error(it) },
         ) {
             voice = VoiceTranslation(scope, source, recognizer, translator, TranslationOptions(),
                 onCaption, invalidate, source.clock::get, onlineSpeech, onlineText, onFailure)
             assertEquals(0, source.opened.get())
-            voice.start()
+            voice.start(readGameMute)
             eventually { source.opened.get() == 1 }
             if (open) {
                 source.allowOpen.countDown()
@@ -111,6 +121,137 @@ class VoiceTranslationTest {
         val session = Session(this)
         try { withTimeout(6_000) { session.block() } }
         finally { session.close() }
+    }
+
+    @Test fun followGameMicExcludesMutedAudioAndCompletesTheLastPhraseAfterMute() = recording {
+        var muted: Boolean? = null
+        var polls = 0
+        val heard = mutableListOf<Set<Int>>()
+        val translations = mutableListOf<String>()
+        val finishAsr = CompletableDeferred<Unit>()
+        start(readGameMute = { polls++; muted }, onlineSpeech = true, onlineText = true,
+            recognizer = Recognizer { segment ->
+                heard += segment.pcm.map(Short::toInt).toSet()
+                finishAsr.await()
+                TranslationLine("zh", "等等。")
+            }, translator = Translator { source, _ -> translations += source.text; "Wait." })
+        source.sentence(1100)
+        muted = true
+        eventually { voice.gameMic == GameMic.MUTED }
+        source.sentence(1200)
+        assertTrue(heard.isEmpty())
+        muted = false
+        eventually { voice.gameMic == GameMic.OPEN }
+        source.feed(1500, 10)
+        val before = polls
+        eventually { polls > before }
+        source.feed(2000, 3) // unconfirmed when the game mutes
+        muted = true
+        eventually { voice.gameMic == GameMic.MUTED && heard.isNotEmpty() }
+        source.sentence(2200)
+        finishAsr.complete(Unit)
+        eventually { voice.stream.phase == VoiceStreamPhase.FINAL }
+        assertEquals(listOf(setOf(1500)), heard)
+        assertEquals(listOf("等等。"), translations)
+        assertEquals(listOf("Wait."), captions)
+        assertTrue(voice.captureReady)
+        assertTrue(invalidated.isEmpty())
+    }
+
+    @Test fun oscQueryToChatboxSendsOnlyConfirmedAudioAfterRecoveryAndMute() = recording {
+        val host = InetAddress.getByName("127.0.0.1") as Inet4Address
+        val http = ServerSocket(0, 1, host).apply { soTimeout = 1_500 }
+        val osc = DatagramSocket(0, host).apply { soTimeout = 1_500 }
+        val target = OscTarget("127.0.0.1", osc.localPort)
+        val device = OscDevice("VRChat", target, OscService.QUERY, queryPort = http.localPort)
+        val connection = CaptionConnection(muted = { _, port -> queryGameMuted(host, port) {} })
+        val delivery = VoiceCaptionDelivery(scope, { generation, text, isLatest ->
+            Chatbox.send(InetSocketAddress(host, osc.localPort), text, true, false, connection.bind) {
+                voice.sendIfCurrent(generation, isLatest, it)
+            }
+        }, {}, { error("Loopback caption failed") }, now = source.clock::get, interval = { 0 },
+            capturedAt = { voice.captionCapturedAt })
+        val heard = mutableListOf<Set<Int>>()
+        var value = "true"
+        var confirmed = -1L
+        try {
+            start(readGameMute = {
+                val requested = source.clock.get()
+                val json = """{"VALUE":[$value]}"""
+                val response = scope.async(Dispatchers.IO) {
+                    http.accept().use { socket ->
+                        socket.soTimeout = 1_000
+                        val reader = socket.getInputStream().bufferedReader()
+                        assertEquals("GET /avatar/parameters/MuteSelf?VALUE HTTP/1.1", reader.readLine())
+                        while (!reader.readLine().isNullOrEmpty()) Unit
+                        socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: " +
+                            json.length + "\r\n\r\n" + json).toByteArray())
+                    }
+                }
+                val muted = connection.readMuted(target) { listOf(device) }
+                response.await()
+                if (muted == false) confirmed = requested
+                muted
+            }, recognizer = Recognizer {
+                heard += it.pcm.map(Short::toInt).toSet()
+                TranslationLine("zh", "等一下。")
+            }, onCaption = delivery::offer, invalidate = delivery::invalidate)
+            eventually { voice.gameMic == GameMic.MUTED }
+            source.sentence(1100)
+            value = "false"
+            eventually { voice.gameMic == GameMic.OPEN }
+            source.feed(1200, 8)
+            eventually { confirmed == source.clock.get() }
+            value = "null"
+            eventually { voice.gameMic == GameMic.WAITING }
+            source.sentence(1300)
+            value = "false"
+            eventually { voice.gameMic == GameMic.OPEN }
+            source.feed(1400, 8)
+            eventually { confirmed == source.clock.get() }
+            value = "true"
+            eventually { voice.gameMic == GameMic.MUTED }
+            source.sentence(1500)
+            val packet = DatagramPacket(ByteArray(256), 256)
+            withContext(Dispatchers.IO) { osc.receive(packet) }
+            assertArrayEquals(Chatbox.packet("One moment.", true), packet.data.copyOf(packet.length))
+            assertEquals(listOf(setOf(1400)), heard)
+            osc.soTimeout = 300
+            withContext(Dispatchers.IO) { assertThrows(SocketTimeoutException::class.java) { osc.receive(packet) } }
+        } finally {
+            voice.stop()
+            delivery.stop()
+            osc.close()
+            http.close()
+        }
+    }
+
+    @Test fun losingStatusCancelsUnsentWorkAndRequiresFreshSpeech() = recording {
+        var muted: Boolean? = false
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        var attempts = 0
+        start(readGameMute = { muted }, translator = Translator { _, _ ->
+            if (++attempts == 1) {
+                started.complete(Unit)
+                try { awaitCancellation() } finally { cancelled.complete(Unit) }
+            }
+            "Recovered."
+        })
+        eventually { voice.gameMic == GameMic.OPEN }
+        source.sentence()
+        started.await()
+        muted = null
+        cancelled.await()
+        source.sentence()
+        assertEquals(GameMic.WAITING, voice.gameMic)
+        assertTrue(captions.isEmpty())
+        muted = false
+        eventually { voice.gameMic == GameMic.OPEN }
+        source.sentence()
+        eventually { captions.isNotEmpty() }
+        assertEquals(listOf("Recovered."), captions)
+        assertEquals(2, attempts)
     }
 
     @Test fun onlineFailureStopsTheCaptureWithoutSendingOrRetrying() = recording {

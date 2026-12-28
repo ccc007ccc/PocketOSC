@@ -73,11 +73,11 @@ import kotlinx.coroutines.delay
 private data class CaptionRequest(
     val target: OscTarget, val choices: TranslationOptions, val backend: SpeechBackend, val mt: TextModel,
     val asrDevice: GgufDevice, val mtDevice: GgufDevice,
-    val speech: OnlineProfile?, val translation: OnlineProfile?,
+    val speech: OnlineProfile?, val translation: OnlineProfile?, val followGameMic: Boolean,
 )
 
 private fun PocketSession.captionRequest() = CaptionRequest(osc.target, captionOptions, speechBackend,
-    offline.textModel, offline.speechDevice, offline.textDevice, routes.speech, routes.translation)
+    offline.textModel, offline.speechDevice, offline.textDevice, routes.speech, routes.translation, followGameMic)
 private val PocketSession.captionBusy get() = chat.locked || chat.live || benchmarkRunning || dictation?.busy == true
 private val OscTarget.hasGame get() = endpoint?.address is java.net.Inet4Address
 
@@ -179,12 +179,13 @@ private fun ConfirmCaptions(request: CaptionRequest, reason: Int, dismiss: () ->
                     Text(request.target.label, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
                     Text(output, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
-                if (request.speech == null && request.translation == null) Text(stringResource(R.string.cap_consent))
-                else {
-                    request.speech?.let { Note(stringResource(R.string.warm_asr) + " · " + providerTitle(it.provider)) }
-                    request.translation?.let { Note(stringResource(R.string.warm_mt) + " · " + providerTitle(it.provider)) }
-                    Text(stringResource(R.string.cap_cloud_consent))
-                }
+                val cloud = request.speech != null || request.translation != null
+                request.speech?.let { Note(stringResource(R.string.warm_asr) + " · " + providerTitle(it.provider)) }
+                request.translation?.let { Note(stringResource(R.string.warm_mt) + " · " + providerTitle(it.provider)) }
+                if (request.followGameMic) {
+                    Text(stringResource(R.string.cap_follow_consent))
+                    Note(stringResource(if (cloud) R.string.cap_follow_cloud else R.string.cap_follow_local))
+                } else Text(stringResource(if (cloud) R.string.cap_cloud_consent else R.string.cap_consent))
                 Note(stringResource(R.string.cap_consent_note))
                 if (reason != 0) Note(stringResource(reason), error = true)
             }
@@ -202,7 +203,7 @@ internal fun GameVoicePage(tools: PocketSession, wide: Boolean, network: Network
     val active = tools.voice
     var help by remember(visit) { mutableStateOf(false) }
     val showHelp = { help = true }
-    if (help) CaptionHelp { help = false }
+    if (help) CaptionHelp(tools.followGameMic) { help = false }
     val controls: @Composable () -> Unit = {
         CaptionHero(tools, visit, openTarget) { openModels(ModelSection.VOICE) }
         if (active != null) CaptionResults(active, tools.lastVoiceCaption)
@@ -234,10 +235,18 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
     val listening = active?.captureReady == true
     val titleId = when {
         active == null -> R.string.cap_idle
-        listening -> R.string.cap_listening
-        else -> R.string.cap_starting
+        !listening -> R.string.cap_starting
+        active.gameMic == GameMic.WAITING -> R.string.cap_wait_mic
+        active.gameMic == GameMic.MUTED -> R.string.cap_game_muted
+        active.gameMic == GameMic.OPEN -> R.string.cap_game_open
+        else -> R.string.cap_listening
     }
-    val subline = stringResource(if (active == null) R.string.cap_idle_hint else R.string.cap_listening_hint)
+    val subline = stringResource(when {
+        active?.gameMic == GameMic.WAITING -> R.string.cap_wait_hint
+        tools.followGameMic -> R.string.cap_follow_hint
+        active == null -> R.string.cap_idle_hint
+        else -> R.string.cap_listening_hint
+    })
     // Changing recognition status belongs below Stop. Keep the disclosure and button in place.
     val detail = when {
         active != null && !listening -> notice(tools.voiceNotice.ifBlank { active.status })
@@ -361,6 +370,9 @@ private fun CaptionSetup(tools: PocketSession, openTarget: () -> Unit, openModel
             tint = Color(0xff3576c6), onClick = openTarget)
         RowDivider(icon = true)
         ActionRow(stringResource(if (tools.routes.online) R.string.models_routes else R.string.cap_models), subtitle = status, icon = Glyph.Models, onClick = openModels)
+        RowDivider(icon = true)
+        ToggleRow(stringResource(R.string.cap_follow), tools.followGameMic, icon = Glyph.Mic,
+            enabled = tools.voice == null && tools.ui.page == Page.CAPTIONS, onChange = tools::followGameMic)
         if (help != null) {
             RowDivider(icon = true)
             CaptionHelpRow(help)
@@ -432,13 +444,14 @@ private fun MicSettings(onGranted: () -> Unit = {}) {
 }
 
 @Composable
-private fun CaptionHelp(close: () -> Unit) {
+private fun CaptionHelp(followGameMic: Boolean, close: () -> Unit) {
     PocketSheet(stringResource(R.string.cap_help), close) {
         Group {
             ActionRow(stringResource(R.string.cap_device), subtitle = stringResource(R.string.cap_tip_lan),
                 icon = Glyph.Target, tint = Color(0xff3576c6))
             RowDivider(icon = true)
-            ActionRow(stringResource(R.string.cap_transcript), subtitle = stringResource(R.string.cap_tip_speech), icon = Glyph.Mic)
+            ActionRow(stringResource(R.string.cap_transcript), subtitle = stringResource(
+                if (followGameMic) R.string.cap_follow_consent else R.string.cap_tip_speech), icon = Glyph.Mic)
             RowDivider(icon = true)
             ActionRow(stringResource(R.string.cap_languages), subtitle = stringResource(R.string.cap_tip_language), icon = Glyph.Translate)
             RowDivider(icon = true)

@@ -2,6 +2,9 @@ package io.pocketosc.network
 
 import java.net.Inet4Address
 import java.net.InetAddress
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -31,6 +34,88 @@ class OscDeviceTest {
         assertNull(preferredOscDevice(devices, null, null))
         assertEquals(pc, preferredOscDevice(devices, null, pc.target))
         assertEquals(quest, preferredOscDevice(devices, quest.name, quest.target.copy(host = "192.168.1.9")))
+    }
+
+    @Test fun queryPortBelongsOnlyToTheMatchingGameInstance() {
+        val query = quest.copy(service = OscService.QUERY, queryPort = 42750)
+        val merged = oscDevices(listOf(query, quest)).single()
+        assertEquals(quest.copy(queryPort = 42750), merged)
+        assertNull(oscDevices(listOf(quest, query.copy(target = quest.target.copy(port = 9010)))).single().queryPort)
+        assertNull(oscDevices(listOf(query, quest, query.copy(queryPort = 42751))).single().queryPort)
+        assertNull(oscDevices(listOf(quest, query.copy(name = pc.name))).single { it.name == quest.name }.queryPort)
+    }
+
+    @Test fun sameDeviceUsesLoopbackForOscAndItsRealAddressForMicQueries() = runBlocking {
+        val local = quest.target.endpoint!!.address as Inet4Address
+        val game = quest.copy(target = quest.target.copy(port = 9101))
+        val query = game.copy(service = OscService.QUERY, queryPort = 41113)
+        val remote = pc.copy(queryPort = 41113)
+        val devices = oscDevices(listOf(game, query, remote)).map { device ->
+            device.routeLocal { address, _ -> address == local }
+        }
+        val loopback = OscTarget(LOCAL_OSC_HOST, 9101)
+        val self = devices.single { it.target == loopback }
+        assertEquals(local, self.localAddress)
+        assertEquals(41113, self.queryPort)
+        assertTrue(remote in devices)
+        assertEquals(self, preferredOscDevice(devices, quest.name, game.target))
+        assertEquals(self, preferredOscDevice(devices, "VRChat-Client-Previous", game.target))
+        assertEquals(loopback, game.target.localGame(devices))
+        assertEquals(quest.target, quest.target.localGame(devices))
+        assertEquals(remote.target, remote.target.localGame(devices))
+        assertEquals(game.target, game.target.localGame(listOf(remote)))
+        val connection = CaptionConnection(muted = { device, port ->
+            assertEquals(local, device.localAddress)
+            assertEquals(41113, port)
+            false
+        })
+        assertEquals(false, connection.readMuted(loopback) { devices })
+        assertNull(connection.readMuted(loopback) { listOf(remote) })
+        assertNull(connection.readMuted(OscTarget(LOCAL_OSC_HOST)) { devices })
+    }
+
+    @Test fun onlyExplicitMuteSelfBooleansDetermineMicState() {
+        val node = JSONObject().put("FULL_PATH", "/avatar/parameters/MuteSelf").put("TYPE", "T")
+        for (value in listOf(false, true)) {
+            assertEquals(value, gameMuted(node.put("VALUE", JSONArray().put(value))))
+        }
+        for (invalid in listOf("[]", "[0]", "[1]", "[null]", "[\"false\"]", "[false,true]")) {
+            assertNull(gameMuted(node.put("VALUE", JSONArray(invalid))))
+        }
+        assertNull(gameMuted(node.put("FULL_PATH", "/avatar/parameters/Voice").put("VALUE", JSONArray().put(false))))
+        assertNull(gameMuted(JSONObject()))
+    }
+
+    @Test fun ambiguousOrReplacedDiscoveryCannotAuthorizeAudio() = runBlocking {
+        val query = quest.copy(queryPort = 45678)
+        var devices = listOf(query)
+        val connection = CaptionConnection(muted = { _, port ->
+            assertEquals(45678, port)
+            devices = listOf(query.copy(queryPort = 45679))
+            false
+        })
+        assertNull(connection.readMuted(quest.target) { devices })
+        val never = CaptionConnection(muted = { _, _ -> error("No matching OSCQuery service") })
+        assertNull(never.readMuted(quest.target) { listOf(quest) })
+        assertNull(never.readMuted(quest.target) { listOf(query, query.copy(name = pc.name)) })
+        assertNull(never.readMuted(pc.target) { listOf(query) })
+    }
+
+    @Test fun successivePollsCannotBridgeDifferentGameInstancesOrQueryPorts() = runBlocking {
+        val original = quest.copy(queryPort = 45678)
+        val replacement = original.copy(name = pc.name)
+        val moved = replacement.copy(queryPort = 45679)
+        val automatic = CaptionConnection(discovered = quest, muted = { _, _ -> false })
+        assertEquals(false, automatic.readMuted(quest.target) { listOf(original) })
+        assertNull(automatic.readMuted(quest.target) { listOf(replacement) })
+        assertNull(automatic.readMuted(quest.target) { listOf(replacement) })
+
+        val manual = CaptionConnection(muted = { _, _ -> false })
+        assertEquals(false, manual.readMuted(quest.target) { listOf(original) })
+        assertNull(manual.readMuted(quest.target) { listOf(replacement) })
+        assertEquals(false, manual.readMuted(quest.target) { listOf(replacement) })
+        assertNull(manual.readMuted(quest.target) { listOf(moved) })
+        assertEquals(false, manual.readMuted(quest.target) { listOf(moved) })
     }
 
     @Test fun oneHostMayExposeMultipleGameInstances() {

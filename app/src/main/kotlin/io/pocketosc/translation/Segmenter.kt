@@ -73,7 +73,7 @@ internal class Segmenter(
         return copyAudio(frames.size, AudioSegment.End.PAUSE)
     }
 
-    /** Flush only a finite dictation or fixture. Stopping live captions always calls clear(). */
+    /** Flush a dictation or confirmed pre-mute speech. Stopping live captions always calls clear(). */
     fun finish(): AudioSegment? {
         if (speechStart >= 0) return split(AudioSegment.End.MUTED)
         clear()

@@ -730,6 +730,13 @@ internal object LayoutChecks {
             check(find("检查开麦") == null && button("开启头顶字幕", true) == null)
             check(activity.osc.target.endpoint == null && activity.tools.voice == null)
             capture("voice-no-target").recycle()
+            val followMic = context.getString(R.string.cap_follow)
+            if (find(followMic) == null) scrollContent(up = true)
+            checkCompactSwitch(followMic, false)
+            click(followMic)
+            checkCompactSwitch(followMic, true)
+            check(activity.tools.followGameMic && prefs.getBoolean("followGameMic", false))
+            if (find("离线模型") == null) scrollContent(up = false)
             click("离线模型")
             await("Missing model center") { find("运行库") != null }
             settle()
@@ -759,19 +766,25 @@ internal object LayoutChecks {
                 check(activity.setOscTarget(loopback))
                 val state = activity.tools.webRequest(org.json.JSONObject().put("action", "state"))
                 val voice = state.getJSONObject("voice")
-                check(voice.keys().asSequence().toSet() == setOf("active", "capturing", "ticket", "caption", "preferences"))
+                check(voice.keys().asSequence().toSet() == setOf("active", "capturing", "ticket", "caption", "preferences", "followGameMic"))
                 check(!voice.getBoolean("active") && !voice.getBoolean("capturing") && voice.getString("caption").isEmpty())
+                check(voice.getBoolean("followGameMic"))
                 check(!state.getBoolean("targetLocked"))
             }
             scrollContent(up = false)
             if (activity.tools.speechReady) {
                 click("开启头顶字幕", true)
                 await("Missing caption consent") { find("开启 VRChat 头顶字幕？") != null }
+                await("Missing game mic disclosure") { find("手机持续收音。仅识别") != null }
                 settle()
                 capture("caption-consent", true).recycle()
                 click("取消", true)
                 await("Unexpected voice activation") { activity.tools.voice == null && root.hasWindowFocus() }
             }
+            if (find(followMic) == null) scrollContent(up = true)
+            click(followMic)
+            checkCompactSwitch(followMic, false)
+            check(!activity.tools.followGameMic && !prefs.getBoolean("followGameMic", true))
             page(Page.TEXT)
             await("Manual editor did not return") { editor()?.text?.contains("第二条草稿") == true }
             check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)

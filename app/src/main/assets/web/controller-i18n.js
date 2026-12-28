@@ -463,6 +463,11 @@ const pocketLocale = (() => {
     '在手机上开启头顶字幕':['Start captions on your phone','スマホで字幕を開始','휴대폰에서 자막 켜기'],
     '先选择运行 VRChat 的电脑或头显。':['Choose the PC or headset running VRChat first.','VRChat を実行している PC かヘッドセットを選んでください。','먼저 VRChat이 실행 중인 PC나 헤드셋을 선택하세요.'],
     '安装一种语音识别模型和文字翻译模型。':['Install one speech recognition model and the translation model.','音声認識モデルを 1 つと翻訳モデルをインストールしてください。','음성 인식 모델 하나와 번역 모델을 설치하세요.'],
+    '手机正在收音，识别跟随游戏麦克风':['Phone mic on · Transcription follows VRChat','スマホで集音中 · ゲームのマイクに連動','휴대폰 녹음 중 · 게임 마이크에 따라 인식'],
+    '仅识别游戏开麦时的语音。关麦前的最后一句仍会发出。此选项只能在手机上修改。':[
+      'Only speech detected while unmuted is transcribed. The final phrase may post after muting. Change this on your phone.',
+      'ゲームのマイクがオンの時だけ認識します。ミュート直前の発話は送信されます。設定はスマホで変更してください。',
+      '게임 마이크가 켜진 동안만 인식합니다. 음소거 직전의 말도 전송합니다. 설정은 휴대폰에서 변경하세요.'],
     '即使在 VRChat 中静音，字幕仍会发送给其他玩家。':[
       'Other players receive captions even when you mute yourself in VRChat.',
       'VRChat でマイクをミュートしても、他のプレイヤーに字幕が送信されます。',

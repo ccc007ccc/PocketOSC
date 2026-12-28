@@ -58,7 +58,8 @@ class VoiceTranslationService : LocalizedService(CHANNEL, R.string.voice_channel
             .setAction(STOP).putExtra(TICKET, ticket), flags)
         return Notification.Builder(messages, CHANNEL).setSmallIcon(R.drawable.ic_status)
             .setContentTitle(messages.getString(R.string.voice_title))
-            .setContentText(messages.getString(R.string.voice_message))
+            .setContentText(messages.getString(if (PocketSession.current?.followGameMic == true)
+                R.string.cap_follow_notice else R.string.voice_message))
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_SERVICE)
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }

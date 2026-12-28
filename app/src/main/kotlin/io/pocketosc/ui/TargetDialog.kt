@@ -17,6 +17,8 @@ import io.pocketosc.network.VRC_OSC_PORT
 @Composable
 internal fun TargetDialog(tools: PocketSession, network: NetworkAccess, close: () -> Unit) {
     val target = tools.osc.target
+    val local = stringResource(R.string.target_local)
+    fun label(value: OscTarget) = if (value.host == LOCAL_OSC_HOST) "$local · ${value.label}" else value.label
     val monitor = tools.monitor
     val discovery = tools.discovery
     var manual by rememberSaveable { mutableStateOf(!tools.osc.automatic) }
@@ -43,7 +45,7 @@ internal fun TargetDialog(tools: PocketSession, network: NetworkAccess, close: (
     PocketSheet(stringResource(R.string.osc_target), close) {
         if (tools.targetLocked) {
             Group {
-                ActionRow(notice(target.label), subtitle = notice(tools.targetLockHint), icon = Glyph.Target)
+                ActionRow(notice(label(target)), subtitle = notice(tools.targetLockHint), icon = Glyph.Target)
             }
             PrimaryAction(stringResource(R.string.action_done), action = close)
             return@PocketSheet
@@ -76,13 +78,13 @@ internal fun TargetDialog(tools: PocketSession, network: NetworkAccess, close: (
             val automatic = tools.osc.automatic
             Group {
                 ActionRow(stringResource(R.string.target_prefer), icon = Glyph.Radio,
-                    subtitle = if (automatic && target.endpoint != null) target.label else stringResource(R.string.target_pref_detail),
+                    subtitle = if (automatic && target.endpoint != null) label(target) else stringResource(R.string.target_pref_detail),
                     onClick = { apply(true, tools::useAutomaticTarget) }) {
                     if (automatic) Symbol(Glyph.Check, tint = MaterialTheme.colorScheme.primary)
                 }
                 for (device in discovery.devices) {
                     RowDivider(true)
-                    ActionRow(device.name, subtitle = device.target.label, icon = Glyph.Screen,
+                    ActionRow(device.name, subtitle = label(device.target), icon = Glyph.Screen,
                         tint = Color(0xff3476c9), onClick = { apply(true) { tools.selectTarget(device) } }) {
                         if (target == device.target) Symbol(Glyph.Check, tint = MaterialTheme.colorScheme.primary)
                     }

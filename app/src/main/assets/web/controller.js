@@ -1363,7 +1363,7 @@ function captionPrivacyNote(offline) {
   return route+' '+t('服务可能收费。请在手机上授权和开启，网页仅显示已发字幕。');
 }
 function renderCaptions(s) {
-  const {active, capturing, caption, preferences} = s.voice;
+  const {active, capturing, caption, preferences, followGameMic} = s.voice;
   const {targets, original, labels} = preferences;
   const {asrCloud, mtCloud, asr, mt, checkingModel} = s.offline;
   const cloud = asrCloud || mtCloud;
@@ -1373,10 +1373,11 @@ function renderCaptions(s) {
   set('captionPrivacy', captionPrivacyNote(s.offline));
   set('voicePhase', !active ? t('未开启') : capturing ? t('运行中') : t('启动中'));
   set('micState', !active ? t('在手机上开启头顶字幕') :
-    capturing ? t('手机正在持续收音和翻译') : t('正在启动手机麦克风…'));
+    !capturing ? t('正在启动手机麦克风…') : followGameMic ? t('手机正在收音，识别跟随游戏麦克风') : t('手机正在持续收音和翻译'));
   set('voiceHint', !active && !s.address ? t('先选择运行 VRChat 的电脑或头显。') :
     !active && checkingModel ? t('手机正在试运行模型，请稍候。') :
     !active && missing ? (cloud ? t('请在模型中心补齐离线模型。') : t('安装一种语音识别模型和文字翻译模型。')) :
+    followGameMic ? t('仅识别游戏开麦时的语音。关麦前的最后一句仍会发出。此选项只能在手机上修改。') :
     t('即使在 VRChat 中静音，字幕仍会发送给其他玩家。'));
   $('voiceCard').dataset.state = !active ? 'OFF' : capturing ? 'ACTIVE' : 'STARTING';
   $('captionResult').hidden = !caption;
