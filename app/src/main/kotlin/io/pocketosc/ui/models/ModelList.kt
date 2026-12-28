@@ -154,6 +154,9 @@ private fun ComponentCard(
     val state = library[id]
     val colors = MaterialTheme.colorScheme
     val current = selected && state.ready
+    val localEngines = if (!state.ready && library.engineArchive?.url == null)
+        library.missingEngines(listOf(id)) else emptyList()
+    val remaining = (state.remaining - localEngines.sumOf(library::remainingFileBytes)).coerceAtLeast(0L)
     var expanded by rememberSaveable(id) { mutableStateOf(false) }
     val label = if (state.disk > 0) stringResource(R.string.models_disk, storageSize(state.disk))
         else stringResource(R.string.models_more)
@@ -176,24 +179,30 @@ private fun ComponentCard(
                         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Note(description)
                     }
-                    if (!stacked) ComponentButton(library, id, selected, inUse, request, select)
+                    if (!stacked) ComponentButton(library, id, selected, inUse, request, select, localEngines.isNotEmpty())
                 }
                 if (stacked) Box(Modifier.padding(top = 8.dp).align(Alignment.End)) {
-                    ComponentButton(library, id, selected, inUse, request, select)
+                    ComponentButton(library, id, selected, inUse, request, select, localEngines.isNotEmpty())
                 }
                 val messages = buildList {
                     if (extra.isNotBlank()) add(extra)
-                    if (state.canDownload && !state.resumable)
-                        add(stringResource(R.string.models_remaining, storageSize(state.remaining)))
-                    if (!state.ready && spec.requires.isNotEmpty())
-                        add(stringResource(R.string.models_dependencies, library.dependencies(id)))
+                    if (state.canDownload && !state.resumable && remaining > 0)
+                        add(stringResource(R.string.models_remaining, storageSize(remaining)))
+                    if (state.canDownload && localEngines.isNotEmpty())
+                        add(stringResource(R.string.models_archive_requires,
+                            localEngines.joinToString(" · ") { library.catalog[it].title }))
+                    if (!state.ready && spec.requires.isNotEmpty()) {
+                        val dependencies = library.catalog.plan(id).dropLast(1).filterNot { it in localEngines || library[it].installed }
+                        if (dependencies.isNotEmpty()) add(stringResource(R.string.models_dependencies,
+                            dependencies.joinToString(" · ") { library.catalog[it].title }))
+                    }
                     if (state.requiredBy.isNotEmpty())
                         add(stringResource(R.string.models_dependents, state.requiredBy))
                 }
                 if (messages.isNotEmpty() || state.busy || state.resumable || state.error.isNotBlank()) {
                     Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (message in messages) Note(message)
-                        if (state.busy || state.resumable && state.canDownload) ComponentProgress(state)
+                        if (state.busy || state.resumable && state.canDownload) ComponentProgress(state, remaining)
                         StatusNote(state.error, error = true)
                     }
                 }
@@ -271,7 +280,7 @@ private fun DeviceChoice(
 @Composable
 private fun ComponentButton(
     library: ComponentLibrary, id: String, selected: Boolean, inUse: Boolean,
-    request: (ModelRequest) -> Unit, select: (() -> Unit)?,
+    request: (ModelRequest) -> Unit, select: (() -> Unit)?, needsFile: Boolean,
 ) {
     val state = library[id]
     when {
@@ -282,6 +291,8 @@ private fun ComponentButton(
         state.canPause -> OutlinedButton(onClick = { library.pause(id) }) { Text(stringResource(R.string.models_pause)) }
         state.canDownload -> Button(onClick = { request(ModelRequest(id, ModelAction.DOWNLOAD)) }) {
             Text(stringResource(when {
+                needsFile && library.catalog[id].kind == Kind.RUNTIME -> R.string.models_archive_import
+                needsFile -> R.string.models_prepare_button
                 state.error.isNotEmpty() -> R.string.action_retry
                 state.resumable -> R.string.models_resume
                 state.installed -> R.string.models_repair
@@ -299,7 +310,7 @@ private fun ComponentButton(
 }
 
 @Composable
-private fun ComponentProgress(state: ComponentState) {
+private fun ComponentProgress(state: ComponentState, remaining: Long) {
     val fraction = (state.bytes.toFloat() / state.total.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val animated by animateFloatAsState(fraction, tween(160), label = "download")
     LinearProgressIndicator({ animated }, Modifier.fillMaxWidth())
@@ -309,7 +320,7 @@ private fun ComponentProgress(state: ComponentState) {
         else -> notice(state.detail)
     }
     Note(listOfNotNull(status.ifBlank { null }, "${(fraction * 100).toInt()}%",
-        stringResource(R.string.models_remaining, storageSize(state.remaining)),
+        if (remaining > 0) stringResource(R.string.models_remaining, storageSize(remaining)) else null,
         if (state.speed > 0 && state.phase == Phase.DOWNLOADING) storageSize(state.speed) + "/s" else null)
         .joinToString(" · "))
 }

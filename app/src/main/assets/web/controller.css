@@ -385,6 +385,8 @@ details p { margin-top:6px }
 #addPhrase { color:var(--accent) }
 #savedPhrases .line span { white-space:pre-wrap; min-width:0; flex:1 }
 #savedPhrases button { flex:none; color:var(--accent); background:none }
+#latestRelease { color:var(--accent); justify-content:space-between; font-size:.95rem }
+#latestRelease svg { width:18px; height:18px }
 #aboutLinks { justify-content:space-between; font-size:.88rem; flex-wrap:wrap }
 #aboutLinks a { padding:8px 0 }
 
@@ -570,6 +572,11 @@ body:has(#modelsDialog[open]) #languageDialog::backdrop {
 .modelIntro { margin:2px 5px 13px; line-height:1.5; font-size:var(--caption); color:var(--muted) }
 #voiceModels .modelIntro { margin:10px 5px 2px }
 #voiceModels #deviceGuide+.modelIntro { margin-top:3px }
+.engineGuide {
+  margin:10px 0; padding:11px 14px; border-radius:17px; line-height:1.48; color:var(--text);
+  background:var(--row-surface); font-size:var(--caption); white-space:pre-line; overflow-wrap:anywhere;
+}
+.engineGuide::first-line,.model .engineImport { color:var(--accent); font-weight:600 }
 #captionCard {
   display:grid; grid-template-columns:minmax(0,1fr); gap:9px; padding:11px; border-radius:23px;
   color:var(--pack-text); background:var(--pack-bg);

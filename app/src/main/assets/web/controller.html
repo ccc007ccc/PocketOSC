@@ -319,10 +319,13 @@
               <h2 class="sectionTitle">关于 PocketOSC</h2>
               <div class="group">
                 <div class="line">手机应用<b id="version"></b></div>
+                <a class="line" id="latestRelease" href="https://github.com/ccc007ccc/PocketOSC/releases/latest" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
+                  在 GitHub 查看最新版本<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></svg>
+                </a>
                 <div class="line" id="aboutLinks">
-                  <a href="https://github.com/ccc007ccc/PocketOSC" target="_blank" rel="noreferrer">GitHub 仓库</a>
-                  <a href="https://github.com/ccc007ccc/PocketOSC/releases" target="_blank" rel="noreferrer">版本发布</a>
-                  <a href="https://github.com/ccc007ccc/PocketOSC/issues" target="_blank" rel="noreferrer">问题反馈</a>
+                  <a href="https://github.com/ccc007ccc/PocketOSC" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+                  <a href="https://github.com/ccc007ccc/PocketOSC/releases" target="_blank" rel="noopener noreferrer">所有版本</a>
+                  <a href="https://github.com/ccc007ccc/PocketOSC/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
                 </div>
                 <button class="line warn" id="shutdown"><svg aria-hidden="true"><use href="#i-power"/></svg>关闭网页控制</button>
               </div>
@@ -371,6 +374,7 @@
           </button>
         </div>
       </div>
+      <p class="engineGuide" id="voiceEngineGuide"></p>
       <p class="modelIntro" id="modelPermission"></p>
       <div id="translationModels">
         <section id="asrChoices" aria-labelledby="asrTask">
@@ -397,6 +401,7 @@
     </section>
     <section id="shared" class="sheetBody" role="tabpanel" tabindex="0" aria-labelledby="runtimeMode" inert>
       <p class="modelIntro">移除模型后仍保留运行库。没有模型依赖的运行库可以单独清理。</p>
+      <p class="engineGuide" id="sharedEngineGuide"></p>
       <h3 id="runtimeTitle"></h3>
       <div id="runtimes" class="modelCards"></div>
     </section>
@@ -478,6 +483,7 @@
     </div>
   </div>
   <p class="modelNotice"></p>
+  <p class="engineImport"></p>
   <p class="dependencies"></p>
   <p class="dependents"></p>
   <progress max="100" hidden></progress>

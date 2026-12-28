@@ -38,7 +38,10 @@ import io.pocketosc.Page
 import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.ui.chat.PhrasesDialog
+import io.pocketosc.ui.models.LocalModelRequest
+import io.pocketosc.ui.models.ModelActionHost
 import io.pocketosc.ui.models.ModelCenter
+import io.pocketosc.ui.models.rememberModelDialogs
 import io.pocketosc.ui.quest.BackgroundHelp
 import io.pocketosc.ui.settings.ScreenProtectionDialog
 import kotlin.math.abs
@@ -64,6 +67,7 @@ private fun ToolboxWindow(activity: MainActivity) {
     LaunchedEffect(activity.models.checking, activity.models.readyMask) { activity.onModelsChanged() }
     val focus = LocalFocusManager.current
     val pager = rememberToolPager(ui)
+    val modelDialogs = rememberModelDialogs()
     var screenProtection by remember { mutableStateOf(false) }
     val network = networkAction(activity)
     var overlay by rememberSaveable { mutableStateOf<Overlay?>(null) }
@@ -119,13 +123,15 @@ private fun ToolboxWindow(activity: MainActivity) {
                     Overlay.PHRASES -> PhrasesDialog(tools.phrases, close)
                     else -> Unit
                 }
+                ModelActionHost(activity, modelDialogs)
                 if (tools.serviceError.isNotEmpty()) PocketAlert(onDismissRequest = { tools.serviceError = "" },
                     text = { Text(notice(tools.serviceError)) }, confirmButton = {
                         TextButton(onClick = { tools.serviceError = "" }) { Text(stringResource(R.string.action_ok)) }
                     })
             }
             CompositionLocalProvider(LocalToolHeaderInset provides header, LocalToolBottomInset provides footer,
-                LocalOpenModels provides models, LocalOpenPhrases provides phrases) {
+                LocalOpenModels provides models, LocalModelRequest provides modelDialogs.request,
+                LocalOpenPhrases provides phrases) {
                 Box(Modifier.widthIn(max = 1160.dp).fillMaxSize()) {
                     if (Build.VERSION.SDK_INT >= 31) GlassKit.Host(body, bars) else { body(); bars() }
                 }

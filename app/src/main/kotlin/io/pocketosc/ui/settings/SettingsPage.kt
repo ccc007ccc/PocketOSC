@@ -38,14 +38,14 @@ import io.pocketosc.ui.ToolColumn
 import io.pocketosc.ui.chat.IntervalMenu
 import io.pocketosc.ui.chat.TranslationDialog
 import io.pocketosc.ui.models.ServiceSelection
-import io.pocketosc.ui.models.rememberModelAction
+import io.pocketosc.ui.models.LocalModelRequest
 import io.pocketosc.ui.models.taskLabel
 import io.pocketosc.ui.models.OfflinePerformanceDialog
 import io.pocketosc.ui.models.OfflineWarmupSettings
 import io.pocketosc.ui.notice
 import io.pocketosc.ui.quest.BackgroundHelp
+import io.pocketosc.updates.REPOSITORY
 
-private const val REPOSITORY = "https://github.com/ccc007ccc/PocketOSC"
 private enum class SettingsCard { LANGUAGE, TRANSLATION, SERVICES, WARMUP, PERFORMANCE, ABOUT, CREDITS }
 
 @Composable
@@ -65,7 +65,7 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
     val activity = LocalActivity.current as MainActivity
     val chat = tools.chat
     val models = LocalOpenModels.current
-    val requestModel = rememberModelAction(activity)
+    val requestModel = LocalModelRequest.current
     val phrases = LocalOpenPhrases.current
     val enabled = tools.ui.page == Page.SETTINGS
     var card by rememberSaveable(enabled) { mutableStateOf<SettingsCard?>(null) }
@@ -76,6 +76,8 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
     val language = LocalePreferences.selected(activity)
     val choices = LocalePreferences.options(activity)
     val link = rememberOpenLink()
+    // Do not save this flag. A restored screen must never start a network check.
+    var updates by remember(enabled) { mutableStateOf(false) }
 
     val services: @Composable () -> Unit = {
         Group {
@@ -143,6 +145,9 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
         }
         BackgroundHelp()
         Group {
+            ActionRow(stringResource(R.string.update_check), icon = Glyph.Refresh, tint = blue,
+                value = "GitHub", onClick = { updates = true })
+            RowDivider(true)
             ActionRow(stringResource(R.string.app_info), icon = Glyph.Info, tint = Color(0xff68778a),
                 value = BuildConfig.VERSION_NAME, onClick = { card = SettingsCard.ABOUT })
         }
@@ -152,7 +157,8 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
         ToolColumn(Modifier.weight(1f)) { app() }
     } else ToolColumn(Modifier.fillMaxWidth()) { services(); app() }
 
-    when (card) {
+    if (updates) UpdateSheet(activity) { updates = false }
+    else when (card) {
         SettingsCard.LANGUAGE -> PocketSheet(stringResource(R.string.system_language), close) {
             Group {
                 for ((tag, label) in choices) {
@@ -177,6 +183,8 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
                 }
             }
             Group {
+                ActionRow(stringResource(R.string.update_check), value = "GitHub", onClick = { updates = true })
+                RowDivider()
                 for ((title, url) in listOf(R.string.project to "", R.string.releases to "/releases",
                     R.string.issues to "/issues")) {
                     ActionRow(stringResource(title), onClick = { link(REPOSITORY + url) })

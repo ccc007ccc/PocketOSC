@@ -28,8 +28,8 @@ import io.pocketosc.network.OscTarget
 import io.pocketosc.translation.VoiceDictation
 import io.pocketosc.translation.recentSpeech
 import io.pocketosc.ui.Glyph
-import io.pocketosc.ui.LocalOpenModels
-import io.pocketosc.ui.ModelSection
+import io.pocketosc.ui.models.ModelFeature
+import io.pocketosc.ui.models.setupModels
 import io.pocketosc.ui.RoundButton
 import io.pocketosc.ui.notice
 
@@ -63,13 +63,13 @@ internal fun ManualDictationField(modifier: Modifier, tools: PocketSession, enab
     val context = LocalContext.current
     val strings = LocalResources.current
     var requesting by remember { mutableStateOf(false) }
-    val models = LocalOpenModels.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         requesting = false
         notice(strings.getString(if (allowed) R.string.chat_mic_ok else R.string.chat_mic_denied))
     }
     if (!tools.dictationReady && test == null) {
-        OutlinedButton(onClick = { models(ModelSection.VOICE) }, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
+        OutlinedButton(onClick = setupModels(tools, ModelFeature.SPEECH), enabled = enabled,
+            modifier = modifier.heightIn(min = 48.dp),
             shape = RoundedCornerShape(18.dp)) {
             Text(stringResource(if (tools.offline.switching) R.string.models_switching else R.string.chat_get_voice),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

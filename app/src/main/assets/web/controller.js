@@ -1441,6 +1441,8 @@ function populateLibrary(s) {
     node.dataset.component = state.id;
     node.setAttribute('aria-labelledby', title.id);
     const name = [title.id];
+    const importNote = node.querySelector('.engineImport');
+    importNote.id = 'importNote'+modelCards.size;
     if (state.backend) {
       const engine = node.querySelector('small');
       engine.id = 'modelEngine'+modelCards.size;
@@ -1449,6 +1451,7 @@ function populateLibrary(s) {
       if (state.gguf) node.querySelector('.modelNotice').setAttribute('role','status');
     }
     for (const action of node.querySelectorAll('button, a, summary')) action.setAttribute('aria-describedby',name.join(' '));
+    node.querySelector('.modelAction').setAttribute('aria-describedby',[...name,importNote.id].join(' '));
     node.querySelector('progress').setAttribute('aria-labelledby',title.id);
     node.querySelector('.modelDevices').setAttribute('aria-labelledby',title.id);
     for (const accelerator of node.querySelectorAll('[data-device=VULKAN],[data-device=HEXAGON]')) {
@@ -1598,6 +1601,33 @@ $('asrWarm').onclick = () => request('warmModel', {speech:true,previous:snapshot
 $('mtWarm').onclick = () => request('warmModel', {speech:false,previous:snapshot.offline.backend});
 $('pauseAllModels').onclick = () => request('pauseAllModels');
 $('captionPack').onclick = () => reviewDownload({captionPack:snapshot.offline.captionPack});
+// Sizes next to individual runtimes describe installed files. The ZIP and the
+// download quote have separate sizes, and shared dependencies count once.
+function runtimeList(s, ids) {
+  return s.runtimes.filter(row => ids.includes(row.id)).map(row => {
+    const bytes = s.componentFiles[row.id].reduce((total,[,count]) => total+count,0);
+    return row.title+' ('+size(bytes)+')';
+  }).join(' · ');
+}
+function renderEngineGuide(s) {
+  const {offline,engineArchive} = s;
+  const packImports = offline.models.filter(row => offline.captionPack.includes(row.id)).flatMap(row => row.imports || []);
+  const needsFile = packImports.length > 0;
+  $('captionPack').hidden = !offline.allowed || !offline.captionPack.length || needsFile;
+  $('captionPack').disabled = $('captionPack').hidden;
+  const translating = !$('mtChoices').hidden;
+  const taskImports = offline.models.some(row => row.supported && row.imports?.length &&
+    (row.backend === 'MT') === translating);
+  const guide = engineArchive ? [
+    t('请在手机的模型中心导入与当前版本匹配的运行库 ZIP。'),
+    engineArchive.name+' · '+size(engineArchive.bytes),
+  ].join('\n') : '';
+  set('voiceEngineGuide', guide && (needsFile || taskImports) ? guide+'\n'+(needsFile ?
+    t('字幕还需导入 {0}',runtimeList(s,packImports)) : t('手动发送文字无需安装运行库。')) : '');
+  set('sharedEngineGuide', guide && s.runtimes.some(row => row.imports?.length) ? guide :
+    !offline.allowed && s.runtimes.some(row => row.inferenceRuntime && !row.installed) ?
+      t('请在手机「网页控制」中授权管理模型。') : '');
+}
 async function reviewDownload(key) {
   const visit = modelVisit;
   const quote = await request('estimate', key);
@@ -1606,8 +1636,10 @@ async function reviewDownload(key) {
   const note = quote.sufficient ?
     t('手机会从原始来源下载并校验组件。建议使用 Wi-Fi，移动网络可能产生流量费用。') :
     t('手机存储空间不足，请清理后重试。');
+  const dependencies = quote.runtimes?.length ?
+    t('还将安装 {0}。',runtimeList(snapshot,quote.runtimes))+' ' : '';
   confirmAction(t('下载 {0}？',quote.title),t('还需下载 {0}',size(quote.download)),
-    storage + ' ' + note, t('下载'), () => request('download',key));
+    dependencies + storage + ' ' + note, t('下载'), () => request('download',key));
   $('accept').disabled = !quote.sufficient;
 }
 function renderModels(s) {
@@ -1638,7 +1670,7 @@ function renderModels(s) {
   const guide = devices.length === 1 ? t('这台手机上的 GGUF 模型使用 CPU。') :
     t('{0} 共用一份 GGUF 文件。手机会用内置样例检查加速是否可用。',devices.join(' / '));
   set('deviceGuide', guide + ($('asrChoices').hidden ? '' : ' '+t('QNN 语音模型需单独下载，仅适用于已适配的芯片。')));
-  $('captionPack').hidden = !offline.allowed || !offline.captionPack.length;
+  renderEngineGuide(s);
   $('packReady').hidden = offline.asrCloud || offline.mtCloud || !offline.asr.ready || !offline.mt.ready;
   set('poseIntro', s.active ? t('将停止当前追踪，切换后需要重新校准。') :
     t('选用一个模型即可，手机会自动补齐缺少的运行库。切换模型后需要重新校准。'));
@@ -1673,13 +1705,19 @@ function renderComponent(s, state, index, kind) {
   const cloud = offline && (state.backend === 'MT' ? s.offline.mtCloud : s.offline.asrCloud);
   const supported = state.phase !== 'UNSUPPORTED' && (!offline || state.supported);
   const selected = ready && supported && (pose ? s.model === index : offline && !cloud && state.selected);
-  const granted = !offline || s.offline.allowed;
+  const granted = !(offline || state.inferenceRuntime) || s.offline.allowed;
   const canSelect = granted && ready && supported && selectable && !cloud &&
     !(offline && (s.offline.blocked || s.offline.checkingModel));
   const editable = supported && (state.phase === 'MISSING' || state.phase === 'FAILED');
+  const needsFile = editable && !!state.imports?.length;
+  label('.engineImport',needsFile ? t('需导入 {0}',runtimeList(s,state.imports)) : '');
   const percent = Math.min(100,Math.floor(100*state.bytes/Math.max(1,state.total)));
   const key = runtime ? {runtime:state.id} : offline ? {offline:state.id} : {index};
-  const remaining = size(state.total-state.bytes);
+  // Queue progress includes local ZIP slices. Do not count those bytes as data usage.
+  const imported = needsFile ? s.runtimes.filter(row => state.imports.includes(row.id))
+    .reduce((sum,row) => sum+row.total-row.bytes,0) : 0;
+  const networkBytes = Math.max(0,state.total-state.bytes-imported);
+  const remaining = size(networkBytes);
   const used = pose && selected && s.cameraOpen;
   const recommended = offline && state.recommended && supported;
   if (offline) {
@@ -1706,12 +1744,12 @@ function renderComponent(s, state, index, kind) {
   const names = {CHECKING:t('校验中…'), READY:!selectable ? t('已安装') : selected ? t('已选用') : t('使用'), PAUSING:t('暂停中…'),
     REMOVING:t('移除中…'), UNSUPPORTED:t('不可用'), VERIFYING:t('校验中…'), FAILED:t('重试'),
     MISSING:state.resumable ? t('继续') : state.installed ? t('补齐') : t('下载')};
-  label(primary,state.canPause ? t('暂停') : !supported ? t('不可用') : names[state.phase] || t('下载中…'));
+  label(primary,needsFile ? t('手机导入') : state.canPause ? t('暂停') : !supported ? t('不可用') : names[state.phase] || t('下载中…'));
   node.classList.toggle('current',selected);
   primary.classList.toggle('selected',ready && (!selectable || selected));
   primary.classList.toggle('primary',editable || ready && selectable && supported && !selected);
   primary.classList.toggle('pausable',state.canPause);
-  primary.disabled = primary.hidden || !granted || !(editable || state.canPause || canSelect && !selected);
+  primary.disabled = primary.hidden || needsFile || !granted || !(editable || state.canPause || canSelect && !selected);
   primary.onclick = () => {
     if (ready && offline) return request('selectModel', {...key,device:state.device});
     if (ready && pose && s.active) return confirmAction(t('切换姿态模型？'),state.title,
@@ -1719,25 +1757,27 @@ function renderComponent(s, state, index, kind) {
     if (editable) return reviewDownload(key);
     request(ready ? 'model' : 'pause',key);
   };
-  bar.hidden = ready || !supported || (editable && !state.resumable) || ['CHECKING','REMOVING','UNSUPPORTED'].includes(state.phase);
+  bar.hidden = ready || !supported || needsFile || (editable && !state.resumable) || ['CHECKING','REMOVING','UNSUPPORTED'].includes(state.phase);
   bar.value = percent;
-  let transfer = editable ? t('还需下载 {0}',remaining) : '';
+  let transfer = editable && networkBytes > 0 ? t('还需下载 {0}',remaining) : '';
   if (!bar.hidden) {
     const speed = state.speed < 1048576 ? Math.round(state.speed/1024)+' KiB/s' : size(state.speed)+'/s';
     transfer = [state.phase === 'VERIFYING' ? t('校验中') : state.phase === 'MISSING' ? t('已暂停') : state.detail,
       percent+'%', t('剩余 {0}',remaining), state.speed && state.phase === 'DOWNLOADING' ? speed : ''].filter(Boolean).join(' · ');
   }
-  const compactTransfer = offline && editable && bar.hidden && !state.disk;
+  const compactTransfer = offline && editable && bar.hidden && !state.disk && !!transfer;
   label('.transfer',compactTransfer ? '' : transfer);
   label('.dependencies',!ready && state.dependencies ? t('依赖  {0}',state.dependencies) : '');
   label('.dependents',state.requiredBy ? t('依赖方  {0}',state.requiredBy) : '');
   label('.modelProblem',state.error);
   label('.more',compactTransfer ? transfer : state.disk ? t('本地 {0}',size(state.disk)) : t('文件明细'));
   label('.inUse',used ? t('相机使用中') : recommended ? t('推荐') : '');
-  remove.hidden = offline || used || !state.removable || state.canPause;
+  remove.hidden = offline || !granted || used || !state.removable || state.canPause;
   label(remove,state.installed ? t('移除') : t('清除进度'));
   remove.onclick = () => confirmAction(t('移除 {0}？',state.title), '',
-    t('将清除手机上 {0} 的本地文件。需要时可重新下载。',size(state.disk)),
+    state.inferenceRuntime && s.engineArchive ?
+      t('将清除 {0}。再次使用前，请在手机上重新导入配套 ZIP。',size(state.disk)) :
+      t('将清除手机上 {0} 的本地文件。需要时可重新下载。',size(state.disk)),
     t('移除'), () => request('remove',key), true);
   cancel.hidden = !granted || !state.canPause;
   label(cancel,t('取消下载'));

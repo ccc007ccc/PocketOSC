@@ -18,6 +18,8 @@ import io.pocketosc.ui.RowDivider
 import io.pocketosc.ui.SectionTitle
 import io.pocketosc.ui.Symbol
 import io.pocketosc.ui.ToggleRow
+import io.pocketosc.ui.models.ModelFeature
+import io.pocketosc.ui.models.setupModels
 import io.pocketosc.ui.models.taskLabel
 import io.pocketosc.ui.notice
 
@@ -39,10 +41,8 @@ internal fun TranslationDialog(tools: PocketSession, close: () -> Unit) {
         } else {
             val switching = tools.offline.switching
             PrimaryAction(stringResource(if (switching) R.string.models_switching else R.string.translation_needed),
-                icon = if (switching) Glyph.Models else Glyph.Download) {
-                close()
-                models(ModelSection.VOICE)
-            }
+                icon = if (switching) Glyph.Models else Glyph.Download,
+                action = setupModels(tools, ModelFeature.TEXT, close))
         }
         SectionTitle(stringResource(R.string.translation_target))
         Group {

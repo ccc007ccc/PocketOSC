@@ -21,6 +21,7 @@ import io.pocketosc.chat.intervals
 import io.pocketosc.chat.splitCycleRange
 import io.pocketosc.chat.splitIntervals
 import io.pocketosc.chat.textProblem
+import io.pocketosc.components.Kind
 import io.pocketosc.components.modelSource
 import io.pocketosc.i18n.statusText
 import io.pocketosc.network.OscTarget
@@ -45,6 +46,14 @@ private const val PHONE_ONLY = "在线服务只能在手机上使用。"
 private const val UNAVAILABLE = "模型或运行设备不可用，请检查下载与使用状态。"
 private const val COMPONENT_CHANGED = "组件正在使用或状态已变化，请刷新后重试。"
 private const val MODEL_PERMISSION = "请在手机的网页控制中允许管理离线模型。"
+private const val ENGINE_FILE = "请在手机的模型中心导入与当前版本匹配的运行库 ZIP。"
+
+// A speech or translation runtime can be requested directly, without naming a model.
+private fun PocketSession.needsModelGrant(ids: List<String>) =
+    !webModelControl && ids.any { it in offlineModelIds || components.catalog[it].files.first().engine != null }
+
+private fun PocketSession.needsPhoneFile(ids: List<String>) =
+    components.engineArchive?.url == null && components.missingEngines(ids).isNotEmpty()
 
 private fun PocketSession.webComponents(q: JSONObject): List<String> {
     if (q.has("captionPack")) {
@@ -67,11 +76,17 @@ internal suspend fun PocketSession.webEstimate(q: JSONObject): JSONObject {
     fun error(reason: String) = JSONObject().put("error", reason)
     val ids = webComponents(q)
     if (ids.isEmpty() || ids.any { !components[it].canDownload }) return error(COMPONENT_CHANGED)
-    if (!webModelControl && ids.any { it in offlineModelIds }) return error(MODEL_PERMISSION)
+    if (needsModelGrant(ids)) return error(MODEL_PERMISSION)
+    if (needsPhoneFile(ids)) return error(ENGINE_FILE)
     val estimate = components.estimate(ids)
-    if (!webModelControl && ids.any { it in offlineModelIds }) return error(MODEL_PERMISSION)
+    if (needsModelGrant(ids)) return error(MODEL_PERMISSION)
+    if (needsPhoneFile(ids)) return error(ENGINE_FILE)
     if (webComponents(q) != ids || ids.any { !components[it].canDownload }) return error(COMPONENT_CHANGED)
+    val runtimes = ids.flatMap(components.catalog::plan).distinct().filter {
+        it !in ids && components.catalog[it].kind == Kind.RUNTIME && !components[it].installed
+    }
     return JSONObject().put("title", ids.joinToString(" + ") { components.catalog[it].title })
+        .put("runtimes", JSONArray(runtimes))
         .put("download", estimate.cost.download).put("required", estimate.required)
         .put("free", estimate.free).put("sufficient", estimate.sufficient)
 }
@@ -299,10 +314,9 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
         "download", "pause", "cancel", "remove" -> {
             val ids = webComponents(q)
             if (ids.isEmpty() || (action != "download" && q.has("captionPack"))) return error(COMPONENT_CHANGED)
-            if (ids.any { it in offlineModelIds }) {
-                if (!webModelControl) return error(MODEL_PERMISSION)
-                if (action == "remove") return error("请在手机上移除语音和翻译模型。")
-            }
+            if (needsModelGrant(ids)) return error(MODEL_PERMISSION)
+            if (action == "download" && needsPhoneFile(ids)) return error(ENGINE_FILE)
+            if (action == "remove" && ids.any { it in offlineModelIds }) return error("请在手机上移除语音和翻译模型。")
             val id = ids.first()
             if (action == "remove" && ui.cameraOpen && id in components.catalog.plan(ui.model.componentId))
                 return error("相机正在使用这个组件。")
@@ -423,12 +437,18 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
     fun component(id: String): JSONObject {
         val state = components[id]
         val spec = components.catalog[id]
-        return JSONObject().put("id", id).put("title", spec.title).put("version", spec.version)
+        val result = JSONObject().put("id", id).put("title", spec.title).put("version", spec.version)
             .put("dependencies", components.dependencies(id)).put("requiredBy", state.requiredBy)
             .put("phase", state.phase.name).put("bytes", state.bytes).put("total", state.total)
             .put("disk", state.disk).put("ownBytes", state.ownBytes).put("speed", state.speed)
             .put("detail", notice(state.detail)).put("error", notice(state.error)).put("installed", state.installed)
             .put("canPause", state.canPause).put("removable", state.removable).put("resumable", state.resumable)
+        if (spec.files.first().engine != null) result.put("inferenceRuntime", true)
+        if (state.canDownload && components.engineArchive?.url == null) {
+            val imports = components.missingEngines(listOf(id))
+            if (imports.isNotEmpty()) result.put("imports", JSONArray(imports))
+        }
+        return result
     }
     val result = if (ui.cameraOpen) screen?.skeletonState() ?: JSONObject() else JSONObject()
         .put("mask", 0).put("width", 0).put("heightPx", 0).put("front", false).put("joints", JSONArray())
@@ -517,6 +537,10 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
             .put("phraseLimit", PhraseStore.LIMIT).put("version", BuildConfig.VERSION_NAME)
             .put("splitIntervals", JSONArray(splitIntervals)).put("splitCycleRange", JSONArray(splitCycleRange.toList()))
             .put("intervals", JSONArray(intervals)).put("standard", DEFAULT_TEMPLATE).put("shortText", SHORT_TEMPLATE)
+        // Reveal only the expected release filename and length, never the chosen URI or source URL.
+        components.engineArchive?.takeIf { it.url == null }?.let {
+            result.put("engineArchive", JSONObject().put("name", it.name).put("bytes", it.bytes))
+        }
     }
     return result
 }

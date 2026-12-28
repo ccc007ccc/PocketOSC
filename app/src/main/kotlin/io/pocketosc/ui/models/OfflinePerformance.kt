@@ -16,6 +16,8 @@ import io.pocketosc.R
 import io.pocketosc.translation.*
 import io.pocketosc.ui.CompactChoice
 import io.pocketosc.ui.Glyph
+import io.pocketosc.ui.LocalOpenModels
+import io.pocketosc.ui.ModelSection
 import io.pocketosc.ui.Note
 import io.pocketosc.ui.Panel
 import io.pocketosc.ui.PocketSheet
@@ -29,6 +31,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = true, close: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val open = LocalOpenModels.current
     val modes = if (speech) listOf(BenchmarkRequest.SPEECH_TRANSLATION, BenchmarkRequest.ASR, BenchmarkRequest.MT)
         else listOf(BenchmarkRequest.MT)
     var mode by remember(speech) { mutableStateOf(modes.first()) }
@@ -115,6 +118,11 @@ internal fun OfflinePerformanceDialog(tools: PocketSession, speech: Boolean = tr
                 }
                 PrimaryAction(stringResource(R.string.bench_cancel), enabled = !canceling, icon = Glyph.Stop,
                     stop = true, action = ::cancel)
+            } else if (!ready && !models.switching) {
+                PrimaryAction(stringResource(R.string.models_center), icon = Glyph.Models) {
+                    dismiss()
+                    open(ModelSection.VOICE)
+                }
             } else PrimaryAction(stringResource(R.string.bench_start), enabled = ready && !busy,
                 icon = Glyph.Chart, action = ::start)
             if (failed) Note(stringResource(R.string.bench_error), error = true)

@@ -107,8 +107,9 @@ const pocketLocale = (() => {
     '添加常用语':['Add phrase','定型文を追加','문구 추가'],
     '关于 PocketOSC':['About PocketOSC','PocketOSC について','PocketOSC 정보'],
     '手机应用':['Phone app','スマホアプリ','휴대폰 앱'],
+    '在 GitHub 查看最新版本':['View latest release on GitHub','GitHub で最新版を確認','GitHub에서 최신 버전 보기'],
     'GitHub 仓库':['GitHub','GitHub','GitHub'],
-    '版本发布':['Releases','リリース','릴리스'],
+    '所有版本':['All releases','全バージョン','모든 버전'],
     '问题反馈':['Feedback','フィードバック','피드백'],
     '关闭网页控制':['End web control','ウェブ操作を終了','웹 제어 종료'],
     '仅在可信 Wi-Fi 上使用。网页不传相机原图，关闭网页不会停止手机上的监控、字幕、广播或追踪。':[
@@ -217,6 +218,22 @@ const pocketLocale = (() => {
       'QNN 音声モデルは対応チップ専用で、別途ダウンロードが必要です。',
       'QNN 음성 모델은 지원되는 칩에서만 사용할 수 있으며 별도로 다운로드해야 해요.'],
     '运行库':['Runtimes','ランタイム','런타임'],
+    '请在手机的模型中心导入与当前版本匹配的运行库 ZIP。':[
+      'On your phone, open Models and import the runtime ZIP for this version.',
+      'スマホの「モデル管理」で、このバージョン用のランタイム ZIP を読み込んでください。',
+      '휴대폰의 모델 관리에서 현재 버전과 일치하는 런타임 ZIP 파일을 가져오세요.'],
+    '手动发送文字无需安装运行库。':[
+      'Typed messages need no runtime.',
+      '文字を入力して送信するだけなら、ランタイムは不要です。',
+      '문자만 입력해 보낼 때는 런타임이 필요 없어요.'],
+    '手机导入':['On phone','スマホで','휴대폰에서'],
+    '需导入 {0}':['Import {0}','要インポート · {0}','가져올 파일 · {0}'],
+    '字幕还需导入 {0}':['Captions need {0}','字幕に必要なランタイム · {0}','자막에 필요한 런타임 · {0}'],
+    '还将安装 {0}。':['Also installs {0}.','{0} もインストールします。','{0}도 함께 설치돼요.'],
+    '将清除 {0}。再次使用前，请在手机上重新导入配套 ZIP。':[
+      'This removes {0}. To use it again, import the matching ZIP on your phone.',
+      '{0} を削除します。もう一度使用するには、スマホで対応する ZIP を再度読み込んでください。',
+      '{0}가 삭제돼요. 다시 사용하려면 휴대폰에서 해당 ZIP 파일을 다시 가져오세요.'],
     '语音识别':['Speech recognition','音声認識','음성 인식'],
     '预热':['Warm up','予熱','예열'],
     '文字翻译':['Text translation','テキスト翻訳','텍스트 번역'],

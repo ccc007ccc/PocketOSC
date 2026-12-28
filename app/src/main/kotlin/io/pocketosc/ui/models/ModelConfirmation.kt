@@ -1,8 +1,10 @@
 package io.pocketosc.ui.models
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -12,67 +14,134 @@ import io.pocketosc.R
 import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.components.DownloadEstimate
 import io.pocketosc.components.modelSource
-import io.pocketosc.ui.PocketAlert
 import io.pocketosc.ui.Disclosure
+import io.pocketosc.ui.LocalOpenModels
+import io.pocketosc.ui.ModelSection
 import io.pocketosc.ui.Note
+import io.pocketosc.ui.PocketAlert
+import io.pocketosc.ui.Segments
 import io.pocketosc.ui.settings.rememberOpenLink
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 
+/** Count the remaining bytes of a component itself. A root's remaining bytes
+ * also include shared dependencies, which appear on their own lines below. */
+internal fun ComponentLibrary.remainingFileBytes(id: String) =
+    (catalog[id].transferBytes - this[id].ownBytes).coerceAtLeast(0L)
+
 @Composable
-internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, removing: Boolean,
-                                dismiss: () -> Unit, accept: () -> Unit) {
+internal fun ConfirmModelAction(tools: PocketSession, request: ModelRequest, busy: Boolean, error: Int,
+                                dismiss: () -> Unit, pickFile: () -> Unit, accept: () -> Unit) {
     val (ids, action) = request
     val library = tools.components
     val state = library[ids.first()]
-    val installing = action == ModelAction.DOWNLOAD || action == ModelAction.PACK
+    val installing = request.installing
     val roots = library.requested
-    var estimate by remember(request, roots) { mutableStateOf<DownloadEstimate?>(null) }
-    var failed by remember(request, roots) { mutableStateOf(false) }
-    LaunchedEffect(request, roots) {
+    val all = if (installing) ids.flatMap(library.catalog::plan).distinct() else emptyList()
+    val plan = all.filterNot { library[it].installed }
+    val engines = if (installing) library.missingEngines(ids) else emptyList()
+    val archive = library.engineArchive?.takeIf { engines.isNotEmpty() }
+    var local by rememberSaveable(request) { mutableStateOf(false) }
+    val importing = archive != null && (archive.url == null || local)
+    val network = if (importing) plan - engines.toSet() else plan
+    var estimate by remember(request, roots, plan) { mutableStateOf<DownloadEstimate?>(null) }
+    var failed by remember(request, roots, plan) { mutableStateOf(false) }
+    LaunchedEffect(request, roots, plan) {
         if (installing) try { estimate = library.estimate(ids) }
         catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { failed = true }
     }
-    val valid = when (action) {
-        ModelAction.PACK -> ids == tools.captionPack(request.pair)
-        ModelAction.DOWNLOAD -> state.canDownload
-        ModelAction.CANCEL -> state.canPause
-        ModelAction.REMOVE -> state.removable
-    }
-    val allowed = valid && !removing && (!installing || estimate?.sufficient == true)
+    val valid = request.valid(tools)
+    val allowed = valid && !busy && (!installing || estimate?.sufficient == true)
     val label = stringResource(when (action) {
-        ModelAction.DOWNLOAD, ModelAction.PACK -> if (ids.any { library[it].resumable }) R.string.models_resume else R.string.models_download
+        ModelAction.DOWNLOAD, ModelAction.PACK -> when {
+            importing && network.isNotEmpty() -> R.string.models_archive_continue
+            importing -> R.string.models_archive_choose
+            ids.any { library[it].resumable } -> R.string.models_resume
+            else -> R.string.models_download
+        }
         ModelAction.CANCEL -> R.string.models_cancel
         ModelAction.REMOVE -> if (state.installed) R.string.models_remove else R.string.models_clear
     })
-    PocketAlert(onDismissRequest = dismiss, title = { Text(label) }, text = {
+    val title = when {
+        request.feature != null -> stringResource(R.string.models_prepare_task, stringResource(request.feature.title))
+        installing && ids.size == 1 -> library.catalog[ids.first()].title
+        installing -> stringResource(R.string.models_prepare)
+        else -> label
+    }
+    val open = LocalOpenModels.current
+    PocketAlert(onDismissRequest = dismiss, title = { Text(title) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text(ids.joinToString(" + ") { library.catalog[it].title }, fontWeight = FontWeight.SemiBold)
+            if (!installing) Text(library.catalog[ids.first()].title, fontWeight = FontWeight.SemiBold)
             when {
+                busy -> {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Note(stringResource(if (installing) R.string.status_checking else R.string.models_removing))
+                }
                 failed || !valid -> Note(stringResource(R.string.models_changed), true)
                 installing -> {
+                    if (error != 0) Note(stringResource(error), error = true)
+                    if (request.feature != null) {
+                        Note(stringResource(R.string.models_manual_help))
+                        TextButton(onClick = { dismiss(); open(ModelSection.VOICE) }) {
+                            Text(stringResource(R.string.models_alternatives))
+                        }
+                    }
+                    if (archive != null && archive.url != null) {
+                        Segments(listOf(stringResource(R.string.models_download), stringResource(R.string.models_archive_import)),
+                            selected = if (local) 1 else 0) { local = it == 1 }
+                    }
+                    if (importing) {
+                        FileGroup(R.string.models_archive_import, library, engines)
+                        Note(stringResource(R.string.models_archive_help, storageSize(archive.bytes)))
+                        SelectionContainer {
+                            Text(archive.name, style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (network.isNotEmpty()) Note(stringResource(R.string.models_archive_then_download))
+                    }
+                    if (network.isNotEmpty()) FileGroup(R.string.models_download, library, network)
+                    if (plan.size < all.size) {
+                        val reused = ids.filter { library[it].installed }
+                        if (reused.isNotEmpty()) Text(reused.joinToString(" · ") { library.catalog[it].title },
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Note(stringResource(R.string.models_reuse_files))
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     val quote = estimate
                     if (quote != null) {
-                        QuoteRow(stringResource(R.string.models_size), quote.cost.download)
+                        // A build with an HTTPS source quotes a network install by default.
+                        val localBytes = if (importing && archive.url != null)
+                            engines.sumOf(library::remainingFileBytes) else 0L
+                        QuoteRow(stringResource(R.string.models_size), (quote.cost.download - localBytes).coerceAtLeast(0L))
                         QuoteRow(stringResource(R.string.models_growth), quote.cost.growth)
                         QuoteRow(stringResource(R.string.models_space), quote.required)
                         QuoteRow(stringResource(R.string.models_free), quote.free)
                         if (!quote.sufficient) Note(stringResource(R.string.models_insufficient), true)
                     } else Note(stringResource(R.string.models_calculating))
-                    Note(stringResource(R.string.models_download_help))
-                    if (ids.any { library[it].resumable }) Note(stringResource(R.string.models_resume_help))
-                    FileList(library, ids)
+                    if (network.isNotEmpty()) {
+                        Note(stringResource(R.string.models_download_help))
+                        if (ids.any { library[it].resumable }) Note(stringResource(R.string.models_resume_help))
+                    }
+                    FileList(library, ids, plan)
                 }
                 action == ModelAction.CANCEL -> Note(stringResource(R.string.models_cancel_confirm))
                 else -> Note(stringResource(R.string.models_remove_confirm, storageSize(state.disk)))
             }
         }
     }, confirmButton = {
-        TextButton(enabled = allowed, onClick = accept) {
+        TextButton(enabled = allowed, onClick = if (importing) pickFile else accept) {
             Text(label, color = if (installing || !allowed) LocalContentColor.current else MaterialTheme.colorScheme.error)
         }
-    }, dismissButton = { TextButton(onClick = dismiss, enabled = !removing) { Text(stringResource(R.string.action_back)) } })
+    }, dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text(stringResource(R.string.action_back)) } })
+}
+
+@Composable
+private fun FileGroup(title: Int, library: ComponentLibrary, ids: List<String>) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(stringResource(title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        for (id in ids) QuoteRow(library.catalog[id].title, library.remainingFileBytes(id))
+    }
 }
 
 @Composable
@@ -84,10 +153,9 @@ private fun QuoteRow(title: String, bytes: Long) {
 }
 
 @Composable
-private fun FileList(library: ComponentLibrary, ids: List<String>) {
+private fun FileList(library: ComponentLibrary, ids: List<String>, plan: List<String>) {
     var expanded by remember { mutableStateOf(false) }
     val link = rememberOpenLink()
-    val plan = ids.flatMap(library.catalog::plan).distinct().filterNot { library[it].installed }
     TextButton(onClick = { expanded = !expanded }) {
         Text(stringResource(if (expanded) R.string.models_hide else R.string.models_more))
     }

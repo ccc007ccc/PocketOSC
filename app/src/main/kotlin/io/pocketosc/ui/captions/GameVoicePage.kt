@@ -61,6 +61,8 @@ import io.pocketosc.ui.ToggleRow
 import io.pocketosc.ui.ToolColumn
 import io.pocketosc.ui.models.CloudNotice
 import io.pocketosc.ui.models.providerTitle
+import io.pocketosc.ui.models.ModelFeature
+import io.pocketosc.ui.models.setupModels
 import io.pocketosc.ui.models.taskLabel
 import io.pocketosc.online.OnlineProfile
 import io.pocketosc.ui.notice
@@ -269,7 +271,7 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
                 tools.offline.switching -> PrimaryAction(stringResource(R.string.models_switching),
                     enabled = visible, icon = Glyph.Models, action = openModels)
                 !tools.speechReady -> PrimaryAction(stringResource(if (tools.routes.online) R.string.cap_prepare else R.string.cap_setup_models),
-                    enabled = visible, icon = Glyph.Models, action = openModels)
+                    enabled = visible, icon = Glyph.Models, action = setupModels(tools, ModelFeature.CAPTIONS))
                 else -> PrimaryAction(stringResource(R.string.cap_start), enabled = visible &&
                     !tools.captionBusy && visit.micRequest == null, icon = Glyph.Mic) {
                     if (visit.current(tools)) {

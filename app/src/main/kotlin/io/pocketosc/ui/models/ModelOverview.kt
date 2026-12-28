@@ -137,7 +137,12 @@ internal fun ModelPresets(tools: PocketSession, request: (ModelRequest) -> Unit,
                         Note(stringResource(R.string.models_pair_size, size))
                     }
                     if (current) StatusPill(stringResource(R.string.models_selected))
-                    else CompactAction(stringResource(if (ready) R.string.models_choose else R.string.models_download),
+                    else CompactAction(stringResource(when {
+                        ready -> R.string.models_choose
+                        tools.components.engineArchive?.url == null &&
+                            tools.components.missingEngines(missing).isNotEmpty() -> R.string.models_prepare_button
+                        else -> R.string.models_download
+                    }),
                         enabled = if (ready) tools.routes.editable else missing.isNotEmpty()) {
                         if (ready) {
                             if (tools.routes.editable && models.selectPair(pair)) {

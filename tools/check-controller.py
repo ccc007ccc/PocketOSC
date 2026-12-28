@@ -221,7 +221,7 @@ def check(page, url, receiver, quest, screenshots):
             const real = snapshot, original = request, calls = [];
             const oldTask = $('mtChoices').hidden ? 'asr' : 'mt';
             const scroll = $('voiceModels').scrollTop;
-            const models = real.offline.models.map(m => ({...m,phase:'READY',supported:true,
+            const models = real.offline.models.map(m => ({...m,phase:'READY',supported:true,imports:[],
                 canPause:false,error:'',device:m.backend.startsWith('QNN')?'NPU':'CPU',selected:m.backend==='CPU'}));
             const cpu = models.find(m => m.backend === 'CPU');
             const qnn = models.find(m => m.backend === 'QNN_LITE');
@@ -237,7 +237,7 @@ def check(page, url, receiver, quest, screenshots):
             const locked = m => !devices(m).querySelector('button:enabled') && primary(m).disabled;
             const setup = {allowed:true, blocked:false, asrCloud:false, mtCloud:false, gpuSupported:true,
                 npuSupported:true, checkingModel:'', failedModel:'',
-                models, backend:'CPU', speechDevice:'CPU', textDevice:'CPU', textModel:mt.id,
+                models, captionPack:[], backend:'CPU', speechDevice:'CPU', textDevice:'CPU', textModel:mt.id,
                 asr:{...real.offline.asr,canWarm:true,ready:true,state:'COLD'},
                 mt:{...real.offline.mt,canWarm:true,ready:true,state:'COLD'}};
             const update = (changes={}) => {
@@ -343,6 +343,41 @@ def check(page, url, receiver, quest, screenshots):
                 update({models:models.map(m => m===qnn ? {...m,phase:'DOWNLOADING',canPause:true} : m)});
                 const queue = !$('modelTransfer').hidden && !$('pauseAllModels').disabled;
                 $('pauseAllModels').click();
+                // Simulate a clean install even when a test phone has every dependency.
+                // Single-model, combined and direct runtime controls must agree, with
+                // no ZIP, user-selected URI or model file crossing the web interface.
+                const runtime = real.runtimes.find(r => r.inferenceRuntime && r.id === 'gguf');
+                const archive = {name:'PocketOSC-engine-000000000000-arm64.zip',bytes:8612345};
+                const renderRuntime = (local,allowed) => {
+                    const missing = {phase:'MISSING',imports:local ? [runtime.id] : [],canPause:false,
+                        installed:false,removable:false,disk:0,resumable:false,error:'',bytes:0};
+                    snapshot = {...real,engineArchive:local ? archive : undefined,
+                        runtimes:real.runtimes.map(r => r===runtime ? {...r,...missing} : r),
+                        offline:{...real.offline,...setup,allowed,captionPack:[cpu.id,mt.id],
+                            models:models.map(m => m===cpu || m===mt ? {...m,...missing} : m)}};
+                    renderModels(snapshot);
+                };
+                renderRuntime(true,true);
+                const engineRows = [cpu,mt,runtime];
+                const guide = $('voiceEngineGuide').textContent;
+                const needed = runtimeList(snapshot,[runtime.id]);
+                const fileOnly = engineRows.every(item => primary(item).disabled &&
+                    primary(item).textContent === t('手机导入') &&
+                    row(item).querySelector('.engineImport').textContent.includes(needed)) &&
+                    !row(runtime).querySelector('.transfer').textContent &&
+                    row(mt).querySelector('.more').textContent.includes(size(mt.total-runtime.total)) &&
+                    $('captionPack').hidden && $('captionPack').disabled &&
+                    guide.includes(archive.name) && guide.includes(size(archive.bytes)) &&
+                    guide.split(needed).length === 2 && $('sharedEngineGuide').textContent.includes(archive.name) &&
+                    !primary(sense).disabled && validSize();
+                for (const item of engineRows) primary(item).click();
+                $('captionPack').click();
+                renderRuntime(false,false);
+                const ungrantedRuntime = engineRows.every(item => primary(item).disabled) && $('captionPack').hidden;
+                renderRuntime(false,true);
+                const onlineRuntime = engineRows.every(item => !primary(item).disabled &&
+                    !row(item).querySelector('.engineImport').textContent) &&
+                    !$('captionPack').hidden && !$('captionPack').disabled && !$('voiceEngineGuide').textContent;
                 const expected = [['selectModel',cpu.id,'VULKAN'], ['selectModel',cpu.id,'HEXAGON'],
                     ['selectModel',qnn.id,'NPU'],
                     ['selectModel',sense.id,'CPU'], ...alternatives.map(m => ['selectModel',m.id,'CPU']),
@@ -351,7 +386,7 @@ def check(page, url, receiver, quest, screenshots):
                     ['selectModel',alternatives[0].id,'CPU'], ['pauseAllModels',null,null]];
                 const actions = JSON.stringify(calls) === JSON.stringify(expected);
                 return {choices,speechNpu,text,checking,failed,textNpu,selection,mtLocked,asrLocked,
-                    ungranted,noNpu,noGpu,cpuOnly,blocked,queue,actions};
+                    ungranted,noNpu,noGpu,cpuOnly,blocked,queue,fileOnly,ungrantedRuntime,onlineRuntime,actions};
             } finally {
                 request = original;
                 snapshot = real;
@@ -855,6 +890,13 @@ def check(page, url, receiver, quest, screenshots):
     editor.fill(text)
     title_left = element('#pageTitle').bounding_box()['x']
     tab('settings')
+    release = element('#latestRelease')
+    expect(element('#version')).to_contain_text(page.evaluate('snapshot.version'))
+    expect(release).to_have_text('在 GitHub 查看最新版本')
+    expect(release).to_have_attribute('href','https://github.com/ccc007ccc/PocketOSC/releases/latest')
+    expect(release).to_have_attribute('target','_blank')
+    expect(release).to_have_attribute('rel','noopener noreferrer')
+    expect(release).to_have_attribute('referrerpolicy','no-referrer')
     assert element('#settingsChooseTarget').bounding_box()['height'] >= 44
     expect(element('#secondsButton')).to_have_css('border-radius', '24px')
     open_picker('seconds')
@@ -1027,9 +1069,24 @@ def check(page, url, receiver, quest, screenshots):
     assert shared['translationDisk'] == sum(c['disk'] for c in shared['offline']['models'])
     assert shared['componentDisk'] == shared['translationDisk'] + sum(
         c['disk'] for c in shared['runtimes'] + shared['downloads'])
+    if 'engineArchive' in shared:
+        archive = shared['engineArchive']
+        assert set(archive) == {'name','bytes'} and archive['bytes'] > 0
+        assert re.fullmatch(r'PocketOSC-engine-[0-9a-f]{12}-arm64\.zip', archive['name'])
+    engine_ids = {r['id'] for r in shared['runtimes'] if r.get('inferenceRuntime')}
+    assert 'gguf' in engine_ids
+    for component in library['models'] + shared['runtimes']:
+        if component.get('imports'):
+            assert 'engineArchive' in shared and set(component['imports']) <= engine_ids
     for i, runtime in enumerate(shared['runtimes']):
         row = element('#runtimes .model').nth(i)
         expect(row).to_contain_text(runtime['title'])
+        if runtime['id'] in engine_ids:
+            expect(row.locator('.modelAction')).to_be_disabled()
+            expect(row.locator('.remove')).to_have_attribute('hidden','')
+            expect(row.locator('.cancelTransfer')).to_have_attribute('hidden','')
+            assert 'error' in command({'action':'estimate','runtime':runtime['id']})
+            continue
         if runtime['requiredBy']:
             expect(row.locator('.remove')).to_have_attribute('hidden','')
             expect(row.locator('.dependents')).to_contain_text(runtime['requiredBy'])
@@ -1321,6 +1378,9 @@ def check(page, url, receiver, quest, screenshots):
             capture('interval-320-en')
             can_reach('#choices [aria-selected=true]',scroll=False)
             page.keyboard.press('Escape')
+        expect(release).to_have_text({'ja':'GitHub で最新版を確認', 'ko':'GitHub에서 최신 버전 보기',
+                                      'en':'View latest release on GitHub'}[language])
+        can_reach('#latestRelease')
         can_reach('#shutdown')
         capture(f'settings-bottom-{language}')
         click('#modelHub')

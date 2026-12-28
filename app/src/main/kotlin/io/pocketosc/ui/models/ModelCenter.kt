@@ -49,7 +49,7 @@ internal fun ModelCenter(activity: MainActivity, initial: ModelSection, close: (
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val lists = ModelSection.entries.map { key(it) { rememberLazyListState() } }
     val library = activity.tools.components
-    val request = rememberModelAction(activity)
+    val request = LocalModelRequest.current
     PocketModal(close, ModalSize.LIBRARY) { dismiss ->
         // Compose expands small touch targets and computes accessibility bounds
         // in draw order. Scrolled rows must never occlude the category controls.
