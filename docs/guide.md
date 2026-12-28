@@ -10,7 +10,7 @@
 2. Tap **Choose device** at the top and use **Discover**. Select the Quest for standalone play or the computer running VRChat for PC VR. **Select automatically** prefers the last device you used. If discovery fails, choose **Manual** and enter the local IPv4 address and UDP port. VRChat listens on 9000 by default.
 3. In **Chat**, type a short message and tap **Send once**. Other players may see it. To review the message on the [in-game keyboard](https://docs.vrchat.com/docs/osc-as-input-controller) first, open the extra actions and use **Fill in-game draft**. Plain text works without models, microphone access or an ADB connection.
 
-Chat, captions and tracking share the **OSC target**. **This device** sends to `127.0.0.1` on the phone. Choose **Disable OSC** for calibration and preview without sending packets. Stop tasks that use the target before switching devices. OSC uses UDP, so the app cannot confirm delivery or visibility. Check [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) in VRChat.
+Chat, captions and tracking share the **OSC target**. **This device** means the device running PocketOSC. If PocketOSC and VRChat run on the same Quest, discovery shows `127.0.0.1` and the game's advertised UDP port. From a phone, choose the headset’s LAN address. Choose **Disable OSC** for calibration and preview without sending packets. Stop tasks that use the target before switching devices. OSC uses UDP, so the app cannot confirm delivery or visibility. Check [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) in VRChat.
 
 Both the app and the browser offer **Chat**, **Captions**, **Quest**, **Body**, **Settings** and a shared model manager. The interface is available in Simplified Chinese, English, Japanese and Korean. Navigation fits at the bottom of narrow screens. Wide layouts make room for side navigation and multiple columns. The app uses [Glasmio](https://github.com/NEORUAA/Glasmio) on Android 12 and later, with simpler visuals on older versions. Swipe between pages to move the title and navigation indicator together. On Android 13 and later, press and drag the selected tab to lift and stretch the glass lens. **Settings** lets you choose a light or dark theme and reduce transparency. Opening the camera also reduces effects.
 
@@ -41,11 +41,12 @@ With TalkBack, open the microphone button’s actions and choose **Start dictati
 
 ## Continuous captions from the phone mic
 
-**With captions on, your phone keeps listening, translating and posting to the VRChat chatbox. Nearby players may see captions even when you are muted in VRChat or PocketOSC is in the background.** Stop captions before a private conversation.
+**With captions on, your phone keeps listening in the background. By default, nearby players may see new captions even when you are muted in VRChat.** Stop captions before a private conversation.
 
 1. Open **Models → Speech** and check your choices for recognition and translation. Tap **Get missing models** if needed. In **Captions**, pick one or more languages. You can reorder them and add language labels or the original text. Enable **Show original** for captions in the language you speak.
-2. Choose the device running VRChat. Tap **Start captions** on the phone, confirm the device and languages, and grant mic access. Speak near your phone once it starts listening. Discovered and manually entered targets both work. The game’s mic state has no effect on recording.
-3. Tap **Stop captions** on the phone, use the notification or stop from the connected browser. This stops recording and discards all unsent captions. Closing the browser or muting yourself in VRChat leaves captions running.
+2. Choose the device running VRChat. To follow its mic, enable **Only transcribe when unmuted in VRChat** in **Captions** on your phone. This setting is off by default. The phone remembers your choice. Reading mic status requires discovery of the matching OSCQuery service, even if you entered the target manually.
+3. Tap **Start captions**, confirm the device and languages, and grant mic access. If following the game mic, wait for **VRChat mic on** before speaking. Muting pauses recognition of new speech and lets the last confirmed phrase finish. Recognition also pauses if mic status is unavailable. Polling can lag or miss brief changes.
+4. Tap **Stop captions** on the phone, use the notification or stop from the connected browser. This stops recording and discards all unsent captions. Closing the browser or muting yourself in VRChat leaves the phone mic on.
 
 Finish dictation, live typing or broadcasting before starting captions. You can still post a manual message while captions are running. It takes priority and clears older speech in the queue while the mic keeps listening. See the [caption guide (Chinese)](translation.zh-CN.md) for timing, privacy and troubleshooting.
 
@@ -68,7 +69,7 @@ Ordinary screens allow screenshots, recording and casting. Check for private dra
 
 ## Quest monitoring and broadcasts
 
-**To control your phone from the headset**, open [Web control](#web-control) in the Quest browser. No ADB connection is required. When installed on Quest, PocketOSC uses a 2D window. The headset layout has larger targets, simpler effects and support for pointer and directional navigation. For body tracking, use a stationary phone facing you. PocketOSC disables the tracking camera on the headset. The window layout was checked in a simulated panel on Android. Testing on physical headsets is still needed.
+**To control your phone from the headset**, open [Web control](#web-control) in the Quest browser. No ADB connection is required. When installed on Quest, PocketOSC requests a resizable 1024 × 640 dp landscape panel. The headset layout has larger targets, simpler effects and support for pointer and directional navigation. For body tracking, use a stationary phone facing you. PocketOSC disables the tracking camera on the headset. The initial window size and local VRChat mic status queries were verified on a Quest 3.
 
 **To monitor headset performance**, connect over network ADB.
 

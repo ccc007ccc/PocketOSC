@@ -30,7 +30,7 @@ If nothing appears, check that the destination is the device running VRChat. **T
 | [Monitor Quest performance](docs/guide.md#quest-monitoring-and-broadcasts) | Quest → Monitor | Enable network ADB on the headset and approve the connection |
 | [Track your body](docs/guide.md#body-tracking) | Body → Open camera | Mount your phone with your head and feet in view. Try MediaPipe Full first |
 
-**While captions are on, the phone keeps listening and posting publicly, even when you mute yourself in VRChat or put the app in the background.** Stop captions on the phone, in the notification or from the browser before a private conversation. Web control and OSC use unencrypted connections. Use a trusted network and turn off web control when you finish.
+**The phone keeps listening while captions are on. By default, it posts publicly even when you mute yourself in VRChat.** In **Captions** on the phone, you can enable **Only transcribe when unmuted in VRChat**. Detection can lag, and the last phrase may post after muting. Stop captions on the phone, in the notification or from the browser before a private conversation. Web control and OSC use unencrypted connections. Use a trusted network and turn off web control when you finish.
 
 ## Models and updates
 
