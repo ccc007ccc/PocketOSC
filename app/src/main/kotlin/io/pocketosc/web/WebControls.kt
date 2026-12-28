@@ -82,11 +82,9 @@ internal fun JSONObject.matchesWebPlan(current: Map<String, Long>): Boolean {
     val plan = optJSONObject("plan") ?: return false
     if (plan.length() != current.size) return false
     val confirmed = current.keys.associateWith { id ->
-        when (val bytes = plan.opt(id)) {
-            is Int -> bytes.toLong()
-            is Long -> bytes
-            else -> return false
-        }
+        val bytes = plan.opt(id) as? Number ?: return false
+        if (bytes !is Int && bytes !is Long) return false
+        bytes.toLong()
     }
     return confirmed.acceptsProgress(current)
 }

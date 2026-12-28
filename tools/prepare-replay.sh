@@ -14,3 +14,6 @@ if [[ ! -f $clip ]]; then
     mv "$tmp" "$clip"
 fi
 echo "$expected  $clip" | sha256sum --check
+# mktemp uses 0600. The Android test launcher may run as a different user
+# from the build environment. Only expose the verified public fixture.
+chmod 0644 "$clip"
