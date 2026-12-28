@@ -183,30 +183,39 @@ const pocketLocale = (() => {
       'Memory is limited. Try the recommended lightweight model.',
       'メモリが限られています。推奨の軽量モデルをお試しください。',
       '메모리가 부족해요. 추천 경량 모델을 사용해 보세요.'],
-    '聊天与头顶字幕共用一个翻译模型。':[
-      'Chat and captions use the same translation model.',
-      'チャットと頭上字幕で同じ翻訳モデルを使います。',
-      '채팅과 머리 위 자막이 같은 번역 모델을 사용해요.'],
+    '聊天和字幕共用翻译模型。默认选用 Q4，内存有限时可选 Q3。':[
+      'Chat and captions share one translator. Q4 is the default. Choose Q3 to save memory.',
+      'チャットと字幕には同じ翻訳モデルを使います。標準は Q4 です。メモリを節約する場合は Q3 を選べます。',
+      '채팅과 자막이 같은 번역 모델을 사용해요. 기본값은 Q4예요. 메모리를 아끼려면 Q3를 선택하세요.'],
     '请先结束使用中的任务，再切换或预热模型。':[
       'End active tasks before switching or warming up models.',
       'モデルの切り替えや予熱の前に実行中の処理を終了してください。',
       '모델을 전환하거나 예열하기 전에 실행 중인 작업을 종료하세요.'],
-    'CPU 和 GPU 共用一份 GGUF 模型。Vulkan 加速需在手机上验证。':[
-      'CPU and GPU share one GGUF download. Test Vulkan acceleration on your phone.',
-      'CPU と GPU は同じ GGUF ファイルを使います。Vulkan による高速化はスマホで確認してください。',
-      'CPU와 GPU는 같은 GGUF 파일을 사용해요. 휴대폰에서 Vulkan 가속을 확인하세요.'],
-    'Vulkan 加速需在手机上验证。':[
-      'Test Vulkan acceleration on your phone.',
-      'Vulkan による高速化はスマホで確認してください。',
-      '휴대폰에서 Vulkan 가속을 확인하세요.'],
-    '这台手机暂不支持 Vulkan 加速。':[
-      'Vulkan acceleration is unavailable on this phone.',
-      'このスマホでは Vulkan による高速化を利用できません。',
-      '이 휴대폰에서는 Vulkan 가속을 사용할 수 없어요.'],
-    'NPU 模型仅适用于已适配的芯片。':[
-      'NPU models require a matching chipset.',
-      'NPU モデルは対応するチップでのみ動作します。',
-      'NPU 모델은 호환되는 칩셋에서만 실행할 수 있어요.'],
+    '试运行中…':['Testing…','テスト中…','테스트 중…'],
+    '手机正在试运行模型，请稍候。':[
+      'Your phone is testing the model. Please wait.',
+      'スマホでモデルをテストしています。しばらくお待ちください。',
+      '휴대폰에서 모델을 테스트하고 있어요. 잠시만 기다려 주세요.'],
+    '正在用内置样例测试加速，通过后自动切换。':[
+      'Testing acceleration with a built-in sample. The phone will switch if the test passes.',
+      '内蔵サンプルで動作を確認しています。成功すると自動で切り替わります。',
+      '내장 샘플로 가속을 테스트하고 있어요. 통과하면 자동으로 전환돼요.'],
+    '加速测试未通过，已保留原来的运行方式。':[
+      'Acceleration test failed. Your previous settings are unchanged.',
+      '動作テストに失敗したため、元の設定を維持しています。',
+      '가속 테스트에 실패해 기존 설정을 유지했어요.'],
+    '这台手机上的 GGUF 模型使用 CPU。':[
+      'This phone runs GGUF models on the CPU.',
+      'このスマホでは GGUF モデルを CPU で実行します。',
+      '이 휴대폰은 GGUF 모델을 CPU에서 실행해요.'],
+    '{0} 共用一份 GGUF 文件。手机会用内置样例检查加速是否可用。':[
+      '{0} share the same GGUF file. Your phone checks acceleration with a built-in sample.',
+      '{0} で同じ GGUF ファイルを使えます。スマホが内蔵サンプルで動作を確認します。',
+      '{0} 모두 같은 GGUF 파일을 사용해요. 휴대폰에서 내장 샘플로 가속을 사용할 수 있는지 확인해요.'],
+    'QNN 语音模型需单独下载，仅适用于已适配的芯片。':[
+      'QNN speech models are separate downloads for supported chips.',
+      'QNN 音声モデルは対応チップ専用で、別途ダウンロードが必要です。',
+      'QNN 음성 모델은 지원되는 칩에서만 사용할 수 있으며 별도로 다운로드해야 해요.'],
     '运行库':['Runtimes','ランタイム','런타임'],
     '语音识别':['Speech recognition','音声認識','음성 인식'],
     '预热':['Warm up','予熱','예열'],

@@ -185,6 +185,10 @@ def check(page, url, receiver, quest, screenshots):
                     ['manualOptions',{translate:false}], ['stopCaptions',{}]];
                 const dispatch = blocked.every(([name,data]) => requiresPhone(snapshot,name,data)) &&
                     safe.every(([name,data]) => !requiresPhone(snapshot,name,data));
+                const live = {...snapshot, live:true};
+                const stop = {translate:true, live:false, split:live.split};
+                const stopOnly = !requiresPhone(live,'manualOptions',stop) &&
+                    requiresPhone(live,'manualOptions',{...stop,split:!stop.split});
                 snapshot = {...snapshot,translate:false};
                 renderChat(snapshot);
                 const plain = !$('sendManual').disabled && !$('live').disabled && $('translate').disabled;
@@ -199,7 +203,7 @@ def check(page, url, receiver, quest, screenshots):
                 renderCaptions({...snapshot,offline:{...snapshot.offline,mt:{...snapshot.offline.mt,ready:false}}});
                 const mixed = $('voiceReady').textContent === t('待安装') &&
                     $('voiceHint').textContent === t('请在模型中心补齐离线模型。');
-                return {locked,dispatch,plain,speech,both,mixed};
+                return {locked,dispatch,stopOnly,plain,speech,both,mixed};
             } finally {
                 snapshot = real;
                 renderChat(snapshot);
@@ -220,7 +224,7 @@ def check(page, url, receiver, quest, screenshots):
             const models = real.offline.models.map(m => ({...m,phase:'READY',supported:true,
                 canPause:false,error:'',device:m.backend.startsWith('QNN')?'NPU':'CPU',selected:m.backend==='CPU'}));
             const cpu = models.find(m => m.backend === 'CPU');
-            const npu = models.find(m => m.backend === 'QNN_LITE');
+            const qnn = models.find(m => m.backend === 'QNN_LITE');
             const sense = models.find(m => m.backend === 'SENSE_VOICE');
             const translators = models.filter(m => m.backend === 'MT');
             const [mt,...alternatives] = translators;
@@ -228,7 +232,11 @@ def check(page, url, receiver, quest, screenshots):
             const row = m => modelCards.get(m.id);
             const device = (m,d) => row(m).querySelector('[data-device='+d+']');
             const primary = m => row(m).querySelector('.modelAction');
+            const devices = m => row(m).querySelector('.modelDevices');
+            const notice = m => row(m).querySelector('.modelNotice');
+            const locked = m => !devices(m).querySelector('button:enabled') && primary(m).disabled;
             const setup = {allowed:true, blocked:false, asrCloud:false, mtCloud:false, gpuSupported:true,
+                npuSupported:true, checkingModel:'', failedModel:'',
                 models, backend:'CPU', speechDevice:'CPU', textDevice:'CPU', textModel:mt.id,
                 asr:{...real.offline.asr,canWarm:true,ready:true,state:'COLD'},
                 mt:{...real.offline.mt,canWarm:true,ready:true,state:'COLD'}};
@@ -236,26 +244,69 @@ def check(page, url, receiver, quest, screenshots):
                 snapshot = {...real,foreground:true,offline:{...real.offline,...setup,...changes}};
                 renderModels(snapshot);
             };
-            const validSize = () => [...$('voiceModels').querySelectorAll('.modelDevices button, #modelTasks button')]
-                .filter(node => node.offsetWidth).every(node => node.offsetHeight >= 40 &&
-                    node.scrollWidth <= node.clientWidth+1 && node.scrollHeight <= node.clientHeight+1);
+            const validSize = () => {
+                const panel = $('voiceModels');
+                const visible = selector => [...panel.querySelectorAll(selector)].filter(node => node.offsetWidth);
+                const buttons = visible('.modelDevices button, #modelTasks button');
+                return panel.scrollWidth <= panel.clientWidth+1 && buttons.every(node =>
+                    node.offsetHeight >= 40 && node.offsetWidth >= 44 &&
+                    node.scrollWidth <= node.clientWidth+1 && node.scrollHeight <= node.clientHeight+1) &&
+                    visible('.modelDevices').every(group => {
+                        const choices = [...group.children].filter(node => !node.hidden);
+                        const box = group.getBoundingClientRect();
+                        const title = group.parentNode.querySelector('h4').getBoundingClientRect();
+                        return box.left >= 0 && box.right <= innerWidth &&
+                            (innerWidth > 450 || title.bottom < box.top) &&
+                            choices.every(choice => choice.offsetTop === choices[0].offsetTop);
+                    });
+            };
             try {
                 request = (action,data) => calls.push([action,data?.offline,data?.device]);
                 update();
                 showModelTask('asr');
                 const choices = device(cpu,'CPU').disabled && !device(cpu,'VULKAN').disabled &&
-                    device(cpu,'CPU').getAttribute('aria-pressed') === 'true' && !primary(npu).disabled &&
-                    !primary(sense).disabled && !row(cpu).querySelector('.modelDevices').hidden &&
-                    primary(cpu).hidden && !$('asrWarm').disabled && validSize();
+                    device(cpu,'CPU').getAttribute('aria-pressed') === 'true' && !primary(qnn).disabled &&
+                    !primary(sense).disabled && devices(sense).hidden && devices(qnn).hidden &&
+                    !device(cpu,'HEXAGON').disabled && device(cpu,'HEXAGON').offsetWidth >= 44 &&
+                    primary(cpu).hidden && !$('asrWarm').disabled && validSize() &&
+                    ['Vulkan','Hexagon','QNN'].every(name => $('deviceGuide').textContent.includes(name));
                 device(cpu,'VULKAN').click();
-                primary(npu).click();
+                device(cpu,'HEXAGON').click();
+                primary(qnn).click();
                 primary(sense).click();
+                update({speechDevice:'HEXAGON', models:models.map(m => m===cpu ? {...m,device:'HEXAGON'} : m)});
+                const speechNpu = device(cpu,'HEXAGON').getAttribute('aria-pressed') === 'true' &&
+                    device(cpu,'HEXAGON').disabled && !device(cpu,'CPU').disabled && validSize();
+                update();
                 showModelTask('mt');
                 const text = device(mt,'CPU').disabled && alternatives.every(m => !device(m,'CPU').disabled) &&
-                    translators.every(m => !device(m,'VULKAN').disabled) && !$('mtWarm').disabled && validSize();
+                    translators.every(m => !device(m,'VULKAN').disabled && !device(m,'HEXAGON').disabled &&
+                        device(m,'HEXAGON').offsetWidth >= 44) && !$('mtWarm').disabled && validSize() &&
+                    !$('deviceGuide').textContent.includes('QNN') && $('mtHint').textContent.includes('Q4') &&
+                    $('mtHint').textContent.includes('Q3');
                 for (const m of alternatives) device(m,'CPU').click();
                 for (const m of translators) device(m,'VULKAN').click();
-                // Two models may share a quantization. Selection and the task summary follow the full ID.
+                for (const m of translators) device(m,'HEXAGON').click();
+                // Changing the device must never start an implicit transfer. Keep the last selection during checks.
+                update({blocked:true, checkingModel:mt.id, mt:{...setup.mt,ready:false}});
+                renderCaptions(snapshot);
+                const checking = devices(mt).getAttribute('aria-busy') === 'true' &&
+                    notice(mt).textContent === t('正在用内置样例测试加速，通过后自动切换。') &&
+                    $('modelPermission').textContent === t('手机正在试运行模型，请稍候。') &&
+                    $('voiceReady').textContent === t('试运行中…') && !notice(mt).classList.contains('warn') &&
+                    models.every(locked) && $('mtWarm').disabled && $('asrWarm').disabled && validSize();
+                device(mt,'HEXAGON').click();
+                update({failedModel:mt.id});
+                const failed = devices(mt).getAttribute('aria-busy') === 'false' &&
+                    notice(mt).textContent === t('加速测试未通过，已保留原来的运行方式。') &&
+                    notice(mt).classList.contains('warn') && device(mt,'CPU').getAttribute('aria-pressed') === 'true' &&
+                    !device(mt,'HEXAGON').disabled && validSize();
+                update({textDevice:'HEXAGON', models:models.map(m => m===mt ? {...m,device:'HEXAGON'} : m)});
+                const textNpu = device(mt,'HEXAGON').getAttribute('aria-pressed') === 'true' &&
+                    device(mt,'HEXAGON').disabled && !device(mt,'CPU').disabled &&
+                    !notice(mt).textContent && !notice(mt).classList.contains('warn') && validSize();
+                device(mt,'CPU').click();
+                // Selection and the task summary follow the full model ID.
                 const selection = translators.every(chosen => {
                     update({textModel:chosen.id, mt:{...setup.mt,label:chosen.engine},
                         models:models.map(m => m.backend==='MT' ? {...m,selected:m===chosen} : m)});
@@ -265,29 +316,46 @@ def check(page, url, receiver, quest, screenshots):
                 });
                 const label = 'Provider <cloud> / model-name';
                 update({mtCloud:true,mt:{...setup.mt,label}});
-                const mtLocked = translators.every(m => device(m,'CPU').disabled && device(m,'VULKAN').disabled) &&
-                    $('mtWarm').disabled && !device(cpu,'VULKAN').disabled && $('mtState').textContent === label &&
+                const mtLocked = translators.every(locked) &&
+                    $('mtWarm').disabled && !device(cpu,'HEXAGON').disabled && $('mtState').textContent === label &&
                     !$('mtState').firstElementChild;
+                device(mt,'HEXAGON').click();
                 update({asrCloud:true});
-                const asrLocked = primary(npu).disabled && primary(sense).disabled &&
-                    device(cpu,'VULKAN').disabled && $('asrWarm').disabled &&
-                    alternatives.every(m => !device(m,'CPU').disabled);
+                const asrLocked = locked(qnn) && locked(sense) && locked(cpu) && $('asrWarm').disabled &&
+                    alternatives.every(m => !device(m,'HEXAGON').disabled);
+                update({allowed:false});
+                const ungranted = models.every(locked) && $('asrWarm').disabled && $('mtWarm').disabled;
+                device(mt,'HEXAGON').click();
+                update({npuSupported:false});
+                const noNpu = device(mt,'HEXAGON').disabled && device(mt,'HEXAGON').hidden &&
+                    !device(mt,'VULKAN').disabled && !primary(qnn).disabled &&
+                    !$('deviceGuide').textContent.includes('Hexagon') && validSize();
+                device(mt,'HEXAGON').click();
                 update({gpuSupported:false});
-                const cpuOnly = alternatives.every(m => device(m,'VULKAN').disabled && !device(m,'CPU').disabled);
+                const noGpu = device(mt,'VULKAN').disabled && device(mt,'VULKAN').hidden &&
+                    !device(mt,'HEXAGON').disabled && !$('deviceGuide').textContent.includes('Vulkan') && validSize();
+                update({gpuSupported:false,npuSupported:false});
+                const cpuOnly = alternatives.every(m => devices(m).hidden && !primary(m).hidden && !primary(m).disabled) &&
+                    $('deviceGuide').textContent === t('这台手机上的 GGUF 模型使用 CPU。') && validSize();
+                primary(alternatives[0]).click();
                 update({blocked:true});
-                const blocked = primary(npu).disabled && $('mtWarm').disabled &&
-                    translators.every(m => device(m,'CPU').disabled && device(m,'VULKAN').disabled);
-                update({models:models.map(m => m===npu ? {...m,phase:'DOWNLOADING',canPause:true} : m)});
+                const blocked = $('mtWarm').disabled && models.every(locked);
+                update({models:models.map(m => m===qnn ? {...m,phase:'DOWNLOADING',canPause:true} : m)});
                 const queue = !$('modelTransfer').hidden && !$('pauseAllModels').disabled;
                 $('pauseAllModels').click();
-                const expected = [['selectModel',cpu.id,'VULKAN'], ['selectModel',npu.id,'NPU'],
+                const expected = [['selectModel',cpu.id,'VULKAN'], ['selectModel',cpu.id,'HEXAGON'],
+                    ['selectModel',qnn.id,'NPU'],
                     ['selectModel',sense.id,'CPU'], ...alternatives.map(m => ['selectModel',m.id,'CPU']),
-                    ...translators.map(m => ['selectModel',m.id,'VULKAN']), ['pauseAllModels',null,null]];
+                    ...translators.map(m => ['selectModel',m.id,'VULKAN']),
+                    ...translators.map(m => ['selectModel',m.id,'HEXAGON']), ['selectModel',mt.id,'CPU'],
+                    ['selectModel',alternatives[0].id,'CPU'], ['pauseAllModels',null,null]];
                 const actions = JSON.stringify(calls) === JSON.stringify(expected);
-                return {choices,text,selection,mtLocked,asrLocked,cpuOnly,blocked,queue,actions};
+                return {choices,speechNpu,text,checking,failed,textNpu,selection,mtLocked,asrLocked,
+                    ungranted,noNpu,noGpu,cpuOnly,blocked,queue,actions};
             } finally {
                 request = original;
                 snapshot = real;
+                renderCaptions(snapshot);
                 showModelTask(oldTask);
                 $('voiceModels').scrollTop = scroll;
             }
@@ -894,18 +962,31 @@ def check(page, url, receiver, quest, screenshots):
     voices = [m for m in library['models'] if m['backend'] != 'MT']
     translators = [m for m in library['models'] if m['backend'] == 'MT']
     assert {m['backend'] for m in voices} == {'CPU','CPU_LITE','QNN','QNN_LITE','SENSE_VOICE'}
-    assert len(voices) == 5 and len(translators) >= 2
+    assert len(voices) == 5 and len(translators) == 2
+    assert all('Hy-MT3-1.8B' in model['title'] for model in translators)
+    assert [m['id'] for m in translators if m['recommended']] == ['hy-mt3-1.8b']
     assert library['recommended'] in {m['backend'] for m in voices}
     assert library['textModel'] in {m['id'] for m in translators}
     assert len({m['id'] for m in library['models']}) == len(library['models'])
-    assert all(isinstance(library[k],bool) for k in ['gpuSupported','lowMemory','asrCloud','mtCloud'])
-    assert library['speechDevice'] in ('CPU','VULKAN','NPU') and library['textDevice'] in ('CPU','VULKAN')
+    assert all(isinstance(library[k],bool) for k in ['gpuSupported','npuSupported','lowMemory','asrCloud','mtCloud'])
+    gguf_ids = {m['id'] for m in library['models'] if m['gguf']}
+    assert all(library[k] in gguf_ids | {''} for k in ['checkingModel', 'failedModel'])
+    supported_devices = {'CPU'}
+    if library['gpuSupported']:
+        supported_devices.add('VULKAN')
+    if library['npuSupported']:
+        supported_devices.add('HEXAGON')
+    assert library['speechDevice'] in supported_devices | {'NPU'} and library['textDevice'] in supported_devices
     for model in library['models']:
-        assert model['engine'] and model['device'] in ('CPU','NPU','VULKAN')
+        assert model['engine'] and model['device'] in supported_devices | {'NPU'}
         assert all(isinstance(model[k],bool) for k in ['gguf','recommended','experimental','supported','selected'])
         assert model['gguf'] == (model['backend'] in ('CPU','CPU_LITE','MT'))
         if model['backend'].startswith('QNN'):
             assert model['device'] == 'NPU'
+        elif model['gguf']:
+            assert model['device'] in supported_devices
+        else:
+            assert model['device'] == 'CPU'
     for component in shared['downloads'] + shared['offline']['models'] + shared['runtimes']:
         component_id = component['id']
         row = element(f'.model[data-component="{component_id}"]')
@@ -972,6 +1053,8 @@ def check(page, url, receiver, quest, screenshots):
         expect(row.locator('.modelAction')).to_be_disabled()
         expect(row.locator('.modelDevices button:enabled')).to_have_count(0)
         assert 'error' in command({'action':'selectModel','offline':model['id'],'device':model['device']})
+        if model['gguf']:
+            assert 'error' in command({'action':'selectModel','offline':model['id'],'device':'HEXAGON'})
         expect(row.locator('.remove')).to_have_attribute('hidden','')
         expect(row.locator('.cancelTransfer')).to_be_hidden()
         for action in ('estimate','download','pause','cancel','remove'):
