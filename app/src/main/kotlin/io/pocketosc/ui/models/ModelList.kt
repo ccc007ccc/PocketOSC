@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -24,8 +25,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import io.pocketosc.MainActivity
-import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.components.*
 import io.pocketosc.pose.*
@@ -39,31 +40,71 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
     val tools = activity.tools
     val library = tools.components
     val offline = tools.offline
+    val scope = rememberCoroutineScope()
+    var settings by rememberSaveable { mutableStateOf(false) }
+    if (settings) ServiceSelection(tools, request) { settings = false }
     fun unavailable() = Toast.makeText(activity, R.string.models_changed, Toast.LENGTH_SHORT).show()
     LazyColumn(Modifier.fillMaxSize(), state = scroll,
         contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 9.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp)) {
         when (category) {
             ModelSection.VOICE -> {
-                item("pack") { CaptionPack(tools, request) }
-                item("asr") { SectionTitle(stringResource(R.string.warm_asr)) }
                 val engines = SpeechBackend.entries.filter {
-                    it == SpeechBackend.CPU || offline.backendSupported(it) || library[it.component].disk > 0
-                }.sortedByDescending { it == offline.recommended }
+                    offline.backendSupported(it) || library[it.component].disk > 0
+                }.sortedWith(compareByDescending<SpeechBackend> { it == offline.recommended }
+                    .thenBy { library.catalog[it.component].installedBytes })
+                val translators = TextModel.entries.sortedWith(compareByDescending<TextModel> { it == offline.recommendedText }
+                    .thenBy { library.catalog[it.component].installedBytes })
+                item("pack") {
+                    CaptionPack(tools, request, { settings = true }) { asr ->
+                        // Keep the list stable after selection and jump directly to the selected model.
+                        val header = if (asr) 1 else 2 + engines.size
+                        val index = if (asr) engines.indexOf(offline.speechBackend) else translators.indexOf(offline.textModel)
+                        scope.launch { scroll.animateScrollToItem(if (index > 0) header + index + 1 else header) }
+                    }
+                }
+                item("asr") { SectionTitle(stringResource(R.string.warm_asr)) }
                 items(engines, key = { it.component }) { backend ->
-                    val mobile = backend == SpeechBackend.QNN
-                    val recommended = if (backend == offline.recommended && engines.size > 1)
-                        " · " + stringResource(R.string.models_recommended) else ""
-                    ComponentCard(library, backend.component, if (mobile) Glyph.Bolt else Glyph.Voice,
-                        (if (mobile) backend.title else stringResource(R.string.models_cpu)) + recommended,
-                        request, selected = backend == offline.speechBackend, inUse = offline.offlineBenchmarkBlocked,
-                        select = { if (!offline.selectSpeechBackend(backend)) unavailable() })
+                    val selected = tools.routes.speech == null && backend == offline.speechBackend
+                    val device = if (selected) offline.speechDevice else GgufDevice.CPU
+                    val info = when {
+                        backend.qnn -> "NPU · " + (qnnDeviceSoc ?: "QNN")
+                        backend.gguf && offline.gpuSupported -> "CPU / GPU"
+                        else -> "CPU"
+                    }
+                    val description = listOfNotNull(info, if (backend == offline.recommended)
+                        stringResource(R.string.models_recommended) else null).joinToString(" · ")
+                    val detail = stringResource(when (backend) {
+                        SpeechBackend.SENSE_VOICE -> R.string.models_small
+                        SpeechBackend.QNN_LITE, SpeechBackend.CPU_LITE -> R.string.models_cpu_lite
+                        else -> R.string.models_cpu_full
+                    }) + if (backend.qnn && qnnDeviceSoc != "SM8750")
+                        " · " + stringResource(R.string.models_unverified) else ""
+                    ComponentCard(library, backend.component, if (backend.qnn) Glyph.Bolt else Glyph.Voice,
+                        description, request, selected, offline.offlineBenchmarkBlocked, detail, select = {
+                            if (!tools.useLocalModel(backend, null, device)) unavailable()
+                        }, device = device.takeIf { backend.gguf && offline.gpuSupported }, changeDevice = {
+                            if (!tools.useLocalModel(backend, null, it)) unavailable()
+                        })
                 }
                 item("mt") { SectionTitle(stringResource(R.string.warm_mt)) }
-                item(MT_COMPONENT) {
-                    ComponentCard(library, MT_COMPONENT, Glyph.Translate, stringResource(R.string.models_translate),
-                        request, inUse = offline.offlineBenchmarkBlocked || tools.chat.translate)
+                items(translators, key = { it.component }) { model ->
+                    val selected = tools.routes.translation == null && model == offline.textModel
+                    val device = if (selected) offline.textDevice else GgufDevice.CPU
+                    val engine = if (offline.gpuSupported) "CPU / GPU" else "CPU"
+                    val recommended = if (model == offline.recommendedText)
+                        " · " + stringResource(R.string.models_recommended) else ""
+                    ComponentCard(library, model.component, Glyph.Translate, engine + recommended,
+                        request, selected, offline.offlineBenchmarkBlocked, stringResource(when (model) {
+                            TextModel.STANDARD -> R.string.models_mt_standard
+                            TextModel.LIGHT -> R.string.models_mt_light
+                        }), select = {
+                            if (!tools.useLocalModel(null, model, device)) unavailable()
+                        }, device = device.takeIf { offline.gpuSupported }, changeDevice = {
+                            if (!tools.useLocalModel(null, model, it)) unavailable()
+                        }, removalBlocked = selected && tools.chat.translate)
                 }
+                item("footnote") { Intro(stringResource(R.string.models_gpu_info)) }
             }
             ModelSection.BODY -> {
                 item("body-info") {
@@ -97,30 +138,11 @@ private fun Intro(text: String) {
 }
 
 @Composable
-private fun CaptionPack(tools: PocketSession, request: (ModelRequest) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val missing = tools.captionPack()
-    Column(Modifier.fillMaxWidth().background(colors.primaryContainer.copy(alpha = .78f),
-        RoundedCornerShape(22.dp)).padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Symbol(Glyph.Voice, tint = colors.primary)
-            Text(stringResource(R.string.models_pack), Modifier.weight(1f), color = colors.onPrimaryContainer,
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            if (tools.speechReady) StatusPill(stringResource(R.string.status_ready))
-        }
-        Text(stringResource(R.string.models_pack_info), color = colors.onPrimaryContainer,
-            style = MaterialTheme.typography.bodySmall)
-        if (missing.isNotEmpty()) PrimaryAction(stringResource(R.string.models_pack_install), icon = Glyph.Download) {
-            request(ModelRequest(missing, ModelAction.PACK))
-        }
-    }
-}
-
-@Composable
 private fun ComponentCard(
     library: ComponentLibrary, id: String, icon: Glyph, description: String,
     request: (ModelRequest) -> Unit, selected: Boolean = false, inUse: Boolean = false,
-    extra: String = "", select: (() -> Unit)? = null,
+    extra: String = "", select: (() -> Unit)? = null, device: GgufDevice? = null,
+    changeDevice: ((GgufDevice) -> Unit)? = null, removalBlocked: Boolean = false,
 ) {
     val spec = library.catalog[id]
     val state = library[id]
@@ -144,7 +166,7 @@ private fun ComponentCard(
                         Symbol(icon, size = 19.dp, tint = tint)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        val title = if (id == ASR_QNN_COMPONENT) spec.title.substringBefore(" · ") else spec.title
+                        val title = spec.title.removeSuffix(" · QNN HTP")
                         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Note(description)
                     }
@@ -169,6 +191,16 @@ private fun ComponentCard(
                         StatusNote(state.error, error = true)
                     }
                 }
+                if (state.ready && current && device != null && changeDevice != null) {
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (mode in GgufDevice.entries) CompactChoice(mode.label, mode == device,
+                            Modifier.weight(1f), enabled = !inUse) { changeDevice(mode) }
+                    }
+                    if (device == GgufDevice.VULKAN) Box(Modifier.padding(top = 7.dp)) {
+                        Note(stringResource(R.string.models_gpu_try))
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "File details")
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -177,7 +209,7 @@ private fun ComponentCard(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (expanded) stringResource(R.string.models_hide) else label, Modifier.weight(1f),
                         color = colors.primary, style = MaterialTheme.typography.labelMedium)
-                    if (inUse && state.removable) Note(stringResource(R.string.status_in_use))
+                    if ((inUse || removalBlocked) && state.removable) Note(stringResource(R.string.status_in_use))
                     Symbol(Glyph.Down, Modifier.rotate(rotation), size = 16.dp, tint = colors.primary)
                 }
                 Disclosure(expanded) {
@@ -190,7 +222,7 @@ private fun ComponentCard(
                             if (source != null) TextButton(onClick = { link(source) }) {
                                 Text(stringResource(R.string.models_source))
                             }
-                            if (state.removable && !inUse) TextButton(onClick = { request(ModelRequest(id, ModelAction.REMOVE)) }) {
+                            if (state.removable && !inUse && !removalBlocked) TextButton(onClick = { request(ModelRequest(id, ModelAction.REMOVE)) }) {
                                 Text(stringResource(if (state.installed) R.string.models_remove else R.string.models_clear),
                                     color = colors.error)
                             }
