@@ -187,43 +187,52 @@ internal class OfflineModels(
     val translationModelReady get() = !switching && removing != textModel.component && textReady(textModel)
     val offlineBenchmarkBlocked get() = benchmarkRunning || switching || removing != null || captioning() || occupied()
 
-    suspend fun benchmarkOfflineModels(request: BenchmarkRequest, backend: SpeechBackend,
-                                       update: (BenchmarkProgress) -> Unit): BenchmarkResult {
-        check(!offlineBenchmarkBlocked)
-        check(!request.speech || backendReady(backend))
-        check(!request.translation || translationModelReady)
-        benchmarkJob = currentCoroutineContext().job
-        benchmarkRunning = true
-        try {
-            reconcileWarmup()
-            val pcm = if (request.speech) loadOfflineBenchmarkAudio(app) else null
-            val speech = if (backend == speechBackend) recognizer else engine(Speech(backend, GgufDevice.CPU))
-            val measure: suspend () -> BenchmarkResult = {
-                if (request.translation) mtWarmup.unloadForBenchmark(translator::unloadAndWait)
-                val result = runOfflineBenchmark(speech, translator, request, pcm, update)
-                // Capture the actual worker identity before releasing any temporary benchmark sessions.
-                fun device(name: String) = when (name) {
-                    "", "CPU" -> null
-                    "Hexagon" -> "Hexagon V" + HexagonKernels.architecture
-                    else -> name
-                }
+    /** Claim the same main-thread reservation for every local benchmark. The
+     * child job lets onPause cancel just this run, including its teardown. */
+    internal suspend fun <T> withBenchmarkSession(block: suspend () -> T): T =
+        withContext(Dispatchers.Main.immediate) {
+            scope.ensureActive()
+            check(!offlineBenchmarkBlocked)
+            benchmarkJob = coroutineContext.job
+            benchmarkRunning = true
+            try {
+                reconcileWarmup()
+                val result = block()
+                ensureActive()
+                result
+            } finally {
+                benchmarkJob = null
+                benchmarkRunning = false
+                reconcileWarmup()
+            }
+        }
+
+    suspend fun benchmarkOfflineModels(selection: BenchmarkSelection,
+                                       update: (BenchmarkProgress) -> Unit): BenchmarkResult = withBenchmarkSession {
+        check(selection.available(devices, ::backendReady, ::textReady))
+        val pcm = if (selection.speech != null) loadOfflineBenchmarkAudio(app) else null
+        val speech = selection.speech?.let { engine(Speech(it, selection.speechDevice)) }
+        val text = selection.text?.let { engine(Text(it, selection.textDevice)) }
+        asrWarmup.withBenchmarkModel(recognizer, speech, OfflineRecognizer::unloadAndWait, useSpeech) {
+            mtWarmup.withBenchmarkModel(translator, text, GgufTranslator::unloadAndWait, useText) {
+                val result = runOfflineBenchmark(speech, text, selection.request, pcm, update)
+                // Read the actual worker identities while temporary sessions are still bound.
                 result.copy(
-                    recognitionDevice = when {
-                        !request.speech -> null
-                        speech is QnnRecognizer -> qnnDeviceSoc
-                        speech is QwenRecognizer -> device(speech.loadedDevice)
+                    recognitionDevice = when (speech) {
+                        is QnnRecognizer -> qnnDeviceSoc
+                        is QwenRecognizer -> benchmarkDevice(speech.loadedDevice)
                         else -> null
                     },
-                    translationDevice = if (request.translation) device(translator.loadedDevice) else null,
+                    translationDevice = text?.let { benchmarkDevice(it.loadedDevice) },
                 )
             }
-            if (!request.speech) return measure()
-            return asrWarmup.withBenchmarkRecognizer(recognizer, speech, measure)
-        } finally {
-            benchmarkJob = null
-            benchmarkRunning = false
-            reconcileWarmup()
         }
+    }
+
+    private fun benchmarkDevice(name: String) = when (name) {
+        "", "CPU" -> null
+        "Hexagon" -> "Hexagon V" + HexagonKernels.architecture
+        else -> name
     }
 
     private fun reconcileWarmup() {

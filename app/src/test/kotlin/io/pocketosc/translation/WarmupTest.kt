@@ -46,7 +46,7 @@ class WarmupTest {
             policy.requestManual()
             policy.reconcile(true, true, false, false)
             policy.reconcile(true, true, false, true)
-            val result = policy.withBenchmarkRecognizer(selected, other) {
+            val result = policy.withBenchmarkModel(selected, other, Engine::unloadAndWait) {
                 assertEquals(WarmState.COLD, selected.warmState.value)
                 assertEquals(WarmState.COLD, other.warmState.value)
                 other.warm()
@@ -73,7 +73,7 @@ class WarmupTest {
             val benchmark = launch {
                 policy.reconcile(true, true, true, true)
                 try {
-                    policy.withBenchmarkRecognizer(selected, other) {
+                    policy.withBenchmarkModel(selected, other, Engine::unloadAndWait) {
                         other.warm()
                         started.complete(Unit)
                         awaitCancellation()
@@ -100,7 +100,7 @@ class WarmupTest {
             policy.requestManual()
             policy.reconcile(true, true, false, false)
             val error = runCatching {
-                policy.withBenchmarkRecognizer(selected, other) {
+                policy.withBenchmarkModel(selected, other, Engine::unloadAndWait) {
                     other.warm()
                     policy.reconcile(false, true, false, true)
                     error("inference failed")
@@ -123,7 +123,7 @@ class WarmupTest {
         var published = false
         val benchmark = launch {
             val job = coroutineContext.job
-            policy.withBenchmarkRecognizer(selected, other) {
+            policy.withBenchmarkModel(selected, other, Engine::unloadAndWait) {
                 other.warm()
                 other.onUnload = { job.cancel() }
             }
@@ -143,10 +143,69 @@ class WarmupTest {
         try {
             policy.reconcile(true, true, true, false)
             policy.reconcile(true, true, true, true)
-            policy.withBenchmarkRecognizer(selected, selected) { selected.warm() }
+            policy.withBenchmarkModel(selected, selected, Engine::unloadAndWait) { selected.warm() }
             policy.reconcile(true, true, true, false)
             assertEquals(listOf("CPU load", "CPU unload", "CPU load"), events)
         } finally { scope.cancel() }
+    }
+
+    @Test fun textOnlyRunLeavesSpeechWarmAndReleasesTheAlternativeTranslator() = runBlocking {
+        val events = mutableListOf<String>()
+        val speech = Engine("ASR", events)
+        val selected = Engine("Q4", events)
+        val other = Engine("Q3", events)
+        speech.warm()
+        selected.warm()
+        speech.policy(this).withBenchmarkModel(speech, null, Engine::unloadAndWait) {
+            selected.policy(this).withBenchmarkModel(selected, other, Engine::unloadAndWait) {
+                assertEquals(WarmState.COLD, selected.warmState.value)
+                other.warm()
+                assertEquals(WarmState.READY, speech.warmState.value)
+            }
+        }
+        assertEquals(WarmState.READY, speech.warmState.value)
+        assertEquals(WarmState.COLD, other.warmState.value)
+        assertEquals(listOf("ASR load", "Q4 load", "Q4 unload", "Q3 unload", "Q3 load", "Q3 unload"), events)
+    }
+
+    @Test fun cancellationDrainsBothTemporaryModelsBeforeCompletion() = runBlocking {
+        val events = mutableListOf<String>()
+        val asr = Engine("ASR", events)
+        val mt = Engine("MT", events)
+        val otherAsr = Engine("GPU", events)
+        val otherMt = Engine("NPU", events)
+        val ready = CompletableDeferred<Unit>()
+        val job = launch {
+            asr.policy(this).withBenchmarkModel(asr, otherAsr, Engine::unloadAndWait) {
+                mt.policy(this).withBenchmarkModel(mt, otherMt, Engine::unloadAndWait) {
+                    otherAsr.warm()
+                    otherMt.warm()
+                    ready.complete(Unit)
+                    awaitCancellation()
+                }
+            }
+        }
+        withTimeout(3_000) { ready.await(); job.cancelAndJoin() }
+        assertEquals(WarmState.COLD, otherAsr.warmState.value)
+        assertEquals(WarmState.COLD, otherMt.warmState.value)
+        assertEquals(listOf("NPU unload", "GPU unload"), events.takeLast(2))
+    }
+
+    @Test fun failedRunsAndLocalTestsOnACloudRouteReleaseTheSelectedHandle() = runBlocking {
+        val events = mutableListOf<String>()
+        val model = Engine("MT", events)
+        val policy = model.policy(this)
+        val failure = runCatching {
+            policy.withBenchmarkModel(model, model, Engine::unloadAndWait) {
+                model.warm()
+                error("failed after loading")
+            }
+        }.exceptionOrNull()
+        assertEquals("failed after loading", failure?.message)
+        assertEquals(WarmState.COLD, model.warmState.value)
+        policy.withBenchmarkModel(model, model, Engine::unloadAndWait, keepSelected = false) { model.warm() }
+        assertEquals(WarmState.COLD, model.warmState.value)
+        assertEquals(listOf("MT unload", "MT load", "MT unload") + listOf("MT unload", "MT load", "MT unload"), events)
     }
 
     @Test fun translatorCanPrepareAgainWhenCancelledBeforeItsFirstRound() = runBlocking {

@@ -30,7 +30,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
-import android.view.WindowManager;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission;
@@ -104,7 +103,6 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         LocalePreferences.migrate(this);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         questWindow = DeviceProfile.isQuest(Build.MANUFACTURER, Build.MODEL);
         tools = PocketSession.get(this, settingsName);
         ui = tools.getUi();
@@ -155,7 +153,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     public void requestPreview() {
-        if (!trackingCameraAvailable() || !models.ready(ui.getModel())) return;
+        if (tools.getBenchmarkRunning() || !trackingCameraAvailable() || !models.ready(ui.getModel())) return;
         if (granted(Manifest.permission.CAMERA)) openCamera();
         else if (ui.getSettingsNeeded()) startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:" + getPackageName())));
@@ -236,7 +234,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     private void openCamera() {
-        if (camera != null || !trackingCameraAvailable() || !models.ready(ui.getModel()) || !granted(Manifest.permission.CAMERA)) return;
+        if (tools.getBenchmarkRunning() || camera != null || !trackingCameraAvailable() || !models.ready(ui.getModel()) || !granted(Manifest.permission.CAMERA)) return;
         resumeCamera = true;
         status(R.string.loading);
         camera = new CameraController(this, preview, this, getSharedPreferences(settingsName + ".camera", MODE_PRIVATE));
@@ -285,7 +283,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     private void begin() {
-        if (!frames.ready(System.nanoTime()) || session != null ||
+        if (tools.getBenchmarkRunning() || !frames.ready(System.nanoTime()) || session != null ||
                 !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) return;
         try {
             var settings = osc.getTarget().tracking(number(ui.getHeight()), ui.getPoints());

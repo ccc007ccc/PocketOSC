@@ -1,6 +1,5 @@
 package io.pocketosc.ui.models
 
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -36,7 +34,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogWindowProvider
 import io.pocketosc.R
 import io.pocketosc.online.*
 import io.pocketosc.ui.*
@@ -153,7 +150,7 @@ internal fun OnlineAccounts(
             Toast.makeText(context, success, Toast.LENGTH_SHORT).show()
         }
     }
-    PocketModal(::leave, ModalSize.LIBRARY) { dismiss ->
+    PocketModal(::leave, ModalSize.LIBRARY, secure = editing != null) { dismiss ->
         val draft = editing
         if (draft == null) {
             AccountList(models, enabled, list, dismiss) { profile ->
@@ -282,16 +279,7 @@ private fun ColumnScope.AccountEditor(
     val editable = available && !busy
     val retained = draft.saved && draft.sameAddress
     val hasKey = retained || draft.key.text.isNotBlank()
-    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-    DisposableEffect(window) {
-        val secure = WindowManager.LayoutParams.FLAG_SECURE
-        val wasSecure = ((window?.attributes?.flags ?: 0) and secure) != 0
-        window?.addFlags(secure)
-        onDispose {
-            if (!wasSecure) window?.clearFlags(secure)
-            draft.key.clearText()
-        }
-    }
+    DisposableEffect(draft) { onDispose { draft.key.clearText() } }
     LaunchedEffect(enabled) {
         if (!enabled) {
             draft.lookup?.cancel()

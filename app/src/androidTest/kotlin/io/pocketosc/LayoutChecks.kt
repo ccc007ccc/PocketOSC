@@ -22,6 +22,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
 import androidx.activity.compose.setContent
@@ -65,7 +66,8 @@ import kotlinx.coroutines.cancel
 /** Draw only our app with synthetic preferences. Do not capture the display, keyboard or camera. */
 internal object LayoutChecks {
     @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean, motion: Boolean,
-                       glass: Boolean, landscapeOnly: Boolean, modelDevices: Boolean, engineSetup: String?, releaseCheck: Boolean) {
+                       glass: Boolean, landscapeOnly: Boolean, modelDevices: Boolean, engineSetup: String?, releaseCheck: Boolean,
+                       benchmark: String?) {
         check(Build.VERSION.SDK_INT >= 29 && test.targetContext.packageName == "io.pocketosc.check")
         val context = test.targetContext
         val prefs = context.getSharedPreferences(settings, Context.MODE_PRIVATE)
@@ -87,7 +89,7 @@ internal object LayoutChecks {
         output.listFiles()?.filter { it.extension == "png" }?.forEach { it.delete() }
         val activity = test.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
-        val picker = if (engineSetup == null) null else TestEnginePicker(context)
+        val picker = if (engineSetup == null && benchmark == null) null else TestDocumentPicker(context)
         val dark = mutableStateOf(false)
         val narrow = mutableStateOf(false)
         val root = activity.window.decorView
@@ -192,6 +194,16 @@ internal object LayoutChecks {
                 windowOf(view.getChildAt(i))?.let { return it }
             }
             return null
+        }
+        fun assertSecure(protected: Boolean) {
+            test.runOnMainSync {
+                val flag = WindowManager.LayoutParams.FLAG_SECURE
+                check(activity.window.attributes.flags and flag == 0) { "Main window unexpectedly restricts screen capture" }
+                if (!root.hasWindowFocus()) {
+                    val dialog = checkNotNull(windowOf(modal()))
+                    check((dialog.attributes.flags and flag != 0) == protected) { "Incorrect screenshot policy" }
+                } else check(!protected)
+            }
         }
         fun windowFrame(window: Window? = activity.window, root: View = checkNotNull(window).decorView): Bitmap {
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
@@ -623,7 +635,16 @@ internal object LayoutChecks {
                 tapModal("在线服务账号")
                 await("Provider list unavailable") { find("硅基流动") != null }
                 settle()
+                assertSecure(false)
                 capture("$theme-model-accounts", true).recycle()
+                tapModal("硅基流动")
+                await("Key editor unavailable") { button("返回", true) != null && find("API 密钥") != null }
+                settle()
+                assertSecure(true)
+                tapModal("返回")
+                await("Could not leave key editor") { button("硅基流动", true) != null }
+                settle()
+                assertSecure(false)
                 tapModal("关闭")
                 await("Routing options lost after accounts") { find("运行方式", exact = true) != null }
                 settle()
@@ -984,6 +1005,30 @@ internal object LayoutChecks {
                     }
                 }
             }
+            if (benchmark == "localized") {
+                await("Local inventory", 90_000L) { root.hasWindowFocus() && !activity.tools.components.checking }
+                val sheet = BenchmarkChecks(test, activity, checkNotNull(picker), ::activeWindow,
+                    click = { click(it, true) }, capture = { capture(it, true).recycle() })
+                val label = activity.getString(R.string.bench_title)
+                for (theme in listOf("light", "dark")) {
+                    test.runOnMainSync { dark.value = theme == "dark"; activity.ui.page = Page.SETTINGS }
+                    settle()
+                    repeat(3) { if (button(label, true) == null) scrollContent(true) }
+                    click(label, true)
+                    await("Localized benchmark window", timeoutMs = 18_000L) {
+                        !root.hasWindowFocus() && button(activity.getString(R.string.action_close), true) != null &&
+                            (find(activity.getString(R.string.bench_intro)) != null ||
+                                find(activity.getString(R.string.bench_empty)) != null)
+                    }
+                    settle()
+                    assertSecure(false)
+                    sheet.localized(theme)
+                    click(activity.getString(R.string.action_close), true)
+                    await("Localized sheet did not close") { root.hasWindowFocus() }
+                    assertSecure(false)
+                }
+                return
+            }
             if (gallery) {
                 await("Visible window") { root.hasWindowFocus() && root.height > root.width }
                 await("Gallery inventory", timeoutMs = 90_000) { !activity.tools.components.checking }
@@ -1011,6 +1056,35 @@ internal object LayoutChecks {
 
             await("Default text page missing") {
                 activity.ui.page == Page.TEXT && editor() != null && button(Page.QUEST.title) != null
+            }
+            assertSecure(false)
+            if (benchmark != null) {
+                await("Model inventory unavailable", timeoutMs = 90_000) { !activity.tools.components.checking }
+                page(Page.SETTINGS)
+                click("性能测试", true)
+                settle()
+                assertSecure(false)
+                BenchmarkChecks(test, activity, checkNotNull(picker), ::activeWindow,
+                    click = { click(it, true) }, capture = { capture(it, true).recycle() })
+                    .run(benchmark)
+                closeSheet()
+                if (benchmark == "tracking") {
+                    page(Page.TRACKING)
+                    click(activity.ui.model.label, true)
+                    await("No test shortcut") { button("测速", true) != null }
+                    settle()
+                    click("测速", true)
+                    await("Test shortcut did not open the selected model") {
+                        find("MediaPipe Full", exact = true) != null && button("选择全身照", true) != null
+                    }
+                    settle()
+                    capture("tracking-shortcut", true).recycle()
+                    click("关闭", true)
+                    await("Library lost after test") { button("运行库", true) != null }
+                    settle()
+                    closeSheet()
+                }
+                return
             }
             if (releaseCheck) {
                 // Explicit opt-in only. This reaches public GitHub, never opens a browser or APK.
@@ -1128,6 +1202,16 @@ internal object LayoutChecks {
                     click("返回", true)
                     await("Body tab missing after cancellation") { find("运行库", exact = true) != null }
                     closeSheet()
+                    page(Page.SETTINGS)
+                    click("性能测试", true)
+                    await("Missing empty benchmark state") { find(activity.getString(R.string.bench_empty)) != null }
+                    settle()
+                    check(find("组合测试") == null && find("Qwen3") == null && find("Hy-MT") == null &&
+                        find("MediaPipe") == null && find("开始测试") == null)
+                    check(button("模型中心", true)?.isEnabled == true)
+                    capture("engine-empty-benchmarks", true).recycle()
+                    closeSheet()
+                    checkLightweight()
                     page(Page.TEXT)
                     check(picker.launches == 1 && activity.chat.input.plain == "保留我的草稿")
                     checkLightweight()
@@ -1331,6 +1415,7 @@ internal object LayoutChecks {
                 page(Page.SETTINGS)
                 click("性能测试")
                 settle()
+                assertSecure(false)
                 capture("$theme-benchmark", true).recycle()
                 closeSheet()
                 click("模型预热")

@@ -220,12 +220,15 @@ internal fun PrimaryAction(title: String, modifier: Modifier = Modifier, enabled
 }
 
 @Composable
-internal fun SheetHeader(title: String, close: () -> Unit) {
+internal fun SheetHeader(title: String, close: () -> Unit, back: (() -> Unit)? = null) {
     Box(Modifier.fillMaxWidth().zIndex(1f).padding(horizontal = 12.dp, vertical = 6.dp).heightIn(min = 46.dp),
         contentAlignment = Alignment.Center) {
         Text(title, Modifier.padding(horizontal = 48.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 2,
             overflow = TextOverflow.Ellipsis)
+        if (back != null) RoundButton(Glyph.Back, stringResource(R.string.action_back),
+            Modifier.align(Alignment.CenterStart).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+            onClick = back)
         RoundButton(Glyph.Close, stringResource(R.string.action_close),
             Modifier.align(Alignment.CenterEnd).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
             onClick = close)

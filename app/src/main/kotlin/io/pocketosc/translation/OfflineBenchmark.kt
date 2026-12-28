@@ -23,6 +23,30 @@ internal enum class BenchmarkRequest(val label: String, val speech: Boolean, val
     SPEECH_TRANSLATION("语音 → 文字 → 翻译", true, true),
 }
 
+/** A one-off local run. QNN and SenseVoice use their own native backends. */
+internal data class BenchmarkSelection(
+    val speech: SpeechBackend? = null,
+    val text: TextModel? = null,
+    val speechDevice: GgufDevice = GgufDevice.CPU,
+    val textDevice: GgufDevice = GgufDevice.CPU,
+) {
+    init {
+        require(speech != null || text != null)
+        require(speech == null || speech.gguf || speechDevice == GgufDevice.CPU)
+    }
+
+    val request get() = when {
+        speech == null -> BenchmarkRequest.MT
+        text == null -> BenchmarkRequest.ASR
+        else -> BenchmarkRequest.SPEECH_TRANSLATION
+    }
+
+    fun available(devices: Collection<GgufDevice>, speechReady: (SpeechBackend) -> Boolean,
+                  textReady: (TextModel) -> Boolean) =
+        (speech == null || speechDevice in devices && speechReady(speech)) &&
+            (text == null || textDevice in devices && textReady(text))
+}
+
 internal enum class BenchmarkStep(val label: String) { ASR("语音识别"), MT("文字翻译") }
 
 internal data class BenchmarkProgress(val round: Int, val rounds: Int, val step: BenchmarkStep)
@@ -51,13 +75,15 @@ internal const val OFFLINE_BENCHMARK_REFERENCE = "Please wait for me next to the
 
 /** Fixed English-to-Chinese input in all modes. The full path translates actual ASR output. */
 internal suspend fun runOfflineBenchmark(
-    recognizer: Recognizer,
-    translator: Translator,
+    recognizer: Recognizer?,
+    translator: Translator?,
     request: BenchmarkRequest,
     pcm: ShortArray? = null,
     update: (BenchmarkProgress) -> Unit = {},
     nowNs: () -> Long = System::nanoTime,
 ): BenchmarkResult {
+    val speech = if (request.speech) requireNotNull(recognizer) else null
+    val text = if (request.translation) requireNotNull(translator) else null
     require(pcm == null || pcm.size in 1..16 * 16_000)
     val audioMs = if (request.speech) checkNotNull(pcm).size * 1_000L / 16_000 else null
     val fixture = if (audioMs != null) {
@@ -75,21 +101,26 @@ internal suspend fun runOfflineBenchmark(
         // Total is measured directly from the first inference to the last. UI dispatch before
         // starting a round is excluded, as are fixture decoding, audio capture and transport.
         update(BenchmarkProgress(round, OFFLINE_BENCHMARK_ROUNDS, if (request.speech) BenchmarkStep.ASR else BenchmarkStep.MT))
+        currentCoroutineContext().ensureActive()
         val start = nowNs()
-        if (fixture != null) {
-            transcript = recognizer.recognize(fixture)
+        if (speech != null) {
+            transcript = speech.recognize(checkNotNull(fixture))
             asrTime += elapsed(start)
         }
-        if (request.translation) {
+        if (text != null) {
             currentCoroutineContext().ensureActive()
-            if (request.speech) update(BenchmarkProgress(round, OFFLINE_BENCHMARK_ROUNDS, BenchmarkStep.MT))
+            if (request.speech) {
+                update(BenchmarkProgress(round, OFFLINE_BENCHMARK_ROUNDS, BenchmarkStep.MT))
+                currentCoroutineContext().ensureActive()
+            }
             val translateStart = nowNs()
             val source = transcript ?: TranslationLine("en", OFFLINE_BENCHMARK_REFERENCE)
-            translated = translator.translate(source, "zh")
+            translated = text.translate(source, "zh")
             mtTime += elapsed(translateStart)
         }
         totalTime += elapsed(start)
     }
+    currentCoroutineContext().ensureActive()
     return BenchmarkResult(request, audioMs, asrTime.takeIf { it.isNotEmpty() }?.let(::BenchmarkTimings),
         mtTime.takeIf { it.isNotEmpty() }?.let(::BenchmarkTimings), BenchmarkTimings(totalTime), transcript, translated)
 }

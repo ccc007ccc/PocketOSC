@@ -41,6 +41,8 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
     val library = tools.components
     val offline = tools.offline
     val scope = rememberCoroutineScope()
+    var test by remember { mutableStateOf<BenchmarkTarget?>(null) }
+    test?.let { entry -> OfflinePerformanceDialog(tools, entry) { test = null } }
     var settings by rememberSaveable { mutableStateOf(false) }
     if (settings) ServiceSelection(tools, request) { settings = false }
     fun unavailable() = Toast.makeText(activity, R.string.models_changed, Toast.LENGTH_SHORT).show()
@@ -85,7 +87,7 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                     ComponentCard(library, backend.component, if (backend.qnn) Glyph.Bolt else Glyph.Voice,
                         description, request, selected, offline.offlineBenchmarkBlocked, detail, select = {
                             if (!tools.useLocalModel(backend, null, device)) unavailable()
-                        }, deviceChoice = {
+                        }, benchmark = { test = BenchmarkInventory(tools).recognition(backend) }, deviceChoice = {
                             if (backend.gguf) DeviceChoice(offline, backend.component, device) {
                                 if (!tools.useLocalModel(backend, null, it)) unavailable()
                             }
@@ -104,7 +106,7 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                             TextModel.LIGHT -> R.string.models_mt_light
                         }), select = {
                             if (!tools.useLocalModel(null, model, device)) unavailable()
-                        }, deviceChoice = {
+                        }, benchmark = { test = BenchmarkInventory(tools).translation(model) }, deviceChoice = {
                             DeviceChoice(offline, model.component, device) {
                                 if (!tools.useLocalModel(null, model, it)) unavailable()
                             }
@@ -120,7 +122,7 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                     val selected = activity.ui.model == pose
                     ComponentCard(library, pose.componentId, Glyph.Body, notice(pose.description),
                         request, selected = selected, extra = notice(pose.hardwareNotice),
-                        inUse = selected && activity.ui.cameraOpen, select = {
+                        inUse = selected && activity.ui.cameraOpen, benchmark = { test = TrackingTest(pose) }, select = {
                             if (activity.models.ready(pose)) {
                                 activity.selectModel(pose)
                                 dismiss()
@@ -148,7 +150,7 @@ private fun ComponentCard(
     library: ComponentLibrary, id: String, icon: Glyph, description: String,
     request: (ModelRequest) -> Unit, selected: Boolean = false, inUse: Boolean = false,
     extra: String = "", select: (() -> Unit)? = null,
-    deviceChoice: (@Composable () -> Unit)? = null, removalBlocked: Boolean = false,
+    benchmark: (() -> Unit)? = null, deviceChoice: (@Composable () -> Unit)? = null, removalBlocked: Boolean = false,
 ) {
     val spec = library.catalog[id]
     val state = library[id]
@@ -209,14 +211,24 @@ private fun ComponentCard(
                 if (current) deviceChoice?.invoke()
                 Spacer(Modifier.height(6.dp))
                 val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "File details")
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .clickable(role = Role.Button) { expanded = !expanded }
-                    .heightIn(min = if (LocalQuestWindow.current) 49.dp else 41.dp).padding(horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (expanded) stringResource(R.string.models_hide) else label, Modifier.weight(1f),
-                        color = colors.primary, style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                        .clickable(role = Role.Button) { expanded = !expanded }
+                        .heightIn(min = if (LocalQuestWindow.current) 49.dp else 44.dp).padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(if (expanded) stringResource(R.string.models_hide) else label, Modifier.weight(1f, fill = false),
+                            color = colors.primary, style = MaterialTheme.typography.labelMedium)
+                        Symbol(Glyph.Down, Modifier.rotate(rotation), size = 16.dp, tint = colors.primary)
+                    }
                     if (current && (inUse || removalBlocked) && state.removable) Note(stringResource(R.string.status_in_use))
-                    Symbol(Glyph.Down, Modifier.rotate(rotation), size = 16.dp, tint = colors.primary)
+                    if (state.ready && benchmark != null) {
+                        TextButton(onClick = benchmark, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                            Symbol(Glyph.Chart, size = 16.dp)
+                            Spacer(Modifier.width(5.dp))
+                            Text(stringResource(R.string.bench_short), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
                 Disclosure(expanded) {
                     val link = rememberOpenLink()

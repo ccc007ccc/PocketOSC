@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.*
 import androidx.core.content.edit
@@ -23,6 +24,7 @@ import io.pocketosc.network.OscTarget
 import io.pocketosc.online.ModelRouting
 import io.pocketosc.online.OnlineModels
 import io.pocketosc.pose.PoseModels
+import io.pocketosc.pose.benchmarkPose
 import io.pocketosc.quest.QuestMonitor
 import io.pocketosc.service.SessionService
 import io.pocketosc.service.VoiceTranslationService
@@ -110,6 +112,11 @@ internal class PocketSession internal constructor(
     }
     val benchmarkRunning get() = offline.benchmarkRunning
     val offlineBenchmarkBlocked get() = offline.offlineBenchmarkBlocked
+    suspend fun benchmarkTracking(model: PoseModels, image: Uri, progress: (Int) -> Unit) =
+        offline.withBenchmarkSession {
+            check(!ui.cameraOpen && !ui.active && models.ready(model))
+            benchmarkPose(app, model, image, progress)
+        }
     fun backendReady(backend: SpeechBackend) = offline.backendReady(backend)
     fun backendSupported(backend: SpeechBackend) = offline.backendSupported(backend)
     fun selectSpeechBackend(backend: SpeechBackend) = routes.speech == null && offline.selectSpeechBackend(backend)

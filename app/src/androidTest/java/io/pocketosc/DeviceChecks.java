@@ -31,7 +31,7 @@ import io.pocketosc.components.Phase;
 public final class DeviceChecks extends Instrumentation {
     private boolean camera, replay, stability, partial, foreground, controller, screenOff, layout, notifications, components;
     private int screenSeconds;
-    private String review, quest, downloads, acceleration, engineSetup;
+    private String review, quest, downloads, acceleration, engineSetup, benchmark;
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, questWindow, qnnAsr;
@@ -48,6 +48,7 @@ public final class DeviceChecks extends Instrumentation {
         super.onCreate(arguments);
         releaseCheck = arguments != null && "yes".equals(arguments.getString("releaseCheck"));
         engineSetup = arguments == null ? null : arguments.getString("engineSetup");
+        benchmark = arguments == null ? null : arguments.getString("benchmark");
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
         motion = arguments != null && "yes".equals(arguments.getString("motion"));
         shallow = arguments != null && "yes".equals(arguments.getString("shallow"));
@@ -98,7 +99,7 @@ public final class DeviceChecks extends Instrumentation {
             require(!shallow || fixtureWindow, "Shallow layout requires fixtureWindow");
             if (fixtureWindow) {
                 require(!camera && !screenOff && !notifications, "Only in-app fixture windows");
-                display = new FixtureDisplay(this, landscape, shallow);
+                display = new FixtureDisplay(this, landscape, shallow, "localized".equals(benchmark));
             }
             if (dictation) {
                 DictationChecks.run(this, TEST_SETTINGS, results);
@@ -170,10 +171,12 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
-            if (releaseCheck || engineSetup != null || modelDevices || gallery || layout || translationOnly || motion || glass) {
+            if (benchmark != null || releaseCheck || engineSetup != null || modelDevices || gallery || layout || translationOnly || motion || glass) {
                 require(engineSetup == null || fixtureWindow && ("empty".equals(engineSetup) || "install".equals(engineSetup)),
                         "Engine setup uses the isolated fixture window only");
-                LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion, glass, landscape, modelDevices, engineSetup, releaseCheck);
+                require(benchmark == null || fixtureWindow, "Benchmark UI uses the isolated fixture window only");
+                LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion, glass, landscape,
+                        modelDevices, engineSetup, releaseCheck, benchmark);
                 results.putString("result", "PASS");
                 return;
             }

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.launch
 
 internal val LocalGlassPanel = staticCompositionLocalOf { false }
@@ -41,6 +42,8 @@ internal enum class ModalSize { CONTENT, LIBRARY, ALERT }
 internal fun PocketModal(
     close: () -> Unit,
     size: ModalSize = ModalSize.CONTENT,
+    secure: Boolean = false,
+    onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.(() -> Unit) -> Unit,
 ) {
     val alert = size == ModalSize.ALERT
@@ -60,7 +63,8 @@ internal fun PocketModal(
             opening.animateTo(1f, tween(220))
         }
     }
-    Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(
+    Dialog(onDismissRequest = onBack ?: ::dismiss, properties = DialogProperties(
+        securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         val window = (view.parent as? DialogWindowProvider)?.window

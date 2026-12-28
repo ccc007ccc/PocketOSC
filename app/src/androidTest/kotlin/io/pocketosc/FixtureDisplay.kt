@@ -17,11 +17,11 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 /** A private, unmirrored display for synthetic app UI. Does not wake or unlock the phone. */
-internal class FixtureDisplay(instrumentation: Instrumentation, landscape: Boolean, shallow: Boolean) : AutoCloseable {
+internal class FixtureDisplay(instrumentation: Instrumentation, landscape: Boolean, shallow: Boolean, narrow: Boolean) : AutoCloseable {
     private val context = instrumentation.targetContext
     init { check(context.packageName == "io.pocketosc.check" && Build.VERSION.SDK_INT >= 34) }
     private val sink = ImageReader.newInstance(
-        if (landscape && !shallow) 2340 else 1080,
+        if (narrow) 840 else if (landscape && !shallow) 2340 else 1080,
         if (shallow) 500 else if (landscape) 1080 else 2340,
         PixelFormat.RGBA_8888, 3)
     // CTS-style, short-lived trusted test display. No screen mirroring, system UI or physical input.

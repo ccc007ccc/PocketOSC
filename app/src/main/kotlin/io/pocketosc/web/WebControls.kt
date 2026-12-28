@@ -106,6 +106,8 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
     }
     fun error(message: String) = JSONObject().put("error", statusText(message, uiLanguage))
     val action = q.getString("action")
+    if (benchmarkRunning && (action == "camera" || action == "start" || action == "restart" ||
+            action == "model" || action == "remove")) return error(UNAVAILABLE)
     val index = q.optInt("index", -1)
     val owner = screen
     val target = osc.target

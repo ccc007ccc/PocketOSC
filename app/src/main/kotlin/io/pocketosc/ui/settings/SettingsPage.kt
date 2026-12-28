@@ -173,7 +173,7 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
         SettingsCard.TRANSLATION -> TranslationDialog(tools, close)
         SettingsCard.SERVICES -> ServiceSelection(tools, requestModel, close)
         SettingsCard.WARMUP -> PocketSheet(stringResource(R.string.warmup_title), close) { OfflineWarmupSettings(tools, close) }
-        SettingsCard.PERFORMANCE -> OfflinePerformanceDialog(tools, true, close)
+        SettingsCard.PERFORMANCE -> OfflinePerformanceDialog(tools, close = close)
         SettingsCard.ABOUT -> PocketSheet(stringResource(R.string.app_info), close) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {

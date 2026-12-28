@@ -156,7 +156,7 @@ internal object AccelerationChecks {
             check(models.selectPair(ModelPair(asr, mt)) && models.textDevice == device)
             settle()
 
-            val report = models.benchmarkOfflineModels(BenchmarkRequest.SPEECH_TRANSLATION, asr) {
+            val report = models.benchmarkOfflineModels(BenchmarkSelection(asr, mt, speechDevice, device)) {
                 check(models.benchmarkRunning && !session.useLocalModel(null, mt, GgufDevice.CPU))
             }
             check(AcceleratorCheck.transcriptSupported(checkNotNull(report.transcript).text))

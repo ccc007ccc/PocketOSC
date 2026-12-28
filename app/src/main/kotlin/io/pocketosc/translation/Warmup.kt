@@ -65,18 +65,28 @@ internal class Warmup(
     }
 }
 
-/** Testing an alternative recognizer must not make both large contexts resident.
- * Keep the benchmark exclusive until the temporary lease is fully released. */
-internal suspend fun <T> Warmup.withBenchmarkRecognizer(
-    selected: OfflineRecognizer, measured: OfflineRecognizer, run: suspend () -> T,
+/** Only touch the measured stage. Avoid keeping two contexts for the same task
+ * resident and release temporary leases before normal inference can resume. */
+internal suspend fun <Model : Any, T> Warmup.withBenchmarkModel(
+    selected: Model,
+    measured: Model?,
+    unload: suspend (Model) -> Unit,
+    keepSelected: Boolean = true,
+    run: suspend () -> T,
 ): T {
+    if (measured == null) return run()
     val temporary = measured !== selected
+    var succeeded = false
     val result = try {
-        unloadForBenchmark(selected::unloadAndWait)
-        if (temporary) measured.unloadAndWait()
-        run()
+        unloadForBenchmark { unload(selected) }
+        if (temporary) unload(measured)
+        currentCoroutineContext().ensureActive()
+        val value = run()
+        currentCoroutineContext().ensureActive()
+        succeeded = true
+        value
     } finally {
-        if (temporary) withContext(NonCancellable) { measured.unloadAndWait() }
+        if (temporary || !keepSelected || !succeeded) withContext(NonCancellable) { unload(measured) }
     }
     // Closing the benchmark sheet can also cancel us during the final unload.
     currentCoroutineContext().ensureActive()
