@@ -1,5 +1,6 @@
 package io.pocketosc.online
 
+import io.pocketosc.network.decodeJsonObject
 import io.pocketosc.translation.AudioSegment
 import io.pocketosc.translation.TranslationLine
 import org.junit.Assert.*
@@ -14,7 +15,7 @@ class OnlineProtocolTest {
     private val samples = shortArrayOf(0, 1, -1, Short.MAX_VALUE, Short.MIN_VALUE)
     private val segment = AudioSegment(1, 2, 33, 66, samples.copyOf(), 0, AudioSegment.End.SILENCE)
 
-    private fun json(value: String) = parseResponse(value.toByteArray())
+    private fun json(value: String) = onlineResponse { decodeJsonObject(value.toByteArray()) }
 
     private fun expect(reason: OnlineError, block: () -> Unit) {
         val failure = assertThrows(OnlineException::class.java) { block() }
@@ -54,6 +55,16 @@ class OnlineProtocolTest {
         assertEquals("https://openrouter.ai/api/v1/models", router.catalogRequest(1).url)
         assertEquals("https://openrouter.ai/api/v1/audio/transcriptions/models", router.catalogRequest(1, true).url)
         assertEquals(custom.catalogRequest(1).url, custom.catalogRequest(1, true).url)
+    }
+
+    @Test fun avoidSavingCredentialShapedTextInPublicProfileFields() {
+        for (prefix in listOf("sk-", "PK-", "gsk_")) {
+            val pasted = prefix + "x".repeat(28)
+            expect(OnlineError.INVALID_MODEL) { custom.copy(translationModel = pasted).normalized() }
+            expect(OnlineError.INVALID_MODEL) { custom.copy(translationModel = "vendor/$pasted").normalized() }
+            expect(OnlineError.INVALID_BASE_URL) { custom.copy(baseUrl = custom.baseUrl + "/" + pasted).address() }
+        }
+        assertTrue(validModel("owner/pk-small"))
     }
 
     @Test fun isolateByCanonicalAddressIncludingApiPrefix() {
@@ -199,7 +210,7 @@ class OnlineProtocolTest {
         expect(OnlineError.REJECTED) { json("""{"error":{"message":"private"}}""") }
         expect(OnlineError.UNEXPECTED_RESPONSE) { json(sample + "trailing private text") }
         expect(OnlineError.UNEXPECTED_RESPONSE) { json("[".repeat(1024) + "]".repeat(1024)) }
-        expect(OnlineError.UNEXPECTED_RESPONSE) { parseResponse(byteArrayOf(-1)) }
+        expect(OnlineError.UNEXPECTED_RESPONSE) { onlineResponse { decodeJsonObject(byteArrayOf(-1)) } }
     }
 
     @Test fun decodeSpeechMetadataWhenPresentWithoutGuessingAnUnknownLanguage() {

@@ -16,6 +16,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import io.pocketosc.BuildConfig
 import io.pocketosc.MainActivity
 import io.pocketosc.R
+import io.pocketosc.i18n.LocalePreferences
 import io.pocketosc.ui.*
 import io.pocketosc.updates.Release
 import io.pocketosc.updates.ReleaseCheck
@@ -41,7 +42,7 @@ internal fun UpdateSheet(activity: MainActivity, close: () -> Unit) {
         }
         lifecycle.addObserver(observer)
         try {
-            result = ReleaseCheck().check(BuildConfig.VERSION_NAME)
+            result = ReleaseCheck(language = LocalePreferences.language(activity)).check(BuildConfig.VERSION_NAME)
         } finally {
             lifecycle.removeObserver(observer)
         }

@@ -1,43 +1,19 @@
 package io.pocketosc.online
 
+import io.pocketosc.network.InvalidJsonResponse
 import io.pocketosc.translation.TranslationLine
 import org.json.JSONObject
-import org.json.JSONTokener
 
 private fun unexpected(): Nothing = failOnline(OnlineError.UNEXPECTED_RESPONSE)
 
-/** Android's platform JSON reader is recursive. Bound nesting even when a service returns malformed JSON. */
-internal fun parseResponse(bytes: ByteArray): JSONObject {
-    try {
-        val value = bytes.decodeToString(throwOnInvalidSequence = true)
-        var depth = 0
-        var quoted = false
-        var escape = false
-        for (ch in value) {
-            if (quoted) {
-                if (escape) escape = false
-                else if (ch == '\\') escape = true
-                else if (ch == '"') quoted = false
-            } else when (ch) {
-                '"' -> quoted = true
-                '[', '{' -> if (++depth > 48) unexpected()
-                ']', '}' -> if (--depth < 0) unexpected()
-                // Reject single quotes and comments understood by some permissive readers.
-                '\u0000', '\'', '#', '/' -> unexpected()
-            }
-        }
-        if (depth != 0 || quoted || value.trimStart().firstOrNull() != '{') unexpected()
-        val reader = JSONTokener(value)
-        val root = reader.nextValue() as? JSONObject ?: unexpected()
-        if (reader.nextClean() != '\u0000') unexpected()
-        if (!root.isNull("error") || root.opt("success") == false) failOnline(OnlineError.REJECTED)
-        return root
-    } catch (e: OnlineException) {
-        throw e
-    } catch (_: Exception) {
-        // JSON error strings can contain request IDs, authorization material and original text.
-        unexpected()
+internal inline fun onlineResponse(read: () -> JSONObject): JSONObject {
+    val root = try {
+        read()
+    } catch (error: InvalidJsonResponse) {
+        if (error.incomplete) failOnline(OnlineError.INCOMPLETE) else unexpected()
     }
+    if (!root.isNull("error") || root.opt("success") == false) failOnline(OnlineError.REJECTED)
+    return root
 }
 
 internal data class CatalogPage(val models: List<String>, val more: Boolean)

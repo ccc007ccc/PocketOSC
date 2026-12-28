@@ -1,13 +1,12 @@
 package io.pocketosc.updates
 
-import io.pocketosc.online.OnlineException
-import io.pocketosc.online.parseResponse
+import io.pocketosc.network.InvalidJsonResponse
+import io.pocketosc.network.readJsonResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -23,6 +22,7 @@ private const val MAX_BYTES = 512 * 1024
 /** Explicit checks only. Both anonymous GET requests share one deadline. */
 internal class ReleaseCheck(
     private val timeoutMs: Long = 12_000L,
+    private val language: String = "",
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpsURLConnection },
 ) {
     suspend fun check(installed: String): Release = withTimeoutOrNull(timeoutMs) {
@@ -55,7 +55,8 @@ internal class ReleaseCheck(
                     connection.setRequestProperty("Accept", if (api) "application/vnd.github+json" else "text/html")
                     connection.setRequestProperty("Accept-Encoding", "identity")
                     return when (connection.responseCode) {
-                        200 -> if (api) decode(installed, connection) { waiting.context.ensureActive() }
+                        200 -> if (api) Release.fromApi(installed,
+                            connection.readJsonResponse(MAX_BYTES) { waiting.context.ensureActive() }, language)
                             else Release(ReleaseStatus.INVALID)
                         302 -> if (!api) Release.fromLocation(installed, connection.getHeaderField("Location"))
                             else Release(ReleaseStatus.INVALID)
@@ -75,31 +76,12 @@ internal class ReleaseCheck(
                 return@dispatch
             } catch (_: SocketTimeoutException) {
                 Release(ReleaseStatus.TIMEOUT)
-            } catch (_: OnlineException) {
+            } catch (_: InvalidJsonResponse) {
                 Release(ReleaseStatus.INVALID)
             } catch (_: Exception) {
                 Release(ReleaseStatus.NETWORK)
             }
             if (waiting.isActive) waiting.resume(result)
         }
-    }
-
-    private fun decode(installed: String, connection: HttpURLConnection, checkActive: () -> Unit): Release {
-        val size = connection.contentLengthLong
-        if (size > MAX_BYTES) return Release(ReleaseStatus.INVALID)
-        val bytes = ByteArrayOutputStream()
-        connection.inputStream.use { input ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                checkActive()
-                val count = input.read(buffer)
-                if (count == -1) break
-                if (count == 0 || count > MAX_BYTES - bytes.size()) return Release(ReleaseStatus.INVALID)
-                bytes.write(buffer, 0, count)
-            }
-        }
-        if (size >= 0 && size != bytes.size().toLong()) return Release(ReleaseStatus.INVALID)
-        checkActive()
-        return Release.fromApi(installed, parseResponse(bytes.toByteArray()))
     }
 }

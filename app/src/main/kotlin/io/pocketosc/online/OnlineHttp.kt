@@ -1,11 +1,11 @@
 package io.pocketosc.online
 
+import io.pocketosc.network.readJsonResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.net.HttpRetryException
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -97,24 +97,7 @@ internal class OnlineHttp(
         checkActive()
         val status = connection.responseCode
         if (status != 200) throw statusError(status)
-        if (connection.contentLengthLong > request.responseLimit) failOnline(OnlineError.UNEXPECTED_RESPONSE)
-        val data = ByteArrayOutputStream()
-        connection.inputStream.use { input ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                checkActive()
-                val count = input.read(buffer)
-                if (count == -1) break
-                if (count == 0 || count > request.responseLimit - data.size()) failOnline(OnlineError.UNEXPECTED_RESPONSE)
-                data.write(buffer, 0, count)
-            }
-        }
-        if (connection.contentLengthLong >= 0 && data.size().toLong() != connection.contentLengthLong) {
-            failOnline(OnlineError.INCOMPLETE)
-        }
-        checkActive()
-        val body = data.toByteArray()
-        return try { parseResponse(body) } finally { body.fill(0) }
+        return onlineResponse { connection.readJsonResponse(request.responseLimit, checkActive) }
     }
 
     private fun statusError(status: Int): OnlineException {

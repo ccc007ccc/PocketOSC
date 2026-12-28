@@ -94,7 +94,12 @@ private val MODEL = Regex("[a-zA-Z0-9_][a-zA-Z0-9._:/+@~-]{0,191}")
 private val PATH = Regex("[a-zA-Z0-9._~-]+")
 private val ENDPOINTS = listOf("/chat/completions", "/audio/transcriptions", "/models", "/responses", "/tools/asr")
 
-internal fun validModel(id: String) = MODEL.matches(id) && !id.startsWith("sk-", ignoreCase = true)
+// Models and endpoint paths are ordinary preferences. Catch common paste mistakes
+// before an unrelated provider's key can be stored in either of these fields.
+private fun looksLikeKey(value: String) = value.startsWith("sk-", true) ||
+    value.length >= 24 && (value.startsWith("pk-", true) || value.startsWith("gsk_", true))
+
+internal fun validModel(id: String) = MODEL.matches(id) && id.split('/').none(::looksLikeKey)
 
 private fun normalizeAddress(value: String): String {
     val raw = value.trim()
@@ -108,7 +113,7 @@ private fun normalizeAddress(value: String): String {
         !uri.rawAuthority.equals(authority, ignoreCase = true) || host.endsWith('.') ||
         port != -1 && port !in 1..65535) failOnline(OnlineError.INVALID_BASE_URL)
     val path = uri.rawPath.removeSuffix("/")
-    if (path.isNotEmpty() && path.drop(1).split('/').any { it == "." || it == ".." || it.startsWith("sk-", true) || !PATH.matches(it) }) {
+    if (path.isNotEmpty() && path.drop(1).split('/').any { it == "." || it == ".." || looksLikeKey(it) || !PATH.matches(it) }) {
         failOnline(OnlineError.INVALID_BASE_URL)
     }
     if (ENDPOINTS.any { path.endsWith(it, true) }) failOnline(OnlineError.ENDPOINT_IN_BASE_URL)

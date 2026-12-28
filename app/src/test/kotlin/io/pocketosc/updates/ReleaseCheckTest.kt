@@ -83,6 +83,34 @@ class ReleaseCheckTest {
         assertTrue(summarize("<!-- hidden -->\n## Title\n---").isEmpty())
     }
 
+    @Test fun localizedNotesSelectOnlyTheAppLanguageAndIgnoreExamples() {
+        val notes = """
+            ## 简体中文
+            - 字幕
+            - 发送
+            - 模型
+            - 更新
+            ~~~
+            ## English
+            Ignore this example
+            ~~~
+            ## English
+            * Captions
+            ## 日本語
+            * 字幕を表示
+            ## 한국어
+            * 자막
+            ## Checksums
+            SHA256SUMS
+        """.trimIndent()
+        val apiResponse = published().put("body", notes)
+        for ((language, expected) in mapOf("zh" to "字幕\n发送\n模型\n更新", "en" to "Captions",
+                "ja" to "字幕を表示", "ko" to "자막", "fr" to "Captions")) {
+            assertEquals(expected, Release.fromApi("0.6.2", apiResponse, language).notes)
+        }
+        assertEquals("Fixes", Release.fromApi("0.6.2", published(), "ja").notes)
+    }
+
     private open class Connection(
         url: URL, private val status: Int, private val body: String = "", private val location: String? = null,
     ) : HttpURLConnection(url) {
