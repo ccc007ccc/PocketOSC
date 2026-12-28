@@ -31,8 +31,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,7 +65,7 @@ internal fun View.dictationFeedback(cue: VoiceDictation.Cue) {
 internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> Boolean,
                         finish: () -> Unit, cancel: () -> Unit, modifier: Modifier = Modifier,
                         tag: String = "holdToSpeak", height: Dp = 60.dp,
-                        live: Boolean = false, auto: Boolean = false) {
+                        live: Boolean = false, auto: Boolean = false, online: Boolean = false) {
     // Updating the label or the result must not restart the active pointer handler.
     val begin by rememberUpdatedState(start)
     val release by rememberUpdatedState(finish)
@@ -74,6 +79,8 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> B
     var keyHold by remember { mutableStateOf<Job?>(null) }
     var keyRecording by remember { mutableStateOf(false) }
     var heldPointer by remember { mutableStateOf(false) }
+    var confirming by remember(live, auto, online) { mutableStateOf(false) }
+    var assisted by remember { mutableStateOf(false) }
     var waiting by remember { mutableStateOf(false) }
     var cancelArmed by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
@@ -105,11 +112,60 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> B
         waiting = false
         return keyRecording.also { keyRecording = false }
     }
+    // A window change can swallow the physical key-up. Do not let a stale press
+    // block subsequent touch input, or complete a later dictation session.
+    LaunchedEffect(enabled, test) {
+        if (!enabled && heldKey != null && clearKey()) abort()
+        if (!enabled && assisted) abort()
+        if (!enabled || test != null) confirming = false
+        if (!enabled || test == null) assisted = false
+    }
+    // Accessibility services cannot hold a pointer between two actions. Only an
+    // explicit, named action starts this mode. A regular tap still never records.
+    val startLabel = (if (online) stringResource(R.string.chat_cloud_speech) + " · " else "") + stringResource(when {
+        live && auto -> R.string.dictation_start_both
+        live -> R.string.dictation_start_live
+        auto -> R.string.dictation_start_auto
+        else -> R.string.dictation_start
+    })
+    val confirmLabel = stringResource(R.string.dictation_confirm, startLabel)
+    val finishLabel = stringResource(if (auto) R.string.dictation_end_auto else R.string.dictation_end)
+    val cancelLabel = stringResource(R.string.dictation_abort)
+    val active by rememberUpdatedState(test)
+    fun endAssisted(cancelled: Boolean): Boolean {
+        if (!assisted || test == null || active !== test || !test.isHeld) return false
+        assisted = false
+        if (cancelled) abort() else release()
+        return true
+    }
     val outline = if (focused && enabled) Modifier.border(2.dp, colors.primary, shape) else Modifier
     Surface(modifier.fillMaxWidth().heightIn(min = height).testTag(tag)
         .semantics(mergeDescendants = true) {
             role = Role.Button
-            if (!enabled || busy) disabled()
+            when {
+                !enabled -> disabled()
+                assisted && test?.isHeld == true -> {
+                    onClick(label = finishLabel) { endAssisted(false) }
+                    customActions = listOf(CustomAccessibilityAction(cancelLabel) { endAssisted(true) })
+                }
+                busy || heldPointer || heldKey != null -> disabled()
+                confirming -> {
+                    liveRegion = LiveRegionMode.Polite
+                    onClick(label = startLabel) {
+                        if (!confirming || heldPointer || heldKey != null || !acceptsPress) false
+                        else {
+                            confirming = false
+                            assisted = begin()
+                            true
+                        }
+                    }
+                    customActions = listOf(CustomAccessibilityAction(cancelLabel) { confirming = false; true })
+                }
+                else -> customActions = listOf(CustomAccessibilityAction(startLabel) {
+                    if (assisted || heldPointer || heldKey != null || !acceptsPress) false
+                    else { confirming = true; true }
+                })
+            }
         }
         .onFocusChanged {
             focused = it.isFocused
@@ -195,7 +251,7 @@ internal fun HoldToSpeak(enabled: Boolean, test: VoiceDictation?, start: () -> B
                 }
                 Spacer(Modifier.width(5.dp))
             }
-            Text(stringResource(when {
+            Text(if (confirming) confirmLabel else if (assisted) finishLabel else stringResource(when {
                 cancelArmed -> R.string.chat_abandon
                 stage == VoiceDictation.Stage.STARTING -> R.string.chat_hearing
                 recording && heldPointer && live -> R.string.dictation_holding_live

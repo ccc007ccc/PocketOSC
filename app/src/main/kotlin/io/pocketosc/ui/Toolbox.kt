@@ -11,6 +11,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -27,6 +28,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -247,14 +249,32 @@ private fun PageTitle(pager: ToolPager, tight: Boolean, modifier: Modifier) {
 }
 
 @Composable
-internal fun RowScope.Field(label: String, value: String, enabled: Boolean, ip: Boolean = false,
-                            hint: String = "", limit: Int = if (ip) 15 else 5, change: (String) -> Unit) {
+internal fun EndpointFields(hostLabel: String, host: String, portLabel: String, port: String,
+                            changeHost: (String) -> Unit, changePort: (String) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Keep all five port digits visible at large font scales and in narrow Quest panels.
+        if (maxWidth / LocalDensity.current.fontScale < 246.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EndpointField(hostLabel, host, Modifier.fillMaxWidth(), true, changeHost)
+                EndpointField(portLabel, port, Modifier.fillMaxWidth(), false, changePort)
+            }
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            EndpointField(hostLabel, host, Modifier.weight(2.1f), true, changeHost)
+            EndpointField(portLabel, port, Modifier.weight(1f), false, changePort)
+        }
+    }
+}
+
+@Composable
+private fun EndpointField(label: String, value: String, modifier: Modifier, ip: Boolean, change: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val focus = LocalFocusManager.current
+    val limit = if (ip) 15 else 5
     OutlinedTextField(value, { input ->
         if (input.length <= limit && input.all { it in '0'..'9' || (ip && it == '.') }) change(input)
-    }, modifier = Modifier.weight(if (ip) 2.1f else 1f), enabled = enabled, singleLine = true,
+    }, modifier = modifier, singleLine = true,
         shape = RoundedCornerShape(13.dp), label = { Text(label, fontSize = 12.sp, maxLines = 1) },
-        placeholder = { Text(hint, fontSize = 12.sp) }, textStyle = MaterialTheme.typography.bodyMedium,
+        placeholder = { if (ip) Text("192.168.1.2", fontSize = 12.sp) }, textStyle = MaterialTheme.typography.bodyMedium,
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = colors.surfaceContainerLow,
             unfocusedContainerColor = colors.surfaceContainerLow,
@@ -265,7 +285,10 @@ internal fun RowScope.Field(label: String, value: String, enabled: Boolean, ip: 
             focusedBorderColor = colors.primary,
             focusedLabelColor = colors.primary
         ),
-        keyboardOptions = KeyboardOptions(keyboardType = if (ip) KeyboardType.Phone else KeyboardType.Number))
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false,
+            keyboardType = if (ip) KeyboardType.Uri else KeyboardType.Number,
+            imeAction = if (ip) ImeAction.Next else ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
 }
 
 internal fun interface NetworkAccess {

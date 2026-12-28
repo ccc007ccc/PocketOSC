@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -472,16 +473,16 @@ private fun CatalogPicker(draft: AccountDraft, initialSpeech: Boolean, close: ()
                         modelLabel(!speech), onClick = { speech = !speech })
                     if (compact) RoundButton(Glyph.Close, stringResource(R.string.action_close), onClick = dismiss)
                 }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 18.dp)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().selectableGroup(), contentPadding = PaddingValues(bottom = 18.dp)) {
                     item {
                         Box(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
                             Note(stringResource(if (matches.isEmpty()) R.string.online_account_no_match else R.string.online_account_choose))
                         }
                     }
                     items(matches, key = { it }) { model ->
-                        val selected = model == draft.model(speech)
-                        ActionRow(model, onClick = { draft.setModel(speech, model); dismiss() }) {
-                            if (selected) Symbol(Glyph.Check, tint = MaterialTheme.colorScheme.primary)
+                        ChoiceRow(model, model == draft.model(speech)) {
+                            draft.setModel(speech, model)
+                            dismiss()
                         }
                         RowDivider()
                     }

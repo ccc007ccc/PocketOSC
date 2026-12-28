@@ -137,6 +137,14 @@ private fun ActionLabels(modifier: Modifier, title: String, subtitle: String, va
 }
 
 @Composable
+internal fun ChoiceRow(title: String, selected: Boolean, enabled: Boolean = true, choose: () -> Unit) {
+    ActionRow(title, Modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = choose),
+        enabled = enabled) {
+        if (selected) Symbol(Glyph.Check, tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
 internal fun ToggleRow(title: String, checked: Boolean, subtitle: String = "", icon: Glyph? = null,
                        enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     ActionRow(title, Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),

@@ -29,7 +29,7 @@ import io.pocketosc.quest.QuestMonitor
 import io.pocketosc.quest.usage
 import io.pocketosc.ui.CompactAction
 import io.pocketosc.ui.Disclosure
-import io.pocketosc.ui.Field
+import io.pocketosc.ui.EndpointFields
 import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.GlyphTile
 import io.pocketosc.ui.Group
@@ -146,10 +146,8 @@ private fun ConnectPanel(m: QuestMonitor, oscHost: String, network: NetworkAcces
         }
         if (!m.running) {
             Note(stringResource(R.string.quest_hint))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Field("Quest IPv4", m.host, true, ip = true) { m.host = it; m.error = "" }
-                Field(stringResource(R.string.port), m.port, true) { m.port = it; m.error = "" }
-            }
+            EndpointFields("Quest IPv4", m.host, stringResource(R.string.port), m.port,
+                changeHost = { m.host = it; m.error = "" }, changePort = { m.port = it; m.error = "" })
             if (oscHost.isNotEmpty() && m.host != oscHost) CompactAction(stringResource(R.string.quest_fill)) {
                 if (!m.running) { m.host = oscHost; m.error = ""; m.save() }
                 focus.clearFocus()

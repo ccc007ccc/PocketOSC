@@ -23,6 +23,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -109,7 +111,7 @@ internal fun PocketModal(
                             LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                             Column(Modifier.fillMaxWidth().then(height).clip(shape)) {
                                 if (!centered && !compact) {
-                                    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+                                    val threshold = with(LocalDensity.current) { 72.dp.toPx() }
                                     Box(Modifier.fillMaxWidth().height(19.dp)
                                         .draggable(rememberDraggableState { delta -> drag = (drag + delta).coerceAtLeast(0f) },
                                             orientation = Orientation.Vertical, onDragStopped = { velocity ->
@@ -147,13 +149,43 @@ internal fun PocketAlert(
     text: @Composable () -> Unit,
 ) {
     PocketModal(onDismissRequest, ModalSize.ALERT) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (title != null) ProvideTextStyle(MaterialTheme.typography.titleLarge, title)
-            Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        AlertContent(confirmButton, dismissButton, title, text)
+    }
+}
+
+/** PocketModal has already removed the IME and safe insets. Keep the actions pinned
+ * while three lines of the body still fit. Only plain confirmations scroll as a
+ * whole. List dialogs retain their own bounded, independently scrolling viewport. */
+@Composable
+internal fun AlertContent(
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)?,
+    title: (@Composable () -> Unit)?,
+    text: @Composable () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val padding = 16.dp
+        val gap = 12.dp
+        var titleHeight by remember { mutableIntStateOf(0) }
+        var actionsHeight by remember { mutableIntStateOf(0) }
+        val minimum = with(LocalDensity.current) {
+            padding.roundToPx() * 2 + gap.roundToPx() * (if (title == null) 1 else 2) +
+                MaterialTheme.typography.bodyMedium.lineHeight.toPx() * 3
+        }
+        val whole = constraints.maxHeight < minimum + actionsHeight + (if (title == null) 0 else titleHeight)
+        val scroll = key(whole) { rememberScrollState() }
+        val panel = if (whole) Modifier.verticalScroll(scroll) else Modifier
+        Column(panel.fillMaxWidth().padding(horizontal = 20.dp, vertical = padding),
+            verticalArrangement = Arrangement.spacedBy(gap)) {
+            if (title != null) Box(Modifier.onSizeChanged { titleHeight = it.height }) {
+                ProvideTextStyle(MaterialTheme.typography.titleLarge, title)
+            }
+            val body = if (whole) Modifier else Modifier.weight(1f, fill = false).verticalScroll(scroll)
+            Box(body) {
                 ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)
             }
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            FlowRow(Modifier.fillMaxWidth().onSizeChanged { actionsHeight = it.height },
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 dismissButton?.invoke()
                 confirmButton()
             }

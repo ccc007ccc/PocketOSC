@@ -3,6 +3,7 @@ package io.pocketosc.ui.settings
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +23,7 @@ import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.i18n.LocalePreferences
 import io.pocketosc.ui.ActionRow
+import io.pocketosc.ui.ChoiceRow
 import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.Group
 import io.pocketosc.ui.LocalOpenModels
@@ -160,13 +162,13 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
     if (updates) UpdateSheet(activity) { updates = false }
     else when (card) {
         SettingsCard.LANGUAGE -> PocketSheet(stringResource(R.string.system_language), close) {
-            Group {
+            Group(Modifier.selectableGroup()) {
                 for ((tag, label) in choices) {
                     if (tag.isNotEmpty()) RowDivider()
-                    ActionRow(label, onClick = {
+                    ChoiceRow(label, language == tag) {
                         close()
                         LocalePreferences.select(activity, tag)
-                    }) { if (language == tag) Symbol(Glyph.Check, tint = MaterialTheme.colorScheme.primary) }
+                    }
                 }
             }
         }

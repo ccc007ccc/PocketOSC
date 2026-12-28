@@ -172,6 +172,25 @@ internal object DictationChecks {
 
         private fun visible(label: Int) = await(activity.getString(label)) { bounds(label) != null }
 
+        private fun accessibilityAction(label: Int, click: Boolean = false) {
+            val title = activity.getString(label)
+            fun invoke(node: AccessibilityNodeInfo?): Boolean {
+                if (node == null || node.packageName != activity.packageName) return false
+                if (node.isVisibleToUser && node.isEnabled) {
+                    val action = node.actionList.firstOrNull {
+                        (it.id == AccessibilityNodeInfo.ACTION_CLICK) == click && it.label?.toString() == title
+                    }
+                    if (action != null) return node.performAction(action.id)
+                }
+                for (i in 0 until node.childCount) if (invoke(node.getChild(i))) return true
+                return false
+            }
+            await("accessibility action $title") {
+                if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+                invoke(automation.fixtureRoot(activity))
+            }
+        }
+
         private fun event(action: Int, upDp: Int = 0): Unit = ui {
             check(root.isShown && root.hasWindowFocus() && activity.packageName == "io.pocketosc.check")
             val now = SystemClock.uptimeMillis()
@@ -347,6 +366,40 @@ internal object DictationChecks {
             check(receive(1_700) == null) { "Auto-send escaped after the chat window lost focus" }
         }
 
+        private fun accessibleDictation(before: String) {
+            // Announcing the automatic posting mode is not consent to record or send.
+            val previous = attempts.get()
+            accessibilityAction(R.string.dictation_start_auto)
+            accessibilityAction(R.string.dictation_abort)
+            check(attempts.get() == previous && ui { tools.dictation == null })
+            tap(R.string.chat_auto)
+            visible(R.string.chat_hold)
+            for (cancel in listOf(true, false)) {
+                val source = Feed(pcm, 1)
+                active = source
+                check(next.compareAndSet(null, source))
+                accessibilityAction(R.string.dictation_start)
+                check(ui { tools.dictation == null } && source.opens.get() == 0)
+                accessibilityAction(R.string.dictation_start, click = true)
+                check(source.entered.await(6, TimeUnit.SECONDS))
+                source.ready.countDown()
+                await("assistive recording") { source.voicedFrame != null && ui {
+                    source.recording.stage == Stage.RECORDING && source.recording.level > 0f
+                } }
+                if (cancel) {
+                    accessibilityAction(R.string.dictation_abort)
+                    ended(source, Cue.CANCELLED)
+                    check(ui { chat.input.plain == before })
+                } else {
+                    transcript(source)
+                    accessibilityAction(R.string.dictation_end, click = true)
+                    ended(source, Cue.RELEASED)
+                    check(ui { chat.input.plain.startsWith(before) && chat.input.plain.length > before.length })
+                }
+                check(ui { chat.history.size == 1 } && receive(250) == null)
+            }
+        }
+
         fun checkGestures(results: Bundle) {
             await("resumed isolated activity") { ui { tools.screen === activity && activity.hasWindowFocus() } }
             ui {
@@ -422,6 +475,8 @@ internal object DictationChecks {
             check(attempts.get() == 5)
             results.putInt("dictationGestures", attempts.get())
             results.putString("dictationCues", "PASS")
+            accessibleDictation(draft)
+            results.putString("dictationAccessibility", "PASS")
         }
 
         fun finish() {

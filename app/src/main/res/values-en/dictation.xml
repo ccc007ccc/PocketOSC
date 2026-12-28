@@ -23,4 +23,12 @@
     <string name="dictation_clipped">Kept the old draft and the latest speech that fits. Check the text.</string>
     <string name="dictation_skipped">Some speech was missed. Auto-send skipped. Check the draft.</string>
     <string name="dictation_needs_split">Auto-send skipped. Draft saved. Turn on Split for long posts.</string>
+    <string name="dictation_start">Start dictation</string>
+    <string name="dictation_start_live">Start dictation and share text live</string>
+    <string name="dictation_start_auto">Start dictation and post when finished</string>
+    <string name="dictation_start_both">Share live dictation and post when finished</string>
+    <string name="dictation_confirm">%1$s?</string>
+    <string name="dictation_end">Finish and keep draft</string>
+    <string name="dictation_end_auto">Finish and post</string>
+    <string name="dictation_abort">Cancel dictation</string>
 </resources>

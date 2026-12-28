@@ -80,7 +80,8 @@ internal fun ManualDictationField(modifier: Modifier, tools: PocketSession, enab
             permission.launch(Manifest.permission.RECORD_AUDIO)
             false
         } else start()
-    }, finish = finish, cancel = cancel, modifier = modifier, tag = "holdToDictate", height = 48.dp, live = live, auto = auto)
+    }, finish = finish, cancel = cancel, modifier = modifier, tag = "holdToDictate", height = 48.dp,
+        live = live, auto = auto, online = tools.routes.speech != null)
 }
 
 /** Freeze the text and caret at the start of capture. A remote edit also advances the draft revision. */

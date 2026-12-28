@@ -23,4 +23,12 @@
     <string name="dictation_clipped">元の下書きに収まる分だけ最新の発話を追加しました。確認してください。</string>
     <string name="dictation_skipped">一部を認識できず自動送信しませんでした。下書きを確認してください。</string>
     <string name="dictation_needs_split">自動送信せず下書きに保存しました。長文は自動分割をオンにしてください。</string>
+    <string name="dictation_start">音声入力を開始</string>
+    <string name="dictation_start_live">音声入力を開始し、テキストをライブ公開</string>
+    <string name="dictation_start_auto">音声入力を開始し、終了時に自動送信</string>
+    <string name="dictation_start_both">音声入力をライブ公開し、終了時に自動送信</string>
+    <string name="dictation_confirm">%1$sしますか？</string>
+    <string name="dictation_end">終了して下書きに保存</string>
+    <string name="dictation_end_auto">終了して送信</string>
+    <string name="dictation_abort">音声入力を中止</string>
 </resources>

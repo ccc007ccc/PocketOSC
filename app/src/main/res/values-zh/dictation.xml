@@ -23,4 +23,12 @@
     <string name="dictation_clipped">保留了原草稿和能放下的最近几句，请核对。</string>
     <string name="dictation_skipped">部分语音未识别，未自动发送。请检查草稿。</string>
     <string name="dictation_needs_split">没有自动发送，文字已存入草稿。长消息可开启智能拆分。</string>
+    <string name="dictation_start">开始听写</string>
+    <string name="dictation_start_live">开始听写并实时公开文字</string>
+    <string name="dictation_start_auto">开始听写，结束时自动发送</string>
+    <string name="dictation_start_both">开始听写并实时公开文字，结束时自动发送</string>
+    <string name="dictation_confirm">确认%1$s？</string>
+    <string name="dictation_end">结束听写并保留草稿</string>
+    <string name="dictation_end_auto">结束听写并发送</string>
+    <string name="dictation_abort">取消听写</string>
 </resources>

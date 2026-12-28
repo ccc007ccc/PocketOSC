@@ -1,12 +1,14 @@
 package io.pocketosc.ui.chat
 
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.translation.mtLanguages
 import io.pocketosc.ui.ActionRow
+import io.pocketosc.ui.ChoiceRow
 import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.Group
 import io.pocketosc.ui.LocalOpenModels
@@ -16,7 +18,6 @@ import io.pocketosc.ui.PocketSheet
 import io.pocketosc.ui.PrimaryAction
 import io.pocketosc.ui.RowDivider
 import io.pocketosc.ui.SectionTitle
-import io.pocketosc.ui.Symbol
 import io.pocketosc.ui.ToggleRow
 import io.pocketosc.ui.models.ModelFeature
 import io.pocketosc.ui.models.setupModels
@@ -45,12 +46,11 @@ internal fun TranslationDialog(tools: PocketSession, close: () -> Unit) {
                 action = setupModels(tools, ModelFeature.TEXT, close))
         }
         SectionTitle(stringResource(R.string.translation_target))
-        Group {
+        Group(Modifier.selectableGroup()) {
             for ((code, label) in mtLanguages) {
                 if (code != mtLanguages.keys.first()) RowDivider()
-                ActionRow(notice(label), enabled = enabled,
-                    onClick = { chat.configureTranslation(code, chat.showOriginal) }) {
-                    if (chat.translationLanguage == code) Symbol(Glyph.Check, tint = MaterialTheme.colorScheme.primary)
+                ChoiceRow(notice(label), chat.translationLanguage == code, enabled) {
+                    chat.configureTranslation(code, chat.showOriginal)
                 }
             }
         }

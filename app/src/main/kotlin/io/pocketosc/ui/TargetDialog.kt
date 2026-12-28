@@ -54,10 +54,8 @@ internal fun TargetDialog(tools: PocketSession, network: NetworkAccess, close: (
         if (changed) Note(stringResource(R.string.target_changed), true)
         if (manual) {
             Panel {
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Field(stringResource(R.string.host), host, true, ip = true, hint = "192.168.1.2") { host = it }
-                    Field("UDP", port, true) { port = it }
-                }
+                EndpointFields(stringResource(R.string.host), host, "UDP", port,
+                    changeHost = { host = it }, changePort = { port = it })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     if (monitor.host.isNotBlank()) CompactAction(stringResource(R.string.target_quest)) { host = monitor.host }
                     CompactAction(stringResource(R.string.target_local)) { host = LOCAL_OSC_HOST }

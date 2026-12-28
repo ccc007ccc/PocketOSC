@@ -14,12 +14,28 @@ import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import io.pocketosc.ui.AlertContent
+import io.pocketosc.ui.LocalQuestWindow
+import io.pocketosc.ui.NetworkAccess
 import io.pocketosc.ui.ToolboxContent
+import io.pocketosc.ui.ToolboxTheme
+import io.pocketosc.ui.chat.ChatPage
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Synthetic window and mouse input on Android. Real Horizon OS and hand tracking are separate checks. */
 internal object QuestWindowChecks {
@@ -122,6 +138,76 @@ internal object QuestWindowChecks {
             }
             await("Focused settings tab could not be activated") { activity.ui.page == Page.SETTINGS && find("屏幕常亮防烧屏") != null }
             check(!activity.monitor.running && activity.tools.voice == null)
+
+            // A shallow window with Split enabled used to measure the switches and summary
+            // before the editor. The wrapped row could leave zero height for Send.
+            val requested = AtomicBoolean()
+            test.runOnMainSync {
+                activity.ui.page = Page.TEXT
+                check(activity.osc.target.endpoint == null)
+                activity.chat.editManual("Quest window", composing = false)
+                activity.chat.enableSplit(true)
+                activity.setContent {
+                    CompositionLocalProvider(LocalQuestWindow provides true,
+                        LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                        ToolboxTheme(activity) {
+                            Box(Modifier.requiredSize(230.dp, 142.dp)) {
+                                ChatPage(activity.tools, wide = false, openTarget = { requested.set(true) },
+                                    network = NetworkAccess { _, _ -> error("Unexpected network request") })
+                            }
+                        }
+                    }
+                }
+            }
+            val choose = activity.getString(R.string.choose_target)
+            await("Composer controls were clipped by the split summary") {
+                val item = find(choose) ?: return@await false
+                val button = generateSequence(item) { it.parent }.firstOrNull { it.isClickable } ?: return@await false
+                val bounds = Rect().also(button::getBoundsInScreen)
+                val size = activity.resources.displayMetrics.density * 51
+                bounds.width() >= size && bounds.height() >= size && find(activity.getString(R.string.chat_live)) != null
+            }
+            mouseChoose(choose)
+            await("Pointer missed the compact editor action") { requested.get() }
+
+            // Reuse the same content while the available height changes, as when the
+            // IME opens. An ordinary dialog pins the buttons. A short one must let
+            // the user read the body first and then reach the button by scrolling.
+            val shallow = mutableStateOf(false)
+            val accepted = AtomicBoolean()
+            test.runOnMainSync {
+                activity.setContent {
+                    CompositionLocalProvider(LocalQuestWindow provides true,
+                        LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                        ToolboxTheme(activity) {
+                            Box(Modifier.requiredSize(268.dp, if (shallow.value) 142.dp else 260.dp)) {
+                                AlertContent(confirmButton = {
+                                    TextButton(onClick = { accepted.set(true) }) { Text("Confirm") }
+                                }, dismissButton = null, title = { Text("Setup\nLicense") }) {
+                                    Column {
+                                        Text("Terms")
+                                        Spacer(Modifier.height(104.dp))
+                                        Text("End of terms")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            await("Regular dialog lost its fixed action") { find("Terms") != null && find("Confirm") != null }
+            test.runOnMainSync { shallow.value = true }
+            await("Reduced dialog clipped its terms") { find("Terms") != null && find("Confirm") == null }
+            val terms = checkNotNull(find("Terms"))
+            check(generateSequence(terms) { it.parent }.any {
+                it.isScrollable && it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            }) { "Reduced dialog cannot scroll to its action" }
+            await("Reduced dialog lost its action") { find("End of terms") != null && find("Confirm") != null }
+            test.waitForIdleSync()
+            mouseChoose("Confirm")
+            await("Reduced dialog action was unreachable") { accepted.get() }
+            test.runOnMainSync { shallow.value = false }
+            await("Expanded dialog did not reset") { find("Terms") != null && find("Confirm") != null }
         } finally {
             test.runOnMainSync { activity.finish() }
             test.waitForIdleSync()

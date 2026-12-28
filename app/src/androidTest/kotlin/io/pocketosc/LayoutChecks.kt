@@ -555,7 +555,9 @@ internal object LayoutChecks {
         fun checkLibrary(theme: String) {
             page(Page.TRACKING)
             check(!activity.ui.cameraOpen)
-            click(activity.ui.model.label, true)
+            // Start from the tracking page in both a fresh install and a populated library.
+            click(if (activity.models.ready(activity.ui.model)) activity.ui.model.label
+                else context.getString(R.string.model_title), true)
             await("Tracking did not open the model library") { find("运行库", exact = true) != null }
             settle()
             val labels = listOf("语音翻译", "身体追踪", "运行库")
@@ -936,10 +938,18 @@ internal object LayoutChecks {
                 val other = if (seconds == 3) 5 else 3
                 click("每 $seconds 秒")
                 click("每 $other 秒", exact = true)
-                await("Broadcast interval did not change") { activity.chat.input.seconds == other }
+                // The checked menu item and the anchor have the same label. Wait for the
+                // popup to give up focus before tapping the anchor again, without a fixed delay.
+                await("Broadcast interval did not change") {
+                    activity.chat.input.seconds == other && root.hasWindowFocus() &&
+                        button("每 $other 秒", true) != null && find("每 $seconds 秒", exact = true) == null
+                }
                 click("每 $other 秒")
                 click("每 $seconds 秒", exact = true)
-                await("Broadcast interval did not reset") { activity.chat.input.seconds == seconds }
+                await("Broadcast interval did not reset") {
+                    activity.chat.input.seconds == seconds && root.hasWindowFocus() &&
+                        button("每 $seconds 秒", true) != null && find("每 $other 秒", exact = true) == null
+                }
                 click("常用语")
                 val phrase = "马上回来 🌍"
                 await("Phrase editor") { editor() != null }
@@ -1106,6 +1116,9 @@ internal object LayoutChecks {
                 check(find(BuildConfig.VERSION_NAME, exact = true) != null)
                 check(status in labels.take(3)) { "Could not verify live release: ${status?.let(context::getString)}" }
                 check((button(context.getString(R.string.update_open)) == null) == (status == R.string.update_ahead))
+                test.sendStatus(1, Bundle().apply {
+                    putString("releaseStatus", context.resources.getResourceEntryName(checkNotNull(status)))
+                })
                 closeSheet()
                 return
             }
@@ -1170,7 +1183,10 @@ internal object LayoutChecks {
                 }
                 check(!library[GGUF_RUNTIME].installed && library[MT_COMPONENT].installed != empty)
                 val startDisk = library.disk
-                if (empty) check(startDisk == 0L)
+                if (empty) {
+                    check(startDisk == 0L)
+                    ComponentChecks.checkWebEstimates(activity.tools)
+                }
                 fun checkLightweight() {
                     check(!activity.ui.cameraOpen && activity.tools.voice == null && activity.tools.dictation == null)
                     check(library.disk == startDisk && library.requested.isEmpty())

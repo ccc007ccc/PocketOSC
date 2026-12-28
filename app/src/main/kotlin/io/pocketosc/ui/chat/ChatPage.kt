@@ -311,38 +311,6 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
         val gap = if (tight) 2.dp else 8.dp
         Column(Modifier.widthIn(max = if (wide) 740.dp else 640.dp).fillMaxSize().padding(bottom = gap),
             verticalArrangement = Arrangement.spacedBy(gap)) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (available > 165.dp) ChatTimeline(chat.history, target.endpoint != null,
-                    Modifier.fillMaxSize(), openTarget)
-            }
-            if (!tight && tools.phrases.items.isNotEmpty()) {
-                PhraseStrip(tools.phrases.items, unlocked && !recording, phrases, ::phrase)
-            }
-            if ((cloudSpeech || cloudTranslation) && !tight) Box(Modifier.padding(horizontal = 9.dp)) {
-                CloudNotice(tools, voiceInput, chat.translate)
-            }
-            val detail = chat.translate || chat.live || chat.livePreview.isNotBlank()
-            if (!tight && detail) Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (chat.live) StatusPill(stringResource(if (chat.liveWeb) R.string.chat_live_web else R.string.chat_live_on))
-                if (chat.livePreview.isNotEmpty()) Text(chat.livePreview, Modifier.weight(1f),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
-                else Spacer(Modifier.weight(1f))
-                if (chat.translate) Row(Modifier.clip(CircleShape).clickable(enabled = unlocked && !recording) {
-                    languageSettings = true
-                }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Symbol(Glyph.Translate, size = 18.dp, tint = colors.primary)
-                    Spacer(Modifier.width(4.dp))
-                    Text(notice(chat.translationLabel), color = colors.primary, fontSize = 13.sp)
-                    Symbol(Glyph.Chevron, size = 13.dp, tint = colors.primary)
-                }
-            }
-            if (voiceInput && available > 165.dp) {
-                val spoken = if (recording) partial else field.text
-                if (spoken.isNotBlank()) SpeechTail(spoken, if (tight) 1 else 3)
-                if (recording && chat.translate && !tight && speechPreview.isNotBlank() && speechPreview != spoken)
-                    SpeechTail(speechPreview, 2, translated = true)
-            }
             val voiceHint = when {
                 !voiceInput -> ""
                 voiceNotice.isNotEmpty() -> notice(voiceNotice)
@@ -366,61 +334,105 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                 else if (needsSplit && !recording && !chat.locked) stringResource(R.string.chat_split_needed)
                 else if (chat.interruptible && !recording) notice(issue)
                 else voiceHint.ifBlank { notice(issue.ifBlank { chat.output }) }
-            if (status.isNotBlank() && !tight) Box(Modifier.padding(horizontal = 10.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite }) {
-                Text(status, color = if (issue.isNotBlank() || chat.output.contains("失败")) colors.error else colors.onSurfaceVariant,
-                    fontSize = 12.sp, lineHeight = 16.sp, maxLines = if (available < 355.dp) 1 else 3, overflow = TextOverflow.Ellipsis)
+            // Measure the composer first. Long previews and cloud notices can then
+            // scroll above it without pushing the editor or Send out of the window.
+            val notices = rememberScrollState()
+            Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(gap)) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (available > 165.dp) ChatTimeline(chat.history, target.endpoint != null,
+                        Modifier.fillMaxSize(), openTarget)
+                }
+                Column(Modifier.fillMaxWidth().verticalScroll(notices, reverseScrolling = true),
+                    verticalArrangement = Arrangement.spacedBy(gap)) {
+                    if (!tight && tools.phrases.items.isNotEmpty()) {
+                        PhraseStrip(tools.phrases.items, unlocked && !recording, phrases, ::phrase)
+                    }
+                    if ((cloudSpeech || cloudTranslation) && !tight) Box(Modifier.padding(horizontal = 9.dp)) {
+                        CloudNotice(tools, voiceInput, chat.translate)
+                    }
+                    val detail = chat.translate || chat.live || chat.livePreview.isNotBlank()
+                    if (!tight && detail) Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (chat.live) StatusPill(stringResource(if (chat.liveWeb) R.string.chat_live_web else R.string.chat_live_on))
+                        if (chat.livePreview.isNotEmpty()) Text(chat.livePreview, Modifier.weight(1f),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                        else Spacer(Modifier.weight(1f))
+                        if (chat.translate) Row(Modifier.clip(CircleShape).clickable(enabled = unlocked && !recording) {
+                            languageSettings = true
+                        }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Symbol(Glyph.Translate, size = 18.dp, tint = colors.primary)
+                            Spacer(Modifier.width(4.dp))
+                            Text(notice(chat.translationLabel), color = colors.primary, fontSize = 13.sp)
+                            Symbol(Glyph.Chevron, size = 13.dp, tint = colors.primary)
+                        }
+                    }
+                    if (voiceInput && available > 165.dp) {
+                        val spoken = if (recording) partial else field.text
+                        if (spoken.isNotBlank()) SpeechTail(spoken, if (tight) 1 else 3)
+                        if (recording && chat.translate && !tight && speechPreview.isNotBlank() && speechPreview != spoken)
+                            SpeechTail(speechPreview, 2, translated = true)
+                    }
+                    if (status.isNotBlank() && !tight) Box(Modifier.padding(horizontal = 10.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }) {
+                        Text(status, color = if (issue.isNotBlank() || chat.output.contains("失败")) colors.error else colors.onSurfaceVariant,
+                            fontSize = 12.sp, lineHeight = 16.sp, maxLines = if (available < 355.dp) 1 else 3, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(if (tight) 23.dp else 28.dp),
                 shadowElevation = if (tight) 0.dp else 2.dp, color = colors.surface) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = if (tight) 2.dp else 6.dp)) {
-                    if (!compressed) Row(Modifier.fillMaxWidth().padding(start = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        ManualSwitches(chat, Modifier.weight(1f), canStartLive, toggleLive,
-                            voice = if (voiceInput) VoiceInputOptions(voiceLive, voiceAuto, recording, ::toggleVoice) else null
-                        ) { focus.clearFocus(); languageSettings = true }
-                        val actions = mutableListOf(
-                            MenuAction(stringResource(R.string.chat_draft), Glyph.Chat, enabled = canUseOptions) {
-                                resumeEditing = true
-                                request(Delivery.DRAFT)
-                            },
-                            MenuAction(stringResource(R.string.chat_repeat), Glyph.Clock,
-                                enabled = canUseOptions && chat.automaticChatAvailable) {
-                                focus.clearFocus()
-                                request(Delivery.REPEAT)
-                            },
-                            MenuAction(stringResource(R.string.chat_clear), Glyph.Close,
-                                enabled = count > 0 || warning.isNotEmpty(), destructive = true) {
-                                warning = ""
-                                edit(TextFieldValue())
-                            },
-                            MenuAction(stringResource(R.string.chat_split_settings), Glyph.Clock,
-                                enabled = !chat.locked) { focus.clearFocus(); splitHelp = true },
-                            MenuAction(stringResource(R.string.chat_language) + " · " + notice(chat.translationLabel),
-                                Glyph.Translate, divider = true) { focus.clearFocus(); languageSettings = true },
-                            MenuAction(stringResource(R.string.chat_phrase), Glyph.Phrases) { focus.clearFocus(); phrases() },
-                            MenuAction(stringResource(R.string.nav_settings), Glyph.Settings) {
-                                focus.clearFocus()
-                                tools.ui.page = Page.SETTINGS
-                            },
-                        )
-                        if (tight) tools.phrases.items.forEachIndexed { index, value ->
-                            actions.add(MenuAction(value.lineSequence().first(), Glyph.Send, divider = index == 0) { phrase(value) })
+                    // Reserve space for typing even when switches wrap and the split summary is visible.
+                    if (!compressed) Column(Modifier.fillMaxWidth().weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())) {
+                        Row(Modifier.fillMaxWidth().padding(start = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            ManualSwitches(chat, Modifier.weight(1f), canStartLive, toggleLive,
+                                voice = if (voiceInput) VoiceInputOptions(voiceLive, voiceAuto, recording, ::toggleVoice) else null
+                            ) { focus.clearFocus(); languageSettings = true }
+                            val actions = mutableListOf(
+                                MenuAction(stringResource(R.string.chat_draft), Glyph.Chat, enabled = canUseOptions) {
+                                    resumeEditing = true
+                                    request(Delivery.DRAFT)
+                                },
+                                MenuAction(stringResource(R.string.chat_repeat), Glyph.Clock,
+                                    enabled = canUseOptions && chat.automaticChatAvailable) {
+                                    focus.clearFocus()
+                                    request(Delivery.REPEAT)
+                                },
+                                MenuAction(stringResource(R.string.chat_clear), Glyph.Close,
+                                    enabled = count > 0 || warning.isNotEmpty(), destructive = true) {
+                                    warning = ""
+                                    edit(TextFieldValue())
+                                },
+                                MenuAction(stringResource(R.string.chat_split_settings), Glyph.Clock,
+                                    enabled = !chat.locked) { focus.clearFocus(); splitHelp = true },
+                                MenuAction(stringResource(R.string.chat_language) + " · " + notice(chat.translationLabel),
+                                    Glyph.Translate, divider = true) { focus.clearFocus(); languageSettings = true },
+                                MenuAction(stringResource(R.string.chat_phrase), Glyph.Phrases) { focus.clearFocus(); phrases() },
+                                MenuAction(stringResource(R.string.nav_settings), Glyph.Settings) {
+                                    focus.clearFocus()
+                                    tools.ui.page = Page.SETTINGS
+                                },
+                            )
+                            if (tight) tools.phrases.items.forEachIndexed { index, value ->
+                                actions.add(MenuAction(value.lineSequence().first(), Glyph.Send, divider = index == 0) { phrase(value) })
+                            }
+                            ActionMenu(actions, options, { options = it }, width = 270.dp,
+                                enabled = unlocked && !recording) { open ->
+                                RoundButton(Glyph.More, stringResource(R.string.chat_settings),
+                                    enabled = unlocked && !recording, onClick = open)
+                            }
                         }
-                        ActionMenu(actions, options, { options = it }, width = 270.dp,
-                            enabled = unlocked && !recording) { open ->
-                            RoundButton(Glyph.More, stringResource(R.string.chat_settings),
-                                enabled = unlocked && !recording, onClick = open)
+                        if (chat.split && !recording) {
+                            SplitSummary(chat, tight) { focus.clearFocus(); splitHelp = true }
                         }
-                    }
-                    if (chat.split && !recording && !compressed) {
-                        SplitSummary(chat, tight) { focus.clearFocus(); splitHelp = true }
                     }
                     Row(Modifier.fillMaxWidth().padding(end = 4.dp, top = 1.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box {
                             ManualInputModeButton(voiceInput, enabled = !chat.publishing, onClick = ::switchInput)
-                            if (tight && (cloudSpeech || cloudTranslation)) {
+                            if ((cloudSpeech || cloudTranslation) && (tight || notices.maxValue > 0)) {
                                 val description = stringResource(when {
                                     cloudSpeech && cloudTranslation -> R.string.chat_cloud_both
                                     cloudSpeech -> R.string.chat_cloud_speech
@@ -500,11 +512,11 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                         } else Text(stringResource(R.string.chat_public), Modifier.weight(1f), fontSize = 11.5.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
                         if (lines > 1 && !formatted) Text(stringResource(R.string.chat_lines, lines, LINE_LIMIT),
-                            Modifier.padding(horizontal = 7.dp), fontSize = 11.5.sp,
+                            Modifier.padding(horizontal = 7.dp), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = if (lines > LINE_LIMIT) colors.error else colors.onSurfaceVariant)
                         Text(if (recording) "${partial.length} / $EDITOR_LIMIT"
                             else if (formatted) stringResource(R.string.chat_pages, count, EDITOR_LIMIT, CHAT_LIMIT)
-                            else "$count / $CHAT_LIMIT", fontSize = 11.5.sp,
+                            else "$count / $CHAT_LIMIT", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = if (!formatted && count > CHAT_LIMIT) colors.error else colors.onSurfaceVariant)
                     }
                 }
