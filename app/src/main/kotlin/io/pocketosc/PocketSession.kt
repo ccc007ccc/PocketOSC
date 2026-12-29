@@ -21,6 +21,11 @@ import io.pocketosc.extensions.ExtensionPackageManager
 import io.pocketosc.extensions.ExtensionIndexRepository
 import io.pocketosc.extensions.HttpsExtensionIndexTransport
 import io.pocketosc.extensions.ExtensionSource
+import io.pocketosc.extensions.ExtensionCapability
+import io.pocketosc.extensions.ExtensionManifest
+import io.pocketosc.extensions.ExtensionRecognizer
+import io.pocketosc.extensions.ExtensionRuntime
+import io.pocketosc.extensions.ExtensionTranslator
 import io.pocketosc.extensions.LanExtensionClient
 import io.pocketosc.extensions.LanExtensionDiscovery
 import io.pocketosc.extensions.LanExtensionHost
@@ -42,6 +47,9 @@ import io.pocketosc.network.OscTarget
 import io.pocketosc.online.ModelRouting
 import io.pocketosc.online.OnlineChime
 import io.pocketosc.online.OnlineModels
+import io.pocketosc.online.OnlineProvider
+import io.pocketosc.online.extensionRecognizer
+import io.pocketosc.online.extensionTranslator
 import io.pocketosc.online.OnlineRetry
 import io.pocketosc.pose.PoseModels
 import io.pocketosc.pose.benchmarkPose
@@ -70,7 +78,7 @@ import org.json.JSONObject
 internal class PocketSession internal constructor(
     private val app: Application,
     val name: String,
-    accounts: OnlineModels = OnlineModels(app),
+    private val accounts: OnlineModels = OnlineModels(app),
 ) {
     companion object {
         private val voiceTickets = AtomicLong()
@@ -124,10 +132,12 @@ internal class PocketSession internal constructor(
     val extensionPackages = ExtensionPackageManager(app)
     val extensionIndexes = ExtensionIndexRepository(HttpsExtensionIndexTransport(),
         SharedPreferencesExtensionIndexCacheStore(prefs), SharedPreferencesExtensionIndexSourceStore(prefs))
-    val extensionRoutes = ExtensionRouting(SharedPreferencesExtensionRouteStore(prefs), extensions) {
-        voice != null || dictation?.busy == true || chat.live || chat.locked || chat.composing ||
-            ui.active || sharing.active || offline.switching || benchmarkRunning
-    }
+    val extensionRoutes = ExtensionRouting(SharedPreferencesExtensionRouteStore(prefs), extensions,
+        busy = {
+            voice != null || dictation?.busy == true || chat.live || chat.locked || chat.composing ||
+                ui.active || sharing.active || offline.switching || benchmarkRunning
+        },
+        changed = ::syncLocalModelUse)
     val osc = OscSettings(prefs)
     val discovery = OscDiscovery(app, scope, ::applyDiscoveredTarget)
     val phrases = PhraseStore(prefs)
@@ -140,7 +150,7 @@ internal class PocketSession internal constructor(
     private fun modelsOccupied() = dictation?.busy == true || chat.live || chat.locked || chat.composing || ui.active
     val routes = ModelRouting(accounts, { offlineBenchmarkBlocked }) { speech, text ->
         chatRetry = OnlineRetry(onlineChime::play)
-        offline.localTasks(speech, text)
+        offline.localTasks(speech && extensionRoutes.speech.isLocal, text && extensionRoutes.translation.isLocal)
     }
     /** Runtime bindings are optional. A selected extension with no binding stays unavailable. */
     val extensionAdapters = ExtensionAdapterRegistry()
@@ -150,9 +160,80 @@ internal class PocketSession internal constructor(
 
     init {
         extensionPackages.reconcile(extensions)
+        syncLocalModelUse()
+        syncBuiltInExtensions()
+        scope.launch {
+            snapshotFlow {
+                accounts.revision to (OnlineProvider.entries.flatMap { provider ->
+                    listOf(accounts.extensionAvailable(provider, true), accounts.extensionAvailable(provider, false))
+                } + SpeechBackend.entries.map(offline::backendReady) + TextModel.entries.map(offline::textReady))
+            }.collect { syncBuiltInExtensions() }
+        }
         if (lanGranted && (extensionRoutes.speech.extensionId?.startsWith("lan:") == true ||
             extensionRoutes.translation.extensionId?.startsWith("lan:") == true)) {
             lanExtensionDiscovery.start()
+        }
+    }
+
+    private fun syncLocalModelUse() {
+        offline.localTasks(routes.local(true) && extensionRoutes.speech.isLocal,
+            routes.local(false) && extensionRoutes.translation.isLocal)
+    }
+
+    private fun syncBuiltInExtensions() {
+        val desired = linkedMapOf<String, ExtensionRecord>()
+        fun add(id: String, name: String, capability: ExtensionCapability, runtime: ExtensionRuntime,
+                available: Boolean = true) {
+            val manifest = ExtensionManifest(id = id, name = name, version = "1.0.0",
+                capabilities = setOf(capability), runtimes = setOf(runtime))
+            desired[id] = ExtensionRecord(manifest,
+                if (available) ExtensionStatus.INSTALLED else ExtensionStatus.UNAVAILABLE,
+                routeId = id, source = ExtensionSource.BUILTIN)
+        }
+
+        OnlineProvider.entries.forEach { provider ->
+            val suffix = provider.name.lowercase()
+            if (accounts.extensionAvailable(provider, speech = true)) {
+                val id = "builtin.cloud.$suffix.speech"
+                add(id, "${provider.title} · Cloud speech recognition", ExtensionCapability.SPEECH_RECOGNITION,
+                    ExtensionRuntime.CLOUD)
+                if (extensionAdapters.recognizer(id) == null) extensionAdapters.register(id,
+                    recognizer = accounts.extensionRecognizer(provider))
+            }
+            if (accounts.extensionAvailable(provider, speech = false)) {
+                val id = "builtin.cloud.$suffix.translation"
+                add(id, "${provider.title} · Cloud translation", ExtensionCapability.TRANSLATION,
+                    ExtensionRuntime.CLOUD)
+                if (extensionAdapters.translator(id) == null) extensionAdapters.register(id,
+                    translator = accounts.extensionTranslator(provider))
+            }
+        }
+        SpeechBackend.entries.forEach { backend ->
+            val id = "builtin.offline.${backend.name.lowercase()}.speech"
+            val ready = offline.backendReady(backend)
+            add(id, "${backend.title} · Offline speech recognition", ExtensionCapability.SPEECH_RECOGNITION,
+                ExtensionRuntime.OFFLINE, ready)
+            if (ready && extensionAdapters.recognizer(id) == null) {
+                offline.extensionRecognizer(backend)?.let { extensionAdapters.register(id, recognizer = it) }
+            } else if (!ready) extensionAdapters.remove(id)
+        }
+        TextModel.entries.forEach { model ->
+            val id = "builtin.offline.${model.name.lowercase()}.translation"
+            val ready = offline.textReady(model)
+            add(id, "Hy-MT3 ${model.title} · Offline translation", ExtensionCapability.TRANSLATION,
+                ExtensionRuntime.OFFLINE, ready)
+            if (ready && extensionAdapters.translator(id) == null) {
+                offline.extensionTranslator(model)?.let { extensionAdapters.register(id, translator = it) }
+            } else if (!ready) extensionAdapters.remove(id)
+        }
+
+        extensions.installed.filter { it.source == ExtensionSource.BUILTIN && it.routeId !in desired }
+            .forEach { stale ->
+                extensionAdapters.remove(stale.routeId)
+                extensions.remove(stale.routeId)
+            }
+        desired.values.forEach { record ->
+            if (extensions.find(record.routeId) != record) extensions.put(record)
         }
     }
 
@@ -184,16 +265,52 @@ internal class PocketSession internal constructor(
     private fun extensionRecognizer(): Recognizer? {
         val id = extensionRoutes.speech.extensionId ?: return null
         val record = extensions.find(id) ?: return null
-        val adapter = extensionAdapters.recognizer(id) ?:
-            if (record.source == ExtensionSource.PACKAGE) extensionPackages.serviceClient(record.manifest) else null
+        val adapter = extensionAdapters.recognizer(id) ?: when (record.source) {
+            ExtensionSource.PACKAGE -> extensionPackages.serviceClient(record.manifest)
+            ExtensionSource.BUILTIN -> builtInRecognizer(record)?.also { extensionAdapters.register(id, recognizer = it) }
+            ExtensionSource.LAN -> null
+        }
         return adapter?.let(::ExtensionRecognizerAdapter)
     }
     private fun extensionTranslator(): Translator? {
         val id = extensionRoutes.translation.extensionId ?: return null
         val record = extensions.find(id) ?: return null
-        val adapter = extensionAdapters.translator(id) ?:
-            if (record.source == ExtensionSource.PACKAGE) extensionPackages.serviceClient(record.manifest) else null
+        val adapter = extensionAdapters.translator(id) ?: when (record.source) {
+            ExtensionSource.PACKAGE -> extensionPackages.serviceClient(record.manifest)
+            ExtensionSource.BUILTIN -> builtInTranslator(record)?.also { extensionAdapters.register(id, translator = it) }
+            ExtensionSource.LAN -> null
+        }
         return adapter?.let(::ExtensionTranslatorAdapter)
+    }
+
+    private fun builtInRecognizer(record: ExtensionRecord): ExtensionRecognizer? {
+        val id = record.routeId
+        if (id.startsWith("builtin.cloud.") && id.endsWith(".speech")) {
+            val name = id.removePrefix("builtin.cloud.").removeSuffix(".speech")
+            val provider = OnlineProvider.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
+            return if (accounts.extensionAvailable(provider, speech = true)) accounts.extensionRecognizer(provider) else null
+        }
+        if (id.startsWith("builtin.offline.") && id.endsWith(".speech")) {
+            val name = id.removePrefix("builtin.offline.").removeSuffix(".speech")
+            val backend = SpeechBackend.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
+            return offline.extensionRecognizer(backend)
+        }
+        return null
+    }
+
+    private fun builtInTranslator(record: ExtensionRecord): ExtensionTranslator? {
+        val id = record.routeId
+        if (id.startsWith("builtin.cloud.") && id.endsWith(".translation")) {
+            val name = id.removePrefix("builtin.cloud.").removeSuffix(".translation")
+            val provider = OnlineProvider.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
+            return if (accounts.extensionAvailable(provider, speech = false)) accounts.extensionTranslator(provider) else null
+        }
+        if (id.startsWith("builtin.offline.") && id.endsWith(".translation")) {
+            val name = id.removePrefix("builtin.offline.").removeSuffix(".translation")
+            val model = TextModel.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
+            return offline.extensionTranslator(model)
+        }
+        return null
     }
     private fun extensionReady(task: ExtensionTask): Boolean {
         val id = extensionRoutes.route(task).extensionId ?: return true
@@ -628,6 +745,8 @@ internal class PocketSession internal constructor(
         offline.stop()
         cancelDictation()
         stopVoice()
+        extensions.installed.filter { it.source == ExtensionSource.BUILTIN }
+            .forEach { extensionAdapters.remove(it.routeId) }
         components.pauseAll()
         chat.stop()
         monitor.stop()

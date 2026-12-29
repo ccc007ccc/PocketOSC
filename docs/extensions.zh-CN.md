@@ -17,16 +17,16 @@
 - `ExtensionRouting` 使用独立的 `extensionSpeechRoute` 与 `extensionTranslationRoute` 偏好键
 - 设置页已提供独立扩展中心，显示已安装服务、索引目录、手动导入、路由选择和局域网发现入口，与官方模型页分开
 - 官方 `ModelRouting`、离线模型和局域网模型共享逻辑没有被扩展路由覆盖
-- 第二阶段已有适配器注册表、统一 PCM 桥接和 partial/final 预览分离。独立 APK 词典示例已接入翻译 IPC，真实云端和离线模型引擎仍待接入
+- 第二阶段已有适配器注册表、统一 PCM 桥接和 partial/final 预览分离。已接入真实云端识别与翻译适配器，以及基于已安装模型文件独立创建的本机离线适配器。云端使用现有加密账号和服务配置，扩展路由仍独立；离线扩展不读取或修改官方模型选择
 - 第三阶段已接入 `.pocketoscx` 选择、ZIP 路径和大小限制、完整文件 SHA-256、APK ZIP 结构与 ARM64 原生库检查
 - 导入包会检查 APK 包名、版本名和导出服务声明，再由 Android 系统安装器完成安装。Android 的“允许安装未知应用”授权由用户在系统页面确认
 - 已安装扩展清单会持久化。扩展可分别设为识别或翻译引擎，卸载时清除对应路由、服务连接和扩展暂存文件
 - 外部服务通过显式组件绑定和 Messenger IPC 独立进程通信，协议支持识别会话、音频帧、partial、final、错误、取消和翻译结果
 - 局域网发现、选择、TCP 客户端和独立 JDK/JmDNS 服务端示例已接入，双方已经有 loopback 协议测试
 - 根工程的 `extension-protocol` 纯 JVM 模块统一维护 LAN 握手、长度前缀 packet、UTF-8 字段和 API 常量，Android 客户端直接依赖该模块
-- 第五阶段已有索引模板、Schema、本地校验器、应用读取和缓存。独立公开索引仓库及自动工作流尚未建立
+- 第五阶段已有索引模板、Schema、本地校验器、应用读取和缓存。公开索引仓库 `ccc007ccc/PocketOSC-extension-index` 已创建，PR 结构校验和每周下载健康检查工作流已推送
 
-仍待完成的重点是真实云端与离线扩展引擎、系统安装/升级/卸载恢复的 Android 实机验收、扩展进程异常恢复，以及独立公开索引仓库。Quest 和 Pico 尚未用扩展包实机验证。
+仍待完成的重点是 Android 实机上的扩展安装、升级、卸载恢复和进程异常恢复验收。当前应用内云端和离线适配器已完成 JVM 测试与静态检查后，还需验证真实账号和模型组合。Quest 和 Pico 尚未用扩展包实机验证。
 
 ## 用户界面
 
@@ -153,7 +153,7 @@ APK 的 `versionName` 必须与清单 `version` 完全相同，Android 包名必
 
 ## 索引仓库
 
-扩展目录与主程序分开管理。`extension-index-template/` 已准备成可独立初始化为 `PocketOSC-extension-index` 的模板，只保存静态索引、Schema、提交规范和手动校验器，不把所有扩展源码复制到索引仓库。
+扩展目录与主程序分开管理。正式公开仓库为 [PocketOSC-extension-index](https://github.com/ccc007ccc/PocketOSC-extension-index)，根项目中的 `extension-index-template/` 保留可复现的初始模板。正式仓库只保存静态索引、Schema、提交规范和校验器，不把所有扩展源码复制到索引仓库。
 
 ```text
 PocketOSC-extension-index/
@@ -173,7 +173,7 @@ PocketOSC-extension-index/
 
 扩展中心允许用户添加最多八个 HTTPS 索引根地址。应用按根文件中固定的三个相对频道路径读取 JSON，并把解析后的条目缓存在本机。应用不逐项调用 GitHub REST API。用户点选安装时，PocketOSC 下载条目指定的 HTTPS 包，检查字节数、SHA-256、包内清单和 checksums，再交给 Android 系统安装器。索引中的下载地址可以指向 GitHub、GitLab、对象存储、自建服务器或其他 HTTPS 地址。
 
-当前没有写死或发布默认目录地址。索引模板可由独立仓库托管，创建和公开该仓库后再把地址提供给用户。
+正式索引根地址为 `https://raw.githubusercontent.com/ccc007ccc/PocketOSC-extension-index/main/index.json`。目前保留用户手动添加索引地址的流程，避免未经用户选择就启用新目录。正式仓库初始频道为空，后续扩展通过 Pull Request 加入。
 
 索引分为 stable、experimental 和 archived。定时检查发现失效地址时只创建 Issue 或标记待复核，不自动删除或替换条目。
 
@@ -192,7 +192,7 @@ extensionTranslationRoute
 
 ## GitHub Actions 目标设计
 
-索引模板已包含 PR 校验和每周下载健康检查工作流。应用侧读取和缓存已经接入，独立远程索引仓库仍需创建和托管。
+正式索引仓库已启用 PR 校验和每周下载健康检查工作流。应用侧读取和缓存已经接入。
 
 ### Pull Request 检查
 
@@ -232,12 +232,13 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 ### 阶段二，内置适配器验证
 
-状态，统一适配器、PCM 帧转换和扩展 partial/final 桥接已完成。partial 只进入临时预览，final 才进入稳定文本与后续翻译。真实云端/离线引擎接入和设备验证仍未完成。
+状态，真实云端和本机离线适配器已接入扩展路由。统一接口保留 20 ms PCM 帧格式；目前使用批量识别接口的云端和离线后端在 `finish` 后发出 final，不会伪造 partial。取消会清除暂存 PCM，错误不会触发官方服务或模型回退。
 
-- 接入第一批云端语音识别适配器
-- 接入第一批本机离线识别适配器
-- 接入文字翻译适配器
-- 完成 partial、final、取消和超时处理
+- 云端适配器按已保存的服务商、任务、模型和加密账号分别登记，只在用户显式选择扩展路由并执行任务时发送请求
+- 离线适配器按可用的 Qwen、QNN、SenseVoice 与 Hy-MT3 模型分别登记，扩展引擎独立实例管理资源，但复用已验证的模型组件文件
+- 识别和翻译路由分别选择。启用扩展后暂停对应官方本机模型预热，取消扩展后按官方路由恢复
+- 扩展服务不可用时保留原扩展选择并显示不可用，不自动切到官方在线、离线或局域网服务
+- 待真实云端账号、模型缺失、取消与安装变化组合的 Android 设备验收
 - 复用 16 kHz PCM16LE 音频帧标准
 
 ### 阶段三，独立扩展服务

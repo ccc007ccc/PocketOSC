@@ -222,7 +222,7 @@ data class ExtensionRecord(
     val endpoint: String? = null,
 )
 
-enum class ExtensionSource { PACKAGE, LAN }
+enum class ExtensionSource { BUILTIN, PACKAGE, LAN }
 
 enum class ExtensionTask {
     SPEECH,

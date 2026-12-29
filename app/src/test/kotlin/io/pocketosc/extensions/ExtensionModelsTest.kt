@@ -50,6 +50,18 @@ class ExtensionModelsTest {
         assertTrue(ExtensionRegistry(store).installed.isEmpty())
     }
 
+    @Test fun builtInRecordsAreTransientAndDoNotBecomeInstalledPackages() {
+        val store = Store()
+        val registry = ExtensionRegistry(store)
+        val manifest = ExtensionManifest("builtin.offline.test.speech", "Built-in", version = "1.0.0",
+            capabilities = setOf(ExtensionCapability.SPEECH_RECOGNITION), runtimes = setOf(ExtensionRuntime.OFFLINE))
+        val record = ExtensionRecord(manifest, source = ExtensionSource.BUILTIN)
+
+        assertTrue(registry.put(record))
+        assertEquals(record, registry.find(manifest.id))
+        assertTrue(store.records.isEmpty())
+    }
+
     @Test fun lanRecordsStayTransientAndUseTheirOwnRouteIdentifiers() {
         val store = Store()
         val registry = ExtensionRegistry(store)

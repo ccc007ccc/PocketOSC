@@ -346,10 +346,11 @@ private fun ExtensionRow(record: ExtensionRecord, selectedSpeech: Boolean, selec
         tint = if (record.status == ExtensionStatus.INSTALLED) Color(0xff00856e) else MaterialTheme.colorScheme.outline)
     if (speech != null) ActionRow(stringResource(R.string.extensions_use_speech), value =
         stringResource(if (selectedSpeech) R.string.extensions_selected else R.string.extensions_not_selected),
-        icon = Glyph.Voice, enabled = routesEnabled, onClick = selectSpeech)
+        icon = Glyph.Voice, enabled = routesEnabled && record.status == ExtensionStatus.INSTALLED, onClick = selectSpeech)
     if (translation != null) ActionRow(stringResource(R.string.extensions_use_translation), value =
         stringResource(if (selectedTranslation) R.string.extensions_selected else R.string.extensions_not_selected),
-        icon = Glyph.Translate, enabled = routesEnabled, onClick = selectTranslation)
+        icon = Glyph.Translate, enabled = routesEnabled && record.status == ExtensionStatus.INSTALLED,
+        onClick = selectTranslation)
     if (record.source == ExtensionSource.PACKAGE) {
         ActionRow(stringResource(R.string.extensions_remove), icon = Glyph.Close, tint = MaterialTheme.colorScheme.error,
             enabled = routesEnabled, onClick = uninstall)

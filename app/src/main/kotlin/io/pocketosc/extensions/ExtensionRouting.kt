@@ -9,6 +9,7 @@ internal interface ExtensionRouteStore {
 internal class ExtensionRouting(
     private val store: ExtensionRouteStore,
     private val registry: ExtensionRegistry,
+    private val changed: () -> Unit = {},
     private val busy: () -> Boolean = { false },
 ) {
     companion object {
@@ -45,6 +46,7 @@ internal class ExtensionRouting(
                 store.put(TRANSLATION_KEY, extensionId)
             }
         }
+        changed()
         return true
     }
 
@@ -56,6 +58,7 @@ internal class ExtensionRouting(
         translationRoute = ExtensionRoute()
         store.put(SPEECH_KEY, null)
         store.put(TRANSLATION_KEY, null)
+        changed()
         return true
     }
 }
