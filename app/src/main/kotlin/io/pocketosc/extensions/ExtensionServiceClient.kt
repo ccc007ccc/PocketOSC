@@ -214,12 +214,13 @@ internal class ExtensionServiceClient(
 
         override fun receive(type: Int, data: Bundle) {
             val text = data.getString("text").orEmpty()
+            val language = data.getString("language")?.takeIf { it.length <= 64 }
             val confidence = data.getFloat("confidence", Float.NaN).takeIf { it.isFinite() && it in 0f..1f }
             when {
                 text.length > MAX_TEXT -> disconnect()
-                type == EVENT_PARTIAL -> channel.trySend(RecognitionEvent.Partial(text, confidence))
+                type == EVENT_PARTIAL -> channel.trySend(RecognitionEvent.Partial(text, confidence, language))
                 type == EVENT_FINAL -> {
-                    channel.trySend(RecognitionEvent.Final(text, confidence))
+                    channel.trySend(RecognitionEvent.Final(text, confidence, language))
                     channel.close()
                     disconnect()
                 }

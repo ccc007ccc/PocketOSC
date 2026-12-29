@@ -59,7 +59,7 @@ internal class ExtensionRecognizerAdapter(
                         session.events.first { event ->
                             if (event !is RecognitionEvent.Partial) true
                             else {
-                                onPartial(TranslationLine(language ?: "und", event.text))
+                                onPartial(TranslationLine(sourceTag(event.language), event.text))
                                 false
                             }
                         }
@@ -81,7 +81,7 @@ internal class ExtensionRecognizerAdapter(
                     // A live provider may not publish a guessed final before the actual cut.
                     if (live && !sent.get()) throw ExtensionUnavailableException()
                     when (event) {
-                        is RecognitionEvent.Final -> TranslationLine(language ?: "und", event.text)
+                        is RecognitionEvent.Final -> TranslationLine(sourceTag(event.language), event.text)
                         is RecognitionEvent.Error -> throw ExtensionUnavailableException()
                         is RecognitionEvent.Partial -> error("Expected final recognition result")
                     }
@@ -90,6 +90,13 @@ internal class ExtensionRecognizerAdapter(
                 withContext(NonCancellable) { withTimeoutOrNull(1_000L) { session.cancel() } }
             }
         } ?: throw ExtensionUnavailableException()
+
+    // Match the host's translation target codes so speaking the target language
+    // doesn't silently trigger a paid translation of the same text.
+    private fun sourceTag(reported: String?) =
+        reported?.substringBefore('-')?.lowercase()?.takeIf { tag ->
+            tag.length in 2..3 && tag.all { it in 'a'..'z' }
+        } ?: language ?: "und"
 
     private companion object {
         const val SAMPLES_PER_FRAME = AudioFrame.FRAME_BYTES / 2

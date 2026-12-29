@@ -24,7 +24,7 @@ class ExtensionAdaptersTest {
             override val events = events.receiveAsFlow()
             override suspend fun pushAudio(frame: AudioFrame) {
                 sizes += frame.pcm16le.size
-                events.send(RecognitionEvent.Final("hello"))
+                events.send(RecognitionEvent.Final("hello", language = "en-US"))
             }
             override suspend fun finish() = Unit
             override suspend fun cancel() { events.close() }
@@ -35,6 +35,7 @@ class ExtensionAdaptersTest {
         val segment = AudioSegment(1, 1, 0, 20, ShortArray(320), 0, AudioSegment.End.SILENCE)
         val line = ExtensionRecognizerAdapter(engine).recognize(segment)
         assertEquals("hello", line.text)
+        assertEquals("en", line.language)
         assertEquals(listOf(AudioFrame.FRAME_BYTES), sizes)
     }
 

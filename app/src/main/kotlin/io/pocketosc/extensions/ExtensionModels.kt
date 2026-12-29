@@ -268,8 +268,8 @@ data class RecognitionRequest(
 )
 
 sealed interface RecognitionEvent {
-    data class Partial(val text: String, val confidence: Float? = null) : RecognitionEvent
-    data class Final(val text: String, val confidence: Float? = null) : RecognitionEvent
+    data class Partial(val text: String, val confidence: Float? = null, val language: String? = null) : RecognitionEvent
+    data class Final(val text: String, val confidence: Float? = null, val language: String? = null) : RecognitionEvent
     data class Error(val code: String, val message: String) : RecognitionEvent
 }
 

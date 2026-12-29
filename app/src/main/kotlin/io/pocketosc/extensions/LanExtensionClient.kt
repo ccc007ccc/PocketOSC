@@ -183,7 +183,10 @@ internal class LanExtensionClient(
             val text = LanExtensionWire.readString(input, MAX_TEXT_CHARS)
             val confidence = if (input.readBoolean()) input.readFloat().takeIf { it.isFinite() && it in 0f..1f } else null
             if (input.available() != 0) throw IOException("Trailing recognition payload")
-            return if (final) RecognitionEvent.Final(text, confidence) else RecognitionEvent.Partial(text, confidence)
+            // A fixed language is already in DNS-SD. Keep the v1 TCP frame format unchanged.
+            val language = host.manifest.languages.singleOrNull()
+            return if (final) RecognitionEvent.Final(text, confidence, language)
+                else RecognitionEvent.Partial(text, confidence, language)
         }
 
         private fun close() {

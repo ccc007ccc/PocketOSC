@@ -63,6 +63,7 @@ internal object ProviderChecks {
         val manifest = ExtensionManifest(
             id = "io.pocketosc.extension.vosk", name = "Vosk", version = "1.0.0",
             capabilities = setOf(ExtensionCapability.SPEECH_RECOGNITION), runtimes = setOf(ExtensionRuntime.LAN),
+            languages = listOf("en-US"),
         )
         val endpoint = InetSocketAddress("127.0.0.1", port)
         val host = LanExtensionHost("lan:vosk-check", manifest, endpoint, null, manifest.name)
@@ -91,7 +92,9 @@ internal object ProviderChecks {
                 delay(20)
             }
             stream.finish(AudioSegment.End.SILENCE)
-            val text = recognition.await().text
+            val line = recognition.await()
+            check(line.language == "en") { "Unexpected source language ${line.language}" }
+            val text = line.text
             results.putString("transcript", text)
             results.putInt("previews", previews)
             check("blue" in text && "wait" in text && previews > 0) { "Transcript=$text previews=$previews" }
