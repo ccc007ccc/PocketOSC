@@ -71,7 +71,11 @@ internal fun ManualDictationField(modifier: Modifier, tools: PocketSession, enab
         OutlinedButton(onClick = setupModels(tools, ModelFeature.SPEECH), enabled = enabled,
             modifier = modifier.heightIn(min = 48.dp),
             shape = RoundedCornerShape(18.dp)) {
-            Text(stringResource(if (tools.offline.switching) R.string.models_switching else R.string.chat_get_voice),
+            Text(stringResource(when {
+                tools.offline.switching -> R.string.models_switching
+                tools.routes.peer(true) != null -> R.string.sharing_title
+                else -> R.string.chat_get_voice
+            }),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     } else HoldToSpeak(enabled && !requesting, test, start = {

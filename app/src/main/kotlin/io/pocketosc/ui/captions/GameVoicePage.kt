@@ -63,8 +63,11 @@ import io.pocketosc.ui.models.CloudNotice
 import io.pocketosc.ui.models.providerTitle
 import io.pocketosc.ui.models.ModelFeature
 import io.pocketosc.ui.models.setupModels
+import io.pocketosc.ui.models.SharedModels
+import io.pocketosc.ui.models.SharingRow
 import io.pocketosc.ui.models.taskLabel
 import io.pocketosc.online.OnlineProfile
+import io.pocketosc.sharing.ModelPeer
 import io.pocketosc.ui.notice
 import kotlin.math.sin
 import kotlinx.coroutines.delay
@@ -74,10 +77,12 @@ private data class CaptionRequest(
     val target: OscTarget, val choices: TranslationOptions, val backend: SpeechBackend, val mt: TextModel,
     val asrDevice: GgufDevice, val mtDevice: GgufDevice,
     val speech: OnlineProfile?, val translation: OnlineProfile?, val followGameMic: Boolean,
+    val lanSpeech: ModelPeer?, val lanText: ModelPeer?,
 )
 
 private fun PocketSession.captionRequest() = CaptionRequest(osc.target, captionOptions, speechBackend,
-    offline.textModel, offline.speechDevice, offline.textDevice, routes.speech, routes.translation, followGameMic)
+    offline.textModel, offline.speechDevice, offline.textDevice, routes.speech, routes.translation, followGameMic,
+    routes.peer(true), routes.peer(false))
 private val PocketSession.captionBusy get() = chat.locked || chat.live || benchmarkRunning || dictation?.busy == true
 private val OscTarget.hasGame get() = endpoint?.address is java.net.Inet4Address
 
@@ -182,10 +187,17 @@ private fun ConfirmCaptions(request: CaptionRequest, reason: Int, dismiss: () ->
                 val cloud = request.speech != null || request.translation != null
                 request.speech?.let { Note(stringResource(R.string.warm_asr) + " · " + providerTitle(it.provider)) }
                 request.translation?.let { Note(stringResource(R.string.warm_mt) + " · " + providerTitle(it.provider)) }
+                val shared = request.lanSpeech != null || request.lanText != null
+                if (request.lanSpeech != null) Note(stringResource(R.string.sharing_dictation) + " · " + request.lanSpeech.address)
+                if (request.lanText != null) Note(stringResource(R.string.sharing_text) + " · " + request.lanText.address)
                 if (request.followGameMic) {
                     Text(stringResource(R.string.cap_follow_consent))
-                    Note(stringResource(if (cloud) R.string.cap_follow_cloud else R.string.cap_follow_local))
-                } else Text(stringResource(if (cloud) R.string.cap_cloud_consent else R.string.cap_consent))
+                    if (cloud || !shared) Note(stringResource(if (cloud) R.string.cap_follow_cloud else R.string.cap_follow_local))
+                } else Text(stringResource(when {
+                    cloud -> R.string.cap_cloud_consent
+                    shared -> R.string.sharing_captions
+                    else -> R.string.cap_consent
+                }))
                 if (cloud) Note(stringResource(R.string.models_retry_cost))
                 Note(stringResource(R.string.cap_consent_note))
                 if (reason != 0) Note(stringResource(reason), error = true)
@@ -280,7 +292,7 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
                     enabled = visible && !tools.targetLocked, icon = Glyph.Target, action = openTarget)
                 tools.offline.switching -> PrimaryAction(stringResource(R.string.models_switching),
                     enabled = visible, icon = Glyph.Models, action = openModels)
-                !tools.speechReady -> PrimaryAction(stringResource(if (tools.routes.online) R.string.cap_prepare else R.string.cap_setup_models),
+                !tools.speechReady -> PrimaryAction(stringResource(if (tools.routes.external) R.string.cap_prepare else R.string.cap_setup_models),
                     enabled = visible, icon = Glyph.Models, action = setupModels(tools, ModelFeature.CAPTIONS))
                 else -> PrimaryAction(stringResource(R.string.cap_start), enabled = visible &&
                     !tools.captionBusy && visit.micRequest == null, icon = Glyph.Mic) {
@@ -363,6 +375,8 @@ private fun VoicePrint(listening: VoiceTranslation?, standby: Boolean) {
 private fun CaptionSetup(tools: PocketSession, openTarget: () -> Unit, openModels: () -> Unit, help: (() -> Unit)?) {
     val target = tools.osc.target
     val name = tools.discovery.devices.singleOrNull { it.target == target }?.name
+    var sharing by remember(tools.ui.page) { mutableStateOf(false) }
+    if (sharing) SharedModels(tools) { sharing = false }
     val status = if (tools.speechReady) taskLabel(tools, true) + " → " + taskLabel(tools, false)
         else modelStatus(tools)
     Group {
@@ -370,8 +384,12 @@ private fun CaptionSetup(tools: PocketSession, openTarget: () -> Unit, openModel
             subtitle = if (target.hasGame) target.label else stringResource(R.string.cap_no_device),
             tint = Color(0xff3576c6), onClick = openTarget)
         RowDivider(icon = true)
-        ActionRow(stringResource(if (tools.routes.online) R.string.models_routes else R.string.cap_models), subtitle = status, icon = Glyph.Models, onClick = openModels)
+        ActionRow(stringResource(if (tools.routes.external) R.string.models_routes else R.string.cap_models), subtitle = status, icon = Glyph.Models, onClick = openModels)
         RowDivider(icon = true)
+        if (!tools.speechReady || tools.routes.shared) {
+            SharingRow(tools) { sharing = true }
+            RowDivider(icon = true)
+        }
         ToggleRow(stringResource(R.string.cap_follow), tools.followGameMic, icon = Glyph.Mic,
             enabled = tools.voice == null && tools.ui.page == Page.CAPTIONS, onChange = tools::followGameMic)
         if (help != null) {
@@ -388,9 +406,12 @@ private fun CaptionHelpRow(help: () -> Unit) {
 
 @Composable
 private fun modelStatus(tools: PocketSession): String {
+    if (tools.routes.shared && listOf(true, false).any { task ->
+            tools.routes.peer(task)?.let { it !== tools.sharing.client?.peer } == true
+        }) return stringResource(R.string.sharing_lost)
     val states = buildList {
-        if (tools.routes.speech == null) add(tools.components[tools.speechBackend.component])
-        if (tools.routes.translation == null) add(tools.components[tools.offline.textModel.component])
+        if (tools.routes.local(true)) add(tools.components[tools.speechBackend.component])
+        if (tools.routes.local(false)) add(tools.components[tools.offline.textModel.component])
     }
     return when {
         tools.offline.checkingModel.isNotEmpty() ->

@@ -34,6 +34,7 @@ public final class DeviceChecks extends Instrumentation {
     private String review, quest, downloads, acceleration, engineSetup, benchmark, gameMic, routeRestart;
     private String hostedSettings;
     private String adbFixture;
+    private String modelSharing;
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, captionRoute, questWindow, qnnAsr;
@@ -72,6 +73,7 @@ public final class DeviceChecks extends Instrumentation {
         online = arguments != null && "yes".equals(arguments.getString("online"));
         routeRestart = arguments == null ? null : arguments.getString("routeRestart");
         adbFixture = arguments == null ? null : arguments.getString("adbFixture");
+        modelSharing = arguments == null ? null : arguments.getString("modelSharing");
         cpuAsr = arguments != null && "yes".equals(arguments.getString("cpuAsr"));
         senseVoice = arguments != null && "yes".equals(arguments.getString("senseVoice"));
         acceleration = arguments == null ? null : arguments.getString("acceleration");
@@ -105,12 +107,18 @@ public final class DeviceChecks extends Instrumentation {
             require(!shallow || fixtureWindow, "Shallow layout requires fixtureWindow");
             if (fixtureWindow) {
                 require(!camera && !screenOff && !notifications, "Only in-app fixture windows");
-                display = new FixtureDisplay(this, landscape, shallow, "localized".equals(benchmark));
+                display = new FixtureDisplay(this, landscape, shallow, "localized".equals(benchmark) || modelSharing != null);
             }
             if ("hosted".equals(engineSetup) || "htp".equals(engineSetup)) {
                 require(fixtureWindow, "Hosted runtime checks require the isolated fixture window");
                 hostedSettings = TEST_SETTINGS + ".hosted-" + SystemClock.elapsedRealtimeNanos();
                 HostedEngineChecks.run(this, hostedSettings, results, "htp".equals(engineSetup));
+                results.putString("result", "PASS");
+                return;
+            }
+            if (modelSharing != null) {
+                require(fixtureWindow, "Use a private fixture display for model sharing");
+                ModelSharingChecks.run(this, TEST_SETTINGS, modelSharing, results);
                 results.putString("result", "PASS");
                 return;
             }

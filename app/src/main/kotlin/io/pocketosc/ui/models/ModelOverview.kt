@@ -35,7 +35,7 @@ internal fun CaptionPack(tools: PocketSession, request: (ModelRequest) -> Unit, 
             .semantics { heading() }, color = colors.onPrimaryContainer,
             style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         ActiveTasks(tools) { speech ->
-            if (tools.routes.forTask(speech) == null) jump(speech) else processing()
+            if (tools.routes.local(speech)) jump(speech) else processing()
         }
         Row(Modifier.fillMaxWidth().padding(top = 5.dp).clip(RoundedCornerShape(15.dp))
             .background(colors.surface.copy(alpha = if (LocalGlassPanel.current) .8f else 1f))
@@ -73,17 +73,20 @@ internal fun ActiveTasks(tools: PocketSession, select: ((Boolean) -> Unit)? = nu
     val color = if (select == null) colors.onSurface else colors.onPrimaryContainer
     for (asr in listOf(true, false)) {
         val profile = tools.routes.forTask(asr)
+        val peer = tools.routes.peer(asr)
         val label = stringResource(if (asr) R.string.warm_asr else R.string.warm_mt)
         val id = if (asr) models.speechBackend.component else models.textModel.component
         val ready = if (asr) tools.dictationReady else tools.translationModelReady
         val engine = when {
+            peer != null -> stringResource(R.string.sharing_title)
             profile != null -> providerTitle(profile.provider)
             asr && models.speechBackend.qnn -> "NPU · QNN"
             asr && models.speechBackend.gguf -> models.speechDevice.label + " · GGUF"
             asr -> models.speechDevice.label
             else -> models.textDevice.label
         }
-        val name = profile?.model(asr) ?: tools.modelName(id)
+        val name = if (peer != null && !ready) stringResource(R.string.sharing_lost)
+            else peer?.offer?.label(asr) ?: profile?.model(asr) ?: tools.modelName(id)
         val action = if (select == null) Modifier else Modifier.clickable(role = Role.Button) { select(asr) }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).then(action)
             .heightIn(min = if (LocalQuestWindow.current) 55.dp else 49.dp)
@@ -97,6 +100,8 @@ internal fun ActiveTasks(tools: PocketSession, select: ((Boolean) -> Unit)? = nu
                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             when {
+                peer != null -> Symbol(Glyph.Radio, description = stringResource(R.string.sharing_title),
+                    size = 16.dp, tint = if (ready) colors.primary else colors.error)
                 profile != null -> Symbol(Glyph.Web, description = stringResource(R.string.models_remote),
                     size = 16.dp, tint = colors.primary)
                 ready -> Symbol(Glyph.Check, description = stringResource(R.string.status_ready),
@@ -124,7 +129,7 @@ internal fun ModelPresets(tools: PocketSession, request: (ModelRequest) -> Unit,
             if (index > 0) RowDivider()
             val ready = pair.ids.all { tools.components[it].ready }
             val missing = tools.captionPack(pair)
-            val current = ready && !tools.routes.online && pair.speech == models.speechBackend &&
+            val current = ready && !tools.routes.external && pair.speech == models.speechBackend &&
                 pair.text == models.textModel
             val title = stringResource(if (pair == models.compact) R.string.models_preset_light else R.string.models_preset_suggest)
             val size = storageSize(pair.ids.sumOf { tools.components.catalog[it].installedBytes })

@@ -2,6 +2,15 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
+## 0.6.5-preview.1 局域网模型
+
+2026 年 12 月 29 日在 OnePlus PJZ110、Android 16 上使用隔离包复验。版本码 18，未替换已发布的 0.6.4。操作步骤见[局域网模型复验](#局域网模型复验)。
+
+- 核心库 33 项、应用 410 项 JVM 测试全部通过。Debug、Release 两份 Android Lint 均无问题。工程结构、语言资源、运行库清单和网页 14 组回环通过。Gradle 仍提示本机 ARM64 AAPT2 覆盖为实验选项，弃用调用 `Configuration.setVisible` 来自 Android Gradle 插件的 `BasePlugin.createAndroidJdkImageConfiguration`。
+- 空白安装从 320 dp 私有窗口的字幕页进入，自动注册与发现成功。单端拒绝后两端退出确认，重连后使用模拟引擎同时服务两个独立客户端，其中一个断开后另一个仍可使用。检查网页无权发起共享任务、断线后旧授权不能复用。
+- 真实 Qwen3-ASR 1.7B QNN 和 Hy-MT3 1.8B Q4 在同一手机的独立会话间运行。分别关闭共享端、接收端窗口，确认前台服务通知、保活、合成语音英译中和后台字幕 OSC 回环。完成听写、连续字幕、在线服务与网页权限、模拟头显、浅窗和常规布局回归。
+- 未连接实体头显，未使用真实麦克风或游戏。手机本机接口回环无法反映两台设备之间的无线时延、头显后台录音限制或持续运行的温升。
+
 ## v0.6.4 发布验收
 
 2026 年 12 月 29 日，在 OnePlus PJZ110 的 Android 16 隔离包和私有测试显示屏上复验。正式包为 `io.pocketosc`。[发布页](https://github.com/ccc007ccc/PocketOSC/releases/tag/v0.6.4)提供 `PocketOSC.apk` 和 `SHA256SUMS`。
@@ -236,6 +245,25 @@ Fit1 主图在三个抽样帧上的 CPU 与 NPU 对照共 51 个关节点，髋�
 
 Android 14 及以上可对支持的机内检查增加 `-e fixtureWindow yes`，在[私有测试显示屏](../app/src/androidTest/kotlin/io/pocketosc/FixtureDisplay.kt)上启动测试包的窗口。不镜像物理屏幕，不需要解锁设备。截图通过 PixelCopy 获取隔离包自己的窗口，软键盘使用窗口边距模拟。相机、系统通知和熄屏检查不可与此参数组合。系统限制后台活动时，仍需核实测试进程是否受限。
 
+### 局域网模型复验
+
+[模型共享检查](../app/src/androidTest/kotlin/io/pocketosc/ModelSharingChecks.kt)使用 Android 14 及以上的私有显示屏，同一手机内运行独立会话。需已连可信 Wi-Fi 或以太网，隔离包具有通知权限。测试仅确认由本机创建、地址和六位数字都匹配的连接。合成语音与 OSC 回环不会访问真实麦克风或游戏。
+
+1. 在没有本机模型的**隔离包**上运行 `empty`，从字幕页查找服务，核对 `registered`、`discovered` 和 `twoGuests`。发现受限时会回退到手动地址，`discovered=false` 表示发现仍待复验。检查单端拒绝、两端授权、两个客户端分别推理和断线。
+2. 在隔离包中安装可用的 Qwen3-ASR QNN、Hy-MT3 Q4 和所需运行库。运行 `models` 检查共享端从设置开启、退到后台和心跳保活。运行 `captions` 检查接收端选用模型、关闭窗口、后台收音和字幕回环。仅后者需要临时录音权限以启动系统前台服务。示例假设此权限初始未授予。
+
+```sh
+su -c 'am instrument -w -e fixtureWindow yes -e modelSharing empty io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+# 装好模型后继续
+su -c 'am instrument -w -e fixtureWindow yes -e modelSharing models io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+(
+    set -e
+    su -c 'pm grant io.pocketosc.check android.permission.RECORD_AUDIO'
+    trap 'su -c "pm revoke io.pocketosc.check android.permission.RECORD_AUDIO"' EXIT
+    su -c 'am instrument -w -e fixtureWindow yes -e modelSharing captions io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+)
+```
+
 ### 轻量安装和检查更新
 
 检查目标始终是 `io.pocketosc.check`。空白检查支持默认在线版与仅供本地导入的开发版。还会检查网页下载授权、依赖集合和续传报价，拒绝过期请求。未安装组件时验证打字回环、缺失提示、取消后保留草稿，以及进程没有加载 GGUF 或 QNN 适配器。默认在线版还会检查 QNN 下载前的许可阅读器。
@@ -438,6 +466,8 @@ su -c 'run-as io.pocketosc.check rm -f files/pose_squats.mp4'
 | `-e camera yes` | 会打开真实相机、切换镜头与模型。请先在隔离包授权并安装三种追踪模型 |
 
 ## 仍需实机验收
+
+- 局域网模型需要两台独立设备联测。手机锁屏共享，头显切到 VRChat，在同一 Wi-Fi 上检查自动发现、麦克风占用、持续字幕、延迟和续航。再测路由器禁用多播时的手输地址、切换网络、断开后再确认，核对没有自动调用本地模型或付费账号。
 
 - 在其他芯片上验证 Vulkan、骁龙 DSP 代际和 QNN 图匹配。天玑尚无专用 NPU 适配。分别检查小内存设备上模型加载、暂停和卸载后的可用内存。
 - 在线服务本次使用模拟响应。实际服务商鉴权、可用模型、额度与端到端延迟需使用有权调用的测试账号核实。新运行库版本发布前应按[分发流程](development.zh-CN.md#按需分发)重新核对许可和分段下载。

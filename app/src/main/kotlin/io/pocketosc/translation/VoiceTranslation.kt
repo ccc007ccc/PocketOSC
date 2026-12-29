@@ -1,5 +1,7 @@
 package io.pocketosc.translation
 
+import io.pocketosc.sharing.SharedModelFailure
+import io.pocketosc.sharing.SHARED_FAILED
 import io.pocketosc.online.OnlineError
 import io.pocketosc.online.OnlineException
 import io.pocketosc.online.OnlineRetry
@@ -456,6 +458,7 @@ internal class VoiceTranslation(
                     if (lines.isEmpty()) showWork(generation, ONLINE_SKIPPED)
                     break
                 }
+                catch (failure: SharedModelFailure) { if (failure.requestOnly) null else throw failure }
                 catch (_: Exception) { null }
                 if (!text.isNullOrBlank()) lines += TranslationLine(target, text)
             }
@@ -511,6 +514,9 @@ internal class VoiceTranslation(
             // A cancelled child must not terminate the long-lived worker. Session
             // cancellation, on the other hand, always propagates out of the worker.
             ensureActive()
+            null
+        } catch (failure: SharedModelFailure) {
+            if (!failure.requestOnly && current(generation)) { stop(); onFailure(SHARED_FAILED) }
             null
         } catch (failure: OnlineException) {
             if (current(generation) && !failure.temporary && !(recognition && failure.reason == OnlineError.NO_SPEECH)) {

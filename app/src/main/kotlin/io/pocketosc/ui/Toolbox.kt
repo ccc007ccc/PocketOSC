@@ -43,6 +43,7 @@ import io.pocketosc.network.pastedEndpoint
 import io.pocketosc.ui.chat.PhrasesDialog
 import io.pocketosc.ui.models.LocalModelRequest
 import io.pocketosc.ui.models.ModelActionHost
+import io.pocketosc.ui.models.SharingApproval
 import io.pocketosc.ui.models.ModelCenter
 import io.pocketosc.ui.models.rememberModelDialogs
 import io.pocketosc.ui.quest.BackgroundHelp
@@ -127,6 +128,7 @@ private fun ToolboxWindow(activity: MainActivity) {
                     else -> Unit
                 }
                 ModelActionHost(activity, modelDialogs)
+                tools.sharing.pending?.let { key(it) { SharingApproval(it) } }
                 if (tools.routes.storageFailure) PocketAlert(onDismissRequest = { tools.routes.storageFailure = false },
                     text = { Text(stringResource(R.string.models_save_failed)) }, confirmButton = {
                         TextButton(onClick = { tools.routes.storageFailure = false }) { Text(stringResource(R.string.action_ok)) }

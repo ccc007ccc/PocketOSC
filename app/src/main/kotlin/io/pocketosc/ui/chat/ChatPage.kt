@@ -36,6 +36,7 @@ import io.pocketosc.chat.chatLines
 import io.pocketosc.chat.editProblem
 import io.pocketosc.chat.malformedText
 import io.pocketosc.translation.VoiceDictation
+import io.pocketosc.ui.Note
 import io.pocketosc.ui.models.CloudNotice
 import io.pocketosc.ui.ActionMenu
 import io.pocketosc.ui.MenuAction
@@ -76,8 +77,10 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     var showSpeechSendStatus by remember { mutableStateOf(false) }
     val voiceDeliverySettings = VoiceDeliverySettings(target, chat.translate, chat.translationLanguage, chat.showOriginal,
         chat.split, chat.splitSeconds, chat.splitCycles)
-    var voiceLive by remember(voiceDeliverySettings, editorVisible, voiceInput, tools.routes.speech, tools.routes.translation) { mutableStateOf(false) }
-    var voiceAuto by remember(voiceDeliverySettings, editorVisible, voiceInput, tools.routes.speech, tools.routes.translation) { mutableStateOf(false) }
+    var voiceLive by remember(voiceDeliverySettings, editorVisible, voiceInput, tools.routes.speech, tools.routes.translation,
+        tools.routes.peer(true), tools.routes.peer(false)) { mutableStateOf(false) }
+    var voiceAuto by remember(voiceDeliverySettings, editorVisible, voiceInput, tools.routes.speech, tools.routes.translation,
+        tools.routes.peer(true), tools.routes.peer(false)) { mutableStateOf(false) }
     val dictation = tools.dictation
     val recording = dictation?.busy == true
     if (splitHelp) SplitSettings(chat) { splitHelp = false }
@@ -190,7 +193,8 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     val take = pendingVoice
     val cloudSpeech = voiceInput && tools.routes.speech != null
     val cloudTranslation = chat.translate && tools.routes.translation != null
-    val liveText = if (cloudTranslation) dictation?.stable.orEmpty() else partial
+    val sharedTask = voiceInput && tools.routes.peer(true) != null || chat.translate && tools.routes.peer(false) != null
+    val liveText = if (cloudTranslation || chat.translate && tools.routes.peer(false) != null) dictation?.stable.orEmpty() else partial
     val liveFailure = take?.live?.failure
     val liveSnapshot = take?.outbound?.takeIf {
         editorVisible && focused && voiceLive && voiceInput && take.live != null && liveFailure == null &&
@@ -318,6 +322,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                 recording && liveFailure != null -> notice(liveFailure)
                 recording && dictation.notice.isNotBlank() -> notice(dictation.notice)
                 recording && speechStatus.isNotBlank() -> notice(speechStatus)
+                recording && tools.routes.peer(true) != null -> stringResource(R.string.sharing_dictation)
                 recording && !voiceLive && !voiceAuto -> stringResource(
                     if (tools.routes.speech != null) R.string.dictation_online else R.string.dictation_local)
                 !chat.automaticChatAvailable -> stringResource(R.string.dictation_captions)
@@ -347,7 +352,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                     if (!tight && tools.phrases.items.isNotEmpty()) {
                         PhraseStrip(tools.phrases.items, unlocked && !recording, phrases, ::phrase)
                     }
-                    if ((cloudSpeech || cloudTranslation) && !tight) Box(Modifier.padding(horizontal = 9.dp)) {
+                    if ((cloudSpeech || cloudTranslation || sharedTask) && !tight) Box(Modifier.padding(horizontal = 9.dp)) {
                         CloudNotice(tools, voiceInput, chat.translate)
                     }
                     val detail = chat.translate || chat.live || chat.livePreview.isNotBlank()
@@ -432,6 +437,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box {
                             ManualInputModeButton(voiceInput, enabled = !chat.publishing, onClick = ::switchInput)
+                            if (sharedTask && (tight || notices.maxValue > 0)) Note(stringResource(R.string.sharing_title))
                             if ((cloudSpeech || cloudTranslation) && (tight || notices.maxValue > 0)) {
                                 val description = stringResource(when {
                                     cloudSpeech && cloudTranslation -> R.string.chat_cloud_both

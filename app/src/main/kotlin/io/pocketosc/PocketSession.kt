@@ -30,6 +30,7 @@ import io.pocketosc.pose.benchmarkPose
 import io.pocketosc.quest.QuestMonitor
 import io.pocketosc.service.SessionService
 import io.pocketosc.service.VoiceTranslationService
+import io.pocketosc.sharing.*
 import io.pocketosc.solve.PoseSolver.Smoothing
 import io.pocketosc.translation.*
 import io.pocketosc.web.RemotePanel
@@ -94,18 +95,56 @@ internal class PocketSession internal constructor(
     val phrases = PhraseStore(prefs)
     private val captionRoute = CaptionRoute(app) { stopVoice(it) }
     val monitor = QuestMonitor(app, prefs, scope, ::connectionChanged)
+    val sharing = ModelSharing(app, scope, { lanGranted }, ::updateService, ::lostModels)
     val offline = OfflineModels(app, prefs, components, scope,
-        occupied = ::modelsOccupied, captioning = { voice != null }, translating = { chat.translate })
+        occupied = ::modelsOccupied, captioning = { voice != null || sharing.hosting != null },
+        translating = { chat.translate })
     private fun modelsOccupied() = dictation?.busy == true || chat.live || chat.locked || chat.composing || ui.active
     val routes = ModelRouting(accounts, { offlineBenchmarkBlocked }) { speech, text ->
         chatRetry = OnlineRetry(onlineChime::play)
         offline.localTasks(speech, text)
     }
-    private fun currentRecognizer(): Recognizer = routes.speech?.let(routes.accounts::recognizer) ?: offline.recognizer
-    private fun currentTranslator(): Translator = routes.translation?.let(routes.accounts::translator) ?: offline.translator
-    val dictationReady get() = !offline.switching && (routes.speech != null || offline.dictationReady)
-    val translationModelReady get() = !offline.switching && (routes.translation != null || offline.translationModelReady)
+    // Resolve the exact approved session. Never substitute a new peer at the same address,
+    // fall back to a paid provider or load a local model after a disconnect.
+    private fun clientFor(speech: Boolean) = sharing.client?.takeIf { it.peer === routes.peer(speech) }
+    private fun currentRecognizer(): Recognizer = when {
+        routes.peer(true) != null -> clientFor(true) ?: throw SharedModelFailure()
+        else -> routes.speech?.let(routes.accounts::recognizer) ?: offline.recognizer
+    }
+    private fun currentTranslator(): Translator = when {
+        routes.peer(false) != null -> clientFor(false) ?: throw SharedModelFailure()
+        else -> routes.translation?.let(routes.accounts::translator) ?: offline.translator
+    }
+    val dictationReady get() = !offline.switching && if (routes.peer(true) != null)
+        clientFor(true) != null && lanGranted else routes.speech != null || offline.dictationReady
+    val translationModelReady get() = !offline.switching && if (routes.peer(false) != null)
+        clientFor(false) != null && lanGranted else routes.translation != null || offline.translationModelReady
     val speechReady get() = dictationReady && translationModelReady
+    val shareable: ModelOffer? get() {
+        val speech = if (routes.local(true) && offline.dictationReady) {
+            if (speechBackend == SpeechBackend.SENSE_VOICE) offline.speechLabel else "Qwen3-ASR · " + offline.speechLabel
+        } else ""
+        val text = if (routes.local(false) && offline.translationModelReady) offline.textLabel else ""
+        return if (speech.isEmpty() && text.isEmpty()) null else ModelOffer(speech, text)
+    }
+
+    fun shareModels(shown: ModelOffer): Boolean {
+        if (!lanGranted || !routes.editable || routes.shared || sharing.active || shareable != shown) return false
+        sharing.host(SharedEngines(shown, if (shown.available(true)) offline.recognizer else null,
+            if (shown.available(false)) offline.translator else null))
+        return sharing.hosting != null
+    }
+
+    fun useSharedModels(peer: ModelPeer, speech: Boolean, text: Boolean) =
+        lanGranted && sharing.client?.peer === peer && routes.selectPeer(peer, speech, text)
+
+    private fun lostModels(peer: ModelPeer) {
+        val speech = routes.peer(true) === peer
+        val text = routes.peer(false) === peer
+        if (speech || text) stopVoice(SHARED_LOST)
+        if (speech && dictation?.busy == true) cancelDictation()
+        if (text && chat.translate) chat.stop()
+    }
     val speechBackend get() = offline.speechBackend
     /** The optional NPU extension is selected independently of a model's required files. */
     fun npuRuntimeInUse(id: String) = id == offline.npuDownloadId &&
@@ -113,8 +152,8 @@ internal class PocketSession internal constructor(
     /** Install only the selected recognizer and translator, skipping already verified files. */
     fun captionPack(pair: ModelPair? = null): List<String> {
         val ids = pair?.ids ?: buildList {
-            if (routes.speech == null) add(speechBackend.component)
-            if (routes.translation == null) add(offline.textModel.component)
+            if (routes.local(true)) add(speechBackend.component)
+            if (routes.local(false)) add(offline.textModel.component)
         }
         if (ids.any { !components[it].ready && !components[it].canDownload }) return emptyList()
         return ids.filter { components[it].canDownload }
@@ -128,7 +167,7 @@ internal class PocketSession internal constructor(
         }
     fun backendReady(backend: SpeechBackend) = offline.backendReady(backend)
     fun backendSupported(backend: SpeechBackend) = offline.backendSupported(backend)
-    fun selectSpeechBackend(backend: SpeechBackend) = routes.speech == null && offline.selectSpeechBackend(backend)
+    fun selectSpeechBackend(backend: SpeechBackend) = routes.local(true) && offline.selectSpeechBackend(backend)
     fun useLocalModel(speech: SpeechBackend?, text: TextModel?, device: GgufDevice): Boolean {
         if (!routes.editable || (speech == null) == (text == null)) return false
         return if (speech != null) offline.backendReady(speech) &&
@@ -140,7 +179,7 @@ internal class PocketSession internal constructor(
     val chat: ChatSession = ChatSession(prefs, scope, monitor, osc,
         translator = Translator { source, target ->
             val selected = routes.translation
-            if (selected == null) offline.translator.translate(source, target)
+            if (selected == null) currentTranslator().translate(source, target)
             else {
                 val adapter = routes.accounts.translator(selected)
                 chatRetry.run {
@@ -215,7 +254,7 @@ internal class PocketSession internal constructor(
     }
     val webQuest = WebQuest(app, scope, monitor)
     val remote = RemotePanel(app, ::onWebChanged, ::request)
-    val ongoing get() = monitor.running || remote.enabled() || chat.publishing
+    val ongoing get() = monitor.running || remote.enabled() || chat.publishing || sharing.active
     private var lastStatus = 0
     private var stopping = false
 
@@ -261,6 +300,7 @@ internal class PocketSession internal constructor(
 
     fun refreshDiscovery() {
         if (!lanGranted) {
+            if (sharing.active || sharing.discovery.running) sharing.stop(ShareProblem.NETWORK)
             stopVoice("已失去局域网权限，录音已停止。")
             chat.setLive(false)
         }
@@ -276,7 +316,7 @@ internal class PocketSession internal constructor(
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         if (!chat.takeEditor(false)) return false
         dictation?.cancel()
-        dictation = VoiceDictation(source, currentRecognizer(), live = routes.speech == null, online = routes.speech != null,
+        dictation = VoiceDictation(source, currentRecognizer(), live = routes.local(true), online = routes.speech != null,
             onOnlineError = onlineChime::play, feedback = feedback)
             .also { it.start(scope) }
         return true
@@ -300,7 +340,7 @@ internal class PocketSession internal constructor(
         val address = expectedTarget.endpoint ?: return
         val peer = address.address as? Inet4Address ?: return
         if (!speechReady || !lanGranted || app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            voiceNotice = "无法开始录音，请检查录音和局域网权限，并安装两个离线模型。"
+            voiceNotice = "无法开始录音，请检查录音和局域网权限，以及识别和翻译是否可用。"
             return
         }
         val detected = if (osc.automatic) discovery.devices.singleOrNull { it.target == expectedTarget } else null
@@ -444,9 +484,10 @@ internal class PocketSession internal constructor(
     }
 
     private fun updateService() {
-        if (stopping) return
+        // SessionService can only promote and stop the process-wide owner.
+        if (stopping || current !== this) return
         val state = (if (monitor.running) 1 else 0) + (if (remote.enabled()) 2 else 0) +
-            (if (chat.publishing) 4 else 0) + (monitor.retry shl 3)
+            (if (chat.publishing) 4 else 0) + (if (sharing.active) 8 else 0) + (monitor.retry shl 4)
         if (state == lastStatus) return
         lastStatus = state
         val intent = Intent(app, SessionService::class.java)
@@ -471,6 +512,7 @@ internal class PocketSession internal constructor(
 
     fun stopAll() {
         stopping = true
+        sharing.stop()
         offline.stop()
         cancelDictation()
         stopVoice()

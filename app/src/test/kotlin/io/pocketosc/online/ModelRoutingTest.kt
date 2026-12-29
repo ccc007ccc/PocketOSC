@@ -1,11 +1,49 @@
 package io.pocketosc.online
 
+import io.pocketosc.sharing.ModelOffer
+import io.pocketosc.sharing.ModelPeer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class ModelRoutingTest {
+    @Test fun lanGrantsArePerTaskSessionOnlyAndNeverRestoreAPaidFallback() = runBlocking {
+        val accounts = OnlineModels(OnlineVaultTest.ephemeralVault())
+        val profile = OnlineProfile(OnlineProvider.GROQ)
+        accounts.save(profile, "synthetic-account-key")
+        var busy = false
+        val local = mutableListOf<Pair<Boolean, Boolean>>()
+        fun open() = ModelRouting(accounts, { busy }) { speech, text -> local.add(speech to text) }
+        val routes = open()
+        assertTrue(routes.select(true, profile))
+        assertTrue(routes.select(false, profile))
+        val peer = ModelPeer(ModelOffer("ASR", "MT"), "synthetic")
+        val speechOnly = ModelPeer(ModelOffer("ASR", ""), "synthetic")
+        assertFalse(routes.selectPeer(speechOnly, true, true))
+        assertFalse(routes.selectPeer(peer, false, false))
+        busy = true
+        assertFalse(routes.selectPeer(peer, true, true))
+        busy = false
+        assertTrue(routes.selectPeer(speechOnly, true, false))
+        assertEquals(profile, routes.translation)
+        assertSame(speechOnly, routes.peer(true))
+        assertTrue(routes.shared && routes.online)
+        assertEquals(false to false, local.last())
+        assertNull(open().speech)
+        assertEquals(profile, open().translation)
+        assertTrue(routes.selectPeer(peer, true, true))
+        assertFalse(routes.online)
+        assertFalse(open().external)
+        routes.accountChanged(profile.provider)
+        assertSame(peer, routes.peer(false))
+        routes.returnToLocal(true)
+        assertEquals(true to false, local.last())
+        routes.clear()
+        assertEquals(true to true, local.last())
+        assertFalse(routes.external)
+    }
+
     @Test fun confirmedChoicesSurviveRestartButNeverFollowAnAccountEdit() = runBlocking {
         val accounts = OnlineModels(OnlineVaultTest.ephemeralVault())
         val speech = OnlineProfile(OnlineProvider.DASHSCOPE)

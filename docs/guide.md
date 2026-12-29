@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [简体中文](guide.zh-CN.md) · [Get the APK](https://github.com/ccc007ccc/PocketOSC/releases/latest)
 
-[Chat](#chat) · [Captions](#continuous-captions-from-the-phone-mic) · [Web control](#web-control) · [Quest](#quest-monitoring-and-broadcasts) · [Models](#models) · [Online services](#online-services) · [Body tracking](#body-tracking)
+[Chat](#chat) · [Captions](#continuous-captions-from-the-phone-mic) · [Web control](#web-control) · [Quest](#quest-monitoring-and-broadcasts) · [Models](#models) · [LAN models](#lan-models) · [Online services](#online-services) · [Body tracking](#body-tracking)
 
 ## Send your first message
 
@@ -89,7 +89,7 @@ A disconnect clears readings, stops the telemetry broadcast and triggers up to t
 
 ## Models
 
-Plain text chat, Quest monitoring and web control work without models. **Typed translation** only needs a translator. **Dictation** only needs speech recognition. **Captions** use both. Processing runs on your device by default with no API key required. You can choose [online processing](#online-services) separately for each task.
+Plain text chat, Quest monitoring and web control work without models. **Typed translation** only needs a translator. **Dictation** only needs speech recognition. **Captions** use both. Processing runs on your device by default with no API key required. You can choose [LAN models](#lan-models) or [online processing](#online-services) separately for each task.
 
 In **Models → Speech**, tap either task at the top to jump to its active on-device model. To choose a pair, open **Processing**. **Recommended** uses the standard Hy-MT3 1.8B Q4 translator. **Low memory** pairs SenseVoiceSmall with the more compressed Q3 version. Downloading a pair only fetches missing files. Return here and tap **Use** once installed.
 
@@ -121,6 +121,20 @@ Speech and translation use a synthetic English clip and a reference sentence. Tr
 The **Speech**, **Tracking** and **Runtimes** tabs stay at the top of **Models**. Tap or swipe between them. Each remembers its scroll position. Tap **File details** or a card’s storage amount to inspect files, follow available source and license links or remove unused items. Downloads use HTTPS. The app checks the runtime catalog signature, file sizes and SHA-256 digests. Pausing saves progress. Cancelling discards unfinished files used only by that download. Removing a model keeps its shared dependencies. Clean up unused ones in **Runtimes**.
 
 Further reading in Chinese includes [components and compatibility](components.zh-CN.md), [CPU speech](cpu-asr.zh-CN.md), [QNN speech](qnn-asr.zh-CN.md) and [benchmark details](offline-benchmark.zh-CN.md).
+
+## LAN models
+
+**Install a preview build with model sharing on both devices.** Version 0.6.4 lacks this feature. Connect both devices to the same trusted IPv4 subnet over Wi-Fi or Ethernet. Allow local network access and notifications when prompted.
+
+1. **On the phone**, install and select the offline models you want to share. Go to **Settings → Models & services → LAN models → Share on this device**. Check the list and tap **Start sharing**. The phone offers one ready local model per task. Stop sharing before changing models.
+2. **On the headset**, open **Settings → LAN models → Find a device** and select the phone. You can also open **LAN models** from **Captions** when models are missing. If discovery fails, enter the phone’s displayed `IP:port`. Guest Wi-Fi may block connections between devices.
+3. Keep both apps open. **Compare the six digits within one minute**. Tap **Numbers match** on both devices only if you recognize the device and both numbers match. Approve each guest separately. Up to four can stay connected.
+4. Select recognition, translation or both on the headset and tap **Use selected models**. Unchecked tasks retain their current settings, including paid accounts. Typed translation only needs the translator. Selecting both tasks lets the headset skip both model downloads, warm-up and inference.
+5. For captions from the headset mic, choose your VRChat destination on the headset. Use **This device** if the game runs there too. Allow mic access and start captions before switching back to the game. The headset still captures and segments audio, transfers data, renders the interface and sends OSC. Background mic access depends on the OS and the game.
+
+Sharing uses an Android foreground service and needs no mic access on the phone. If locking the display interrupts a session, check battery and background restrictions on both devices. Disconnect or stop sharing in **LAN models**. A connection loss or network change stops captions using the shared models. Reconnect, verify the numbers and select the tasks again, or switch to local models under **Processing**. There is no automatic switch to local or paid services during the session.
+
+Discovery advertises the endpoint. After approval, PocketOSC sends the selected audio clips or text to the other device over an encrypted connection and receives the results. Model files stay on the phone. This interface is designed for paired PocketOSC apps. Web controls cannot approve a connection or invoke shared models. OSC and web connections retain their existing transport settings.
 
 ## Online services
 

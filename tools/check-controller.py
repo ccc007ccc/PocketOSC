@@ -203,7 +203,17 @@ def check(page, url, receiver, quest, screenshots):
                 renderCaptions({...snapshot,offline:{...snapshot.offline,mt:{...snapshot.offline.mt,ready:false}}});
                 const mixed = $('voiceReady').textContent === t('待安装') &&
                     $('voiceHint').textContent === t('请在模型中心补齐离线模型。');
-                return {locked,dispatch,stopOnly,plain,speech,both,mixed};
+                snapshot = {...real, translate:true, offline:{...real.offline, asrCloud:false, mtCloud:false,
+                    asrLan:true, mtLan:true, mt:{...real.offline.mt,ready:true}, asr:{...real.offline.asr,ready:true}}};
+                renderChat(snapshot);
+                renderCaptions(snapshot);
+                const lan = $('captionPreferences').disabled && $('voiceReady').textContent === t('局域网模型') &&
+                    $('translationInfo').textContent === phoneOnly(snapshot) &&
+                    requiresPhone(snapshot,'configureTranslation',{}) && requiresPhone(snapshot,'post',{telemetry:false}) &&
+                    requiresPhone(snapshot,'edit',{realtime:true}) && !requiresPhone(snapshot,'edit',{realtime:false});
+                renderCaptions({...snapshot,offline:{...snapshot.offline,mt:{...snapshot.offline.mt,ready:false}}});
+                const lost = $('voiceReady').textContent === t('已断开');
+                return {locked,dispatch,stopOnly,plain,speech,both,mixed,lan,lost};
             } finally {
                 snapshot = real;
                 renderChat(snapshot);

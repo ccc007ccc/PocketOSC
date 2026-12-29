@@ -99,7 +99,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (!chat.configureSplit(seconds, cycles)) return error("请先在手机上完成当前输入。")
         }
         "configureTranslation" -> {
-            if (routes.translation != null) return error(WEB_PHONE_ONLY)
+            if (!routes.local(false)) return error(externalControlNotice)
             if (q.getLong("revision") != chat.revision) return error("手动翻译设置已变化，请重新确认。")
             if (chat.locked || chat.live || chat.composing || dictation?.busy == true)
                 return error("请先完成输入并停止发送和实时显示。")
@@ -115,7 +115,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             followGameMic(q.opt("enabled") as? Boolean ?: return error("操作或参数无效，请检查设置。"))
         }
         "captionPreferences" -> {
-            if (routes.online) return error(WEB_PHONE_ONLY)
+            if (routes.external) return error(externalControlNotice)
             if (q.getJSONObject("previous").captionPreferences() != captionOptions)
                 return error("字幕设置已变化，请确认后重试。")
             if (!setCaptionOptions(q.getJSONObject("preferences").captionPreferences()))
@@ -136,7 +136,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             // Stopping a phone-initiated live session must remain available on the web.
             // This is the only translated option that cannot start or refresh an upload.
             val stopOnly = chat.live && !live && chat.translate && split == chat.split
-            if (translate && routes.translation != null && !stopOnly) return error(WEB_PHONE_ONLY)
+            if (translate && !routes.local(false) && !stopOnly) return error(externalControlNotice)
             if (chat.locked || chat.input.telemetry) return error("请先结束发送并切回手动输入。")
             if (chat.composing) return error("请先在手机上完成输入法组字。")
             if (dictation?.busy == true) return error("请先结束手机上的语音输入。")
@@ -164,8 +164,8 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             val realtime = action == "edit" && q.optBoolean("realtime")
             // Editing a non-live draft does not trigger inference. A remote action
             // must never be able to upload text or consume the phone's API credit.
-            if (routes.translation != null && chat.translate &&
-                (realtime || action == "post" && !q.getBoolean("telemetry"))) return error(WEB_PHONE_ONLY)
+            if (!routes.local(false) && chat.translate &&
+                (realtime || action == "post" && !q.getBoolean("telemetry"))) return error(externalControlNotice)
             if (realtime && !chat.ownsWebLive(liveTicket)) return error("网页实时显示已停止。")
             if ((action != "edit" || realtime) && !sameTarget())
                 return error("OSC 目标已变化，请重新确认。")

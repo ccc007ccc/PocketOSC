@@ -1,6 +1,12 @@
 package io.pocketosc.i18n
 
 internal fun StatusMessages.voiceMessages() {
+    text("请在应用内管理局域网模型和相关任务。", "Manage LAN models and their tasks in the app.",
+        "LAN モデルとその処理はアプリで管理してください。", "LAN 모델과 관련 작업은 앱에서 관리하세요.")
+    text("局域网模型已断开，请重新连接或选择其他模型。", "LAN model disconnected. Reconnect or choose another model.",
+        "LAN モデルが切断されました。再接続するか別のモデルを選んでください。", "LAN 모델 연결이 끊겼습니다. 다시 연결하거나 다른 모델을 선택하세요.")
+    text("局域网模型处理失败，请检查共享设备。", "LAN inference failed. Check the sharing device.",
+        "LAN モデルでの処理に失敗しました。共有端末を確認してください。", "LAN 모델 처리 실패. 공유 기기를 확인하세요.")
     text("在线服务只能在手机上使用。", "Only the phone can use online services.", "オンラインサービスは端末でのみ利用できます。", "온라인 서비스는 휴대폰에서만 사용할 수 있습니다.")
     text("模型或运行设备不可用，请检查下载与使用状态。", "The model or device is unavailable. Check downloads and active tasks.", "モデルや実行デバイスが利用できません。ダウンロードと使用状況を確認してください。", "모델 또는 실행 장치를 사용할 수 없습니다. 다운로드와 실행 상태를 확인하세요.")
     text("在线服务认证失败，请检查密钥、区域和权限。", "Online authentication failed. Check your key, region and permissions.", "オンライン認証に失敗しました。キー、リージョン、権限を確認してください。", "인증에 실패했습니다. 키, 리전, 권한을 확인하세요.")
@@ -63,13 +69,13 @@ internal fun StatusMessages.voiceMessages() {
         "処理が遅れた音声をスキップしました。録音は続いています。", "밀린 음성을 건너뛰었어요. 계속 듣고 있어요.")
     text("识别文字包含过长的单个字符，本句未发送。", "A recognized character was too long. This sentence wasn't sent.",
         "認識結果に長すぎる文字が含まれるため、この文は送信していません。", "인식된 글자 하나가 너무 길어 이 문장을 보내지 않았어요.")
-    text("正在离线识别…", "Transcribing on device…", "端末で音声認識中…", "기기에서 음성 인식 중…")
+    text("正在离线识别…", "Transcribing offline…", "オフラインで音声認識中…", "오프라인 음성 인식 중…")
     text("未识别出语音，或识别超时。", "No speech recognized or recognition timed out.",
         "音声を認識できなかったか、時間切れになりました。", "음성을 인식하지 못했거나 시간이 초과됐어요.")
     text("等待下一句…", "Waiting for the next phrase…", "次の発話を待っています…", "다음 문구 대기 중…")
     text("没有识别出有效文字。", "No speech recognized.", "音声を認識できませんでした。", "음성을 인식하지 못했어요.")
     text("正在按上下文复译…", "Refining with context…", "文脈に合わせて再翻訳中…", "문맥에 맞게 다시 번역 중…")
-    text("正在离线翻译…", "Translating on device…", "端末で翻訳中…", "기기에서 번역 중…")
+    text("正在离线翻译…", "Translating offline…", "オフラインで翻訳中…", "오프라인 번역 중…")
     text("正在启动手机麦克风…", "Starting the phone mic…", "スマートフォンのマイクを起動中…", "휴대폰 마이크 시작 중…")
 
     text("目标与手机不在同一可用的 Wi-Fi 或以太网子网。", "The target and phone must share a Wi-Fi or Ethernet subnet.",
@@ -86,10 +92,10 @@ internal fun StatusMessages.voiceMessages() {
         "Finish sending, live display or benchmarking, then check the VRChat target and try again.",
         "送信、ライブ表示、速度テストを終了し、VRChat の送信先を確認して再試行してください。",
         "전송, 실시간 표시 또는 성능 테스트를 마친 뒤 VRChat 대상을 확인하고 다시 시도해 주세요.")
-    text("无法开始录音，请检查录音和局域网权限，并安装两个离线模型。",
-        "Can't record. Check mic and local network permissions and install both offline models.",
-        "録音できません。マイクと LAN の権限を確認し、両方のオフラインモデルをインストールしてください。",
-        "녹음을 시작할 수 없어요. 마이크와 로컬 네트워크 권한을 확인하고 두 오프라인 모델을 설치해 주세요.")
+    text("无法开始录音，请检查录音和局域网权限，以及识别和翻译是否可用。",
+        "Can't record. Check mic and local network permissions and make sure recognition and translation are available.",
+        "録音できません。マイクと LAN の権限を確認し、音声認識と翻訳が利用可能か確認してください。",
+        "녹음을 시작할 수 없어요. 마이크와 로컬 네트워크 권한을 확인하고 음성 인식과 번역을 사용할 수 있는지 확인해 주세요.")
     text("发往 VRChat 的 OSC 消息失败，已停止翻译。请检查连接后重试。",
         "Couldn't send OSC to VRChat. Translation stopped. Check the connection and try again.",
         "VRChat への OSC 送信に失敗し、翻訳を停止しました。接続を確認して再試行してください。",

@@ -18,7 +18,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Main-thread DNS-SD lifecycle shared by the OSC and ADB pickers. Each browser owns
+/** Main-thread DNS-SD lifecycle shared by the OSC, ADB and model pickers. Each browser owns
  * its own subscriptions. Only resolved, private IPv4 endpoints leave this class. */
 internal abstract class LanDiscovery<S : Any, D : Any>(
     context: Context, private val scope: CoroutineScope, private val types: Map<S, String>,

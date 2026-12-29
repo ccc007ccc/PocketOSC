@@ -27,20 +27,26 @@ internal fun ConnectivityManager?.ownsAddress(address: Inet4Address, network: Ne
 internal data class LanLink(val network: Network, val address: Inet4Address, val prefix: Int)
 
 @Suppress("DEPRECATION") // Local Wi-Fi can coexist with default mobile data.
+internal fun ConnectivityManager?.lanLinks(expected: Network? = null): List<LanLink> {
+    val manager = this ?: return emptyList()
+    return try {
+        manager.allNetworks.filter { expected == null || it == expected }.flatMap { network ->
+            val capabilities = manager.getNetworkCapabilities(network)
+            if (capabilities == null || !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
+                !(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) emptyList()
+            else manager.getLinkProperties(network)?.linkAddresses.orEmpty().mapNotNull { link ->
+                val local = link.address as? Inet4Address
+                if (local != null && local.isSiteLocalAddress && link.prefixLength in 1..32)
+                    LanLink(network, local, link.prefixLength) else null
+            }
+        }.distinct()
+    } catch (_: SecurityException) { emptyList() }
+}
+
 internal fun ConnectivityManager?.selectLink(peer: Inet4Address, expected: Network?): LanLink? {
     if (!peer.isSiteLocalAddress) return null
-    val manager = this ?: return null
-    val links = manager.allNetworks.filter { expected == null || it == expected }.flatMap { network ->
-        val capabilities = manager.getNetworkCapabilities(network)
-        if (capabilities == null || !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
-            !(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) emptyList()
-        else manager.getLinkProperties(network)?.linkAddresses.orEmpty().mapNotNull { link ->
-            val local = link.address as? Inet4Address
-            if (local != null && local.isSiteLocalAddress && local != peer && sameSubnet(local, peer, link.prefixLength))
-                LanLink(network, local, link.prefixLength) else null
-        }
-    }.distinct()
+    val links = lanLinks(expected).filter { it.address != peer && sameSubnet(it.address, peer, it.prefix) }
     val prefix = links.maxOfOrNull { it.prefix } ?: return null
     return links.singleOrNull { it.prefix == prefix }
 }

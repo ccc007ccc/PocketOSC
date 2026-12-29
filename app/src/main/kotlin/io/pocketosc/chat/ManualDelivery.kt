@@ -7,6 +7,8 @@ import io.pocketosc.online.OnlineException
 import io.pocketosc.online.notice
 import io.pocketosc.online.temporary
 import io.pocketosc.translation.*
+import io.pocketosc.sharing.SharedModelFailure
+import io.pocketosc.sharing.SHARED_FAILED
 import java.net.InetSocketAddress
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -31,6 +33,7 @@ internal suspend fun planManual(draft: ManualDraft, translator: Translator?): Pl
     val source = TranslationLine("und", draft.text)
     val translation = draft.language?.let { language ->
         val result = try { checkNotNull(translator).translate(source, language).trim() }
+        catch (_: SharedModelFailure) { throw ManualProblem(SHARED_FAILED) }
         catch (_: CancellationException) {
             currentCoroutineContext().ensureActive()
             throw ManualProblem("未得到有效译文，没有发送。")

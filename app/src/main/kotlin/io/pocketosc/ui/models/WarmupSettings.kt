@@ -45,6 +45,10 @@ internal fun OfflineWarmupSettings(tools: PocketSession, close: () -> Unit) {
                 icon = if (speech) Glyph.Mic else Glyph.Translate,
                 value = taskLabel(tools, speech))
             RowDivider()
+            if (tools.routes.peer(speech) != null) {
+                Box(Modifier.padding(15.dp)) { Note(stringResource(R.string.sharing_warm)) }
+                return@Group
+            }
             if (online) {
                 Box(Modifier.padding(15.dp)) { Note(stringResource(R.string.models_no_warm)) }
                 return@Group

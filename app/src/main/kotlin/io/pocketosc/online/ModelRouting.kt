@@ -3,6 +3,7 @@ package io.pocketosc.online
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.pocketosc.sharing.ModelPeer
 
 /** Remember confirmed choices separately. Restoring a selection never opens a microphone,
  * enables chat translation, resumes a live session or contacts a provider. */
@@ -11,10 +12,17 @@ internal class ModelRouting(
     private val busy: () -> Boolean,
     private val changed: (speechLocal: Boolean, textLocal: Boolean) -> Unit,
 ) {
-    var speech by mutableStateOf<OnlineProfile?>(null)
-        private set
-    var translation by mutableStateOf<OnlineProfile?>(null)
-        private set
+    private data class Route(val cloud: OnlineProfile? = null, val peer: ModelPeer? = null) {
+        val local get() = cloud == null && peer == null
+    }
+    private var asr by mutableStateOf(Route())
+    private var mt by mutableStateOf(Route())
+    val speech get() = asr.cloud
+    val translation get() = mt.cloud
+    fun peer(recognition: Boolean) = if (recognition) asr.peer else mt.peer
+    fun local(recognition: Boolean) = if (recognition) asr.local else mt.local
+    val shared get() = asr.peer != null || mt.peer != null
+    val external get() = shared || online
     val accountsRevision get() = accounts.revision
     val online get() = speech != null || translation != null
     val editable get() = !accounts.editing && !busy()
@@ -25,36 +33,48 @@ internal class ModelRouting(
         fun restore(provider: OnlineProvider?, recognition: Boolean) = provider?.let(accounts::profile)?.takeIf {
             it.configuredFor(recognition) && accounts.hasKey(it)
         }
-        speech = restore(saved.speech, true)
-        translation = restore(saved.text, false)
+        asr = Route(restore(saved.speech, true))
+        mt = Route(restore(saved.text, false))
         if (saved != SelectedProviders(speech?.provider, translation?.provider)) {
-            persist(speech, translation)
+            persist(asr, mt)
         }
     }
 
     // All paths (consent, local model changes and account invalidation) commit the
     // pair together. A storage error must never turn a local task into a paid one.
-    private fun persist(asr: OnlineProfile?, text: OnlineProfile?): Boolean {
+    private fun persist(recognition: Route, text: Route): Boolean {
         try {
-            accounts.selected = SelectedProviders(asr?.provider, text?.provider)
+            // A LAN grant belongs only to the live, explicitly verified connection.
+            accounts.selected = SelectedProviders(recognition.cloud?.provider, text.cloud?.provider)
         } catch (failure: OnlineException) {
             if (failure.reason != OnlineError.STORAGE) throw failure
-            speech = null
-            translation = null
+            asr = Route()
+            mt = Route()
             storageFailure = true
             return false
         }
-        speech = asr
-        translation = text
+        asr = recognition
+        mt = text
         storageFailure = false
         return true
     }
 
-    private fun update(asr: OnlineProfile?, text: OnlineProfile?): Boolean {
-        if (asr == speech && text == translation) return true
-        val saved = persist(asr, text)
-        changed(speech == null, translation == null)
+    private fun update(recognition: Route, text: Route): Boolean {
+        if (recognition == asr && text == mt) return true
+        val saved = if (recognition.cloud == speech && text.cloud == translation) {
+            asr = recognition
+            mt = text
+            true
+        } else persist(recognition, text)
+        changed(asr.local, mt.local)
         return saved
+    }
+
+    fun selectPeer(peer: ModelPeer, recognition: Boolean, text: Boolean): Boolean {
+        if (!editable || !recognition && !text || recognition && !peer.offer.available(true) ||
+            text && !peer.offer.available(false)) return false
+        val remote = Route(peer = peer)
+        return update(if (recognition) remote else asr, if (text) remote else mt)
     }
 
     fun forTask(recognition: Boolean) = if (recognition) speech else translation
@@ -66,20 +86,20 @@ internal class ModelRouting(
     /** Re-check the exact displayed host, protocol and model after the user confirms. */
     fun select(recognition: Boolean, profile: OnlineProfile?): Boolean {
         if (!editable || profile != null && profile !in available(recognition)) return false
-        return if (recognition) update(profile, translation) else update(speech, profile)
+        return if (recognition) update(Route(profile), mt) else update(asr, Route(profile))
     }
 
     /** After the paired offline selection succeeds it may still be unloading the old engine. */
     fun returnToLocal(recognition: Boolean) {
-        if (recognition) update(null, translation) else update(speech, null)
+        if (recognition) update(Route(), mt) else update(asr, Route())
     }
 
     fun accountChanged(provider: OnlineProvider) {
-        update(speech?.takeUnless { it.provider == provider }, translation?.takeUnless { it.provider == provider })
+        update(if (speech?.provider == provider) Route() else asr, if (translation?.provider == provider) Route() else mt)
     }
 
     fun clear() {
-        update(null, null)
+        update(Route(), Route())
     }
 }
 

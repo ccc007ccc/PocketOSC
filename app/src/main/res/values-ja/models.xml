@@ -65,8 +65,8 @@
     <string name="models_routes_settings">モデルとサービス</string>
     <string name="models_local">端末内</string>
     <string name="models_remote">オンライン</string>
-    <string name="models_online_service">端末内・オンライン</string>
-    <string name="models_route_help">認識と翻訳の設定は個別に保存されます。アカウントを編集した場合は再度選択してください。</string>
+    <string name="models_online_service">端末内・LAN・オンライン</string>
+    <string name="models_route_help">認識と翻訳を個別に設定できます。オンラインの選択は保存され、LAN の許可は接続中のみ有効です。</string>
     <string name="models_remember">再起動後もこの選択を保持します。内容は機能の使用時にのみ送信されます。</string>
     <string name="models_save_failed">処理方法を保存できませんでした。今回は両方を端末内処理に戻しました。次回使用する前に設定をご確認ください。</string>
     <string name="models_account_help">Alibaba Cloud、SiliconFlow、OpenAI などのアカウントを保存してから、ここで選択できます。</string>

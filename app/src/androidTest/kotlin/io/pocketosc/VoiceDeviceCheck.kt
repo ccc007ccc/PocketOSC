@@ -42,7 +42,7 @@ import org.json.JSONObject
 
 /** Real foreground service, models and UDP output. Only the bundled synthetic PCM can enter capture. */
 internal object VoiceDeviceCheck {
-    private class FixtureSource(private val pcm: ShortArray) : AudioSource {
+    internal class FixtureSource(private val pcm: ShortArray) : AudioSource {
         val opens = AtomicInteger()
         val closes = AtomicInteger()
         val frames = AtomicInteger()
@@ -70,7 +70,7 @@ internal object VoiceDeviceCheck {
         }
     }
 
-    private fun DatagramSocket.caption(timeoutMs: Long): String? {
+    internal fun DatagramSocket.caption(timeoutMs: Long): String? {
         soTimeout = timeoutMs.coerceAtLeast(1).toInt()
         val packet = DatagramPacket(ByteArray(1024), 1024)
         try { receive(packet) } catch (_: SocketTimeoutException) { return null }

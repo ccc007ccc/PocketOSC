@@ -69,7 +69,7 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                 }
                 item("asr") { SectionTitle(stringResource(R.string.warm_asr)) }
                 items(engines, key = { it.component }) { backend ->
-                    val selected = tools.routes.speech == null && backend == offline.speechBackend
+                    val selected = tools.routes.local(true) && backend == offline.speechBackend
                     val device = offline.preferredDevice(backend)
                     val info = when {
                         backend.qnn -> listOfNotNull("NPU", "QNN", qnnDeviceSoc).joinToString(" · ")
@@ -95,7 +95,7 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                 }
                 item("mt") { SectionTitle(stringResource(R.string.warm_mt)) }
                 items(translators, key = { it.component }) { model ->
-                    val selected = tools.routes.translation == null && model == offline.textModel
+                    val selected = tools.routes.local(false) && model == offline.textModel
                     val device = offline.preferredDevice(model)
                     val engine = offline.deviceOptions
                     val recommended = if (model == offline.recommendedText)

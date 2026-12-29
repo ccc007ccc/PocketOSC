@@ -18,6 +18,7 @@ import org.json.JSONObject
 
 private val offlineModelIds = SpeechBackend.entries.map { it.component } + TextModel.entries.map { it.component }
 internal const val WEB_PHONE_ONLY = "在线服务只能在手机上使用。"
+internal val PocketSession.externalControlNotice get() = if (routes.shared) "请在应用内管理局域网模型和相关任务。" else WEB_PHONE_ONLY
 internal const val WEB_MODEL_UNAVAILABLE = "模型或运行设备不可用，请检查下载与使用状态。"
 private const val COMPONENT_CHANGED = "组件正在使用或状态已变化，请刷新后重试。"
 private const val MODEL_PERMISSION = "请在手机的网页控制中允许管理离线模型。"
@@ -95,7 +96,7 @@ internal fun PocketSession.webModelAction(action: String, q: JSONObject): String
             val id = q.optString("offline")
             if (id !in offlineModelIds || offlineBenchmarkBlocked) return WEB_MODEL_UNAVAILABLE
             val asr = SpeechBackend.entries.find { it.component == id }
-            if (routes.forTask(asr != null) != null) return WEB_PHONE_ONLY
+            if (!routes.local(asr != null)) return externalControlNotice
             val value = q.optString("device")
             val device = when {
                 asr?.qnn == true && value == "NPU" -> GgufDevice.CPU // NPU is a separate, dedicated graph.
@@ -115,7 +116,7 @@ internal fun PocketSession.webModelAction(action: String, q: JSONObject): String
         }
         "autoWarm", "warmModel" -> {
             val speech = q.opt("speech") as? Boolean ?: return WEB_MODEL_UNAVAILABLE
-            if (routes.forTask(speech) != null) return WEB_PHONE_ONLY
+            if (!routes.local(speech)) return externalControlNotice
             val model = if (speech) speechBackend.name else offline.textModel.component
             if (offlineBenchmarkBlocked || q.opt("model") != model || q.opt("previous") != offline.autoWarm(speech))
                 return COMPONENT_CHANGED
@@ -124,7 +125,7 @@ internal fun PocketSession.webModelAction(action: String, q: JSONObject): String
             } else if (!offline.warmManually(speech)) return "当前无法预热，请检查手机和模型状态。"
         }
         "speechBackend" -> {
-            if (routes.speech != null) return WEB_PHONE_ONLY
+            if (!routes.local(true)) return externalControlNotice
             if (q.optString("previous") != speechBackend.name) return "识别后端已变化，请重新确认。"
             val selected = SpeechBackend.entries.find { it.name == q.optString("backend") }
             if (selected == null || !backendReady(selected) || !selectSpeechBackend(selected))
@@ -163,7 +164,7 @@ private fun PocketSession.offlineState(component: (String) -> JSONObject): JSONO
     val asrDevice = if (speechBackend.qnn) "NPU" else offline.speechDevice.name
     fun engine(speech: Boolean): JSONObject {
         val online = routes.forTask(speech)
-        val label = if (online != null) online.provider.title + " · " + online.model(speech)
+        val label = if (routes.peer(speech) != null) "LAN" else if (online != null) online.provider.title + " · " + online.model(speech)
             else if (speech) offline.speechLabel else offline.textLabel
         return JSONObject().put("ready", if (speech) dictationReady else translationModelReady)
             .put("state", offline.warmState(speech).value.name).put("automatic", offline.autoWarm(speech))
@@ -180,6 +181,7 @@ private fun PocketSession.offlineState(component: (String) -> JSONObject): JSONO
         .put("textModel", offline.textModel.component)
         .put("speechDevice", asrDevice).put("textDevice", offline.textDevice.name)
         .put("asrCloud", routes.speech != null).put("mtCloud", routes.translation != null)
+        .put("asrLan", routes.peer(true) != null).put("mtLan", routes.peer(false) != null)
         .put("blocked", offlineBenchmarkBlocked)
         .put("asr", engine(true)).put("mt", engine(false))
         .put("models", JSONArray(offlineModelIds.map { id ->

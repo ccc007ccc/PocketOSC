@@ -65,8 +65,8 @@
     <string name="models_routes_settings">Models &amp; services</string>
     <string name="models_local">On device</string>
     <string name="models_remote">Online</string>
-    <string name="models_online_service">On device or online</string>
-    <string name="models_route_help">Choose speech and translation separately. The app remembers each choice until you change it or edit the account.</string>
+    <string name="models_online_service">On device, LAN or online</string>
+    <string name="models_route_help">Choose speech and translation separately. Online choices are saved. LAN access lasts for this connection only.</string>
     <string name="models_remember">This choice survives a restart. Content is sent only when you use the feature.</string>
     <string name="models_save_failed">Could not save the processing mode. Both tasks are local for now. Check your settings before using them again.</string>
     <string name="models_account_help">Add Alibaba Cloud, SiliconFlow, OpenAI or another provider, then select it here.</string>

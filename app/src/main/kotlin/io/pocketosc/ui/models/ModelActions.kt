@@ -42,7 +42,7 @@ internal enum class ModelFeature(val title: Int) {
         if (tools.offline.switching) return emptyList()
         if (this == CAPTIONS) return tools.captionPack()
         val speech = this == SPEECH
-        if (tools.routes.forTask(speech) != null) return emptyList()
+        if (!tools.routes.local(speech)) return emptyList()
         val id = if (speech) tools.speechBackend.component else tools.offline.textModel.component
         return if (tools.components[id].canDownload) listOf(id) else emptyList()
     }

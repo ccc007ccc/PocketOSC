@@ -1,5 +1,7 @@
 package io.pocketosc.translation
 
+import io.pocketosc.sharing.SharedModelFailure
+import io.pocketosc.sharing.SHARED_FAILED
 import io.pocketosc.online.OnlineError
 import io.pocketosc.online.OnlineException
 import io.pocketosc.online.OnlineRetry
@@ -88,6 +90,8 @@ internal class VoiceDictation(
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
+            } catch (_: SharedModelFailure) {
+                interrupted(SHARED_FAILED)
             } catch (failure: OnlineException) {
                 interrupted(failure.notice())
             } catch (_: Exception) {
@@ -220,6 +224,10 @@ internal class VoiceDictation(
             }
             if (result == null && !provisional) warnGap()
             result?.takeIf { it.hasSpeech() }?.let(PagePlanner::normalize)?.takeIf { it.hasSpeech() }
+        } catch (failure: SharedModelFailure) {
+            if (!failure.requestOnly) throw failure
+            if (!provisional) warnGap()
+            null
         } catch (failure: OnlineException) {
             // Keep the press alive, but never auto-post a transcript with a gap.
             if (failure.temporary) interruption = failure.notice()

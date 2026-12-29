@@ -3,6 +3,10 @@
 // message, discovered device name, model title or telemetry value through the catalog.
 const pocketLocale = (() => {
   const messages = {
+    '局域网模型':['LAN models','LAN モデル','LAN 모델'],
+    '在线任务可能计费。':['Online tasks may incur charges.','オンライン処理には料金がかかる場合があります。','온라인 작업에는 요금이 부과될 수 있습니다.'],
+    '请在应用内管理局域网模型和相关任务。':['Manage LAN models and their tasks in the app.','LAN モデルとその処理はアプリで管理してください。','LAN 모델과 관련 작업은 앱에서 관리하세요.'],
+    '局域网任务会将语音片段或文字发给已确认的设备。网页不接收音频。':['LAN tasks send audio clips or text to the approved device. The browser receives no audio.','LAN 処理では確認済みの端末に音声断片またはテキストを送ります。ウェブ画面は音声を受信しません。','LAN 작업은 승인한 기기로 음성 조각이나 텍스트를 전송합니다. 웹 화면은 오디오를 받지 않습니다.'],
     'PocketOSC · 网页控制':['PocketOSC · Web control','PocketOSC · ウェブ操作','PocketOSC · 웹 제어'],
     '正在连接手机':['Connecting to phone','スマホに接続中','휴대폰 연결 중'],
     '停止广播':['Stop repeat','配信停止','반복 중지'],

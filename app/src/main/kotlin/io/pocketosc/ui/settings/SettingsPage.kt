@@ -40,6 +40,8 @@ import io.pocketosc.ui.ToolColumn
 import io.pocketosc.ui.chat.IntervalMenu
 import io.pocketosc.ui.chat.TranslationDialog
 import io.pocketosc.ui.models.ServiceSelection
+import io.pocketosc.ui.models.SharingRow
+import io.pocketosc.ui.models.SharedModels
 import io.pocketosc.ui.models.LocalModelRequest
 import io.pocketosc.ui.models.taskLabel
 import io.pocketosc.ui.models.OfflinePerformanceDialog
@@ -48,7 +50,7 @@ import io.pocketosc.ui.notice
 import io.pocketosc.ui.quest.BackgroundHelp
 import io.pocketosc.updates.REPOSITORY
 
-private enum class SettingsCard { LANGUAGE, TRANSLATION, SERVICES, WARMUP, PERFORMANCE, ABOUT, CREDITS }
+private enum class SettingsCard { LANGUAGE, TRANSLATION, SERVICES, SHARING, WARMUP, PERFORMANCE, ABOUT, CREDITS }
 
 @Composable
 internal fun rememberOpenLink(): (String) -> Unit {
@@ -108,8 +110,14 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
                 onClick = { models(ModelSection.VOICE) })
             RowDivider(true)
             ActionRow(stringResource(R.string.models_processing), icon = Glyph.Web, tint = blue,
-                value = stringResource(if (tools.routes.online) R.string.models_remote else R.string.models_local),
+                value = stringResource(when {
+                    tools.routes.shared -> R.string.sharing_title
+                    tools.routes.online -> R.string.models_remote
+                    else -> R.string.models_local
+                }),
                 subtitle = stringResource(R.string.online_accounts), onClick = { card = SettingsCard.SERVICES })
+            RowDivider(true)
+            SharingRow(tools) { card = SettingsCard.SHARING }
             RowDivider(true)
             ActionRow(stringResource(R.string.warmup_title), icon = Glyph.Bolt, tint = orange,
                 onClick = { card = SettingsCard.WARMUP })
@@ -173,6 +181,7 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
             }
         }
         SettingsCard.TRANSLATION -> TranslationDialog(tools, close)
+        SettingsCard.SHARING -> SharedModels(tools, close)
         SettingsCard.SERVICES -> ServiceSelection(tools, requestModel, close)
         SettingsCard.WARMUP -> PocketSheet(stringResource(R.string.warmup_title), close) { OfflineWarmupSettings(tools, close) }
         SettingsCard.PERFORMANCE -> OfflinePerformanceDialog(tools, close = close)

@@ -65,8 +65,8 @@
     <string name="models_routes_settings">模型与服务</string>
     <string name="models_local">本机</string>
     <string name="models_remote">在线</string>
-    <string name="models_online_service">本机与在线服务</string>
-    <string name="models_route_help">识别和翻译可分别设置。应用会记住你的选择，修改账号后需重新选择该账号。</string>
+    <string name="models_online_service">本机、局域网与在线服务</string>
+    <string name="models_route_help">可分别设置识别和翻译。已确认的在线账号会保留选择，局域网授权只在本次连接有效。</string>
     <string name="models_remember">重启后仍使用此选择。仅在你启用相应功能时发送内容。</string>
     <string name="models_save_failed">未能保存运行方式。本次已切回本机，请在下次使用前核对设置。</string>
     <string name="models_account_help">支持百炼、硅基流动、OpenAI 等。保存账号后，在这里选择要使用的服务。</string>
