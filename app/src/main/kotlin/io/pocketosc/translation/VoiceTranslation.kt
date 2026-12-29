@@ -52,11 +52,13 @@ internal class VoiceTranslation(
         private set
     var stream by mutableStateOf(VoiceStreamView())
         private set
-    /** Visible only to the phone UI. None of these readings is persisted. */
+    // Only these two fixed recovery notices can cross into the controller, never raw results.
+    val onlineNotice get() = status.takeIf { it == ONLINE_RETRYING || it == ONLINE_SKIPPED }.orEmpty()
     var captureReady by mutableStateOf(false)
         private set
     var gameMic by mutableStateOf(GameMic.OFF)
         private set
+    /** Local UI only. Neither microphone levels nor unpublished text leave the phone. */
     var level by mutableFloatStateOf(0f)
         private set
     var transcript by mutableStateOf("")

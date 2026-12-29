@@ -32,7 +32,7 @@
     <string name="web_waiting">等待首台设备连接</string>
     <string name="web_privacy">仅在可信 Wi-Fi 下开启。首台连接的设备可以读写草稿、查看发送记录并控制追踪。连接使用明文 HTTP，用完请关闭。</string>
     <string name="web_grant">允许管理离线模型</string>
-    <string name="web_grant_detail">仅本次连接。允许下载语音与翻译模型、切换识别后端和预热。麦克风仍由本机控制。</string>
+    <string name="web_grant_detail">允许本次网页连接下载、切换和预热离线模型。模型选择和自动预热设置会保留。只能在本机开启麦克风。</string>
     <string name="status_enabled">已开启</string>
     <string name="status_disabled">已关闭</string>
     <string name="status_in_use">正在使用</string>

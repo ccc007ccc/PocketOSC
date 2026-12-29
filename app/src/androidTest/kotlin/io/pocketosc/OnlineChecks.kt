@@ -65,7 +65,7 @@ internal object OnlineChecks {
                     } else {
                         check(routes.speech == speech && routes.translation == text)
                         check(session.speechReady && session.captionPack().isEmpty())
-                        check(!session.canWarm(true) && !session.canWarm(false))
+                        check(!session.offline.canWarm(true) && !session.offline.canWarm(false))
                         check(session.voice == null && session.dictation == null && !session.ongoing)
                         check(!session.chat.translate && !session.chat.live && !session.webModelControl)
                         accounts.save(text.copy(translationModel = "updated"), invalidate = routes::accountChanged)

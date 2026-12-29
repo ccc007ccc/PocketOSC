@@ -815,9 +815,10 @@ internal object LayoutChecks {
                 check(activity.setOscTarget(loopback))
                 val state = activity.tools.webRequest(org.json.JSONObject().put("action", "state"))
                 val voice = state.getJSONObject("voice")
-                check(voice.keys().asSequence().toSet() == setOf("active", "capturing", "ticket", "caption", "preferences", "followGameMic"))
+                check(voice.keys().asSequence().toSet() == setOf("active", "capturing", "ticket", "caption", "preferences", "followGameMic", "gameMic", "onlineNotice"))
                 check(!voice.getBoolean("active") && !voice.getBoolean("capturing") && voice.getString("caption").isEmpty())
                 check(voice.getBoolean("followGameMic"))
+                check(voice.getString("gameMic") == "OFF" && voice.getString("onlineNotice").isEmpty())
                 check(!state.getBoolean("targetLocked"))
             }
             scrollContent(up = false)

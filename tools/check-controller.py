@@ -490,6 +490,17 @@ def check(page, url, receiver, quest, screenshots):
                     }
                     $('confirm').querySelector('[data-cancel]').click();
                 }
+                const warmRequests = [];
+                request = (action, data) => warmRequests.push([action,data.speech,data.model,data.previous,data.enabled]);
+                update({asr:{...setup.asr,automatic:false},mt:{...setup.mt,automatic:false}});
+                for (const task of ['asr','mt']) {
+                    showModelTask(task);
+                    $(task+'Warm').click();
+                    $(task+'Auto').click();
+                }
+                const warm = JSON.stringify(warmRequests) === JSON.stringify([
+                    ['warmModel',true,setup.backend,false,null], ['autoWarm',true,setup.backend,false,true],
+                    ['warmModel',false,mt.id,false,null], ['autoWarm',false,mt.id,false,true]]);
                 const expected = [['selectModel',cpu.id,'VULKAN'], ['selectModel',cpu.id,'HEXAGON'],
                     ['selectModel',qnn.id,'NPU'],
                     ['selectModel',sense.id,'CPU'], ...alternatives.map(m => ['selectModel',m.id,'CPU']),
@@ -497,7 +508,7 @@ def check(page, url, receiver, quest, screenshots):
                     ...translators.map(m => ['selectModel',m.id,'HEXAGON']), ['selectModel',mt.id,'CPU'],
                     ['selectModel',alternatives[0].id,'CPU'], ['pauseAllModels',null,null]];
                 const actions = JSON.stringify(calls) === JSON.stringify(expected);
-                return {choices,speechNpu,text,checking,failed,textNpu,selection,mtLocked,asrLocked,
+                return {choices,speechNpu,text,checking,failed,textNpu,selection,mtLocked,asrLocked,warm,
                     addOnLocked,noSwitch,quoteOnly,downloading,addOnReady,canRemove,license,grantLost,cancelLost,removeLost,
                     ungranted,noNpu,noGpu,cpuOnly,blocked,queue,fileOnly,ungrantedRuntime,onlineRuntime,actions};
             } finally {
@@ -519,7 +530,7 @@ def check(page, url, receiver, quest, screenshots):
                 renderCaptions({...snapshot,voice});
                 const starting = $('voiceCard').dataset.state === 'STARTING' && $('micState').textContent;
                 renderCaptions({...snapshot,voice:{...voice,capturing:true}});
-                return [starting,$('micState').textContent,$('voiceHint').textContent,
+                return [starting,$('micState').textContent,$('micRule').textContent,
                     $('stopVoiceNote').textContent, !$('stopVoice').hidden && !$('stopVoiceNote').hidden &&
                     $('captionPreferences').disabled && $('voiceCard').dataset.state === 'ACTIVE'];
             } finally { renderCaptions(snapshot) }
@@ -530,9 +541,15 @@ def check(page, url, receiver, quest, screenshots):
         assert controls and started and all(word in line for word, line in zip(clues[language], labels)), (language, labels)
         assert page.evaluate('''() => {
             try {
-                renderCaptions({...snapshot, voice:{...snapshot.voice, active:true, capturing:true, followGameMic:true}});
-                return $('micState').textContent === t('手机正在收音，识别跟随游戏麦克风') &&
-                    $('voiceHint').textContent === t('仅识别游戏开麦时的语音。关麦前的最后一句仍会发出。此选项只能在手机上修改。');
+                const states = {OPEN:t('游戏已开麦 · 正在识别'), MUTED:t('游戏已静音 · 暂停识别'),
+                    WAITING:t('等待读取游戏麦克风状态')};
+                return Object.entries(states).every(([gameMic, label]) => {
+                    renderCaptions({...snapshot, voice:{...snapshot.voice,active:true,capturing:true,
+                        gameMic,followGameMic:true,onlineNotice:'<fixture>'}});
+                    return $('micState').textContent === label && $('followGameMic').checked &&
+                        $('followGameMic').disabled && !$('onlineNotice').hidden &&
+                        $('onlineNotice').textContent === '<fixture>' && !$('onlineNotice').children.length;
+                });
             } finally { renderCaptions(snapshot) }
         }''')
         expect(element('#stopVoice')).to_be_hidden()
@@ -791,11 +808,21 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#pageTitle')).to_have_text('字幕')
     expect(element('#captions')).to_be_visible()
     expect(element('#stopVoice')).to_be_hidden()
-    assert set(initial['voice']) == {'active', 'capturing', 'ticket', 'caption', 'preferences', 'followGameMic'}
+    assert set(initial['voice']) == {'active', 'capturing', 'ticket', 'caption', 'preferences', 'followGameMic',
+                                     'gameMic', 'onlineNotice'}
+    assert initial['voice']['gameMic'] == 'OFF' and not initial['voice']['onlineNotice']
     assert initial['voice']['followGameMic'] is False
     assert initial['voice']['capturing'] is False
     expect(element('#micState')).to_have_text('在手机上开启头顶字幕')
     caption_preview('zh')
+    expect(element('#followGameMic')).not_to_be_checked()
+    click('#followGameMic')
+    wait_for_state(lambda s: s['voice']['followGameMic'] and not s['voice']['active'])
+    expect(element('#followGameMic')).to_be_checked()
+    assert 'error' in command({'action':'followGameMic','previous':False,'enabled':False})
+    assert 'error' in command({'action':'followGameMic','previous':True,'enabled':'false'})
+    assert command({'action':'followGameMic','previous':True,'enabled':False})['voice']['followGameMic'] is False
+    expect(element('#followGameMic')).not_to_be_checked()
     assert 'error' in command({'action':'stopCaptions', 'ticket':'expired'})
     assert 'error' in command({'action':'startCaptions'})
     assert 'error' in command({'action':'startDictation'})
@@ -1281,7 +1308,7 @@ def check(page, url, receiver, quest, screenshots):
         expect(row.locator('.cancelTransfer')).to_be_hidden()
         for action in ('estimate','download','pause','cancel','remove'):
             assert 'error' in command({'action':action, 'offline':model['id']})
-    for action in ('speechBackend','warmModel'):
+    for action in ('speechBackend','warmModel','autoWarm'):
         assert 'error' in command({'action':action, 'previous':shared['offline']['backend']})
     capture('offline-models')
     queued_estimate()
@@ -1422,6 +1449,54 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#modelsDialog')).to_be_hidden()
     page.emulate_media(reduced_motion='no-preference')
     tab('quest')
+    adb = initial['adb']
+    assert set(adb) == {'ticket', 'locked', 'encrypted', 'finding', 'searching', 'failed', 'devices'}
+    assert not adb['devices'] and not adb['locked'] and not adb['finding']
+    assert 'error' in command({'action':'connect', 'host':'127.0.0.1', 'adbPort':5555, 'ticket':'expired'})
+    assert 'error' in command({'action':'disconnect', 'ticket':adb['ticket']})
+    assert 'error' in command({'action':'connectPaired', 'address':'127.0.0.1:5555', 'ticket':adb['ticket']})
+    assert 'error' in command({'action':'pair', 'ticket':adb['ticket']})
+    click('#findPaired')
+    wait_for_state(lambda s: s['adb']['finding'] and not s['running'])
+    expect(element('#adbDiscovery')).to_be_visible()
+    def paste_address(value):
+        element('#host').evaluate('''(node, value) => {
+            const data = new DataTransfer();
+            data.setData('text/plain', value);
+            node.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, cancelable:true}));
+        }''', value)
+    paste_address('192.168.100.123:47002')
+    paste_address('192.168.100.124:65536')
+    expect(element('#host')).to_have_value('192.168.100.123')
+    expect(element('#adbPort')).to_have_value('47002')
+    assert page.evaluate('''() => {
+        const real = snapshot;
+        try {
+            snapshot = {...real, host:'192.168.100.44', adbPort:'39001', adb:{...real.adb,ticket:'changed'}};
+            renderMonitor(snapshot);
+            const blocked = !$('adbConflict').hidden && $('connect').disabled && $('adbPort').value === '47002';
+            $('keepAdb').click();
+            const kept = $('adbConflict').hidden && !$('connect').disabled && $('host').value === '192.168.100.123';
+            snapshot = {...snapshot,adb:{...real.adb,ticket:'again'}};
+            renderMonitor(snapshot);
+            $('reloadAdb').click();
+            return blocked && kept && $('adbConflict').hidden && $('host').value === snapshot.host &&
+                $('adbPort').value === snapshot.adbPort;
+        } finally { snapshot = real; renderMonitor(snapshot) }
+    }''')
+    paste_address('192.168.100.123:47002')
+    assert page.evaluate('''() => {
+        const demo = {...snapshot, adb:{...snapshot.adb, devices:['192.168.100.12:39999']}};
+        renderMonitor(demo);
+        const found = !$('adbDevices').hidden && $('adbDevices').textContent.includes('39999');
+        renderMonitor({...demo, adb:{...demo.adb,locked:true}});
+        const locked = $('adbFields').hidden && $('adbDevices').hidden && $('connect').disabled;
+        renderMonitor({...demo, running:true, connected:true, adb:{...demo.adb,encrypted:true}});
+        const encrypted = $('adbStatus').textContent.includes('TLS') && $('findPaired').hidden;
+        renderMonitor(snapshot);
+        return found && locked && encrypted;
+    }''')
+    print('PASS paired device lookup, private pairing, TLS status, address paste and stale action rejection', flush=True)
     element('#host').fill('172.32.0.1')
     click('#connect')
     expect(element('#adbStatus')).to_contain_text('IPv4')

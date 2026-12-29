@@ -33,6 +33,7 @@ import io.pocketosc.service.VoiceTranslationService
 import io.pocketosc.solve.PoseSolver.Smoothing
 import io.pocketosc.translation.*
 import io.pocketosc.web.RemotePanel
+import io.pocketosc.web.WebQuest
 import io.pocketosc.web.webEstimate
 import io.pocketosc.web.webRequest
 import java.lang.ref.WeakReference
@@ -135,10 +136,7 @@ internal class PocketSession internal constructor(
         else text != null && offline.textReady(text) &&
             offline.selectTextModel(text, device) { routes.returnToLocal(false) }
     }
-    fun warmState(speech: Boolean) = offline.warmState(speech)
-    fun autoWarm(speech: Boolean) = offline.autoWarm(speech)
-    fun canWarm(speech: Boolean) = offline.canWarm(speech)
-    fun warmManually(speech: Boolean) = offline.warmManually(speech)
+
     val chat: ChatSession = ChatSession(prefs, scope, monitor, osc,
         translator = Translator { source, target ->
             val selected = routes.translation
@@ -167,7 +165,7 @@ internal class PocketSession internal constructor(
         private set
 
     fun followGameMic(enabled: Boolean) {
-        if (voice != null || ui.page != Page.CAPTIONS) return
+        if (voice != null) return
         followGameMic = enabled
         prefs.edit { putBoolean("followGameMic", enabled) }
     }
@@ -215,6 +213,7 @@ internal class PocketSession internal constructor(
             cancelDictation()
         }
     }
+    val webQuest = WebQuest(app, scope, monitor)
     val remote = RemotePanel(app, ::onWebChanged, ::request)
     val ongoing get() = monitor.running || remote.enabled() || chat.publishing
     private var lastStatus = 0
@@ -420,6 +419,7 @@ internal class PocketSession internal constructor(
     }
 
     private fun connectionChanged() {
+        if (monitor.running) webQuest.close()
         if (!monitor.running || monitor.retry > 0) chat.telemetryDisconnected()
         updateService()
     }
@@ -427,6 +427,7 @@ internal class PocketSession internal constructor(
     private fun onWebChanged(message: String) {
         webInfo = message
         if (!remote.enabled()) {
+            webQuest.close()
             webModelControl = false
             peer = ""
             if (chat.liveWeb) chat.setLive(false)
@@ -476,6 +477,7 @@ internal class PocketSession internal constructor(
         components.pauseAll()
         chat.stop()
         monitor.stop()
+        webQuest.close()
         remote.close()
         screen?.closeCamera()
         stopping = false

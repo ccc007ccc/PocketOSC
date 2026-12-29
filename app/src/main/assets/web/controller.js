@@ -38,10 +38,10 @@ let questMode = 'monitor';
 let languageRevision;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const toolbar = document.querySelector('.toolbar');
-let adbDirty = false, validateAdb = false, heightDirty = false, edit, originalTarget;
+let adbEditTicket, validateAdb = false, heightDirty = false, edit, originalTarget;
 let editorError = '', refocusAfterPost = false;
 let targetDirty = false, chosenDevice, originalPhrase;
-let lastPhrases, lastDevices;
+let lastPhrases, lastDevices, lastAdbDevices;
 let composing = false, liveConsent, liveTimer, pendingLive = null, postedDraft, liveVisit = 0;
 
 // Keep native values, labels and change handlers for each setting.
@@ -207,18 +207,21 @@ function clearSession() {
   refocusAfterPost = false;
   $('editor').value = '';
   for (const id of ['preview','livePreview','liveNote','translationInfo','captionText','voiceDevice',
+      'adbDiscovery','onlineNotice','micState','micRule','voiceHint','processingMode',
       'modelError','asrState','mtState','destination','settingsTarget','confirmTitle','confirmInfo','confirmPreview',
       'error','chatStatus','adbStatus','device','hardware','memory','stats','status']) set(id,'');
-  for (const id of ['history','phraseButtons','savedPhrases','oscDevices','models','runtimes','recognizers','translators'])
+  for (const id of ['history','phraseButtons','savedPhrases','oscDevices','adbDevices','models','runtimes','recognizers','translators'])
     $(id).replaceChildren();
   for (const id of ['phraseText','address','port','host','adbPort','height']) $(id).value = '';
+  for (const id of ['followGameMic','asrAuto','mtAuto']) $(id).checked = false;
   // Card handlers can retain a previous snapshot even after the modal closes.
   modelCards.clear();
   modelConfirmation = null;
   $('accept').onclick = null;
   $('target').title = t('设置 OSC 目标');
-  lastPhrases = lastDevices = originalPhrase = originalTarget = chosenDevice = null;
-  adbDirty = validateAdb = heightDirty = false;
+  lastPhrases = lastDevices = lastAdbDevices = originalPhrase = originalTarget = chosenDevice = null;
+  adbEditTicket = undefined;
+  validateAdb = heightDirty = false;
 }
 function waiting(title, message, stop = false) {
   paused = stop;
@@ -325,7 +328,10 @@ async function request(action, extra = {}, background = false) {
     // A rejected paste belongs to the old text. A replacement from the phone must be usable.
     if (!edit && snapshot && result.revision !== snapshot.revision) editorError = '';
     if (action === 'post') refocusAfterPost = page === 'text' && !extra.telemetry;
-    if (action === 'connect' || result.running) adbDirty = validateAdb = false;
+    if (action === 'connect' || action === 'connectPaired' || result.running) {
+      adbEditTicket = undefined;
+      validateAdb = false;
+    }
     if (action === 'height' || result.active) heightDirty = false;
     if (!online) $('history').replaceChildren();
     if (result.uiLanguage) initialize(result);
@@ -784,6 +790,19 @@ function updateTarget() {
 $('target').onclick = $('voiceTarget').onclick = $('chooseTarget').onclick = $('settingsChooseTarget').onclick = openTarget;
 function editTarget() { chosenDevice = null; targetDirty = true; updateTarget() }
 $('address').oninput = $('port').oninput = editTarget;
+// Read only an explicit paste, before the single IP field truncates the port.
+for (const [ip, port] of [['address','port'], ['host','adbPort']]) {
+  $(ip).onpaste = event => {
+    const value = event.clipboardData?.getData('text/plain').trim();
+    if (!value?.includes(':')) return;
+    event.preventDefault();
+    const parts = value.split(':').map(part => part.trim());
+    if (parts.length !== 2 || !localAddress(parts[0]) || !validPort(parts[1])) return;
+    $(ip).value = parts[0];
+    $(port).value = String(+parts[1]);
+    $(ip).oninput();
+  };
+}
 $('useQuest').onclick = () => { $('address').value = $('host').value.trim(); editTarget() };
 $('local').onclick = () => { $('address').value = '127.0.0.1'; editTarget() };
 $('noOsc').onclick = () => { $('address').value = ''; editTarget() };
@@ -818,38 +837,73 @@ function renderMonitor(s) {
     gauge.querySelector('strong').textContent = value == null ? '—' : value+'%';
   });
   set('memory', [s.memory && t('内存')+'  '+s.memory, s.connected && s.gpu == null && t('GPU 暂不可读')].filter(Boolean).join(' · '));
-  if (!adbDirty) {
+  if (adbEditTicket === undefined) {
     if (document.activeElement !== $('host')) $('host').value = s.host;
     if (document.activeElement !== $('adbPort')) $('adbPort').value = s.adbPort;
   }
-  $('adbFields').hidden = s.running;
-  $('useOscForAdb').hidden = s.running || !s.address;
+  const {locked, devices, finding, searching, failed, ticket, encrypted} = s.adb;
+  const hide = s.running || locked;
+  const conflict = !hide && adbEditTicket !== undefined && adbEditTicket !== ticket;
+  $('adbConflict').hidden = !conflict;
+  $('adbFields').hidden = $('findPaired').hidden = hide;
+  $('findPaired').disabled = searching || !s.lanGranted;
+  $('adbDevices').hidden = hide || !devices.length;
+  const key = JSON.stringify([ticket,devices]);
+  if (lastAdbDevices !== key) {
+    lastAdbDevices = key;
+    $('adbDevices').replaceChildren(...devices.map(address => {
+      const row = button('TLS · '+address, () => request('connectPaired', {address,ticket}));
+      row.className = 'line';
+      return row;
+    }));
+  }
+  $('adbDiscovery').hidden = hide || devices.length > 0 || !(finding || failed);
+  set('adbDiscovery', failed ? t('搜索失败，可手动填写地址。') : searching ?
+    t('正在查找已配对设备…') : t('未找到已配对设备。请在手机上配对，或手动填写连接地址。'));
+  $('connect').disabled = locked || conflict || (!s.running && !s.lanGranted);
+  $('useOscForAdb').hidden = hide || !s.address;
   set('connect', s.connected ? t('断开') : s.running ? t('取消') : t('连接头显'));
   $('connect').className = s.running ? '' : 'primary';
   const badHost = validateAdb && !localAddress($('host').value.trim());
   const badPort = validateAdb && !validPort($('adbPort').value);
   $('host').setAttribute('aria-invalid', String(badHost));
   $('adbPort').setAttribute('aria-invalid', String(badPort));
-  const issue = badHost ? t('请填写 Quest 的局域网 IPv4 地址。') : badPort ? t('ADB 端口应在 1 到 65535 之间。') :
-    !adbDirty && s.connectionError;
+  const issue = locked ? t('请先在手机上完成设备选择或配对。') :
+    conflict ? t('手机上的头显地址已更改，请选择要使用的版本。') :
+    badHost ? t('请填写 Quest 的局域网 IPv4 地址。') :
+    badPort ? t('ADB 端口应在 1 到 65535 之间。') :
+    adbEditTicket === undefined && s.connectionError;
   $('adbStatus').classList.toggle('warn', !!issue);
-  set('adbStatus', issue || (s.running ? s.host+':'+s.adbPort+' · '+
+  set('adbStatus', issue || (s.running ? (encrypted ? 'TLS · ' : '')+s.host+':'+s.adbPort+' · '+
     (s.retry ? t('正在重连（{0}/3），重连后需手动开启监控广播。',s.retry) : s.connected ? t('切换应用后继续监控。请在手机上允许后台活动。') :
-      t('请在头显内允许调试，等待采样。')) : t('请开启头显的网络 ADB。首次连接需在头显内授权。')));
+      encrypted ? t('正在建立加密连接…') : t('请在头显内允许调试，等待采样。')) : t('首次配对请在手机上操作。手动连接请填写连接端口。')));
 }
-$('useOscForAdb').onclick = () => {
-  $('host').value = snapshot.address;
-  adbDirty = true;
+$('findPaired').onclick = () => request('findPaired',{ticket:snapshot.adb.ticket});
+$('reloadAdb').onclick = () => {
+  adbEditTicket = undefined;
+  validateAdb = false;
   renderMonitor(snapshot);
 };
-$('host').oninput = $('adbPort').oninput = () => { adbDirty = true; renderMonitor(snapshot) };
+$('keepAdb').onclick = () => {
+  adbEditTicket = snapshot.adb.ticket;
+  renderMonitor(snapshot);
+};
+$('useOscForAdb').onclick = () => {
+  $('host').value = snapshot.address;
+  $('host').oninput();
+};
+$('host').oninput = $('adbPort').oninput = () => {
+  adbEditTicket ??= snapshot.adb.ticket;
+  renderMonitor(snapshot);
+};
 $('connect').onclick = () => {
-  if (snapshot.running) return request('disconnect');
+  const ticket = snapshot.adb.ticket;
+  if (snapshot.running) return request('disconnect',{ticket});
   validateAdb = true;
   renderMonitor(snapshot);
   const invalid = $('adbFields').querySelector('[aria-invalid="true"]');
   if (invalid) { invalid.focus(); return }
-  request('connect', {host:$('host').value.trim(), adbPort:+$('adbPort').value});
+  request('connect', {ticket,host:$('host').value.trim(), adbPort:+$('adbPort').value});
 };
 
 // Local drafts carry the base revision. Polls never overwrite an unsaved edit.
@@ -1068,6 +1122,8 @@ function renderHistory(history) {
 function renderSettings(s) {
   set('settingsTarget',addressOf(s));
   set('modelSummary',s.downloading >= 0 ? t('正在下载 · {0}%',s.downloading) : size(s.componentDisk));
+  const mode = cloud => cloud ? t('在线服务') : t('本机模型');
+  set('processingMode', t('语音识别')+' · '+mode(s.offline.asrCloud)+' / '+t('文字翻译')+' · '+mode(s.offline.mtCloud));
   set('settingsTargetLanguage', s.offline.mtCloud ? t('在线服务')+' · '+s.translationLabel : s.translationLabel);
   set('version',t('版本 {0}',s.version));
   const locked = s.sending || s.publishing || s.busyManual || s.phoneDictation, conflict = !!edit && edit.revision !== s.revision;
@@ -1354,6 +1410,11 @@ function captionChanges(patch) {
 }
 $('captionOriginal').onchange = () => captionChanges({original:$('captionOriginal').checked});
 $('captionLabels').onchange = () => captionChanges({labels:$('captionLabels').checked});
+$('followGameMic').onchange = event => {
+  const previous = snapshot.voice.followGameMic, enabled = event.target.checked;
+  event.target.checked = previous;
+  if (!snapshot.voice.active && previous !== enabled) request('followGameMic', {previous, enabled});
+};
 $('stopVoice').onclick = () => request('stopCaptions',{ticket:snapshot.voice.ticket});
 function captionPrivacyNote(offline) {
   const {asrCloud, mtCloud} = offline;
@@ -1363,7 +1424,7 @@ function captionPrivacyNote(offline) {
   return route+' '+t('服务可能收费。请在手机上授权和开启，网页仅显示已发字幕。');
 }
 function renderCaptions(s) {
-  const {active, capturing, caption, preferences, followGameMic} = s.voice;
+  const {active, capturing, caption, preferences, followGameMic, gameMic, onlineNotice} = s.voice;
   const {targets, original, labels} = preferences;
   const {asrCloud, mtCloud, asr, mt, checkingModel} = s.offline;
   const cloud = asrCloud || mtCloud;
@@ -1372,13 +1433,21 @@ function renderCaptions(s) {
   set('voiceReady', checkingModel ? t('试运行中…') : missing ? t('待安装') : cloud ? t('在线服务') : t('已就绪'));
   set('captionPrivacy', captionPrivacyNote(s.offline));
   set('voicePhase', !active ? t('未开启') : capturing ? t('运行中') : t('启动中'));
-  set('micState', !active ? t('在手机上开启头顶字幕') :
-    !capturing ? t('正在启动手机麦克风…') : followGameMic ? t('手机正在收音，识别跟随游戏麦克风') : t('手机正在持续收音和翻译'));
+  $('followGameMic').checked = !!followGameMic;
+  $('followGameMic').disabled = active;
+  set('micRule', followGameMic ? t('手机持续收音，游戏静音或状态未知时暂停识别。关麦前的最后一句仍可能发出。') :
+    t('即使在 VRChat 中静音，字幕仍会发送给其他玩家。'));
+  set('micState', !active ? t('在手机上开启头顶字幕') : !capturing ? t('正在启动手机麦克风…') :
+    !followGameMic ? t('手机正在持续收音和翻译') : gameMic === 'OPEN' ? t('游戏已开麦 · 正在识别') :
+    gameMic === 'MUTED' ? t('游戏已静音 · 暂停识别') : t('等待读取游戏麦克风状态'));
+  $('onlineNotice').hidden = !active || !onlineNotice;
+  set('onlineNotice', active && onlineNotice || '');
   set('voiceHint', !active && !s.address ? t('先选择运行 VRChat 的电脑或头显。') :
     !active && checkingModel ? t('手机正在试运行模型，请稍候。') :
     !active && missing ? (cloud ? t('请在模型中心补齐离线模型。') : t('安装一种语音识别模型和文字翻译模型。')) :
-    followGameMic ? t('仅识别游戏开麦时的语音。关麦前的最后一句仍会发出。此选项只能在手机上修改。') :
-    t('即使在 VRChat 中静音，字幕仍会发送给其他玩家。'));
+    followGameMic && (!active || gameMic === 'WAITING') ? t('请在 VRChat 中开启 OSC 并确认已发现游戏设备。读不到状态时可尝试重开 OSC。') :
+    active ? t('停止翻译后可更改开麦识别设置。') : '');
+  $('voiceHint').hidden = !$('voiceHint').textContent;
   $('voiceCard').dataset.state = !active ? 'OFF' : capturing ? 'ACTIVE' : 'STARTING';
   $('captionResult').hidden = !caption;
   set('captionText', caption);
@@ -1615,8 +1684,20 @@ for (const button of document.querySelectorAll('[data-models]')) {
   button.onclick = () => openModels(button.dataset.models, button.dataset.task);
 }
 $('modelHub').onclick = () => openModels(page === 'tracking' ? 'pose' : 'voice');
-$('asrWarm').onclick = () => request('warmModel', {speech:true,previous:snapshot.offline.backend});
-$('mtWarm').onclick = () => request('warmModel', {speech:false,previous:snapshot.offline.backend});
+for (const key of modelTasks) {
+  const speech = key === 'asr';
+  function selection() {
+    const s = snapshot.offline;
+    return {speech, previous:s[key].automatic, model:speech ? s.backend : s.textModel};
+  }
+  $(key+'Warm').onclick = () => request('warmModel', selection());
+  $(key+'Auto').onchange = event => {
+    const s = snapshot.offline, before = selection(), enabled = event.target.checked;
+    event.target.checked = before.previous;
+    if (s.allowed && !s.blocked && !s[key+'Cloud'] && before.previous !== enabled)
+      request('autoWarm', {...before, enabled});
+  };
+}
 $('pauseAllModels').onclick = () => request('pauseAllModels');
 $('captionPack').onclick = () => reviewDownload({captionPack:snapshot.offline.captionPack});
 // Sizes next to individual runtimes describe installed files. The ZIP and the
@@ -1717,11 +1798,16 @@ function renderModels(s) {
       offline.lowMemory ? t('手机内存有限，建议使用推荐的轻量模型。') :
       t('语音输入只需识别，字幕还需翻译。'));
     const warm = $(key+'Warm');
+    const auto = $(key+'Auto');
+    auto.checked = !cloud && engine.automatic;
+    auto.parentElement.hidden = cloud;
+    auto.disabled = cloud || !offline.allowed || offline.blocked || !!offline.checkingModel;
+    set(key+'Warm', engine.state === 'FAILED' ? t('重试') : t('预热'));
     warm.hidden = cloud;
-    warm.disabled = cloud || !offline.allowed || !s.foreground || offline.blocked || !!offline.checkingModel || !engine.canWarm ||
-      !['COLD','FAILED'].includes(engine.state);
+    warm.disabled = auto.disabled || !s.foreground || !engine.canWarm;
   }
   const onlineTask = $('asrChoices').hidden ? offline.mtCloud : offline.asrCloud;
+  $('autoWarmHint').hidden = onlineTask;
   set('modelPermission', !offline.allowed ? t('请在手机「网页控制」中授权管理模型。') : onlineTask ? '' :
     offline.checkingModel ? t('手机正在试运行模型，请稍候。') :
     offline.blocked ? t('请先结束使用中的任务，再切换或预热模型。') :
@@ -1958,7 +2044,7 @@ window.addEventListener('resize', () => {
 window.visualViewport?.addEventListener('resize',fitComposer);
 pocketLocale.onChange(() => {
   if (!snapshot) return;
-  lastPhrases = lastDevices = null;
+  lastPhrases = lastDevices = lastAdbDevices = null;
   set('pageTitle', pageTitle());
   set('net', online ? t('手机已连接') : t('正在重连…'));
   for (const copy of $('history').querySelectorAll('button')) copy.textContent = t('复制');

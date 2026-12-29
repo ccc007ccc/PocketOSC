@@ -55,7 +55,7 @@ internal fun OfflineWarmupSettings(tools: PocketSession, close: () -> Unit) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (!installed || !automatic || state == WarmState.FAILED) {
                 TextButton(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp), enabled = !installed ||
-                    models.canWarm(speech) && !busy, onClick = {
+                    models.canWarm(speech), onClick = {
                     if (!installed) { close(); open(ModelSection.VOICE) }
                     else models.warmManually(speech)
                 }) {

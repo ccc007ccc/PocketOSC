@@ -371,8 +371,16 @@ internal class OfflineModels(
 
     fun autoWarm(speech: Boolean) = if (speech) asrAutoWarm else mtAutoWarm
     fun warmState(speech: Boolean) = if (speech) recognizer.warmState else translator.warmState
-    fun canWarm(speech: Boolean) = warmForeground && !offlineBenchmarkBlocked &&
-        if (speech) useSpeech && dictationReady else useText && translationModelReady
+    fun canWarm(speech: Boolean): Boolean {
+        if (!warmForeground || offlineBenchmarkBlocked) return false
+        val available = if (speech) useSpeech && dictationReady else useText && translationModelReady
+        if (!available) return false
+        return when (warmState(speech).value) {
+            WarmState.COLD -> !autoWarm(speech)
+            WarmState.FAILED -> true
+            else -> false
+        }
+    }
 
     fun setAutoWarm(speech: Boolean, enabled: Boolean) {
         if (speech) asrAutoWarm = enabled else mtAutoWarm = enabled
@@ -381,11 +389,12 @@ internal class OfflineModels(
         reconcileWarmup()
     }
 
-    fun warmManually(speech: Boolean) {
-        if (!canWarm(speech) || autoWarm(speech) && warmState(speech).value != WarmState.FAILED) return
+    fun warmManually(speech: Boolean): Boolean {
+        if (!canWarm(speech)) return false
         suppressWarmup = false
         (if (speech) asrWarmup else mtWarmup).requestManual()
         reconcileWarmup()
+        return true
     }
 
     suspend fun removeOfflineModel(id: String): Boolean {

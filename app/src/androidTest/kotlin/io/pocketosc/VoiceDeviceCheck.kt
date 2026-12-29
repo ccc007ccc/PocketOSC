@@ -24,6 +24,7 @@ import io.pocketosc.translation.TranslationOptions
 import io.pocketosc.translation.VoiceStreamPhase
 import io.pocketosc.translation.loadOfflineBenchmarkAudio
 import io.pocketosc.translation.voiceCaptureLock
+import io.pocketosc.web.webRequest
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -37,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
 
 /** Real foreground service, models and UDP output. Only the bundled synthetic PCM can enter capture. */
 internal object VoiceDeviceCheck {
@@ -269,6 +271,13 @@ internal object VoiceDeviceCheck {
                 ui {
                     session.followGameMic(false)
                     check(session.followGameMic)
+                    val state = session.webRequest(JSONObject().put("action", "state")).getJSONObject("voice")
+                    check(state.getBoolean("active") && state.getBoolean("capturing") && state.getBoolean("followGameMic"))
+                    check(state.getString("gameMic") == "WAITING" && state.getString("caption").isEmpty())
+                    check(!state.has("level") && !state.has("transcript"))
+                    val blocked = session.webRequest(JSONObject().put("action", "followGameMic")
+                        .put("previous", true).put("enabled", false))
+                    check(blocked.getString("error") == "请先停止翻译再修改字幕设置。" && session.followGameMic)
                 }
                 unknown.play()
                 check(socket.caption(4_500) == null) { "Caption sent without any game mic status" }

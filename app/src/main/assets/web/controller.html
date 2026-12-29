@@ -94,6 +94,9 @@
           </section>
           <section class="card" id="adb">
             <div class="between"><h2>无线 ADB</h2><button class="primary" id="connect">连接头显</button></div>
+            <button id="findPaired">查找已配对设备</button>
+            <p id="adbDiscovery" role="status" hidden></p>
+            <div id="adbDevices" class="group" hidden></div>
             <div class="pair" id="adbFields">
               <div>
                 <div class="between"><label for="host">Quest IPv4</label><button class="quiet" id="useOscForAdb" hidden>填入 OSC IP</button></div>
@@ -102,9 +105,12 @@
               <label>ADB 端口<input id="adbPort" aria-describedby="adbStatus" maxlength="5" inputmode="numeric" autocomplete="off"></label>
             </div>
             <p id="adbStatus" role="status"></p>
+            <div class="row" id="adbConflict" hidden>
+              <button id="reloadAdb">载入手机版本</button><button id="keepAdb">保留网页版本</button>
+            </div>
             <details><summary>如何连接头显</summary>
-              <p>在 Quest 开启开发者模式和网络 ADB，填写头显的局域网 IP 和 TCP 端口，默认 5555。首次连接请在头显内允许调试，使用后请关闭网络调试。</p>
-              <p>无线调试的配对端口不适用。发送聊天和字幕只需设置 OSC 目标，无需连接 ADB。</p>
+              <p>支持无线调试时，在手机「Quest → 设备监控」输入六位码配对。然后在这里查找已配对设备，或粘贴无线调试主页上的 IP:端口。</p>
+              <p>传统 ADB 通常使用 5555 端口，首次连接请在头显内授权。用完请关闭调试。聊天和字幕只需 OSC。</p>
             </details>
           </section>
         </div>
@@ -176,6 +182,7 @@
                 <svg class="audioIcon" aria-hidden="true"><use href="#i-wave"/></svg>
                 <strong role="status" id="micState"></strong>
                 <p id="voiceHint"></p>
+                <p class="warn" id="onlineNotice" role="status" hidden></p>
               </div>
               <div id="captionResult" hidden>
                 <small>最近发往 VRChat</small><div id="captionText" dir="auto"></div>
@@ -186,7 +193,9 @@
             <div class="group">
               <button class="line" id="voiceTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>目标设备<b id="voiceDevice"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
               <button class="line" data-models="voice"><svg class="glyph blue" aria-hidden="true"><use href="#i-library"/></svg>模型中心<b id="voiceReady"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+              <label class="switch line">仅在 VRChat 开麦时识别<input id="followGameMic" type="checkbox" role="switch" aria-describedby="micRule"><span></span></label>
             </div>
+            <p class="footnote" id="micRule"></p>
           </div>
           <div class="stack">
             <section class="card">
@@ -294,6 +303,7 @@
                 </select></div>
                 <button class="line" id="settingsChooseTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>OSC 目标<b id="settingsTarget"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
                 <button class="line" id="settingsModels" data-models="voice"><svg class="glyph" aria-hidden="true"><use href="#i-library"/></svg>模型中心<b id="modelSummary"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+                <div class="line">运行方式<b id="processingMode"></b></div>
                 <button class="line" id="settingsLanguage"><svg class="glyph orange" aria-hidden="true"><use href="#i-language"/></svg>手动翻译<b id="settingsTargetLanguage"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
               </div>
             </div>
@@ -382,6 +392,7 @@
             <div><h3 id="asrState"></h3><small id="asrHint"></small></div>
             <button id="asrWarm" aria-describedby="asrStatus asrState">预热</button>
           </div>
+          <label class="switch line warmSetting">自动预热<input id="asrAuto" type="checkbox" role="switch" aria-describedby="autoWarmHint"><span></span></label>
           <div id="recognizers" class="modelCards"></div>
         </section>
         <section id="mtChoices" aria-labelledby="mtTask" hidden>
@@ -389,9 +400,11 @@
             <div><h3 id="mtState"></h3><small id="mtHint"></small></div>
             <button id="mtWarm" aria-describedby="mtStatus mtState">预热</button>
           </div>
+          <label class="switch line warmSetting">自动预热<input id="mtAuto" type="checkbox" role="switch" aria-describedby="autoWarmHint"><span></span></label>
           <div id="translators" class="modelCards"></div>
         </section>
       </div>
+      <p class="modelIntro" id="autoWarmHint">自动预热会在手机应用前台空闲时加载本机模型，缩短首次等待并占用内存。设置会保存在手机上。</p>
       <p class="modelIntro" id="deviceGuide"></p>
       <p class="modelIntro">请在手机上测速或移除语音和翻译模型。</p>
     </section>

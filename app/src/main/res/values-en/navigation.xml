@@ -32,7 +32,7 @@
     <string name="web_waiting">Waiting for the first browser</string>
     <string name="web_privacy">Use trusted Wi-Fi. The first browser can edit drafts, read sent messages and control tracking over unencrypted HTTP. Stop when done.</string>
     <string name="web_grant">Allow offline model controls</string>
-    <string name="web_grant_detail">Allow speech and translation downloads, engine selection and warm-up for this session. The microphone stays under local control.</string>
+    <string name="web_grant_detail">Allow this web session to download, select and warm up offline models. Model choices and automatic warm-up settings persist. Only the phone can start the microphone.</string>
     <string name="status_enabled">On</string>
     <string name="status_disabled">Off</string>
     <string name="status_in_use">In use</string>

@@ -93,6 +93,7 @@ internal object NewRouteChecks {
                     ui {
                         check(session.lanGranted) { "Allow local network access in the check APK" }
                         check(session.setTarget(OscTarget(LOCAL_OSC_HOST, udp.localPort)))
+                        browser.pairingPrivacy()
                         browser.runtimeControls()
                         browser.cloudControls()
                         browser.webLive()
@@ -156,8 +157,9 @@ internal object NewRouteChecks {
             }
             if (asr && mt) check(offline.getJSONArray("captionPack").length() == 0)
             val voice = result.getJSONObject("voice")
-            check(voice.keys().asSequence().toSet() == setOf("active", "capturing", "ticket", "caption", "preferences", "followGameMic"))
+            check(voice.keys().asSequence().toSet() == setOf("active", "capturing", "ticket", "caption", "preferences", "followGameMic", "gameMic", "onlineNotice"))
             check(!voice.getBoolean("active") && !voice.getBoolean("capturing") && voice.getString("caption").isEmpty())
+            check(voice.getString("gameMic") == "OFF" && voice.getString("onlineNotice").isEmpty())
             check(!result.getBoolean("phoneDictation"))
             return voice.getJSONObject("preferences")
         }
@@ -172,6 +174,31 @@ internal object NewRouteChecks {
         private fun preferences(previous: JSONObject) = JSONObject().put("previous", previous)
             .put("preferences", JSONObject().put("targets", JSONArray(captions.targets))
                 .put("original", captions.showOriginal).put("labels", captions.labels))
+
+        fun pairingPrivacy() {
+            val monitor = session.monitor
+            val before = request("state")
+            val ticket = before.getJSONObject("adb").getString("ticket")
+            val locked = "请先在手机上完成设备选择或配对。"
+            request("findPaired", JSONObject().put("ticket", ticket))
+            monitor.setup.open()
+            try {
+                val status = request("state").getJSONObject("adb")
+                check(status.getBoolean("locked") && !status.getBoolean("finding") && status.getJSONArray("devices").length() == 0)
+                check(status.keys().asSequence().toSet() ==
+                    setOf("ticket", "locked", "encrypted", "finding", "searching", "failed", "devices"))
+                for (action in listOf("connect", "disconnect", "findPaired", "connectPaired")) {
+                    request(action, JSONObject().put("ticket", ticket).put("host", LOCAL_OSC_HOST).put("adbPort", 5555), locked)
+                }
+                check(monitor.setup.active && !monitor.running && before.getString("host") == monitor.host &&
+                    before.getString("adbPort") == monitor.port)
+            } finally { monitor.setup.close() }
+            monitor.editAddress(host = LOCAL_OSC_HOST)
+            request("connect", JSONObject().put("ticket", ticket).put("host", LOCAL_OSC_HOST).put("adbPort", 5555),
+                "头显连接已变化，请重新确认。")
+            check(!monitor.running)
+            monitor.editAddress(host = before.getString("host"))
+        }
 
         fun runtimeControls() {
             check(!session.webModelControl)
@@ -208,6 +235,14 @@ internal object NewRouteChecks {
             request("configureTranslation", target().put("language", "ko").put("showOriginal", false))
             check(chat.translationLanguage == "ko")
             check(routes.select(false, profile))
+            // A preference for the next run works with either route, without starting a task.
+            fun mic(from: Boolean, to: Boolean) = JSONObject().put("previous", from).put("enabled", to)
+            request("followGameMic", mic(false, true))
+            check(session.followGameMic && session.voice == null)
+            request("followGameMic", mic(false, false), "字幕设置已变化，请确认后重试。")
+            check(session.followGameMic)
+            request("followGameMic", mic(true, false))
+            check(!session.followGameMic && session.voice == null)
             for (language in listOf("zh", "en", "ja", "ko")) state(asr = true, mt = true, language = language)
             for (granted in listOf(false, true)) {
                 session.webModelControl = granted
@@ -215,6 +250,7 @@ internal object NewRouteChecks {
                 val backend = session.speechBackend
                 request("speechBackend", JSONObject().put("previous", backend.name).put("backend", backend.name), reason)
                 for (speech in listOf(false, true)) {
+                    request("autoWarm", JSONObject().put("speech", speech), reason)
                     val id = if (speech) backend.component else session.offline.textModel.component
                     val device = if (speech && backend.qnn) "NPU" else "CPU"
                     request("selectModel", JSONObject().put("offline", id).put("device", device), reason)
@@ -283,6 +319,21 @@ internal object NewRouteChecks {
             request("captionPreferences", preferences(previous))
             check(chat.translationLanguage == "ja" && chat.showOriginal && session.captionOptions == captions)
             check(!routes.online && routes.accounts.hasKey(profile))
+            session.webModelControl = true
+            for (speech in listOf(true, false)) {
+                val model = if (speech) session.speechBackend.name else session.offline.textModel.component
+                fun toggle(value: Boolean) = JSONObject().put("speech", speech).put("model", model)
+                    .put("previous", !value).put("enabled", value)
+                request("autoWarm", toggle(true))
+                check(session.offline.autoWarm(speech))
+                request("warmModel", toggle(false).put("model", "old"), "组件正在使用或状态已变化，请刷新后重试。")
+                request("warmModel", toggle(true), "组件正在使用或状态已变化，请刷新后重试。")
+                request("autoWarm", toggle(true), "组件正在使用或状态已变化，请刷新后重试。")
+                request("autoWarm", toggle(false).put("model", "old"), "组件正在使用或状态已变化，请刷新后重试。")
+                request("autoWarm", toggle(false))
+                check(!session.offline.autoWarm(speech))
+            }
+            session.webModelControl = false
         }
     }
 }

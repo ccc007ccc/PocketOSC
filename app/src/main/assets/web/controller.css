@@ -302,6 +302,9 @@ nav:not(.dragging,.swiping) button[aria-pressed=true]:is([data-page=text],[data-
 .switch input:checked+span { background:var(--prominent) }
 .switch input:checked+span::before { transform:translateX(22px) }
 .switch input:disabled+span { opacity:.5 }
+.switch:has(input:disabled) { cursor:default }
+.warmSetting { padding:8px 5px; margin-bottom:8px }
+#processingMode { text-wrap:balance }
 
 /* The phone owns microphone access. Only sent captions reach this page. */
 .voiceBanner { display:grid; justify-items:center; gap:7px; padding:22px 12px; text-align:center }
