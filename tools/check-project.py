@@ -14,6 +14,8 @@ WEB = MAIN / "assets/web"
 APP = MAIN / "kotlin/io/pocketosc"
 FIXTURES = {Path("gradle/wrapper/gradle-wrapper.jar"), MAIN / "res/raw/offline_benchmark_speech.pcm",
             Path("docs/images/android-en.webp"), Path("docs/images/android-zh.webp")}
+SCHEMAS = ("extension-channel.schema.json", "extension-index-entry.schema.json",
+           "extension-index.schema.json", "extension-manifest.schema.json")
 MEDIA = (ROOT / "tools/media-extensions.txt").read_text(encoding="ascii").split()
 LOCAL = (".apk .idsig .apks .aab .aar .so .jar .gguf .tflite .task .onnx .onnx.data .bin .safetensors "
          ".srt .ass .tsv .jks .keystore .p12 .pfx .pem .key .pass .log .pyc").split() + MEDIA
@@ -90,6 +92,12 @@ def broken_links(path, files):
 
 
 def project_errors(files):
+    for name in SCHEMAS:
+        guide_schema = ROOT / "docs" / name
+        template_schema = ROOT / "extension-index-template/schema" / name
+        if not guide_schema.is_file() or not template_schema.is_file() or guide_schema.read_bytes() != template_schema.read_bytes():
+            yield f"docs/{name}: schema differs from extension-index-template/schema/{name}"
+
     # Test ordinary and uppercase filenames even when no replay files exist locally.
     probes = {f"frame{suffix}" for ext in MEDIA for suffix in (ext, ext.upper())}
     ignored = subprocess.run(
