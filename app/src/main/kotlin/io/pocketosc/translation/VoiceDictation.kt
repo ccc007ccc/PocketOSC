@@ -216,11 +216,19 @@ internal class VoiceDictation(
 
     private suspend fun recognize(audio: AudioSegment): String? {
         val provisional = audio.reason == AudioSegment.End.PAUSE
+        val onPartial: (TranslationLine) -> Unit = { line ->
+            if (isHeld) {
+                cleanTranscript(line.text).takeIf { it.isNotBlank() && it.hasSpeech() }
+                    ?.let(PagePlanner::normalize)
+                    ?.takeIf { it.hasSpeech() }
+                    ?.let { partial = text.append(it, audio.overlapMs > 0, provisional = true) }
+            }
+        }
         return try {
             val result = if (online) speechRetry.run {
-                cleanTranscript(recognizer.recognize(audio).text)
+                cleanTranscript(recognizer.recognize(audio, onPartial).text)
             } else withTimeoutOrNull(if (provisional) 4_000L else 15_000L) {
-                cleanTranscript(recognizer.recognize(audio).text)
+                cleanTranscript(recognizer.recognize(audio, onPartial).text)
             }
             if (result == null && !provisional) warnGap()
             result?.takeIf { it.hasSpeech() }?.let(PagePlanner::normalize)?.takeIf { it.hasSpeech() }

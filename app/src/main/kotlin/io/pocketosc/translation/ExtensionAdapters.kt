@@ -17,13 +17,26 @@ import java.nio.ByteOrder
 internal class ExtensionRecognizerAdapter(
     private val engine: ExtensionRecognizer,
     private val language: String? = null,
-) : Recognizer {
-    override suspend fun recognize(segment: AudioSegment): TranslationLine {
+) : StreamingRecognizer {
+    override suspend fun recognize(segment: AudioSegment): TranslationLine = recognize(segment) { }
+
+    override suspend fun recognize(
+        segment: AudioSegment,
+        onPartial: (TranslationLine) -> Unit,
+    ): TranslationLine {
         val session = engine.open(RecognitionRequest(language = language))
         return coroutineScope {
             val terminal = async {
                 withTimeout(60_000L) {
-                    session.events.first { it is RecognitionEvent.Final || it is RecognitionEvent.Error }
+                    session.events.first { event ->
+                        when (event) {
+                            is RecognitionEvent.Partial -> {
+                                onPartial(TranslationLine(language ?: "und", event.text))
+                                false
+                            }
+                            is RecognitionEvent.Final, is RecognitionEvent.Error -> true
+                        }
+                    }
                 }
             }
             try {

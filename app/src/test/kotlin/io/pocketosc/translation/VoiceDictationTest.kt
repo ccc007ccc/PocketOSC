@@ -71,6 +71,43 @@ class VoiceDictationTest {
         } finally { run.cancel(); owner.cancel() }
     }
 
+    @Test fun streamingRecognizerPreviewStaysUnstableUntilItsFinalResult() = runBlocking {
+        val source = Source()
+        val previewed = CompletableDeferred<Unit>()
+        val allowFinal = CompletableDeferred<Unit>()
+        val recognizer = object : StreamingRecognizer {
+            override suspend fun recognize(segment: AudioSegment): TranslationLine = recognize(segment) { }
+
+            override suspend fun recognize(
+                segment: AudioSegment,
+                onPartial: (TranslationLine) -> Unit,
+            ): TranslationLine {
+                if (segment.reason == AudioSegment.End.HARD_LIMIT) {
+                    onPartial(TranslationLine("zh", "扩展临时预览。"))
+                    previewed.complete(Unit)
+                    allowFinal.await()
+                    return TranslationLine("zh", "扩展确认结果。")
+                }
+                return TranslationLine("zh", "")
+            }
+        }
+        val run = VoiceDictation(source, recognizer, live = false)
+        try {
+            run.start(this)
+            source.record(150, 1200)
+            withTimeout(1_000) { previewed.await() }
+            assertEquals("扩展临时预览。", run.partial)
+            assertTrue(run.stable.isEmpty())
+
+            allowFinal.complete(Unit)
+            waitUntil { run.stable == "扩展确认结果。" }
+            run.finish()
+            source.give(0)
+            waitUntil { run.stage == VoiceDictation.Stage.COMPLETE }
+            assertEquals("扩展确认结果。", run.original)
+        } finally { run.cancel() }
+    }
+
     @Test fun cloudRecognitionOnlySeesSettledSegmentsEvenWithPreviewEnabled() = runBlocking {
         val source = Source()
         val clips = mutableListOf<AudioSegment>()

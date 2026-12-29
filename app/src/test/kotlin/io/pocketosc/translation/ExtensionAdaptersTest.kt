@@ -51,6 +51,31 @@ class ExtensionAdaptersTest {
         assertTrue(frames == 1)
     }
 
+    @Test fun recognizerAdapterForwardsPartialResultsAndReturnsOnlyTheFinalResult() = runBlocking {
+        val events = Channel<RecognitionEvent>(Channel.UNLIMITED)
+        val session = object : RecognitionSession {
+            override val events = events.receiveAsFlow()
+            override suspend fun pushAudio(frame: AudioFrame) {
+                events.send(RecognitionEvent.Partial("hel"))
+                events.send(RecognitionEvent.Partial("hello"))
+                events.send(RecognitionEvent.Final("Hello."))
+            }
+            override suspend fun finish() = Unit
+            override suspend fun cancel() { events.close() }
+        }
+        val engine = object : ExtensionRecognizer {
+            override suspend fun open(request: RecognitionRequest) = session
+        }
+        val partials = mutableListOf<TranslationLine>()
+        val segment = AudioSegment(1, 1, 0, 20, ShortArray(320), 0, AudioSegment.End.SILENCE)
+
+        val final = ExtensionRecognizerAdapter(engine, language = "en-US").recognize(segment, partials::add)
+
+        assertEquals(listOf("hel", "hello"), partials.map { it.text })
+        assertTrue(partials.all { it.language == "en-US" })
+        assertEquals("Hello.", final.text)
+    }
+
     @Test fun translatorAdapterMapsLanguageAndTarget() = runBlocking {
         var captured: TranslationRequest? = null
         val engine = object : ExtensionTranslator {

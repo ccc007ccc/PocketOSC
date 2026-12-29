@@ -4,6 +4,18 @@ internal fun interface Recognizer {
     suspend fun recognize(segment: AudioSegment): TranslationLine
 }
 
+/** Optional partial-result path. The returned line is the settled final result. */
+internal interface StreamingRecognizer : Recognizer {
+    suspend fun recognize(segment: AudioSegment, onPartial: (TranslationLine) -> Unit): TranslationLine
+
+    override suspend fun recognize(segment: AudioSegment): TranslationLine = recognize(segment) { }
+}
+
+internal suspend fun Recognizer.recognize(
+    segment: AudioSegment,
+    onPartial: (TranslationLine) -> Unit,
+): TranslationLine = if (this is StreamingRecognizer) recognize(segment, onPartial) else recognize(segment)
+
 internal fun interface Translator {
     suspend fun translate(source: TranslationLine, target: String): String
 }

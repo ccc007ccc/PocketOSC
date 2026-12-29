@@ -110,6 +110,8 @@ PocketOSC 发往服务的 `Message.what` 值如下。所有请求都带 `io.pock
 
 服务用请求中的 `replyTo` Messenger 回发事件。101 表示 partial，102 表示 final，103 表示错误，104 表示翻译结果。结果文本放在 `text`。识别结果可附 `confidence` 浮点数，错误附 `code` 和 `message`，翻译结果可回传 `sourceLanguage` 和 `targetLanguage`。final 或 error 结束识别会话。音频以 16 kHz 单声道 PCM16LE 发送，每帧最多 20 ms。
 
+PocketOSC 会把识别 partial 显示为临时预览。只有 final 会成为稳定识别文本并进入后续翻译或发送流程。取消、超时和错误不会把 partial 当成完成结果。
+
 ## 扩展包格式
 
 扩展包使用 `.pocketoscx` 后缀，外层为 ZIP，包含以下文件。
@@ -228,7 +230,7 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 ### 阶段二，内置适配器验证
 
-状态，适配器接口与桥接已完成，真实引擎接入和设备验证未完成。
+状态，统一适配器、PCM 帧转换和扩展 partial/final 桥接已完成。partial 只进入临时预览，final 才进入稳定文本与后续翻译。真实云端/离线引擎接入和设备验证仍未完成。
 
 - 接入第一批云端语音识别适配器
 - 接入第一批本机离线识别适配器

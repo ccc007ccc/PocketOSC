@@ -313,9 +313,20 @@ internal class VoiceTranslation(
                             continue
                         }
                         if (translationWork == null) showWork(generation, if (onlineSpeech) "云端语音识别中…" else "正在离线识别…")
+                        val onPartial: (TranslationLine) -> Unit = { candidate ->
+                            if (current(generation) && fresh(audio.endMs)) {
+                                cleanTranscript(candidate.text).takeIf { it.isNotBlank() && it.hasSpeech() }?.let {
+                                    transcriptGeneration = generation
+                                    transcript = it
+                                }
+                            }
+                        }
                         val line = work(generation, recognition = true) {
-                            if (onlineSpeech) request(speechRetry, generation, audio.endMs) { recognizer.recognize(audio) }
-                            else withTimeoutOrNull(remaining(audio.endMs)) { recognizer.recognize(audio) }
+                            if (onlineSpeech) request(speechRetry, generation, audio.endMs) {
+                                recognizer.recognize(audio, onPartial)
+                            } else withTimeoutOrNull(remaining(audio.endMs)) {
+                                recognizer.recognize(audio, onPartial)
+                            }
                         }
                         if (!current(generation)) continue
                         val clean = line?.text?.let(::cleanTranscript)
