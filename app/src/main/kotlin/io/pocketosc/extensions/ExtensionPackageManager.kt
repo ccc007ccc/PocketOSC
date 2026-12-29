@@ -162,6 +162,7 @@ internal class ExtensionPackageManager(
     fun installIntent(prepared: PreparedExtension): Intent {
         val authority = context.packageName + ".extension-files"
         val uri = FileProvider.getUriForFile(context, authority, prepared.apkFile)
+        @Suppress("DEPRECATION")
         return Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
