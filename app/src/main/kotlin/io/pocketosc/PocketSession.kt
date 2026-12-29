@@ -18,6 +18,8 @@ import io.pocketosc.components.ModelLibrary
 import io.pocketosc.extensions.ExtensionRegistry
 import io.pocketosc.extensions.ExtensionAdapterRegistry
 import io.pocketosc.extensions.ExtensionPackageManager
+import io.pocketosc.extensions.ExtensionIndexRepository
+import io.pocketosc.extensions.HttpsExtensionIndexTransport
 import io.pocketosc.extensions.ExtensionSource
 import io.pocketosc.extensions.LanExtensionClient
 import io.pocketosc.extensions.LanExtensionDiscovery
@@ -25,6 +27,8 @@ import io.pocketosc.extensions.LanExtensionHost
 import io.pocketosc.extensions.ExtensionRecord
 import io.pocketosc.extensions.ExtensionStatus
 import io.pocketosc.extensions.SharedPreferencesExtensionRecordStore
+import io.pocketosc.extensions.SharedPreferencesExtensionIndexCacheStore
+import io.pocketosc.extensions.SharedPreferencesExtensionIndexSourceStore
 import io.pocketosc.extensions.ExtensionTask
 import io.pocketosc.extensions.ExtensionUnavailableException
 import io.pocketosc.extensions.ExtensionRouting
@@ -118,6 +122,8 @@ internal class PocketSession internal constructor(
     /** External engines are registered and routed independently from official models. */
     val extensions = ExtensionRegistry(SharedPreferencesExtensionRecordStore(prefs))
     val extensionPackages = ExtensionPackageManager(app)
+    val extensionIndexes = ExtensionIndexRepository(HttpsExtensionIndexTransport(),
+        SharedPreferencesExtensionIndexCacheStore(prefs), SharedPreferencesExtensionIndexSourceStore(prefs))
     val extensionRoutes = ExtensionRouting(SharedPreferencesExtensionRouteStore(prefs), extensions) {
         voice != null || dictation?.busy == true || chat.live || chat.locked || chat.composing ||
             ui.active || sharing.active || offline.switching || benchmarkRunning

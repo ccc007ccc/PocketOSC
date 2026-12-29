@@ -167,7 +167,9 @@ PocketOSC-extension-index/
 
 `index.json` 指向三个频道文件，每个扩展 ID 在索引中只能出现一次。模板验证器在 Python 标准库内检查字段、SemVer、HTTPS、ID 唯一性、扩展包 SHA-256、ZIP 路径、清单一致性、内部 checksums 和 APK 容器 ABI。命令为 `python3 -m unittest discover -s tests -v`、`python3 scripts/validate_index.py`，以及联网复核用的 `python3 scripts/validate_index.py --verify-downloads`。它不会解析 APK 二进制清单或替代 Android 安装校验。
 
-应用读取静态 JSON 并缓存结果。应用不逐项调用 GitHub REST API。索引中的下载地址可以指向 GitHub、GitLab、对象存储、自建服务器或其他 HTTPS 地址。
+扩展中心允许用户添加最多八个 HTTPS 索引根地址。应用按根文件中固定的三个相对频道路径读取 JSON，并把解析后的条目缓存在本机。应用不逐项调用 GitHub REST API。用户点选安装时，PocketOSC 下载条目指定的 HTTPS 包，检查字节数、SHA-256、包内清单和 checksums，再交给 Android 系统安装器。索引中的下载地址可以指向 GitHub、GitLab、对象存储、自建服务器或其他 HTTPS 地址。
+
+当前没有写死或发布默认目录地址。索引模板可由独立仓库托管，创建和公开该仓库后再把地址提供给用户。
 
 索引分为 stable、experimental 和 archived。定时检查发现失效地址时只创建 Issue 或标记待复核，不自动删除或替换条目。
 
@@ -186,7 +188,7 @@ extensionTranslationRoute
 
 ## GitHub Actions 目标设计
 
-索引仓库正式建立后，建议启用以下自动检查。当前模板提供可手动运行的校验器，远程仓库、工作流和应用侧索引获取尚未建立。
+索引仓库正式建立后，建议启用以下自动检查。当前模板提供可手动运行的校验器，应用侧读取和缓存已经接入。独立远程仓库与工作流尚未建立。
 
 ### Pull Request 检查
 
@@ -266,7 +268,7 @@ Android 扩展提供方可以调用 `LanExtensionAnnouncement.serviceInfo(manife
 
 ### 阶段五，索引仓库和发布
 
-状态，Schema、本地索引模型、独立仓库模板和本地验证器已完成。独立托管仓库、Actions 工作流、应用侧获取与缓存尚未建立。
+状态，Schema、本地索引模型、独立仓库模板、本地验证器、应用侧读取缓存和目录安装流程已完成。独立托管仓库与 Actions 工作流尚未建立，也没有默认目录地址。
 
 - 建立 `PocketOSC-extension-index`
 - 发布 Schema 和提交流程

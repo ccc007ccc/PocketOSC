@@ -10,8 +10,8 @@
     <string name="extensions_import">Import extension package</string>
     <string name="extensions_import_help">Choose a .pocketoscx file, validate it, then use the system installer</string>
     <string name="extensions_empty">No extensions installed</string>
-    <string name="extensions_empty_help">Official models and services remain in Models. This area will manage engines from other sources.</string>
-    <string name="extensions_phase_one">Package validation, the system installer, an isolated-process service API and independent routing are available. Engine implementations come from separate extension APKs.</string>
+    <string name="extensions_empty_help">Official models and services remain in Models. Add a catalog, import a package, or find engines on your LAN.</string>
+    <string name="extensions_architecture_status">Package import, isolated service IPC, index catalogs, LAN discovery and independent routing are available. Cloud or offline engines are provided by extension APKs.</string>
     <string name="extensions_status_installed">Installed</string>
     <string name="extensions_status_disabled">Disabled</string>
     <string name="extensions_status_unavailable">Unavailable</string>
@@ -34,4 +34,17 @@
     <string name="extensions_stop_using">Stop using this device</string>
     <string name="extensions_lan_plaintext">LAN audio and text are sent in plaintext. Connect only to devices and networks you trust.</string>
     <string name="extensions_lan_permission">Allow PocketOSC to access the local network before searching.</string>
+    <string name="extensions_catalog">Extension catalogs</string>
+    <string name="extensions_catalog_url">HTTPS index address</string>
+    <string name="extensions_catalog_add">Add catalog</string>
+    <string name="extensions_catalog_refresh">Check catalog</string>
+    <string name="extensions_catalog_remove">Remove catalog</string>
+    <string name="extensions_catalog_not_loaded">Not checked</string>
+    <string name="extensions_catalog_empty">This catalog has no extensions to show</string>
+    <string name="extensions_catalog_install">Download and install</string>
+    <string name="extensions_catalog_loading">Reading catalog…</string>
+    <string name="extensions_catalog_stable">Stable</string>
+    <string name="extensions_catalog_experimental">Experimental</string>
+    <string name="extensions_catalog_archived">Archived</string>
+    <string name="extensions_catalog_warning">A catalog only lists packages. An extension APK may send speech or text online, so check its source and license before installing.</string>
 </resources>

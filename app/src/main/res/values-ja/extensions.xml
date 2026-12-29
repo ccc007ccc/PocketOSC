@@ -8,10 +8,10 @@
     <string name="extensions_speech_help">partial と final を返すストリーミング認識</string>
     <string name="extensions_translation_help">独立したテキスト翻訳エンジン</string>
     <string name="extensions_import">拡張パッケージをインポート</string>
-    <string name="extensions_import_help">第1段階では API とルーティングを整備します。パッケージ導入は後続です。</string>
+    <string name="extensions_import_help">.pocketoscx ファイルを選択し、検証後にシステムインストーラーへ渡します</string>
     <string name="extensions_empty">拡張はまだありません</string>
-    <string name="extensions_empty_help">公式モデルとサービスはモデル管理に残ります。ここでは他の提供元のエンジンを管理します。</string>
-    <string name="extensions_phase_one">パッケージ検証、システムインストーラー、独立プロセスのサービス API、独立したルーティングを利用できます。エンジンは別の拡張 APK が提供します。</string>
+    <string name="extensions_empty_help">公式モデルとサービスはモデル管理に残ります。ディレクトリの追加、パッケージのインポート、LAN 検索ができます。</string>
+    <string name="extensions_architecture_status">拡張パッケージの導入、独立プロセスの IPC、カタログ、LAN 検索、独立ルーティングを利用できます。クラウドまたはオフラインのエンジンは拡張 APK が提供します。</string>
     <string name="extensions_status_installed">インストール済み</string>
     <string name="extensions_status_disabled">無効</string>
     <string name="extensions_status_unavailable">利用不可</string>
@@ -34,4 +34,17 @@
     <string name="extensions_stop_using">この端末の使用を停止</string>
     <string name="extensions_lan_plaintext">LAN 上の音声とテキストは暗号化されずに送信されます。信頼できる端末とネットワークのみを使用してください。</string>
     <string name="extensions_lan_permission">検索する前に PocketOSC のローカルネットワークアクセスを許可してください。</string>
+    <string name="extensions_catalog">拡張カタログ</string>
+    <string name="extensions_catalog_url">HTTPS インデックス URL</string>
+    <string name="extensions_catalog_add">カタログを追加</string>
+    <string name="extensions_catalog_refresh">カタログを確認</string>
+    <string name="extensions_catalog_remove">カタログを削除</string>
+    <string name="extensions_catalog_not_loaded">未確認</string>
+    <string name="extensions_catalog_empty">表示できる拡張はありません</string>
+    <string name="extensions_catalog_install">ダウンロードしてインストール</string>
+    <string name="extensions_catalog_loading">カタログを読み込み中…</string>
+    <string name="extensions_catalog_stable">安定版</string>
+    <string name="extensions_catalog_experimental">試用</string>
+    <string name="extensions_catalog_archived">アーカイブ</string>
+    <string name="extensions_catalog_warning">カタログはパッケージを掲載するだけです。拡張 APK が音声やテキストをネット送信する場合があるため、提供元とライセンスを確認してください。</string>
 </resources>

@@ -2,7 +2,10 @@ package io.pocketosc.extensions
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExtensionIndexTest {
@@ -89,12 +92,18 @@ class ExtensionIndexTest {
             }
         }
         val cache = MemoryIndexCache()
-        val repository = ExtensionIndexRepository(transport, cache) { 123456L }
+        val sources = MemoryIndexSources()
+        val repository = ExtensionIndexRepository(transport, cache, sources) { 123456L }
+        assertTrue(repository.addSource(source))
+        assertFalse(repository.addSource(source))
         val snapshot = repository.refresh(source)
         assertEquals(4, requested.size)
         assertEquals(1, snapshot.entries.size)
         assertEquals(123456L, snapshot.fetchedAtMillis)
         assertEquals(snapshot, repository.cached(source))
+        assertEquals(listOf(source), repository.sources())
+        repository.removeSource(source)
+        assertNull(repository.cached(source))
     }
 
     @Test fun indexSnapshotJsonRoundTripsEntriesAndSource() {
@@ -119,5 +128,15 @@ class ExtensionIndexTest {
         private val snapshots = mutableMapOf<String, ExtensionIndexSnapshot>()
         override fun read(sourceUrl: String) = snapshots[sourceUrl]
         override fun write(snapshot: ExtensionIndexSnapshot) { snapshots[snapshot.sourceUrl] = snapshot }
+        override fun remove(sourceUrl: String) { snapshots.remove(sourceUrl) }
+    }
+
+    private class MemoryIndexSources : ExtensionIndexSourceStore {
+        private val values = mutableListOf<String>()
+        override fun readAll() = values.toList()
+        override fun writeAll(sourceUrls: List<String>) {
+            values.clear()
+            values.addAll(sourceUrls)
+        }
     }
 }

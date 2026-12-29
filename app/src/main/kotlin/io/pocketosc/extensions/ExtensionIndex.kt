@@ -151,19 +151,38 @@ object ExtensionIndexSnapshotJson {
 internal interface ExtensionIndexCacheStore {
     fun read(sourceUrl: String): ExtensionIndexSnapshot?
     fun write(snapshot: ExtensionIndexSnapshot)
+    fun remove(sourceUrl: String)
+}
+
+internal interface ExtensionIndexSourceStore {
+    fun readAll(): List<String>
+    fun writeAll(sourceUrls: List<String>)
 }
 
 internal class ExtensionIndexRepository(
     private val transport: ExtensionIndexTransport,
     private val cache: ExtensionIndexCacheStore,
+    private val sourcesStore: ExtensionIndexSourceStore,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
+    fun sources(): List<String> = sourcesStore.readAll()
+
+    fun addSource(sourceUrl: String): Boolean {
+        validateSourceUrl(sourceUrl)
+        val existing = sourcesStore.readAll()
+        if (sourceUrl in existing) return false
+        require(existing.size < MAX_SOURCES) { "Too many extension catalogs" }
+        sourcesStore.writeAll(existing + sourceUrl)
+        return true
+    }
+
+    fun removeSource(sourceUrl: String) {
+        sourcesStore.writeAll(sourcesStore.readAll().filterNot { it == sourceUrl })
+        cache.remove(sourceUrl)
+    }
+
     suspend fun refresh(sourceUrl: String): ExtensionIndexSnapshot {
-        val uri = URI(sourceUrl)
-        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() &&
-            uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
-            "Extension index URL must be a public HTTPS URL"
-        }
+        val uri = validateSourceUrl(sourceUrl)
         val root = transport.get(sourceUrl, ROOT_LIMIT_BYTES)
         val paths = ExtensionIndexCatalogJson.channelPaths(root)
         val channelDocuments = paths.mapValues { (_, path) ->
@@ -181,9 +200,15 @@ internal class ExtensionIndexRepository(
 
     fun cached(sourceUrl: String): ExtensionIndexSnapshot? = cache.read(sourceUrl)
 
+    private fun validateSourceUrl(sourceUrl: String): URI {
+        val snapshot = ExtensionIndexSnapshot(sourceUrl, emptyList(), 1)
+        return URI(snapshot.sourceUrl)
+    }
+
     private companion object {
         const val ROOT_LIMIT_BYTES = 32 * 1024
         const val CHANNEL_LIMIT_BYTES = 512 * 1024
+        const val MAX_SOURCES = 8
     }
 }
 

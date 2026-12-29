@@ -8,11 +8,17 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.FileInputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal data class PreparedExtension(
@@ -32,6 +38,19 @@ internal class ExtensionPackageManager(
     suspend fun prepare(uri: Uri): PreparedExtension = withContext(Dispatchers.IO) {
         val packageInfo = context.contentResolver.openInputStream(uri)?.use(validator::validate)
             ?: throw IOException("Cannot open extension package")
+        prepareValidated(packageInfo)
+    }
+
+    /** Downloads an indexed package with a strict byte count and digest before validating it. */
+    suspend fun prepare(entry: ExtensionIndexEntry): PreparedExtension {
+        val coroutineContext = currentCoroutineContext()
+        return withContext(Dispatchers.IO) {
+            val packageInfo = downloadAndValidate(entry) { coroutineContext.ensureActive() }
+            prepareValidated(packageInfo)
+        }
+    }
+
+    private fun prepareValidated(packageInfo: ExtensionPackageInfo): PreparedExtension {
         val temporary = writeTemporary(packageInfo.apkBytes)
         val archiveInfo = try {
             context.packageManager.getPackageArchiveInfo(
@@ -55,7 +74,89 @@ internal class ExtensionPackageManager(
             }
             atomicWrite(target, bytes)
         }
-        PreparedExtension(packageInfo, apk, descriptor)
+        return PreparedExtension(packageInfo, apk, descriptor)
+    }
+
+    private fun downloadAndValidate(entry: ExtensionIndexEntry, checkActive: () -> Unit): ExtensionPackageInfo {
+        val uri = URI(entry.downloadUrl)
+        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank() || uri.rawUserInfo != null) {
+            throw IOException("Extension package URL must use HTTPS")
+        }
+        val connection = openHttpsDownload(uri)
+        val directory = File(context.cacheDir, "extension-validation")
+        if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Cannot create validation directory")
+        val file = File(directory, UUID.randomUUID().toString() + ".pocketoscx")
+        try {
+            val contentLength = connection.contentLengthLong
+            if (contentLength >= 0 && contentLength != entry.sizeBytes) {
+                throw IOException("Extension package size does not match the index")
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            FileOutputStream(file).use { output ->
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    try {
+                        while (true) {
+                            checkActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count == 0 || total > entry.sizeBytes - count) {
+                                throw IOException("Extension package exceeds its indexed size")
+                            }
+                            total += count
+                            digest.update(buffer, 0, count)
+                            output.write(buffer, 0, count)
+                        }
+                    } finally {
+                        buffer.fill(0)
+                    }
+                }
+                output.fd.sync()
+            }
+            if (total != entry.sizeBytes || digest.digest().joinToString("") { "%02x".format(it) } != entry.sha256) {
+                throw IOException("Extension package does not match the indexed size or SHA-256")
+            }
+            val packageInfo = FileInputStream(file).use(validator::validate)
+            if (packageInfo.manifest != entry.manifest) throw IOException("Extension manifest does not match the index")
+            return packageInfo
+        } finally {
+            connection.disconnect()
+            file.delete()
+        }
+    }
+
+    private fun openHttpsDownload(initial: URI): HttpURLConnection {
+        var target = initial
+        repeat(MAX_REDIRECTS + 1) { attempt ->
+            if (!target.scheme.equals("https", ignoreCase = true) || target.host.isNullOrBlank() ||
+                target.rawUserInfo != null || target.rawFragment != null) {
+                throw IOException("Extension package redirect must use HTTPS")
+            }
+            val connection = target.toURL().openConnection() as HttpURLConnection
+            connection.connectTimeout = DOWNLOAD_CONNECT_TIMEOUT_MS
+            connection.readTimeout = DOWNLOAD_READ_TIMEOUT_MS
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("User-Agent", "PocketOSC-extension-client")
+            val status = try { connection.responseCode } catch (error: Exception) {
+                connection.disconnect()
+                throw error
+            }
+            if (status in 200..299) return connection
+            if (status !in 300..399) {
+                connection.disconnect()
+                throw IOException("Extension package download returned HTTP $status")
+            }
+            val location = connection.getHeaderField("Location")
+            connection.disconnect()
+            if (attempt == MAX_REDIRECTS || location.isNullOrBlank()) {
+                throw IOException("Extension package redirect limit reached")
+            }
+            target = target.resolve(location)
+        }
+        throw IOException("Extension package redirect limit reached")
     }
 
     fun installIntent(prepared: PreparedExtension): Intent {
@@ -166,5 +267,11 @@ internal class ExtensionPackageManager(
             temporary.delete()
             throw IOException("Cannot move extension package into place")
         }
+    }
+
+    private companion object {
+        const val DOWNLOAD_CONNECT_TIMEOUT_MS = 8_000
+        const val DOWNLOAD_READ_TIMEOUT_MS = 30_000
+        const val MAX_REDIRECTS = 5
     }
 }

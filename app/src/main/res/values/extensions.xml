@@ -10,8 +10,8 @@
     <string name="extensions_import">导入扩展包</string>
     <string name="extensions_import_help">选择 .pocketoscx 文件，校验后交给系统安装器</string>
     <string name="extensions_empty">还没有安装扩展</string>
-    <string name="extensions_empty_help">官方模型和服务仍在模型中心管理。这里将用于导入和管理其他来源的扩展引擎。</string>
-    <string name="extensions_phase_one">已接入扩展包校验、系统安装器、独立进程服务接口和扩展路由。实际引擎由独立扩展 APK 提供。</string>
+    <string name="extensions_empty_help">官方模型和服务仍在模型中心管理。这里可以导入扩展包、添加目录，或查找局域网引擎。</string>
+    <string name="extensions_architecture_status">支持扩展包导入、独立进程服务、索引目录浏览、局域网发现和独立路由。云端或离线引擎由扩展 APK 提供。</string>
     <string name="extensions_status_installed">已安装</string>
     <string name="extensions_status_disabled">已停用</string>
     <string name="extensions_status_unavailable">不可用</string>
@@ -34,4 +34,17 @@
     <string name="extensions_stop_using">停止使用此设备</string>
     <string name="extensions_lan_plaintext">局域网语音和文字以明文发送。只连接你信任的设备和网络。</string>
     <string name="extensions_lan_permission">查找扩展前需要允许 PocketOSC 访问局域网。</string>
+    <string name="extensions_catalog">扩展目录</string>
+    <string name="extensions_catalog_url">HTTPS 索引地址</string>
+    <string name="extensions_catalog_add">添加目录</string>
+    <string name="extensions_catalog_refresh">检查目录</string>
+    <string name="extensions_catalog_remove">移除目录</string>
+    <string name="extensions_catalog_not_loaded">尚未检查</string>
+    <string name="extensions_catalog_empty">这个目录没有可显示的扩展</string>
+    <string name="extensions_catalog_install">下载并安装</string>
+    <string name="extensions_catalog_loading">正在读取目录…</string>
+    <string name="extensions_catalog_stable">稳定</string>
+    <string name="extensions_catalog_experimental">试用</string>
+    <string name="extensions_catalog_archived">归档</string>
+    <string name="extensions_catalog_warning">目录只提供索引。扩展 APK 仍可能联网处理语音和文字，安装前请核实来源与许可证。</string>
 </resources>

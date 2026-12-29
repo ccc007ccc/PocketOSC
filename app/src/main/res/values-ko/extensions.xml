@@ -8,10 +8,10 @@
     <string name="extensions_speech_help">partial 및 final 결과를 지원하는 스트리밍 인식</string>
     <string name="extensions_translation_help">독립 텍스트 번역 엔진</string>
     <string name="extensions_import">확장 패키지 가져오기</string>
-    <string name="extensions_import_help">첫 단계에서는 API와 라우팅을 준비합니다. 패키지 가져오기는 다음 단계입니다.</string>
+    <string name="extensions_import_help">.pocketoscx 파일을 선택하고 검증한 뒤 시스템 설치 프로그램으로 전달합니다</string>
     <string name="extensions_empty">설치된 확장이 없습니다</string>
-    <string name="extensions_empty_help">공식 모델과 서비스는 모델 관리에서 계속 관리합니다. 이곳에서는 다른 출처의 엔진을 관리합니다.</string>
-    <string name="extensions_phase_one">패키지 검증, 시스템 설치 프로그램, 독립 프로세스 서비스 API와 별도 라우팅을 사용할 수 있습니다. 엔진은 별도의 확장 APK가 제공합니다.</string>
+    <string name="extensions_empty_help">공식 모델과 서비스는 모델 관리에서 계속 관리합니다. 카탈로그 추가, 패키지 가져오기 또는 LAN 검색을 할 수 있습니다.</string>
+    <string name="extensions_architecture_status">확장 패키지 가져오기, 독립 프로세스 IPC, 인덱스 카탈로그, LAN 검색과 별도 라우팅을 사용할 수 있습니다. 클라우드 또는 오프라인 엔진은 확장 APK가 제공합니다.</string>
     <string name="extensions_status_installed">설치됨</string>
     <string name="extensions_status_disabled">사용 중지</string>
     <string name="extensions_status_unavailable">사용할 수 없음</string>
@@ -34,4 +34,17 @@
     <string name="extensions_stop_using">이 기기 사용 중지</string>
     <string name="extensions_lan_plaintext">LAN 오디오와 텍스트는 암호화 없이 전송됩니다. 신뢰하는 기기와 네트워크에만 연결하세요.</string>
     <string name="extensions_lan_permission">검색하기 전에 PocketOSC의 로컬 네트워크 접근을 허용하세요.</string>
+    <string name="extensions_catalog">확장 카탈로그</string>
+    <string name="extensions_catalog_url">HTTPS 인덱스 주소</string>
+    <string name="extensions_catalog_add">카탈로그 추가</string>
+    <string name="extensions_catalog_refresh">카탈로그 확인</string>
+    <string name="extensions_catalog_remove">카탈로그 제거</string>
+    <string name="extensions_catalog_not_loaded">확인하지 않음</string>
+    <string name="extensions_catalog_empty">표시할 확장이 없습니다</string>
+    <string name="extensions_catalog_install">다운로드 및 설치</string>
+    <string name="extensions_catalog_loading">카탈로그를 읽는 중…</string>
+    <string name="extensions_catalog_stable">안정</string>
+    <string name="extensions_catalog_experimental">실험</string>
+    <string name="extensions_catalog_archived">보관됨</string>
+    <string name="extensions_catalog_warning">카탈로그는 패키지 목록만 제공합니다. 확장 APK가 음성이나 텍스트를 온라인으로 보낼 수 있으므로 설치 전에 출처와 라이선스를 확인하세요.</string>
 </resources>

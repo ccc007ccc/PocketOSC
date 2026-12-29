@@ -25,9 +25,12 @@ import io.pocketosc.extensions.ExtensionCapability
 import io.pocketosc.extensions.ExtensionRecord
 import io.pocketosc.extensions.ExtensionSource
 import io.pocketosc.extensions.ExtensionStatus
+import io.pocketosc.extensions.ExtensionIndexChannel
+import io.pocketosc.extensions.ExtensionIndexEntry
 import io.pocketosc.extensions.PreparedExtension
 import io.pocketosc.ui.*
 import io.pocketosc.ui.networkAction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -45,6 +48,13 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf<PreparedExtension?>(null) }
     var pendingRemoval by remember { mutableStateOf<ExtensionRecord?>(null) }
+    var catalogUrl by remember { mutableStateOf("") }
+    var catalogMessage by remember { mutableStateOf("") }
+    var catalogBusy by remember { mutableStateOf<String?>(null) }
+    var catalogSources by remember(tools) { mutableStateOf(tools.extensionIndexes.sources()) }
+    var catalogSnapshots by remember(tools) {
+        mutableStateOf(catalogSources.mapNotNull { url -> tools.extensionIndexes.cached(url)?.let { url to it } }.toMap())
+    }
     val install = rememberLauncherForActivityResult(StartActivityForResult()) {
         val prepared = pending
         pending = null
@@ -84,6 +94,34 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
             message = permissionNeeded
         }
     }
+    fun handOffForInstall(prepared: PreparedExtension) {
+        pending = prepared
+        if (context.packageManager.canRequestPackageInstalls()) {
+            install.launch(tools.extensionPackages.installIntent(prepared))
+        } else {
+            openUnknownSources.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = "package:${context.packageName}".toUri()
+            })
+        }
+    }
+    fun refreshCatalog(url: String) {
+        if (catalogBusy != null) return
+        catalogBusy = url
+        catalogMessage = ""
+        scope.launch {
+            try {
+                val snapshot = tools.extensionIndexes.refresh(url)
+                catalogSnapshots = catalogSnapshots + (url to snapshot)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                tools.extensionIndexes.cached(url)?.let { cached -> catalogSnapshots = catalogSnapshots + (url to cached) }
+                catalogMessage = error.message ?: installFailed
+            } finally {
+                catalogBusy = null
+            }
+        }
+    }
     val picker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
@@ -91,14 +129,7 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
         scope.launch {
             try {
                 val prepared = tools.extensionPackages.prepare(uri)
-                pending = prepared
-                if (context.packageManager.canRequestPackageInstalls()) {
-                    install.launch(tools.extensionPackages.installIntent(prepared))
-                } else {
-                    openUnknownSources.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                        data = "package:${context.packageName}".toUri()
-                    })
-                }
+                handOffForInstall(prepared)
             } catch (error: Exception) {
                 busy = false
                 message = error.message ?: installFailed
@@ -145,6 +176,74 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
                     }
                 }
             }
+            SectionTitle(stringResource(R.string.extensions_catalog))
+            Group {
+                OutlinedTextField(catalogUrl, { catalogUrl = it.take(2048) },
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    label = { Text(stringResource(R.string.extensions_catalog_url)) }, singleLine = true)
+                Note(stringResource(R.string.extensions_catalog_warning))
+                ActionRow(stringResource(R.string.extensions_catalog_add), icon = Glyph.Add,
+                    enabled = catalogUrl.isNotBlank() && catalogBusy == null,
+                    onClick = {
+                        try {
+                            val source = catalogUrl.trim()
+                            if (tools.extensionIndexes.addSource(source)) {
+                                catalogSources = tools.extensionIndexes.sources()
+                                catalogUrl = ""
+                            }
+                            refreshCatalog(source)
+                        } catch (error: Exception) {
+                            catalogMessage = error.message ?: installFailed
+                        }
+                    })
+                if (catalogSources.isEmpty()) {
+                    RowDivider(true)
+                    Note(stringResource(R.string.extensions_catalog_not_loaded))
+                }
+                catalogSources.forEachIndexed { sourceIndex, source ->
+                    RowDivider(true)
+                    val snapshot = catalogSnapshots[source]
+                    val loading = catalogBusy == source
+                    ActionRow(source, icon = Glyph.Link,
+                        value = stringResource(when {
+                            loading -> R.string.extensions_catalog_loading
+                            snapshot == null -> R.string.extensions_catalog_not_loaded
+                            else -> R.string.extensions_catalog_refresh
+                        }), onClick = { refreshCatalog(source) })
+                    if (snapshot != null && snapshot.entries.isEmpty()) {
+                        Note(stringResource(R.string.extensions_catalog_empty))
+                    }
+                    snapshot?.entries?.forEach { entry ->
+                        CatalogEntryRow(entry,
+                            alreadyInstalled = records.any { it.source == ExtensionSource.PACKAGE &&
+                                it.manifest.id == entry.manifest.id && it.manifest.version == entry.manifest.version },
+                            enabled = !busy && !loading && catalogBusy == null,
+                            onInstall = {
+                                busy = true
+                                message = ""
+                                scope.launch {
+                                    try {
+                                        handOffForInstall(tools.extensionPackages.prepare(entry))
+                                    } catch (cancel: CancellationException) {
+                                        throw cancel
+                                    } catch (error: Exception) {
+                                        busy = false
+                                        message = error.message ?: installFailed
+                                    }
+                                }
+                            })
+                    }
+                    ActionRow(stringResource(R.string.extensions_catalog_remove), icon = Glyph.Close,
+                        enabled = catalogBusy == null, onClick = {
+                            tools.extensionIndexes.removeSource(source)
+                            catalogSources = tools.extensionIndexes.sources()
+                            catalogSnapshots = catalogSnapshots - source
+                        })
+                    if (sourceIndex != catalogSources.lastIndex) RowDivider(true)
+                }
+            }
+            if (catalogBusy != null) Note(stringResource(R.string.extensions_catalog_loading))
+            if (catalogMessage.isNotBlank()) Note(catalogMessage)
             SectionTitle(stringResource(R.string.extensions_capabilities))
             Group {
                 ActionRow(stringResource(R.string.extensions_discover_lan), icon = Glyph.Web,
@@ -185,10 +284,29 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
             if (busy) Note(stringResource(R.string.extensions_installing))
             if (message.isNotBlank()) Note(message)
             Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Note(stringResource(R.string.extensions_phase_one))
+                Note(stringResource(R.string.extensions_architecture_status))
             }
         }
     }
+}
+
+@Composable
+private fun CatalogEntryRow(entry: ExtensionIndexEntry, alreadyInstalled: Boolean, enabled: Boolean,
+                            onInstall: () -> Unit) {
+    val channel = stringResource(when (entry.channel) {
+        ExtensionIndexChannel.STABLE -> R.string.extensions_catalog_stable
+        ExtensionIndexChannel.EXPERIMENTAL -> R.string.extensions_catalog_experimental
+        ExtensionIndexChannel.ARCHIVED -> R.string.extensions_catalog_archived
+    })
+    val capabilities = entry.manifest.capabilities.map {
+        stringResource(if (it == ExtensionCapability.SPEECH_RECOGNITION) R.string.extensions_speech
+            else R.string.extensions_translation)
+    }.joinToString()
+    val details = listOf(entry.manifest.version, channel, capabilities).joinToString(" · ")
+    ActionRow(entry.manifest.name, subtitle = details, value = stringResource(
+        if (alreadyInstalled) R.string.extensions_status_installed else R.string.extensions_catalog_install),
+        icon = Glyph.Download, enabled = enabled && !alreadyInstalled && entry.channel != ExtensionIndexChannel.ARCHIVED,
+        onClick = onInstall)
 }
 
 @Composable
