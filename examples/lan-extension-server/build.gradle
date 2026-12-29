@@ -11,6 +11,7 @@ application {
 }
 
 dependencies {
+    implementation project(':extension-protocol')
     implementation 'org.jmdns:jmdns:3.6.5'
     testImplementation 'junit:junit:4.13.2'
 }

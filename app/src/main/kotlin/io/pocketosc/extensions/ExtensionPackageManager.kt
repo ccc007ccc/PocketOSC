@@ -192,7 +192,7 @@ internal class ExtensionPackageManager(
                 (if (service.name.startsWith('.')) service.packageName + service.name else service.name) == descriptor.serviceClass
         }
         if (!bindingService) return null
-        descriptor
+        descriptor.copy(serviceUid = info.applicationInfo?.uid ?: return null)
     }.getOrNull()
 
     fun serviceClient(manifest: ExtensionManifest): ExtensionServiceClient? {

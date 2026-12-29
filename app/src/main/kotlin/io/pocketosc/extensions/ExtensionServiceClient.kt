@@ -6,76 +6,175 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Bundle
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
+import io.pocketosc.extensions.ExtensionServiceProtocol.*
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** Messenger transport for an extension service running in another APK/process. */
+/** Each request owns exactly one binding. Android shares the service process across
+ * simultaneous calls, while a late callback can only complete its original request. */
 internal class ExtensionServiceClient(
     private val context: Context,
     private val descriptor: ExtensionServiceDescriptor,
+    private val timeoutMs: Long = 30_000L,
 ) : ExtensionEngine {
-    private val connection = Connection()
+    private val component = ComponentName(descriptor.packageName, descriptor.serviceClass)
+    private val active = ConcurrentHashMap<Long, Request>()
+    @Volatile private var closed = false
 
-    override fun close() = connection.close()
+    fun matches(other: ExtensionServiceDescriptor) = !closed && descriptor == other
 
-    fun matches(other: ExtensionServiceDescriptor) = descriptor == other
+    override fun close() {
+        closed = true
+        active.values.toList().forEach { it.disconnect() }
+    }
+
+    override suspend fun translate(request: TranslationRequest): TranslationResult {
+        require(request.text.length in 1..MAX_TEXT && request.targetLanguage.length in 1..64)
+        val call = Translation(request.targetLanguage)
+        return try {
+            withTimeoutOrNull(timeoutMs) {
+                call.start()
+                call.send(TRANSLATE, Bundle().apply {
+                    putString("text", request.text)
+                    putString("sourceLanguage", request.sourceLanguage)
+                    putString("targetLanguage", request.targetLanguage)
+                })
+                call.result.await()
+            } ?: throw ExtensionUnavailableException()
+        } finally {
+            call.disconnect()
+        }
+    }
 
     override suspend fun open(request: RecognitionRequest): RecognitionSession {
-        val requestId = connection.nextRequestId()
-        val session = Session(requestId)
-        try {
-            connection.send(requestId, ExtensionServiceProtocol.OPEN_RECOGNITION, Bundle().apply {
+        require(request.hints.size <= 64 && request.hints.all { it.length <= 1024 })
+        val call = Speech()
+        return try {
+            call.start()
+            call.send(OPEN_RECOGNITION, Bundle().apply {
                 putString("language", request.language)
                 putStringArrayList("hints", ArrayList(request.hints))
             })
-            return session
-        } catch (error: Exception) {
-            session.close()
+            call
+        } catch (error: Throwable) {
+            call.disconnect()
             throw error
         }
     }
 
-    override suspend fun translate(request: TranslationRequest): TranslationResult {
-        val requestId = connection.nextRequestId()
-        val result = CompletableDeferred<TranslationResult>()
-        connection.translationWaiters[requestId] = result
-        try {
-            connection.send(requestId, ExtensionServiceProtocol.TRANSLATE, Bundle().apply {
-                putString("text", request.text)
-                putString("sourceLanguage", request.sourceLanguage)
-                putString("targetLanguage", request.targetLanguage)
-            })
-            return result.await()
-        } finally {
-            connection.translationWaiters.remove(requestId)
-            connection.releaseIfIdle()
+    private abstract inner class Request : ServiceConnection {
+        private val id = ids.incrementAndGet()
+        private val ready = CompletableDeferred<Messenger>()
+        @Volatile private var remote: Messenger? = null
+        private var bound = false
+        private var done = false
+        private val replies = Messenger(Handler(Looper.getMainLooper()) { message ->
+            if (active[id] !== this || message.sendingUid != descriptor.serviceUid) return@Handler true
+            try {
+                val data = message.data
+                if (data.getLong(EXTRA_REQUEST_ID, -1) != id ||
+                    data.getString(EXTRA_EXTENSION_ID) != descriptor.extensionId ||
+                    data.getInt(EXTRA_API_VERSION, -1) != descriptor.apiVersion) {
+                    disconnect()
+                } else receive(message.what, data)
+            } catch (_: RuntimeException) {
+                disconnect()
+            }
+            true
+        })
+
+        suspend fun start() {
+            synchronized(this) {
+                active[id] = this
+                if (closed || done) throw ExtensionUnavailableException()
+                val intent = Intent(ACTION_BIND).setComponent(component)
+                bound = context.bindService(intent, this, Context.BIND_AUTO_CREATE)
+                if (!bound) throw ExtensionUnavailableException()
+            }
+            withTimeoutOrNull(minOf(timeoutMs, 6_000L)) { ready.await() } ?: throw ExtensionUnavailableException()
+        }
+
+        protected abstract fun receive(type: Int, data: Bundle)
+        protected abstract fun end()
+
+        suspend fun send(type: Int, payload: Bundle = Bundle()) = withContext(Dispatchers.IO) {
+            val messenger = remote ?: throw ExtensionUnavailableException()
+            val message = Message.obtain(null, type).also {
+                it.replyTo = replies
+                it.data = payload.apply {
+                    putString(EXTRA_EXTENSION_ID, descriptor.extensionId)
+                    putInt(EXTRA_API_VERSION, descriptor.apiVersion)
+                    putLong(EXTRA_REQUEST_ID, id)
+                }
+            }
+            try {
+                messenger.send(message)
+            } catch (_: RemoteException) {
+                disconnect()
+                throw ExtensionUnavailableException()
+            }
+        }
+
+        @Synchronized final override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            if (!done && bound && name == component) {
+                val messenger = Messenger(binder)
+                remote = messenger
+                ready.complete(messenger)
+            }
+        }
+
+        final override fun onServiceDisconnected(name: ComponentName) = disconnect()
+        final override fun onBindingDied(name: ComponentName) = disconnect()
+        final override fun onNullBinding(name: ComponentName) = disconnect()
+
+        fun disconnect() {
+            val unbind = synchronized(this) {
+                if (done) return
+                done = true
+                remote = null
+                active.remove(id, this)
+                bound.also { bound = false }
+            }
+            if (unbind) runCatching { context.unbindService(this) }
+            ready.completeExceptionally(ExtensionUnavailableException())
+            end()
         }
     }
 
-    private inner class Session(private val requestId: Long) : RecognitionSession {
-        // Messenger replies arrive on the main looper through a non-suspending Handler.
-        // Keep the newest partial and let terminal final/error events replace it so a
-        // burst of previews cannot fill the queue and discard the only final result.
-        private val eventsChannel = Channel<RecognitionEvent>(Channel.CONFLATED)
-        override val events: Flow<RecognitionEvent> = eventsChannel.receiveAsFlow()
-        private var closed = false
-        private var finishSent = false
+    private inner class Translation(private val target: String) : Request() {
+        val result = CompletableDeferred<TranslationResult>()
 
-        init { connection.sessions[requestId] = eventsChannel }
+        override fun receive(type: Int, data: Bundle) {
+            val text = data.getString("text").orEmpty()
+            if (type == EVENT_TRANSLATION_RESULT && target.equals(data.getString("targetLanguage"), true) &&
+                text.isNotBlank() && text.length <= MAX_TEXT) {
+                result.complete(TranslationResult(text, data.getString("sourceLanguage"), target))
+            }
+            disconnect()
+        }
+
+        override fun end() { result.completeExceptionally(ExtensionUnavailableException()) }
+    }
+
+    private inner class Speech : Request(), RecognitionSession {
+        private val channel = Channel<RecognitionEvent>(Channel.CONFLATED)
+        override val events = channel.receiveAsFlow()
+        @Volatile private var finished = false
 
         override suspend fun pushAudio(frame: AudioFrame) {
-            check(!closed) { "Recognition session is closed" }
-            connection.send(requestId, ExtensionServiceProtocol.PUSH_AUDIO, Bundle().apply {
+            check(!finished)
+            send(PUSH_AUDIO, Bundle().apply {
                 putByteArray("pcm16le", frame.pcm16le)
                 putInt("sampleRateHz", frame.sampleRateHz)
                 putInt("channels", frame.channels)
@@ -83,182 +182,38 @@ internal class ExtensionServiceClient(
         }
 
         override suspend fun finish() {
-            if (closed || finishSent) return
-            try {
-                connection.send(requestId, ExtensionServiceProtocol.FINISH_RECOGNITION, Bundle())
-                finishSent = true
-            } catch (error: Exception) {
-                close()
-                throw error
-            }
+            if (finished) return
+            finished = true
+            send(FINISH_RECOGNITION)
         }
 
         override suspend fun cancel() {
-            if (!closed && !finishSent) connection.cancel(requestId)
-            close()
+            try { runCatching { send(CANCEL_RECOGNITION) } } finally { disconnect() }
         }
 
-        internal fun close() {
-            if (closed) return
-            closed = true
-            connection.sessions.remove(requestId)?.close()
-            connection.releaseIfIdle()
+        override fun receive(type: Int, data: Bundle) {
+            val text = data.getString("text").orEmpty()
+            val confidence = data.getFloat("confidence", Float.NaN).takeIf { it.isFinite() && it in 0f..1f }
+            when {
+                text.length > MAX_TEXT -> disconnect()
+                type == EVENT_PARTIAL -> channel.trySend(RecognitionEvent.Partial(text, confidence))
+                type == EVENT_FINAL -> {
+                    channel.trySend(RecognitionEvent.Final(text, confidence))
+                    channel.close()
+                    disconnect()
+                }
+                else -> disconnect()
+            }
+        }
+
+        override fun end() {
+            channel.trySend(RecognitionEvent.Error("unavailable", "Extension unavailable"))
+            channel.close()
         }
     }
 
-    private inner class Connection : ServiceConnection {
-        private val lock = Mutex()
-        private var ready = CompletableDeferred<Messenger>()
-        private var nextId = 1L
-        private var bound = false
-        private var remote: Messenger? = null
-        val sessions = ConcurrentHashMap<Long, Channel<RecognitionEvent>>()
-        val translationWaiters = ConcurrentHashMap<Long, CompletableDeferred<TranslationResult>>()
-        private val incoming = Messenger(Handler(Looper.getMainLooper()) { message -> handle(message) })
-
-        suspend fun nextRequestId(): Long = lock.withLock { nextId++ }
-
-        suspend fun send(requestId: Long, type: Int, payload: Bundle) {
-            val messenger = connect()
-            val message = requestMessage(requestId, type, payload)
-            try { messenger.send(message) }
-            catch (error: RemoteException) { throw IllegalStateException("Extension service disconnected", error) }
-        }
-
-        /** Cancellation is best effort. It must never wait for a dead service to reconnect. */
-        fun cancel(requestId: Long) {
-            val messenger = synchronized(this) { remote } ?: return
-            try { messenger.send(requestMessage(requestId, ExtensionServiceProtocol.CANCEL_RECOGNITION, Bundle())) }
-            catch (_: RemoteException) { }
-        }
-
-        private fun requestMessage(requestId: Long, type: Int, payload: Bundle) = Message.obtain(null, type).apply {
-            replyTo = incoming
-            data = Bundle(payload).apply {
-                putString(ExtensionServiceProtocol.EXTRA_EXTENSION_ID, descriptor.extensionId)
-                putInt(ExtensionServiceProtocol.EXTRA_API_VERSION, descriptor.apiVersion)
-                putLong(ExtensionServiceProtocol.EXTRA_REQUEST_ID, requestId)
-            }
-        }
-
-        private suspend fun connect(): Messenger {
-            lateinit var pending: CompletableDeferred<Messenger>
-            synchronized(this) {
-                remote?.let { return it }
-                pending = ready
-                if (!bound) {
-                    bound = true
-                    val intent = Intent(ExtensionServiceProtocol.ACTION_BIND).apply {
-                        component = ComponentName(descriptor.packageName, descriptor.serviceClass)
-                    }
-                    if (!context.bindService(intent, this, Context.BIND_AUTO_CREATE)) {
-                        bound = false
-                        pending.completeExceptionally(IllegalStateException("Cannot bind extension service"))
-                        ready = CompletableDeferred()
-                    }
-                }
-            }
-            return pending.await()
-        }
-
-        private fun handle(message: Message): Boolean {
-            val data = message.data
-            val requestId = data.getLong(ExtensionServiceProtocol.EXTRA_REQUEST_ID, -1)
-            when (message.what) {
-                ExtensionServiceProtocol.EVENT_PARTIAL -> sessions[requestId]?.trySend(
-                    RecognitionEvent.Partial(data.getString("text").orEmpty(), data.getFloat("confidence", Float.NaN).takeUnless(Float::isNaN)))
-                ExtensionServiceProtocol.EVENT_FINAL -> sessions[requestId]?.trySend(
-                    RecognitionEvent.Final(data.getString("text").orEmpty(), data.getFloat("confidence", Float.NaN).takeUnless(Float::isNaN)))
-                ExtensionServiceProtocol.EVENT_ERROR -> {
-                    sessions[requestId]?.trySend(RecognitionEvent.Error(data.getString("code").orEmpty(), data.getString("message").orEmpty()))
-                    translationWaiters[requestId]?.completeExceptionally(IllegalStateException(data.getString("message").orEmpty()))
-                }
-                ExtensionServiceProtocol.EVENT_TRANSLATION_RESULT -> translationWaiters[requestId]?.complete(
-                    TranslationResult(data.getString("text").orEmpty(), data.getString("sourceLanguage"), data.getString("targetLanguage").orEmpty()))
-                else -> return false
-            }
-            if (message.what == ExtensionServiceProtocol.EVENT_FINAL || message.what == ExtensionServiceProtocol.EVENT_ERROR) {
-                sessions.remove(requestId)?.close()
-                releaseIfIdle()
-            }
-            return true
-        }
-
-        override fun onServiceConnected(name: ComponentName, binder: android.os.IBinder) {
-            synchronized(this) {
-                remote = Messenger(binder)
-                ready.complete(remote!!)
-            }
-        }
-
-        override fun onServiceDisconnected(name: ComponentName) {
-            remote = null
-            synchronized(this) {
-                if (!ready.isCompleted) ready.completeExceptionally(IllegalStateException("Extension service disconnected"))
-                ready = CompletableDeferred()
-            }
-            failRequests("Extension service disconnected")
-        }
-
-        override fun onBindingDied(name: ComponentName) {
-            remote = null
-            val error = IllegalStateException("Extension service binding died")
-            synchronized(this) {
-                if (!ready.isCompleted) ready.completeExceptionally(error)
-                ready = CompletableDeferred()
-                if (bound) {
-                    bound = false
-                    runCatching { context.unbindService(this) }
-                }
-            }
-            failRequests(error.message.orEmpty())
-        }
-
-        override fun onNullBinding(name: ComponentName) {
-            remote = null
-            val error = IllegalStateException("Extension service returned an empty binder")
-            synchronized(this) {
-                if (!ready.isCompleted) ready.completeExceptionally(error)
-                ready = CompletableDeferred()
-                if (bound) {
-                    bound = false
-                    runCatching { context.unbindService(this) }
-                }
-            }
-            failRequests(error.message.orEmpty())
-        }
-
-        private fun failRequests(message: String) {
-            sessions.values.forEach { it.trySend(RecognitionEvent.Error("disconnected", message)) }
-            translationWaiters.values.forEach { it.completeExceptionally(IllegalStateException(message)) }
-        }
-
-        fun close() {
-            sessions.values.forEach { it.close() }
-            sessions.clear()
-            translationWaiters.values.forEach { it.cancel(CancellationException("Extension removed")) }
-            translationWaiters.clear()
-            synchronized(this) {
-                if (bound) {
-                    bound = false
-                    runCatching { context.unbindService(this) }
-                }
-                remote = null
-                ready = CompletableDeferred()
-            }
-        }
-
-        fun releaseIfIdle() {
-            if (sessions.isNotEmpty() || translationWaiters.isNotEmpty()) return
-            synchronized(this) {
-                if (sessions.isNotEmpty() || translationWaiters.isNotEmpty()) return
-                if (bound) {
-                    bound = false
-                    remote = null
-                    runCatching { context.unbindService(this) }
-                }
-                if (ready.isCompleted) ready = CompletableDeferred()
-            }
-        }
+    private companion object {
+        val ids = AtomicLong()
+        const val MAX_TEXT = 16_384
     }
 }

@@ -5,6 +5,7 @@ data class ExtensionServiceDescriptor(
     val serviceClass: String,
     val apiVersion: Int = EXTENSION_API_VERSION,
     val extensionId: String = packageName,
+    val serviceUid: Int = -1,
 ) {
     init {
         require(packageName.isNotBlank())

@@ -6,3 +6,5 @@ dependencyResolutionManagement {
     repositories { mavenCentral() }
 }
 rootProject.name = 'PocketOSC-LAN-Extension-Server-Demo'
+include ':extension-protocol'
+project(':extension-protocol').projectDir = file('../../extension-protocol')

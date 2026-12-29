@@ -131,6 +131,15 @@ internal object NewRouteChecks {
                             } finally { recognition.cancel() }
                         }
                     }
+                    // A reply that never arrives must not hold a binding or poison later requests.
+                    val stalled = ExtensionServiceClient(app,
+                        checkNotNull(session.extensionPackages.validateInstalled(manifest)), timeoutMs = 500)
+                    runBlocking {
+                        val error = runCatching { stalled.translate(TranslationRequest("stall", "en", "zh")) }.exceptionOrNull()
+                        check(error is ExtensionUnavailableException)
+                        stalled.close()
+                        check(runCatching { stalled.open(RecognitionRequest()) }.isFailure)
+                    }
                     ui { browser.sendWithExtension(manifest) }
                     udp.soTimeout = 8_000
                     packet.length = packet.data.size

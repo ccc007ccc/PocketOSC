@@ -44,11 +44,17 @@ def package_errors(path):
             parts[source_index + 2] != language or not parts[source_index + 3:-1]):
         yield f"{path}: expected <module>/src/<sourceSet>/{language}/<package path>/"
         return
+    module = parts[:source_index]
+    if module in {("app",), ("core",), ("extension-protocol",)}:
+        if parts[source_index + 3:source_index + 5] != ("io", "pocketosc"):
+            yield f"{path}: expected io.pocketosc package in {module[0]}"
+    elif module not in {("examples", "extension-demo", "app"), ("examples", "lan-extension-server")}:
+        yield f"{path}: unrecognized source module"
     source = read(path)
     expected = ".".join(parts[source_index + 3:-1])
     if re.findall(r"(?m)^package\s+([\w.]+)", source) != [expected]:
         yield f"{path}: expected package {expected}"
-    if parts[:source_index] == ("core",) and re.search(r"\b(?:androidx?|com\.android)\.", source):
+    if module in {("core",), ("extension-protocol",)} and re.search(r"\b(?:androidx?|com\.android)\.", source):
         yield f"{path}: keep Android code in app"
 
 

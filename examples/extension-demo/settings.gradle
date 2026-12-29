@@ -10,3 +10,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = 'PocketOSC-Extension-Demo'
 include ':app'
+include ':extension-protocol'
+project(':extension-protocol').projectDir = file('../../extension-protocol')

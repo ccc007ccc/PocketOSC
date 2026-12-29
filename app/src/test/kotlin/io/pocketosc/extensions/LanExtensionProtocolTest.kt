@@ -12,6 +12,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlinx.coroutines.*
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -136,6 +137,32 @@ class LanExtensionProtocolTest {
         client.close()
         assertTrue(peerClosed.await(2, TimeUnit.SECONDS))
         serverThread.join(2_000)
+    }
+
+    @Test fun cancelInterruptsStalledReadsAndLeavesTheClientReusable() = runBlocking {
+        ServerSocket(0, 2, InetAddress.getLoopbackAddress()).use { server ->
+            val manifest = ExtensionManifest("org.example.translate", "Translate", version = "1.0.0",
+                capabilities = setOf(ExtensionCapability.TRANSLATION), runtimes = setOf(ExtensionRuntime.LAN))
+            val client = LanExtensionClient(LanExtensionHost("lan:test", manifest,
+                InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort), null, "Translate"))
+            server.soTimeout = 3_000
+            try {
+                repeat(2) {
+                    val job = launch(Dispatchers.IO) {
+                        client.translate(TranslationRequest("hello", targetLanguage = "zh"))
+                    }
+                    server.accept().use { socket ->
+                        socket.soTimeout = 2_000
+                        val input = DataInputStream(socket.getInputStream())
+                        LanExtensionWire.readHandshake(input)
+                        assertEquals(ExtensionServiceProtocol.TRANSLATE, LanExtensionWire.read(input).type())
+                        job.cancel()
+                        assertEquals(-1, input.read())
+                        withTimeout(2_000L) { job.join() }
+                    }
+                }
+            } finally { client.close() }
+        }
     }
 
     private fun readString(input: DataInputStream): String =

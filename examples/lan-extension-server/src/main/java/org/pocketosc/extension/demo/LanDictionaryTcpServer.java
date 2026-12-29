@@ -12,11 +12,9 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import static io.pocketosc.extensions.ExtensionServiceProtocol.*;
+import static io.pocketosc.extensions.LanExtensionWire.*;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -30,10 +28,6 @@ import javax.jmdns.ServiceInfo;
 
 /** Small plain-TCP provider implementing the PocketOSC LAN extension wire protocol. */
 public final class LanDictionaryTcpServer implements AutoCloseable {
-    private static final int MAGIC = 0x504f5845;
-    private static final int PROTOCOL_VERSION = 1;
-    private static final int API_VERSION = 1;
-    private static final int MAX_PACKET_BYTES = 128 * 1024;
     private static final String EXTENSION_ID = "org.pocketosc.extension.dictionary-lan-demo";
     private static final Map<String, String> DICTIONARY = Map.of(
             "hello", "你好",
@@ -75,7 +69,7 @@ public final class LanDictionaryTcpServer implements AutoCloseable {
         while (!closed.get()) {
             try {
                 Socket client = socket.accept();
-                client.setSoTimeout(120_000);
+                client.setSoTimeout(30_000);
                 clients.add(client);
                 try {
                     workers.execute(() -> handle(client));
@@ -96,14 +90,12 @@ public final class LanDictionaryTcpServer implements AutoCloseable {
         try (socket;
              DataInputStream input = new DataInputStream(socket.getInputStream());
              DataOutputStream output = new DataOutputStream(socket.getOutputStream())) {
-            if (input.readInt() != MAGIC || input.readInt() != PROTOCOL_VERSION ||
-                    input.readInt() != API_VERSION || !readString(input, 96).equals(EXTENSION_ID)) {
-                return;
-            }
-            Packet request = readPacket(input);
-            if (request.type == 5) {
-                translate(request.payload, output);
-            } else if (request.type == 1) {
+            Handshake hello = readHandshake(input);
+            if (hello.apiVersion() != API_VERSION || !hello.extensionId().equals(EXTENSION_ID)) return;
+            Packet request = read(input);
+            if (request.type() == TRANSLATE) {
+                translate(request.payload(), output);
+            } else if (request.type() == OPEN_RECOGNITION) {
                 writeError(output, "unsupported_capability", "This example only provides translation");
             } else {
                 writeError(output, "unsupported_request", "The requested operation is not supported");
@@ -130,7 +122,7 @@ public final class LanDictionaryTcpServer implements AutoCloseable {
                 writeNullableString(response, source, 64);
                 writeString(response, target, 64);
             }
-            writePacket(output, 104, bytes.toByteArray());
+            write(output, EVENT_TRANSLATION_RESULT, bytes.toByteArray());
         }
     }
 
@@ -140,58 +132,7 @@ public final class LanDictionaryTcpServer implements AutoCloseable {
             writeString(response, code, 128);
             writeString(response, message, 2_048);
         }
-        writePacket(output, 103, bytes.toByteArray());
-    }
-
-    private static Packet readPacket(DataInputStream input) throws IOException {
-        int length = input.readInt();
-        if (length < 1 || length > MAX_PACKET_BYTES) throw new IOException("Invalid packet size");
-        int type = input.readUnsignedByte();
-        byte[] payload = new byte[length - 1];
-        input.readFully(payload);
-        return new Packet(type, payload);
-    }
-
-    private static void writePacket(DataOutputStream output, int type, byte[] payload) throws IOException {
-        if (payload.length + 1 > MAX_PACKET_BYTES) throw new IOException("Packet exceeds the 128 KiB limit");
-        output.writeInt(payload.length + 1);
-        output.writeByte(type);
-        output.write(payload);
-        output.flush();
-    }
-
-    private static String readNullableString(DataInputStream input, int maxChars) throws IOException {
-        return input.readBoolean() ? readString(input, maxChars) : null;
-    }
-
-    private static String readString(DataInputStream input, int maxChars) throws IOException {
-        int size = input.readInt();
-        if (size < 0 || size > maxChars * 4) throw new IOException("Invalid UTF-8 string size");
-        byte[] bytes = new byte[size];
-        input.readFully(bytes);
-        try {
-            String value = StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes)).toString();
-            if (value.length() > maxChars) throw new IOException("String exceeds its character limit");
-            return value;
-        } catch (CharacterCodingException error) {
-            throw new IOException("Invalid UTF-8 string", error);
-        }
-    }
-
-    private static void writeNullableString(DataOutputStream output, String value, int maxChars) throws IOException {
-        output.writeBoolean(value != null);
-        if (value != null) writeString(output, value, maxChars);
-    }
-
-    private static void writeString(DataOutputStream output, String value, int maxChars) throws IOException {
-        if (value.length() > maxChars) throw new IOException("String exceeds its character limit");
-        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > maxChars * 4) throw new IOException("String exceeds its UTF-8 byte limit");
-        output.writeInt(bytes.length);
-        output.write(bytes);
+        write(output, EVENT_ERROR, bytes.toByteArray());
     }
 
     @Override
@@ -205,16 +146,6 @@ public final class LanDictionaryTcpServer implements AutoCloseable {
             try { client.close(); } catch (IOException ignored) { }
         }
         workers.shutdownNow();
-    }
-
-    private static final class Packet {
-        private final int type;
-        private final byte[] payload;
-
-        private Packet(int type, byte[] payload) {
-            this.type = type;
-            this.payload = payload;
-        }
     }
 
     public static void main(String[] arguments) throws Exception {
@@ -255,7 +186,7 @@ public final class LanDictionaryTcpServer implements AutoCloseable {
                 "id", EXTENSION_ID,
                 "name", "PocketOSC LAN Dictionary Demo",
                 "version", "1.0.0",
-                "api", "1",
+                "api", Integer.toString(API_VERSION),
                 "caps", "translation",
                 "runtime", "offline,lan",
                 "langs", "en-US,zh-CN");

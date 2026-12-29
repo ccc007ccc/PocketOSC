@@ -16,6 +16,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -28,53 +29,60 @@ internal class LanExtensionClient(
     private val sockets = mutableSetOf<Socket>()
     private var closed = false
 
-    override suspend fun open(request: RecognitionRequest): RecognitionSession = withContext(Dispatchers.IO) {
-        val socket = connect()
+    // SO_TIMEOUT alone cannot interrupt a blocked read/write on coroutine cancellation.
+    // Register the socket before connect and close that request, never the entire client.
+    private suspend fun <T> io(socket: Socket, block: () -> T): T = withContext(Dispatchers.IO) {
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { disconnect(socket) }
+            if (continuation.isActive) continuation.resumeWith(runCatching(block))
+        }
+    }
+
+    override suspend fun open(request: RecognitionRequest): RecognitionSession {
+        val socket = Socket()
         try {
-            val streams = Streams(socket, host.manifest.apiVersion)
-            streams.handshake(host.manifest.id)
-            streams.send(ExtensionServiceProtocol.OPEN_RECOGNITION, encode {
-                LanExtensionWire.writeNullableString(this, request.language, 64)
-                require(request.hints.size <= 64) { "Too many recognition hints" }
-                writeInt(request.hints.size)
-                request.hints.forEach { LanExtensionWire.writeString(this, it, 1024) }
-            })
-            Session(socket, streams)
-        } catch (error: Exception) {
+            val streams = io(socket) {
+                val streams = connect(socket)
+                streams.send(ExtensionServiceProtocol.OPEN_RECOGNITION, encode {
+                    LanExtensionWire.writeNullableString(this, request.language, 64)
+                    require(request.hints.size <= 64)
+                    writeInt(request.hints.size)
+                    request.hints.forEach { LanExtensionWire.writeString(this, it, 1024) }
+                })
+                streams
+            }
+            return Session(socket, streams)
+        } catch (error: Throwable) {
             disconnect(socket)
             throw error
         }
     }
 
-    override suspend fun translate(request: TranslationRequest): TranslationResult = withContext(Dispatchers.IO) {
-        require(request.text.length <= MAX_TEXT_CHARS) { "Translation text is too large" }
-        val socket = connect()
-        try {
-            val streams = Streams(socket, host.manifest.apiVersion)
-            streams.handshake(host.manifest.id)
-            streams.send(ExtensionServiceProtocol.TRANSLATE, encode {
-                LanExtensionWire.writeString(this, request.text, MAX_TEXT_CHARS)
-                LanExtensionWire.writeNullableString(this, request.sourceLanguage, 64)
-                LanExtensionWire.writeString(this, request.targetLanguage, 64)
-            })
-            while (true) {
+    override suspend fun translate(request: TranslationRequest): TranslationResult {
+        val socket = Socket()
+        return try {
+            io(socket) {
+                val streams = connect(socket)
+                streams.send(ExtensionServiceProtocol.TRANSLATE, encode {
+                    LanExtensionWire.writeString(this, request.text, MAX_TEXT_CHARS)
+                    LanExtensionWire.writeNullableString(this, request.sourceLanguage, 64)
+                    LanExtensionWire.writeString(this, request.targetLanguage, 64)
+                })
                 val packet = streams.read()
-                val type = packet.type()
-                val payload = packet.payload()
-                when (type) {
+                when (packet.type()) {
                     ExtensionServiceProtocol.EVENT_TRANSLATION_RESULT -> {
-                        val input = DataInputStream(ByteArrayInputStream(payload))
+                        val input = DataInputStream(ByteArrayInputStream(packet.payload()))
                         val text = LanExtensionWire.readString(input, MAX_TEXT_CHARS)
                         val source = LanExtensionWire.readNullableString(input, 64)
                         val target = LanExtensionWire.readString(input, 64)
-                        return@withContext TranslationResult(text, source, target)
+                        if (input.available() != 0 || !target.equals(request.targetLanguage, true) || text.isBlank())
+                            throw ExtensionUnavailableException()
+                        TranslationResult(text, source, target)
                     }
-                    ExtensionServiceProtocol.EVENT_ERROR -> throw remoteFailure(payload)
+                    ExtensionServiceProtocol.EVENT_ERROR -> throw remoteFailure(packet.payload())
                     else -> throw IOException("Unexpected extension response")
                 }
             }
-            @Suppress("UNREACHABLE_CODE")
-            throw IOException("Extension closed without a response")
         } finally {
             disconnect(socket)
         }
@@ -89,23 +97,17 @@ internal class LanExtensionClient(
         active.forEach { runCatching { it.close() } }
     }
 
-    private fun connect(): Socket {
-        val socket = Socket()
-        try {
-            synchronized(socketLock) {
-                check(!closed) { "Extension client is closed" }
-                sockets.add(socket)
-            }
-            socket.tcpNoDelay = true
-            socket.keepAlive = true
-            host.network?.bindSocket(socket)
-            socket.connect(host.endpoint, CONNECT_TIMEOUT_MS)
-            socket.soTimeout = RESPONSE_TIMEOUT_MS
-            return socket
-        } catch (error: Exception) {
-            disconnect(socket)
-            throw error
+    private fun connect(socket: Socket): Streams {
+        synchronized(socketLock) {
+            check(!closed && !socket.isClosed) { "Extension client is closed" }
+            sockets.add(socket)
         }
+        socket.tcpNoDelay = true
+        socket.keepAlive = true
+        host.network?.bindSocket(socket)
+        socket.connect(host.endpoint, CONNECT_TIMEOUT_MS)
+        socket.soTimeout = RESPONSE_TIMEOUT_MS
+        return Streams(socket, host.manifest.apiVersion).also { it.handshake(host.manifest.id) }
     }
 
     private fun disconnect(socket: Socket) {
@@ -114,44 +116,39 @@ internal class LanExtensionClient(
     }
 
     private inner class Session(private val socket: Socket, private val streams: Streams) : RecognitionSession {
-        private val eventsChannel = Channel<RecognitionEvent>(Channel.BUFFERED)
+        private val eventsChannel = Channel<RecognitionEvent>(Channel.CONFLATED)
         override val events: Flow<RecognitionEvent> = eventsChannel.receiveAsFlow()
         private val writeMutex = Mutex()
         private val readerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val closed = CompletableDeferred<Unit>()
         private var finishSent = false
-        private val reader: Job = readerScope.launch { receiveEvents() }
+        init { readerScope.launch { receiveEvents() } }
 
         override suspend fun pushAudio(frame: AudioFrame) {
             check(!finishSent && !closed.isCompleted) { "Recognition session is closed" }
-            withContext(Dispatchers.IO) {
-                writeMutex.withLock { streams.send(ExtensionServiceProtocol.PUSH_AUDIO, frame.pcm16le) }
-            }
+            writeMutex.withLock { io(socket) { streams.send(ExtensionServiceProtocol.PUSH_AUDIO, frame.pcm16le) } }
         }
 
         override suspend fun finish() {
             if (finishSent || closed.isCompleted) return
             finishSent = true
-            withContext(Dispatchers.IO) {
-                writeMutex.withLock { streams.send(ExtensionServiceProtocol.FINISH_RECOGNITION, byteArrayOf()) }
-            }
+            writeMutex.withLock { io(socket) { streams.send(ExtensionServiceProtocol.FINISH_RECOGNITION, byteArrayOf()) } }
         }
 
         override suspend fun cancel() {
-            if (!finishSent && !closed.isCompleted) {
-                runCatching {
-                    withContext(Dispatchers.IO) {
-                        writeMutex.withLock { streams.send(ExtensionServiceProtocol.CANCEL_RECOGNITION, byteArrayOf()) }
-                    }
+            try {
+                if (!closed.isCompleted && writeMutex.tryLock()) {
+                    try {
+                        runCatching { io(socket) { streams.send(ExtensionServiceProtocol.CANCEL_RECOGNITION, byteArrayOf()) } }
+                    } finally { writeMutex.unlock() }
                 }
-            }
-            close()
+            } finally { close() }
         }
 
         private suspend fun receiveEvents() {
             try {
                 while (!closed.isCompleted) {
-                    val packet = withContext(Dispatchers.IO) { streams.read() }
+                    val packet = io(socket) { streams.read() }
                     val type = packet.type()
                     val payload = packet.payload()
                     when (type) {
@@ -181,6 +178,7 @@ internal class LanExtensionClient(
             val input = DataInputStream(ByteArrayInputStream(payload))
             val text = LanExtensionWire.readString(input, MAX_TEXT_CHARS)
             val confidence = if (input.readBoolean()) input.readFloat().takeIf(Float::isFinite) else null
+            if (input.available() != 0) throw IOException("Trailing recognition payload")
             return if (final) RecognitionEvent.Final(text, confidence) else RecognitionEvent.Partial(text, confidence)
         }
 
@@ -225,6 +223,6 @@ internal class LanExtensionClient(
     private companion object {
         const val MAX_TEXT_CHARS = 16_384
         const val CONNECT_TIMEOUT_MS = 5_000
-        const val RESPONSE_TIMEOUT_MS = 120_000
+        const val RESPONSE_TIMEOUT_MS = 30_000
     }
 }
