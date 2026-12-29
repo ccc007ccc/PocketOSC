@@ -85,6 +85,7 @@ class ExtensionModelsTest {
               "id": "org.example.cloud",
               "name": "Cloud engine",
               "version": "1.0.0",
+              "packageName": "org.example.cloud",
               "serviceClass": "org.example.cloud.Service",
               "apiVersion": 1,
               "capabilities": ["speech_recognition", "translation"],
@@ -99,6 +100,24 @@ class ExtensionModelsTest {
         assertTrue(ExtensionRuntime.LAN in manifest.runtimes)
         assertEquals(listOf("zh-CN", "en-US"), manifest.languages)
         assertEquals(manifest, ExtensionManifestJson.parse(ExtensionManifestJson.encode(manifest)))
+    }
+
+    @Test fun packageManifestsAreStrictAndCompatibilityIsExplicit() {
+        val manifest = ExtensionManifest("org.example.engine", "Engine", version = "1.2.3",
+            serviceClass = "org.example.engine.Service", minAppVersion = "0.6.8",
+            capabilities = setOf(ExtensionCapability.TRANSLATION), runtimes = setOf(ExtensionRuntime.CLOUD))
+        assertFalse(manifest.compatibleWith("0.6.8-rc.2"))
+        assertTrue(manifest.compatibleWith("0.6.8+1"))
+        assertFalse(manifest.copy(apiVersion = 2).compatibleWith("1.0.0"))
+        fun json() = JSONObject(ExtensionManifestJson.encode(manifest))
+        for (missing in listOf("packageName", "serviceClass", "apiVersion", "runtime", "capabilities")) {
+            assertThrows(IllegalArgumentException::class.java) { ExtensionManifestJson.parse(json().apply { remove(missing) }) }
+        }
+        for ((key, value) in mapOf("apiVersion" to "1", "id" to "builtin.cloud", "version" to "1.0.0-01",
+            "sourceUrl" to "https://a@example.org", "languages" to org.json.JSONArray("""["en","en"]"""),
+            "description" to 15, "minAppVersion" to "0.6")) {
+            assertThrows(IllegalArgumentException::class.java) { ExtensionManifestJson.parse(json().put(key, value)) }
+        }
     }
 
     @Test(expected = IllegalArgumentException::class)

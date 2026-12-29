@@ -1,5 +1,7 @@
 package io.pocketosc.extensions
 
+import io.pocketosc.updates.SemanticVersion
+import java.net.URI
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,109 +47,112 @@ data class ExtensionManifest(
     val minAppVersion: String = "",
     val license: String = "",
     val sourceUrl: String = "",
+    val author: String = "",
 ) {
     init {
-        require(ID_PATTERN.matches(id)) { "Invalid extension id: $id" }
-        require(PACKAGE_PATTERN.matches(packageName)) { "Invalid Android package name: $packageName" }
-        require(serviceClass.isBlank() || SERVICE_PATTERN.matches(serviceClass)) {
+        require(id.length <= 96 && ID_PATTERN.matches(id)) { "Invalid extension id: $id" }
+        require(packageName.length <= 255 && PACKAGE_PATTERN.matches(packageName)) { "Invalid Android package name: $packageName" }
+        require(serviceClass.isEmpty() || serviceClass.length <= 255 && SERVICE_PATTERN.matches(serviceClass)) {
             "Invalid extension service class: $serviceClass"
         }
-        require(name.isNotBlank()) { "Extension name must not be blank" }
-        require(version.isNotBlank()) { "Extension version must not be blank" }
-        require(SEMVER_PATTERN.matches(version)) { "Extension version must use SemVer: $version" }
+        require(name.isNotBlank() && name.length <= 128)
+        require(description.length <= 1024 && author.length <= 128 && license.length <= 128)
+        require(listOf(name, description, author, license).none { field -> field.any(Char::isISOControl) })
+        require(SemanticVersion.parse(version) != null) { "Invalid extension version" }
+        require(minAppVersion.isEmpty() || SemanticVersion.parse(minAppVersion) != null) { "Invalid host version" }
         require(apiVersion > 0) { "Extension API version must be positive" }
-        require(capabilities.isNotEmpty()) { "Extension must provide a capability" }
-        require(runtimes.isNotEmpty()) { "Extension must declare a runtime" }
-        require(languages.all { it.isNotBlank() }) { "Extension languages must not be blank" }
-        require(sourceUrl.isBlank() || sourceUrl.startsWith("https://")) {
-            "Extension source URL must use HTTPS"
-        }
+        require(capabilities.isNotEmpty() && runtimes.isNotEmpty())
+        require(languages.size <= 256 && languages.distinct().size == languages.size &&
+            languages.all { it.isNotBlank() && it.length <= 64 && it.none(Char::isISOControl) })
+        require(sourceUrl.isEmpty() || validHttpsUrl(sourceUrl)) { "Invalid extension source URL" }
+    }
+
+    internal fun compatibleWith(hostVersion: String): Boolean {
+        if (apiVersion != EXTENSION_API_VERSION) return false
+        if (minAppVersion.isEmpty()) return true
+        val installed = SemanticVersion.parseTag(hostVersion) ?: return false
+        return installed >= checkNotNull(SemanticVersion.parse(minAppVersion))
     }
 
     companion object {
         private val ID_PATTERN = Regex("[a-z0-9]+(?:[._-][a-z0-9]+)*")
         private val PACKAGE_PATTERN = Regex("[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)+")
         private val SERVICE_PATTERN = Regex("[A-Za-z_\\$][A-Za-z0-9_\\$]*(?:\\.[A-Za-z_\\$][A-Za-z0-9_\\$]*)+")
-        private val SEMVER_PATTERN = Regex(
-            "(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)" +
-                "(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?"
-        )
     }
 }
 
-/** Manifest parsing stays separate from package installation so it can be used by index checks too. */
+internal fun validHttpsUrl(value: String, query: Boolean = false): Boolean = runCatching {
+    val uri = URI(value)
+    value.length <= 2048 && uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.rawUserInfo == null &&
+        uri.rawFragment == null && (query || uri.rawQuery == null) && (uri.port == -1 || uri.port in 1..65535)
+}.getOrDefault(false)
+
+internal fun JSONObject.stringField(key: String, optional: Boolean = false): String {
+    if (optional && !has(key)) return ""
+    return requireNotNull(opt(key) as? String) { "Expected string in $key" }
+}
+
+/** A package manifest always identifies an Android service. LAN uses its own TXT representation. */
 object ExtensionManifestJson {
+    private val fields = setOf("id", "name", "description", "version", "packageName", "serviceClass", "apiVersion",
+        "capabilities", "runtime", "languages", "minAppVersion", "license", "sourceUrl", "author")
+
     fun parse(value: String): ExtensionManifest = parse(JSONObject(value))
 
     fun encode(manifest: ExtensionManifest): String = JSONObject().apply {
         put("id", manifest.id)
         put("name", manifest.name)
-        put("description", manifest.description)
         put("version", manifest.version)
         put("packageName", manifest.packageName)
         put("serviceClass", manifest.serviceClass)
         put("apiVersion", manifest.apiVersion)
-        put("capabilities", JSONArray().apply {
-            manifest.capabilities.forEach { put(if (it == ExtensionCapability.SPEECH_RECOGNITION) "speech_recognition" else "translation") }
-        })
-        put("runtime", JSONArray().apply {
-            manifest.runtimes.forEach { put(it.name.lowercase()) }
-        })
-        put("languages", JSONArray(manifest.languages))
-        put("minAppVersion", manifest.minAppVersion)
-        put("license", manifest.license)
-        put("sourceUrl", manifest.sourceUrl)
+        put("capabilities", JSONArray(manifest.capabilities.map { it.name.lowercase() }))
+        put("runtime", JSONArray(manifest.runtimes.map { it.name.lowercase() }))
+        if (manifest.languages.isNotEmpty()) put("languages", JSONArray(manifest.languages))
+        if (manifest.description.isNotEmpty()) put("description", manifest.description)
+        if (manifest.minAppVersion.isNotEmpty()) put("minAppVersion", manifest.minAppVersion)
+        if (manifest.license.isNotEmpty()) put("license", manifest.license)
+        if (manifest.sourceUrl.isNotEmpty()) put("sourceUrl", manifest.sourceUrl)
+        if (manifest.author.isNotEmpty()) put("author", manifest.author)
     }.toString()
 
     fun parse(json: JSONObject): ExtensionManifest {
-        val allowed = setOf("id", "name", "description", "version", "packageName", "serviceClass", "apiVersion",
-            "capabilities", "runtime", "runtimes", "languages", "minAppVersion", "license", "sourceUrl")
-        require(json.keys().asSequence().all { it in allowed }) { "Unknown extension manifest field" }
-        val capabilities = json.requiredArray("capabilities").map { name ->
-            when (name) {
-                "speech_recognition" -> ExtensionCapability.SPEECH_RECOGNITION
-                "translation" -> ExtensionCapability.TRANSLATION
-                else -> error("Unknown extension capability: $name")
-            }
-        }
-        require(capabilities.distinct().size == capabilities.size) { "Duplicate extension capability" }
-        val runtimes = json.requiredArray("runtime", "runtimes").map { name ->
-            when (name) {
-                "cloud" -> ExtensionRuntime.CLOUD
-                "offline" -> ExtensionRuntime.OFFLINE
-                "lan" -> ExtensionRuntime.LAN
-                else -> error("Unknown extension runtime: $name")
-            }
-        }
-        require(runtimes.distinct().size == runtimes.size) { "Duplicate extension runtime" }
-        val id = json.getString("id")
+        require(json.keys().asSequence().all { it in fields }) { "Unknown extension manifest field" }
+        val id = json.stringField("id")
+        require(!id.startsWith("builtin.")) { "Reserved extension id" }
+        val service = json.stringField("serviceClass")
+        require(service.isNotEmpty())
         return ExtensionManifest(
             id = id,
-            name = json.getString("name"),
-            description = json.optString("description"),
-            version = json.getString("version"),
-            packageName = json.optString("packageName").takeIf(String::isNotBlank) ?: defaultExtensionPackageName(id),
-            serviceClass = json.optString("serviceClass"),
-            apiVersion = json.optInt("apiVersion", EXTENSION_API_VERSION),
-            capabilities = capabilities.toSet(),
-            runtimes = runtimes.toSet(),
-            languages = json.optionalArray("languages"),
-            minAppVersion = json.optString("minAppVersion"),
-            license = json.optString("license"),
-            sourceUrl = json.optString("sourceUrl"),
-        )
+            name = json.stringField("name"),
+            description = json.stringField("description", optional = true),
+            version = json.stringField("version"),
+            packageName = json.stringField("packageName"),
+            serviceClass = service,
+            apiVersion = requireNotNull(json.opt("apiVersion") as? Int),
+            capabilities = json.strings("capabilities", 2).mapTo(linkedSetOf()) { value ->
+                requireNotNull(ExtensionCapability.entries.find { it.name.lowercase() == value })
+            },
+            runtimes = json.strings("runtime", 3).mapTo(linkedSetOf()) { value ->
+                requireNotNull(ExtensionRuntime.entries.find { it.name.lowercase() == value })
+            },
+            languages = if (json.has("languages")) json.strings("languages", 256) else emptyList(),
+            minAppVersion = json.stringField("minAppVersion", optional = true),
+            license = json.stringField("license", optional = true),
+            sourceUrl = json.stringField("sourceUrl", optional = true),
+            author = json.stringField("author", optional = true),
+        ).also {
+            if (json.has("sourceUrl")) require(it.sourceUrl.isNotEmpty())
+            if (json.has("minAppVersion")) require(it.minAppVersion.isNotEmpty())
+        }
     }
 
-    private fun JSONObject.requiredArray(vararg names: String): List<String> {
-        val key = names.firstOrNull { has(it) } ?: error("Missing ${names.first()}")
-        return getJSONArray(key).strings()
-    }
-
-    private fun JSONObject.optionalArray(name: String): List<String> =
-        if (has(name) && !isNull(name)) getJSONArray(name).strings() else emptyList()
-
-    private fun JSONArray.strings(): List<String> = buildList(length()) {
-        for (index in 0 until length()) add(getString(index))
+    private fun JSONObject.strings(key: String, limit: Int): List<String> {
+        val array = requireNotNull(optJSONArray(key))
+        require(array.length() <= limit)
+        val values = List(array.length()) { requireNotNull(array.opt(it) as? String) }
+        require(values.distinct().size == values.size) { "Duplicate $key" }
+        return values
     }
 }
 

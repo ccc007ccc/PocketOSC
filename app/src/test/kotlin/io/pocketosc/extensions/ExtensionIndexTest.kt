@@ -22,6 +22,9 @@ class ExtensionIndexTest {
                 "id": "org.example.indexed",
                 "name": "Indexed",
                 "version": "1.0.0",
+                "packageName": "org.example.indexed",
+                "serviceClass": "org.example.indexed.Service",
+                "apiVersion": 1,
                 "capabilities": ["translation"],
                 "runtime": ["cloud"]
               }
@@ -52,6 +55,7 @@ class ExtensionIndexTest {
         val entry = JSONObject("""
             {"channel":"stable","downloadUrl":"https://example.org/a.pocketoscx","sha256":"${"a".repeat(64)}",
              "sizeBytes":1234,"manifest":{"id":"org.example.indexed","name":"Indexed","version":"1.0.0",
+             "apiVersion":1,"packageName":"org.example.indexed","serviceClass":"org.example.indexed.Service",
              "capabilities":["translation"],"runtime":["cloud"]}}
         """)
         val docs = linkedMapOf<ExtensionIndexChannel, JSONObject>()
@@ -115,6 +119,7 @@ class ExtensionIndexTest {
     private fun sampleEntry() = JSONObject("""
         {"channel":"stable","downloadUrl":"https://example.org/a.pocketoscx","sha256":"${"a".repeat(64)}",
          "sizeBytes":1234,"manifest":{"id":"org.example.indexed","name":"Indexed","version":"1.0.0",
+             "apiVersion":1,"packageName":"org.example.indexed","serviceClass":"org.example.indexed.Service",
          "capabilities":["translation"],"runtime":["cloud"]}}
     """)
 

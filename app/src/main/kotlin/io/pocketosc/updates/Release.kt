@@ -1,7 +1,6 @@
 package io.pocketosc.updates
 
 import org.json.JSONObject
-import java.math.BigInteger
 
 internal const val REPOSITORY = "https://github.com/ccc007ccc/PocketOSC"
 private const val TAG_PAGE = "$REPOSITORY/releases/tag/"
@@ -34,36 +33,19 @@ internal data class Release(
         }
 
         private fun compare(installed: String, tag: String, body: String?, language: String): Release {
-            val remote = Version.parse(tag) ?: return Release(ReleaseStatus.INVALID)
+            val remote = SemanticVersion.parseTag(tag) ?: return Release(ReleaseStatus.INVALID)
             if (remote.preview) return Release(ReleaseStatus.UNPUBLISHED)
-            val local = Version.parse(installed) ?: return Release(ReleaseStatus.INVALID)
-            val order = compareValuesBy(remote, local, Version::major, Version::minor, Version::patch)
+            val local = SemanticVersion.parseTag(installed) ?: return Release(ReleaseStatus.INVALID)
+            val order = remote.compareTo(local)
             val status = when {
                 order < 0 -> ReleaseStatus.AHEAD
-                order > 0 || local.preview -> ReleaseStatus.AVAILABLE
+                order > 0 -> ReleaseStatus.AVAILABLE
                 else -> ReleaseStatus.CURRENT
             }
             val display = tag.removePrefix("v").removePrefix("V")
             // A development install must never suggest replacing itself with an older build.
             if (status == ReleaseStatus.AHEAD) return Release(status, display)
             return Release(status, display, summarize(body.orEmpty(), language), TAG_PAGE + tag)
-        }
-    }
-}
-
-/** SemVer core components are numeric. Build metadata has no effect on precedence. */
-private data class Version(val major: BigInteger, val minor: BigInteger, val patch: BigInteger, val preview: Boolean) {
-    companion object {
-        private const val NUMBER = "(0|[1-9][0-9]*)"
-        private const val IDENTIFIERS = "[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*"
-        private val pattern = Regex("[vV]?$NUMBER\\.$NUMBER\\.$NUMBER(?:-($IDENTIFIERS))?(?:\\+$IDENTIFIERS)?")
-
-        fun parse(tag: String): Version? {
-            if (tag.length !in 5..100) return null
-            val match = pattern.matchEntire(tag) ?: return null
-            val (major, minor, patch, preview) = match.destructured
-            if (preview.split('.').any { it.length > 1 && it[0] == '0' && it.all(Char::isDigit) }) return null
-            return Version(major.toBigInteger(), minor.toBigInteger(), patch.toBigInteger(), preview.isNotEmpty())
         }
     }
 }

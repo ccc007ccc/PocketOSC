@@ -23,6 +23,7 @@ class ExtensionPackageTest {
                         unsafe: Boolean = false, checksumApk: ByteArray = apk): ByteArray {
         val manifest = """
             {"id":"org.example.package","name":"Package","version":"1.0.0","apiVersion":1,
+             "packageName":"org.example.package","serviceClass":"org.example.package.Service",
              "capabilities":["translation"],"runtime":["offline"],"languages":["en-US"]}
         """.trimIndent().toByteArray()
         val output = ByteArrayOutputStream()
