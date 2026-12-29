@@ -10,4 +10,4 @@ gradle --no-daemon packageExtension
 
 产物位于 `app/build/outputs/extension/`，可通过 PocketOSC 扩展中心导入。构建使用 Debug APK 签名，仅用于开发测试。扩展服务在 `:engine` 进程中运行，只实现文字翻译能力，遇到识别请求会返回明确错误。
 
-该示例会核验 Binder 消息发送 UID 对应的包名为 `io.pocketosc`。它的源码、APK 和 `.pocketoscx` 不会自动进入扩展索引仓库，也不会随 PocketOSC 正式 APK 发布。
+该示例会核验 Binder 消息发送 UID 对应的包名为 PocketOSC 正式版、默认 Debug 版或隔离检查版。它的源码、APK 和 `.pocketoscx` 不会自动进入扩展索引仓库，也不会随 PocketOSC 正式 APK 发布。

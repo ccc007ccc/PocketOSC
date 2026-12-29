@@ -15,7 +15,7 @@ import java.util.Locale
 class DictionaryExtensionService : Service() {
     private val messenger = Messenger(Handler(Looper.getMainLooper()) { request ->
         val callers = packageManager.getPackagesForUid(request.sendingUid).orEmpty()
-        if (CLIENT_PACKAGE !in callers) return@Handler true
+        if (callers.none { it in CLIENT_PACKAGES }) return@Handler true
         val data = request.data
         val requestId = data.getLong(KEY_REQUEST_ID, -1)
         val replyTo = request.replyTo
@@ -57,7 +57,7 @@ class DictionaryExtensionService : Service() {
 
     private companion object {
         const val EXTENSION_ID = "org.pocketosc.extension.dictionary-demo"
-        const val CLIENT_PACKAGE = "io.pocketosc"
+        val CLIENT_PACKAGES = setOf("io.pocketosc", "io.pocketosc.debug", "io.pocketosc.check")
         const val API_VERSION = 1
         const val KEY_EXTENSION_ID = "io.pocketosc.extension.ID"
         const val KEY_API_VERSION = "io.pocketosc.extension.API_VERSION"
