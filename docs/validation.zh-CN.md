@@ -2,6 +2,18 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
+## v0.6.4 发布验收
+
+2026 年 12 月 29 日，在 OnePlus PJZ110 的 Android 16 隔离包和私有测试显示屏上复验。正式包为 `io.pocketosc`，版本码 16。[发布页](https://github.com/ccc007ccc/PocketOSC/releases/tag/v0.6.4)提供 `PocketOSC.apk` 和 `SHA256SUMS`。
+
+- 从清理后的项目构建，核心库 33 项、应用 402 项 JVM 测试全部通过，无跳过项。工程结构、资源、本地链接、运行库清单签名、区间和解压摘要通过。Debug、Release Lint 各有 0 个错误和 1 条 `CustomX509TrustManager` 警告，涉及 [ADB 临时自签名证书](development.zh-CN.md#代码边界)。此连接仅适用于可信局域网。
+- 调试和未签名 Release APK 均通过文件清单和配套 ZIP 检查。开发阶段使用临时签名副本，检查签名结构、包名、四语资源、图像、原生库、JNI 和 16 KiB 对齐。
+- [在线选择恢复](#在线选择恢复)通过。强停后恢复了分别确认的两个服务，未启动收音、发送或付费请求。更改其中一个账号只撤销对应任务的选择。模拟服务、网页授权、VPN 下手填和模拟发现的 OSC 回环均通过。
+- [无线 ADB](#无线-adb)在独立 BoringSSL 回环对端通过取消、错误模拟码、前导零、密钥一致性、分片、断线重连和重建会话测试。传统 TCP 授权、拒绝加密降级、服务名和地址匹配另用内存数据验证。本轮没有连接实体头显或真实 adbd。
+- 修正布局检查在窗口切换时过早读取焦点的问题后，连续两轮普通布局通过。另测极矮窗口、横屏、模拟 Quest 窗口、手势、明暗主题、配对和密钥编辑的截屏保护、翻译设置、手动翻译、长消息分页、模拟语音发送及未安装 NPU 扩展时取消下载确认。
+- 在隔离包补齐 QNN V79 依赖的 ONNX Runtime 后，QNN 听写和连续字幕均通过两轮合成音频测试。最后一轮听写覆盖五种手势，长按约 19 秒，连续字幕两句分别用时约 7.06 秒和 4.79 秒。开麦状态未知时暂停识别，网页显示等待并拒绝运行中修改开关。未使用真实麦克风、相机、游戏或付费账号。
+- [Chromium 与手机端回环](#网页)通过 14 组检查，覆盖四语窄屏、游戏开麦状态、预热模型选择、配对隐私、头显地址冲突、权限撤销和离线中译英。
+
 ## v0.6.3 发布验收
 
 2026 年 12 月 28 日至 29 日，在 OnePlus PJZ110 和 Quest 3 上复验。两台设备均覆盖安装了同一份 `io.pocketosc` 正式包，版本码 15。[发布页](https://github.com/ccc007ccc/PocketOSC/releases/tag/v0.6.3)提供 `PocketOSC.apk` 和 `SHA256SUMS`。
@@ -270,6 +282,32 @@ su -c 'am instrument -w -e download FULL,LITE io.pocketosc.check.test/io.pocketo
 su -c 'am instrument -w io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 ```
 
+### 无线 ADB
+
+在 Ubuntu 构建环境准备 C++17 编译器、OpenSSL 命令和 Android BoringSSL 开发文件。Debian 系提供 `android-libboringssl-dev`。仅为测试准备头文件时可在临时目录解开对应版本的开发包，用 `BORINGSSL_INCLUDE` 指向其中的 `usr/include/android`。脚本默认从 `/usr/lib/$(gcc -print-multiarch)/android` 加载 `libssl.so.0` 和 `libcrypto.so.0`，可用 `BORINGSSL_LIB` 指定路径。
+
+```sh
+bash tools/adb-fixture/run.sh
+```
+
+[回环模拟对端](../tools/adb-fixture/peer.cpp)只监听本机的两个临时端口。脚本第一行输出逗号分隔的端口，保持它运行，在同一手机的 Termux 将下方占位符替换为整行数字。120 秒内完成后脚本退出并清除临时证书、密钥和二进制。
+
+```sh
+su -c 'am instrument -w -e fixtureWindow yes -e adbFixture <配对端口>,<连接端口> io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
+核对 [AdbChecks](../app/src/androidTest/kotlin/io/pocketosc/AdbChecks.kt) 的通过标记和脚本的退出码。对端应拒绝不匹配的模拟码、完成一次配对并提供三次独立采样。检查取消、前导零、手动补连接端口、断线重连和重建会话。对端不执行收到的命令，不需要打开手机的真实调试服务。布局测试另查配对窗口的截屏保护、地址粘贴、换地址清码及关闭后释放查找。
+
+### 在线选择恢复
+
+仅在隔离包运行。用测试专属偏好和临时密钥分别保存确认后的识别和翻译选择，强制停止进程再启动。检查路由恢复、录音和实时发送保持关闭以及账号变更只影响相关任务。这组测试不向真实服务发请求。
+
+```sh
+su -c 'am instrument -w -e fixtureWindow yes -e routeRestart save io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am force-stop io.pocketosc.check'
+su -c 'am instrument -w -e fixtureWindow yes -e routeRestart verify io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
 ### 聊天、布局和识别
 
 字幕路由检查需要接入有私有 IPv4 地址的 Wi-Fi 或以太网，无需麦克风、模型或游戏。测试用同一子网的模拟目标选择网络，所有 OSC 包只发给手机自身的局域网地址。可在禁止应用单独绑定 Wi-Fi 的 VPN 下复测，核对手动发送、手填目标字幕和自动发现目标字幕均收到一次。
@@ -392,5 +430,5 @@ su -c 'run-as io.pocketosc.check rm -f files/pose_squats.mp4'
 - 在其他芯片上验证 Vulkan、骁龙 DSP 代际和 QNN 图匹配。天玑尚无专用 NPU 适配。分别检查小内存设备上模型加载、暂停和卸载后的可用内存。
 - 在线服务本次使用模拟响应。实际服务商鉴权、可用模型、额度与端到端延迟需使用有权调用的测试账号核实。新运行库版本发布前应按[分发流程](development.zh-CN.md#按需分发)重新核对许可和分段下载。
 - 在 PC 和 Quest 上分别确认默认连续字幕和仅在游戏开麦时识别。检查开关麦边界、快速切换、正常关麦尾句、换装、断线与重连。游戏静音不应关闭手机录音。用另一台客户端确认字幕可见性、覆盖顺序和限速。记录真实语音、不同口音与多语种下的等待时间。
-- 用实体头显浏览器验证长时间跨设备操作、重连、权限变更和触控。复测 Quest 监控在锁屏及网络切换后的行为。
+- 用实体头显浏览器验证长时间跨设备操作、重连、权限变更和触控。在提供配对码的设备上核对真实服务发现、配对、端口变更和设备端撤销授权。仅有网络 ADB 的固件复测传统 TCP 首次授权。复测 Quest 监控在锁屏及网络切换后的行为。
 - 用 [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) 核对头部对齐和追踪点地址。完成游戏内校准后，踏步、抬脚、前后移动和转身，比较超广角与 1× 的遮挡和脚滑。至少持续 30 分钟，对比开始及最后 5 分钟的有效帧率、延迟、温升和耗电，并观察同时开启字幕、监控和追踪的影响。见[追踪研究报告](tracking-research.zh-CN.md)。

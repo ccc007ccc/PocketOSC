@@ -62,6 +62,10 @@ flowchart TD
     A[手机与 Quest 二维窗口] --> S[PocketSession]
     B[浏览器] --> R[RemotePanel / WebControls]
     R --> S
+    R --> W[WebModels]
+    W --> L
+    R --> J[WebQuest]
+    J --> Q
     N[通知栏] --> S
     S --> C[ChatSession]
     S --> V[VoiceDictation / VoiceTranslation]
@@ -73,6 +77,7 @@ flowchart TD
     S --> D[ComponentLibrary / ComponentQueue]
     D --> F
     S --> Q[QuestMonitor]
+    Q --> A[AdbSetup / AdbStream]
     Q --> C
     V --> C
     C --> G[VRChat OSC]
@@ -85,7 +90,7 @@ flowchart TD
 
 | 场景 | 状态归属与职责 | 复验入口 |
 | --- | --- | --- |
-| 手机、网页和通知栏 | [PocketSession](../app/src/main/kotlin/io/pocketosc/PocketSession.kt) 在主线程协调目标、资源占用和授权。[Toolbox](../app/src/main/kotlin/io/pocketosc/ui/Toolbox.kt) 负责页面和弹窗，[WebControls](../app/src/main/kotlin/io/pocketosc/web/WebControls.kt) 处理浏览器请求。网页只获得允许公开的状态 | [网页回环](validation.zh-CN.md#网页) |
+| 手机、网页和通知栏 | [PocketSession](../app/src/main/kotlin/io/pocketosc/PocketSession.kt) 在主线程协调目标、资源占用和授权。[Toolbox](../app/src/main/kotlin/io/pocketosc/ui/Toolbox.kt) 负责页面和弹窗，[WebControls](../app/src/main/kotlin/io/pocketosc/web/WebControls.kt) 分发浏览器请求。[WebModels](../app/src/main/kotlin/io/pocketosc/web/WebModels.kt) 核对模型授权、依赖和选择，[WebQuest](../app/src/main/kotlin/io/pocketosc/web/WebQuest.kt) 管理网页查找与连接。网页只获得允许公开的状态 | [网页回环](validation.zh-CN.md#网页) |
 | 聊天与字幕 | [ChatSession](../app/src/main/kotlin/io/pocketosc/chat/ChatSession.kt) 串行发送并协调阅读时间。[VoiceTranslation](../app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) 处理持续收音和分句。按住说话走独立的 [VoiceDictation](../app/src/main/kotlin/io/pocketosc/translation/VoiceDictation.kt) | [聊天、布局和识别](validation.zh-CN.md#聊天布局和识别) |
 | 模型与下载 | [ModelRouting](../app/src/main/kotlin/io/pocketosc/online/ModelRouting.kt) 分开选择识别和翻译。[OfflineModels](../app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) 管理设备、预热和释放。下载前端共享清单，[ComponentQueue](../app/src/main/kotlin/io/pocketosc/components/ComponentQueue.kt) 串行更新状态，存储和校验在 IO 线程执行 | [轻量安装](validation.zh-CN.md#轻量安装和检查更新) |
 | 监控与追踪 | [QuestMonitor](../app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) 提供广播模板读数。[MainActivity](../app/src/main/java/io/pocketosc/MainActivity.java) 管理相机权限与生命周期。[PoseEngine](../app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt) 输出关键点，由 [PoseSolver](../core/src/main/java/io/pocketosc/solve/PoseSolver.java) 解算，[TrackerOutput](../core/src/main/java/io/pocketosc/osc/TrackerOutput.java) 编码 | [公开回放](validation.zh-CN.md#公开样片) |
