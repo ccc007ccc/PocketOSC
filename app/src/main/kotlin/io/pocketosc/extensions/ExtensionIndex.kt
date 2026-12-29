@@ -1,8 +1,11 @@
 package io.pocketosc.extensions
 
 import java.net.URI
-import java.security.MessageDigest
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -79,21 +82,27 @@ data class ExtensionIndexSnapshot(
     val sourceUrl: String,
     val entries: List<ExtensionIndexEntry>,
     val fetchedAtMillis: Long,
+    val revisions: Map<String, IndexRevision> = emptyMap(),
 ) {
     init {
         require(validHttpsUrl(sourceUrl)) {
             "Extension index URL must be a public HTTPS URL"
         }
         require(fetchedAtMillis > 0)
-        require(entries.map { it.manifest.id }.distinct().size == entries.size) {
-            "Duplicate extension ID in index snapshot"
-        }
+        require(revisions.keys.all { it == "root" || it in ExtensionIndexCatalogJson.paths.values })
+        checkUniqueEntries(entries)
     }
+}
+
+private fun checkUniqueEntries(entries: List<ExtensionIndexEntry>) {
+    require(entries.map { it.manifest.id }.distinct().size == entries.size) { "Duplicate extension ID in index" }
+    require(entries.map { it.manifest.packageName }.distinct().size == entries.size) { "Duplicate package in index" }
 }
 
 /** Parses the root document and its three fixed channel documents. */
 object ExtensionIndexCatalogJson {
-    private val channelNames = setOf("stable", "experimental", "archived")
+    internal val paths = ExtensionIndexChannel.entries.associateWith { "channels/${it.name.lowercase()}.json" }
+    private val channelNames = paths.keys.map { it.name.lowercase() }.toSet()
 
     private fun schemaVersionOne(json: JSONObject): Boolean = json.opt("schemaVersion") == 1
 
@@ -104,35 +113,22 @@ object ExtensionIndexCatalogJson {
         require(schemaVersionOne(root)) { "Unsupported extension index schema" }
         val channels = root.getJSONObject("channels")
         require(channels.keys().asSequence().toSet() == channelNames) { "Extension index channel set is invalid" }
-        return channelNames.associate { name ->
-            val expectedPath = "channels/$name.json"
-            require(channels.opt(name) == expectedPath) { "Invalid path for $name channel" }
-            val channel = ExtensionIndexChannel.valueOf(name.uppercase())
-            channel to expectedPath
-        }
+        for ((channel, path) in paths) require(channels.opt(channel.name.lowercase()) == path)
+        return paths
     }
 
     fun parse(root: JSONObject, channelDocuments: Map<ExtensionIndexChannel, JSONObject>): List<ExtensionIndexEntry> {
-        val paths = channelPaths(root)
-        require(channelDocuments.keys == paths.keys) { "Missing extension index channel" }
-        val entries = buildList {
-            for ((channel, _) in paths) {
-                val document = channelDocuments.getValue(channel)
-                require(document.keys().asSequence().toSet() == setOf("schemaVersion", "channel", "entries")) {
-                    "Extension channel contains unknown fields"
-                }
-                require(schemaVersionOne(document)) { "Unsupported $channel channel schema" }
-                require(document.opt("channel") == channel.name.lowercase()) { "Mismatched extension channel" }
-                val list = document.getJSONArray("entries")
-                for (index in 0 until list.length()) {
-                    val entry = ExtensionIndexJson.parse(list.getJSONObject(index))
-                    require(entry.channel == channel) { "Entry channel does not match its index file" }
-                    add(entry)
-                }
-            }
+        require(channelDocuments.keys == channelPaths(root).keys) { "Missing extension index channel" }
+        return paths.keys.flatMap { parseChannel(it, channelDocuments.getValue(it)) }.also(::checkUniqueEntries)
+    }
+
+    internal fun parseChannel(channel: ExtensionIndexChannel, document: JSONObject): List<ExtensionIndexEntry> {
+        require(document.keys().asSequence().toSet() == setOf("schemaVersion", "channel", "entries"))
+        require(schemaVersionOne(document) && document.opt("channel") == channel.name.lowercase())
+        val list = document.getJSONArray("entries")
+        return List(list.length()) { index ->
+            ExtensionIndexJson.parse(list.getJSONObject(index)).also { require(it.channel == channel) }
         }
-        require(entries.map { it.manifest.id }.distinct().size == entries.size) { "Duplicate extension ID in index" }
-        return entries
     }
 }
 
@@ -141,17 +137,27 @@ object ExtensionIndexSnapshotJson {
         put("schemaVersion", 1)
         put("sourceUrl", snapshot.sourceUrl)
         put("fetchedAtMillis", snapshot.fetchedAtMillis)
+        put("revisions", JSONObject().apply {
+            for ((key, value) in snapshot.revisions)
+                put(key, JSONObject().put("etag", value.etag).put("modified", value.modified))
+        })
         put("entries", JSONArray().apply { snapshot.entries.forEach { put(ExtensionIndexJson.encode(it)) } })
     }.toString()
 
     fun parse(value: String): ExtensionIndexSnapshot {
         val json = JSONObject(value)
-        require(json.keys().asSequence().toSet() == setOf("schemaVersion", "sourceUrl", "fetchedAtMillis", "entries"))
+        require(json.keys().asSequence().toSet() == setOf("schemaVersion", "sourceUrl", "fetchedAtMillis", "entries", "revisions"))
         require(json.opt("schemaVersion") == 1) { "Unsupported cached index schema" }
         val entries = json.getJSONArray("entries").let { array ->
             buildList { for (index in 0 until array.length()) add(ExtensionIndexJson.parse(array.getJSONObject(index))) }
         }
-        return ExtensionIndexSnapshot(json.getString("sourceUrl"), entries, json.getLong("fetchedAtMillis"))
+        val revisions = json.getJSONObject("revisions").let { headers ->
+            headers.keys().asSequence().associateWith { key ->
+                val values = headers.getJSONObject(key)
+                IndexRevision(values.stringField("etag"), values.stringField("modified"))
+            }
+        }
+        return ExtensionIndexSnapshot(json.getString("sourceUrl"), entries, json.getLong("fetchedAtMillis"), revisions)
     }
 }
 
@@ -188,21 +194,30 @@ internal class ExtensionIndexRepository(
         cache.remove(sourceUrl)
     }
 
-    suspend fun refresh(sourceUrl: String): ExtensionIndexSnapshot {
+    suspend fun refresh(sourceUrl: String): ExtensionIndexSnapshot = withContext(Dispatchers.IO) {
         val uri = validateSourceUrl(sourceUrl)
-        val root = transport.get(sourceUrl, ROOT_LIMIT_BYTES)
-        val paths = ExtensionIndexCatalogJson.channelPaths(root)
-        val channelDocuments = paths.mapValues { (_, path) ->
-            val channelUrl = uri.resolve(path).toString()
-            require(URI(channelUrl).host == uri.host && URI(channelUrl).scheme == uri.scheme) {
-                "Extension channel URL changed its origin"
-            }
-            transport.get(channelUrl, CHANNEL_LIMIT_BYTES)
+        val saved = cache.read(sourceUrl)
+        val revisions = mutableMapOf<String, IndexRevision>()
+        suspend fun fetch(key: String, url: String, limit: Int): JSONObject? {
+            val previous = saved?.revisions?.get(key) ?: IndexRevision()
+            val response = transport.get(url, limit, previous)
+            require(response.body != null || previous.known) { "Unsolicited 304 response" }
+            if (response.revision.known) revisions[key] = response.revision
+            return response.body
         }
-        val entries = ExtensionIndexCatalogJson.parse(root, channelDocuments)
-        val snapshot = ExtensionIndexSnapshot(sourceUrl, entries, nowMillis())
+        fetch("root", sourceUrl, ROOT_LIMIT_BYTES)?.let(ExtensionIndexCatalogJson::channelPaths)
+        // Channel files change independently of the root. Always revalidate all three.
+        val entries = ExtensionIndexCatalogJson.paths.flatMap { (channel, path) ->
+            val target = uri.resolve(path)
+            require(target.rawAuthority == uri.rawAuthority && target.scheme == uri.scheme)
+            val document = fetch(path, target.toString(), CHANNEL_LIMIT_BYTES)
+            if (document == null) checkNotNull(saved).entries.filter { it.channel == channel }
+            else ExtensionIndexCatalogJson.parseChannel(channel, document)
+        }
+        val snapshot = ExtensionIndexSnapshot(sourceUrl, entries, nowMillis(), revisions)
+        currentCoroutineContext().ensureActive()
         cache.write(snapshot)
-        return snapshot
+        snapshot
     }
 
     fun cached(sourceUrl: String): ExtensionIndexSnapshot? = cache.read(sourceUrl)
@@ -218,6 +233,3 @@ internal class ExtensionIndexRepository(
         const val MAX_SOURCES = 8
     }
 }
-
-internal fun String.sha256Key(): String = MessageDigest.getInstance("SHA-256")
-    .digest(toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

@@ -1,5 +1,7 @@
 package io.pocketosc.extensions
 
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,7 +47,7 @@ class ExtensionIndexTest {
         assertThrows(IllegalArgumentException::class.java) { ExtensionIndexCatalogJson.parse(root, docs) }
     }
 
-    @Test fun repositoryFetchesFixedChannelsAndCachesAValidatedSnapshot() = kotlinx.coroutines.runBlocking {
+    @Test fun repositoryFetchesFixedChannelsAndCachesAValidatedSnapshot() = runBlocking {
         val source = "https://example.org/catalog/index.json"
         val root = JSONObject("""
             {"schemaVersion":1,"channels":{
@@ -61,11 +63,10 @@ class ExtensionIndexTest {
             "https://example.org/catalog/channels/archived.json" to channel("archived"),
         )
         val requested = mutableListOf<String>()
-        val transport = object : ExtensionIndexTransport {
-            override suspend fun get(url: String, maxBytes: Int): JSONObject {
-                requested += url
-                return checkNotNull(responses[url])
-            }
+        val transport = ExtensionIndexTransport { url, _, previous ->
+            assertFalse(previous.known)
+            requested += url
+            IndexDocument(checkNotNull(responses[url]))
         }
         val cache = MemoryIndexCache()
         val sources = MemoryIndexSources()
@@ -80,6 +81,63 @@ class ExtensionIndexTest {
         assertEquals(listOf(source), repository.sources())
         repository.removeSource(source)
         assertNull(repository.cached(source))
+    }
+
+    @Test fun revalidatesEveryChannelAndCommitsOnlyCompleteSnapshots() = runBlocking {
+        val source = "https://example.org/catalog/index.json"
+        val root = JSONObject("""{"schemaVersion":1,"channels":{"stable":"channels/stable.json",
+            "experimental":"channels/experimental.json","archived":"channels/archived.json"}}""")
+        val temp = java.nio.file.Files.createTempDirectory("index").toFile()
+        try {
+            val cache = FileExtensionIndexCache(temp)
+            var revision = 1
+            var requests = 0
+            val transport = ExtensionIndexTransport { url, _, previous ->
+                requests++
+                val name = url.substringAfterLast('/').removeSuffix(".json")
+                if (revision == 1) {
+                    assertFalse(previous.known)
+                    val body = when (name) {
+                        "index" -> root
+                        "stable" -> channel(name, sampleEntry())
+                        else -> channel(name)
+                    }
+                    IndexDocument(body, IndexRevision("tag-$name", "Tue, 29 Dec 2026 16:30:00 GMT"))
+                } else {
+                    assertEquals("tag-$name", previous.etag)
+                    if (name == "archived" && revision == 2) throw IOException("offline")
+                    if (name == "stable") IndexDocument(channel(name), IndexRevision("changed"))
+                    else IndexDocument(null, previous)
+                }
+            }
+            val repo = ExtensionIndexRepository(transport, cache, MemoryIndexSources()) { 100L + revision }
+            val first = repo.refresh(source)
+            assertEquals(1, first.entries.size)
+            assertEquals(first, cache.read(source))
+            revision++
+            assertTrue(runCatching { repo.refresh(source) }.exceptionOrNull() is IOException)
+            assertEquals(first, cache.read(source))
+            revision++
+            val result = repo.refresh(source)
+            assertEquals(12, requests)
+            assertTrue(result.entries.isEmpty())
+            assertEquals(result, FileExtensionIndexCache(temp).read(source))
+            cache.remove(source)
+            assertNull(cache.read(source))
+        } finally {
+            temp.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test fun rejectsAmbiguousCatalogMetadataAndUnsolicitedCacheResponses() = runBlocking {
+        for ((key, value) in mapOf("verifiedAt" to "2026-02-29", "signerSha256" to "unknown",
+            "verifiedDevices" to org.json.JSONArray("""["android","android"]"""), "sizeBytes" to 2.5,
+            "downloadUrl" to "https://example.org/a.pocketoscx?key=x")) {
+            assertThrows(IllegalArgumentException::class.java) { ExtensionIndexJson.parse(sampleEntry().put(key, value)) }
+        }
+        val repo = ExtensionIndexRepository({ _, _, _ -> IndexDocument(null) }, MemoryIndexCache(), MemoryIndexSources())
+        assertTrue(runCatching { repo.refresh("https://example.org/index.json") }.isFailure)
     }
 
     @Test fun indexSnapshotJsonRoundTripsEntriesAndSource() {

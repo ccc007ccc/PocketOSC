@@ -55,30 +55,6 @@ internal class SharedPreferencesExtensionRecordStore(
     private companion object { const val KEY = "installedExtensions" }
 }
 
-internal class SharedPreferencesExtensionIndexCacheStore(
-    private val preferences: SharedPreferences,
-) : ExtensionIndexCacheStore {
-    override fun read(sourceUrl: String): ExtensionIndexSnapshot? = runCatching {
-        preferences.getString(KEY_PREFIX + sourceUrl.sha256Key(), null)?.let(ExtensionIndexSnapshotJson::parse)
-            ?.takeIf { it.sourceUrl == sourceUrl }
-    }.getOrNull()
-
-    override fun write(snapshot: ExtensionIndexSnapshot) {
-        val value = ExtensionIndexSnapshotJson.encode(snapshot)
-        require(value.length <= MAX_CACHE_CHARS) { "Extension index cache is too large" }
-        preferences.edit { putString(KEY_PREFIX + snapshot.sourceUrl.sha256Key(), value) }
-    }
-
-    override fun remove(sourceUrl: String) {
-        preferences.edit { remove(KEY_PREFIX + sourceUrl.sha256Key()) }
-    }
-
-    private companion object {
-        const val KEY_PREFIX = "extensionIndexCache."
-        const val MAX_CACHE_CHARS = 2 * 1024 * 1024
-    }
-}
-
 internal class SharedPreferencesExtensionIndexSourceStore(
     private val preferences: SharedPreferences,
 ) : ExtensionIndexSourceStore {
@@ -96,7 +72,7 @@ internal class SharedPreferencesExtensionIndexSourceStore(
         require(sourceUrls.size <= MAX_SOURCES && sourceUrls.distinct().size == sourceUrls.size)
         sourceUrls.forEach { ExtensionIndexSnapshot(it, emptyList(), 1) }
         val array = org.json.JSONArray().apply { sourceUrls.forEach(::put) }
-        preferences.edit { putString(KEY, array.toString()) }
+        preferences.commitExtensionValue(KEY, array.toString())
     }
 
     private companion object {

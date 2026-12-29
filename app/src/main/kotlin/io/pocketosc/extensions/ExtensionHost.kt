@@ -19,7 +19,7 @@ internal class ExtensionHost(
     val registry = ExtensionRegistry()
     val packages = ExtensionInstallations(context, prefs, registry, scope)
     val indexes = ExtensionIndexRepository(HttpsExtensionIndexTransport(),
-        SharedPreferencesExtensionIndexCacheStore(prefs), SharedPreferencesExtensionIndexSourceStore(prefs))
+        FileExtensionIndexCache(context.cacheDir), SharedPreferencesExtensionIndexSourceStore(prefs))
     val discovery = LanExtensionDiscovery(context, scope, ::syncDevices)
     private val clients = mutableMapOf<String, Pair<LanExtensionHost, LanExtensionClient>>()
     private var selected = emptySet<String>()
