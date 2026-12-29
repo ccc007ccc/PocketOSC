@@ -187,7 +187,10 @@ internal object LayoutChecks {
             await("Cannot edit") { editor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments) == true }
             await("Manual text not updated") { activity.chat.input.plain == text }
         }
-        fun modal() = WindowInspector.getGlobalWindowViews().last { it !== root && it.isShown && it.hasWindowFocus() }
+        fun focusedModal() = WindowInspector.getGlobalWindowViews().lastOrNull {
+            it !== root && it.isShown && it.hasWindowFocus()
+        }
+        fun modal() = checkNotNull(focusedModal()) { "No focused modal" }
         fun windowOf(view: View): Window? {
             if (view is DialogWindowProvider) return view.window
             if (view is ViewGroup) for (i in 0 until view.childCount) {
@@ -196,14 +199,21 @@ internal object LayoutChecks {
             return null
         }
         fun assertSecure(protected: Boolean) {
-            test.runOnMainSync {
-                val flag = WindowManager.LayoutParams.FLAG_SECURE
-                check(activity.window.attributes.flags and flag == 0) { "Main window unexpectedly restricts screen capture" }
-                if (!root.hasWindowFocus()) {
-                    val dialog = checkNotNull(windowOf(modal()))
-                    check((dialog.attributes.flags and flag != 0) == protected) { "Incorrect screenshot policy" }
-                } else check(!protected)
+            // Android can dispatch focus loss and focus gain on different frames. Read both
+            // windows in one main-thread turn, then report failures on the test thread.
+            val flag = WindowManager.LayoutParams.FLAG_SECURE
+            var mainSecure = false
+            var focusedSecure: Boolean? = null
+            await("No focused window for screenshot policy") {
+                test.runOnMainSync {
+                    mainSecure = activity.window.attributes.flags and flag != 0
+                    focusedSecure = if (root.hasWindowFocus()) mainSecure
+                        else focusedModal()?.let(::windowOf)?.let { it.attributes.flags and flag != 0 }
+                }
+                focusedSecure != null
             }
+            check(!mainSecure) { "Main window unexpectedly restricts screen capture" }
+            check(focusedSecure == protected) { "Incorrect screenshot policy" }
         }
         fun windowFrame(window: Window? = activity.window, root: View = checkNotNull(window).decorView): Bitmap {
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
@@ -279,7 +289,9 @@ internal object LayoutChecks {
             val original = monitor.host to monitor.port
             if (button("输入配对码", true) == null) scrollContent(up = true)
             click("输入配对码", true)
-            await("Missing pairing sheet") { monitor.setup.active && !root.hasWindowFocus() }
+            await("Missing pairing sheet") {
+                monitor.setup.active && !root.hasWindowFocus() && button("手填配对地址", true) != null
+            }
             assertSecure(true)
             click("手填配对地址", true)
             fun fields(): List<AccessibilityNodeInfo> = buildList {
