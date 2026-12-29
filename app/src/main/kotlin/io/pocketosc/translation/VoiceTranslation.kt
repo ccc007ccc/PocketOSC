@@ -73,7 +73,7 @@ internal class VoiceTranslation(
     private val queuedSamples = AtomicInteger(0)
     private sealed interface Event {
         val generation: Long
-        data class Segment(val audio: AudioSegment) : Event {
+        data class Segment(val audio: SpeechInput) : Event {
             override val generation get() = audio.generation
         }
         data class Boundary(override val generation: Long) : Event
@@ -97,10 +97,14 @@ internal class VoiceTranslation(
     private var pollGame: Job? = null
     private val sourceReady = AtomicBoolean(false)
     private val meter = SpeechMeter()
-    private val gate: MicGate = MicGate(source, nowMs, vad = meter::accept, onSegment = { segment ->
-        queuedSamples.addAndGet(segment.pcm.size)
-        enqueue(Event.Segment(segment))
-    }, onSilence = { enqueue(Event.Boundary(it)) }, onCancel = ::invalidate)
+    private fun onAudio(audio: SpeechInput) {
+        queuedSamples.addAndGet(audio.reservedSamples)
+        enqueue(Event.Segment(audio))
+    }
+
+    private val gate: MicGate = MicGate(source, nowMs, vad = meter::accept, onSegment = ::onAudio,
+        onSilence = { enqueue(Event.Boundary(it)) }, onCancel = ::invalidate,
+        onStream = if (recognizer is FrameRecognizer) ::onAudio else null)
     private var recognitionGeneration = 0L
     private var transcriptGeneration = 0L
     private var statusGeneration = 0L
@@ -255,8 +259,8 @@ internal class VoiceTranslation(
 
     private fun discard(event: Event) {
         if (event is Event.Segment) {
-            event.audio.pcm.fill(0)
-            queuedSamples.addAndGet(-event.audio.pcm.size)
+            event.audio.release()
+            queuedSamples.addAndGet(-event.audio.reservedSamples)
         }
     }
 
@@ -322,7 +326,7 @@ internal class VoiceTranslation(
                             }
                         }
                         val line = work(generation, recognition = true) {
-                            if (onlineSpeech) request(speechRetry, generation, audio.endMs) {
+                            if (onlineSpeech && audio !is SpeechStream) request(speechRetry, generation, audio.endMs) {
                                 recognizer.recognize(audio, onPartial)
                             } else withTimeoutOrNull(remaining(audio.endMs)) {
                                 recognizer.recognize(audio, onPartial)
@@ -457,7 +461,7 @@ internal class VoiceTranslation(
             for (target in options.targets) {
                 if (target.equals(source.language, true)) continue
                 val text = try {
-                    val translated = if (onlineText) request(textRetry, generation, endMs) {
+                    val translated = if (onlineText && translator !is ExtensionTranslatorAdapter) request(textRetry, generation, endMs) {
                         translator.translate(source, target)
                     } else withTimeoutOrNull(remaining(endMs)) { translator.translate(source, target) }
                     translated?.let(PagePlanner::normalize)

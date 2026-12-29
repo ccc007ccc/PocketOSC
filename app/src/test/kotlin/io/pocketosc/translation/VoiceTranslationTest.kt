@@ -125,6 +125,24 @@ class VoiceTranslationTest {
         finally { session.close() }
     }
 
+    @Test fun liveExtensionStartsBeforeSilenceAndOnlyFinalTextCanReachCaptions() = recording {
+        val engine = LiveSpeechFixture()
+        val translations = mutableListOf<String>()
+        start(recognizer = engine.adapter, translator = Translator { source, _ -> translations.add(source.text); "Ready." },
+            onlineSpeech = true)
+        source.feed(1200, 10)
+        eventually { voice.transcript == "临时预览。" && engine.frames.get() == 10 }
+        assertTrue(translations.isEmpty())
+        assertTrue(captions.isEmpty())
+        assertEquals(0, engine.finishes.get())
+        source.feed(0, 46)
+        eventually { captions.isNotEmpty() }
+        assertTrue(translations.isNotEmpty() && translations.all { it == "确认结果。" })
+        assertEquals(1, engine.opens.get())
+        assertEquals(1, engine.finishes.get())
+        assertEquals(16, engine.frames.get())
+    }
+
     @Test fun followGameMicExcludesMutedAudioAndCompletesTheLastPhraseAfterMute() = recording {
         var muted: Boolean? = null
         var polls = 0

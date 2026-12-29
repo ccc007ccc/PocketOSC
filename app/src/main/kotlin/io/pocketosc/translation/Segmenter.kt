@@ -5,14 +5,17 @@ internal enum class Vad { SILENCE, WEAK, SPEECH }
 
 /** Owned mono PCM16 and its half-open interval on the capture clock. */
 internal class AudioSegment(
-    val generation: Long,
+    override val generation: Long,
     val turnId: Long,
-    val startMs: Long,
-    val endMs: Long,
+    override val startMs: Long,
+    override val endMs: Long,
     val pcm: ShortArray,
-    val overlapMs: Int,
-    val reason: End,
-) {
+    override val overlapMs: Int,
+    override val reason: End,
+) : SpeechInput {
+    override val reservedSamples get() = pcm.size
+    override fun release() = pcm.fill(0)
+
     enum class End { SILENCE, PAUSE, HARD_LIMIT, MUTED }
 }
 
@@ -22,6 +25,8 @@ internal class Segmenter(
     private val turnId: Long,
     private val streaming: Boolean = false,
     private val onSilence: () -> Unit = {},
+    private val onStream: ((SpeechStream) -> Unit)? = null,
+    private val earliestStreamMs: Long = Long.MIN_VALUE,
     private val vad: (ShortArray) -> Vad,
 ) {
     private class Frame(val startMs: Long, val pcm: ShortArray, val voice: Vad)
@@ -32,6 +37,10 @@ internal class Segmenter(
     private var overlap = 0
     private var silenceSinceSpeech = 0
     private var blockHasSpeech = false
+    private var active: SpeechStream? = null
+    private var sent = 0
+
+    init { require(onStream == null || streaming) }
 
     fun push(pcm: ShortArray, startMs: Long): AudioSegment? {
         require(pcm.size == FRAME_SAMPLES)
@@ -50,25 +59,28 @@ internal class Segmenter(
         silentFrames = if (voice == Vad.SILENCE) silentFrames + 1 else 0
         val speechMs = (frames.size - speechStart - silentFrames) * FRAME_MS
         val silenceMs = silentFrames * FRAME_MS
-        val result = when {
-            streaming && silenceMs >= 320 -> split(AudioSegment.End.SILENCE)
-            streaming && frames.size * FRAME_MS >= STREAM_SEGMENT_MS -> split(AudioSegment.End.HARD_LIMIT)
+        val reason = when {
+            streaming && silenceMs >= 320 -> AudioSegment.End.SILENCE
+            streaming && frames.size * FRAME_MS >= STREAM_SEGMENT_MS -> AudioSegment.End.HARD_LIMIT
             streaming -> null
-            speechMs >= 4_000 && silenceMs >= 250 -> split(AudioSegment.End.PAUSE)
-            silenceMs >= 550 -> split(AudioSegment.End.SILENCE)
-            frames.size * FRAME_MS >= 8_000 -> split(AudioSegment.End.HARD_LIMIT)
+            speechMs >= 4_000 && silenceMs >= 250 -> AudioSegment.End.PAUSE
+            silenceMs >= 550 -> AudioSegment.End.SILENCE
+            frames.size * FRAME_MS >= 8_000 -> AudioSegment.End.HARD_LIMIT
             else -> null
         }
-        if (streaming && result != null) {
-            blockHasSpeech = true
-            silenceSinceSpeech = silenceMs / FRAME_MS
+        if (reason != null) return split(reason)
+        if (onStream != null && startMs + FRAME_MS >= earliestStreamMs) {
+            // A quiet hard cut can move back by 24 frames. Silence beyond the allowed
+            // tail also stays private until a later voiced frame makes it internal.
+            val safeEnd = minOf(EARLIEST_HARD_CUT, frames.size - maxOf(0, silentFrames - TAIL))
+            if (active != null || hasVoice(safeEnd)) streamThrough(safeEnd)?.let(onStream)
         }
-        return result
+        return null
     }
 
     /** Copy a provisional reading without moving the next stable segment's cut point. */
     fun preview(minMs: Int): AudioSegment? {
-        if (speechStart < 0 || (frames.size - overlap) * FRAME_MS < minMs ||
+        if (onStream != null || speechStart < 0 || (frames.size - overlap) * FRAME_MS < minMs ||
             silentFrames > 0 || !hasVoice(frames.size)) return null
         return copyAudio(frames.size, AudioSegment.End.PAUSE)
     }
@@ -81,6 +93,9 @@ internal class Segmenter(
     }
 
     fun clear() {
+        active?.release()
+        active = null
+        sent = 0
         while (frames.isNotEmpty()) frames.removeFirst().pcm.fill(0)
         speechStart = -1
         silentFrames = 0
@@ -128,10 +143,33 @@ internal class Segmenter(
             pcm, overlap * FRAME_MS, reason)
     }
 
+    /** Returns a stream only once. Dispatch it after mutating the segmenter so a full
+     * downstream queue can safely reset the gate from the callback. */
+    private fun streamThrough(end: Int): SpeechStream? {
+        check(end >= sent)
+        val created = if (active == null) SpeechStream(generation, frames.first().startMs, overlap * FRAME_MS) else null
+        if (created != null) active = created
+        val destination = checkNotNull(active)
+        while (sent < end) {
+            val frame = frames[sent++]
+            destination.append(frame.pcm, frame.startMs)
+        }
+        return created
+    }
+
     private fun split(reason: AudioSegment.End): AudioSegment? {
         val hard = reason == AudioSegment.End.HARD_LIMIT
         val end = if (hard) quietCut() else frames.size - maxOf(0, silentFrames - TAIL)
-        val segment = if (hasVoice(end)) copyAudio(end, reason) else null
+        val voiced = hasVoice(end)
+        val segment = if (voiced && onStream == null) copyAudio(end, reason) else null
+        val created = if (voiced && onStream != null) streamThrough(end) else null
+        if (voiced) active?.finish(reason) else active?.release()
+        active = null
+        sent = 0
+        if (streaming && voiced) {
+            blockHasSpeech = true
+            silenceSinceSpeech = silentFrames
+        }
 
         if (hard) {
             // Keep the overlap AND everything already read after the selected cut.
@@ -147,12 +185,13 @@ internal class Segmenter(
             speechStart = -1
             silentFrames = 0
         }
+        if (created != null) onStream?.invoke(created)
         return segment
     }
 
     /** Prefer the latest equally quiet frame. Accumulate PCM16 power in Long. */
     private fun quietCut(): Int {
-        val candidates = frames.lastIndex downTo frames.size - 500 / FRAME_MS
+        val candidates = frames.lastIndex downTo frames.size - QUIET_WINDOW
         return candidates.minBy { i -> frames[i].pcm.sumOf { it.toLong() * it } } + 1
     }
 
@@ -161,6 +200,8 @@ internal class Segmenter(
         const val FRAME_SAMPLES = 16_000 * FRAME_MS / 1_000
         const val STREAM_SEGMENT_MS = 3_000
         const val STREAM_SILENCE_MS = 900
+        private const val QUIET_WINDOW = 500 / FRAME_MS
+        private const val EARLIEST_HARD_CUT = STREAM_SEGMENT_MS / FRAME_MS - QUIET_WINDOW + 1
         private const val PRE_ROLL = 200 / FRAME_MS
         private const val TAIL = 120 / FRAME_MS
         private const val OVERLAP = 200 / FRAME_MS

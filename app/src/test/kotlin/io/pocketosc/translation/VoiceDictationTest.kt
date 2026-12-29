@@ -71,6 +71,29 @@ class VoiceDictationTest {
         } finally { run.cancel(); owner.cancel() }
     }
 
+    @Test fun extensionReceivesAudioDuringThePressWithoutMakingPreviewPublic() = runBlocking {
+        val source = Source()
+        val engine = LiveSpeechFixture()
+        val run = VoiceDictation(source, engine.adapter, live = false, online = true)
+        try {
+            run.start(this)
+            source.record(9, 1200)
+            assertEquals(0, engine.opens.get())
+            source.record(6, 1200, 9)
+            waitUntil { run.partial == "临时预览。" && engine.frames.get() == 15 }
+            assertTrue(run.isHeld)
+            assertEquals("", run.stable)
+            assertEquals("", run.original)
+            assertEquals(0, engine.finishes.get())
+            run.finish()
+            source.give(1400)
+            waitUntil { run.stage == VoiceDictation.Stage.COMPLETE }
+            assertEquals("确认结果。", run.original)
+            assertEquals(1, engine.opens.get())
+            assertEquals(1, engine.finishes.get())
+        } finally { run.cancel(); source.give(0) }
+    }
+
     @Test fun streamingRecognizerPreviewStaysUnstableUntilItsFinalResult() = runBlocking {
         val source = Source()
         val previewed = CompletableDeferred<Unit>()

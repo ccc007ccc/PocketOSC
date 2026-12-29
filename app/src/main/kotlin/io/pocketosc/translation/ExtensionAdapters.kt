@@ -10,47 +10,76 @@ import io.pocketosc.extensions.TranslationRequest
 import io.pocketosc.extensions.ExtensionUnavailableException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.selects.select
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Only final events can leave the recognition boundary. Frame encoding and IPC never run on UI. */
 internal class ExtensionRecognizerAdapter(
     private val engine: ExtensionRecognizer,
     private val language: String? = null,
     private val timeoutMs: Long = 30_000L,
-) : StreamingRecognizer {
+) : FrameRecognizer {
+    override suspend fun recognize(stream: SpeechStream, onPartial: (TranslationLine) -> Unit): TranslationLine =
+        recognizeFrames(onPartial, live = true) { session ->
+            stream.consume { samples -> session.pushPcm(samples, 0) }
+        }
+
     override suspend fun recognize(segment: AudioSegment, onPartial: (TranslationLine) -> Unit): TranslationLine =
         recognizeFrames(onPartial) { session ->
             val samples = segment.pcm
             require(samples.isNotEmpty())
             for (offset in samples.indices step SAMPLES_PER_FRAME) {
                 currentCoroutineContext().ensureActive()
-                val bytes = ByteArray(AudioFrame.FRAME_BYTES)
-                for (i in 0 until minOf(SAMPLES_PER_FRAME, samples.size - offset)) {
-                    val sample = samples[offset + i].toInt()
-                    bytes[i * 2] = sample.toByte()
-                    bytes[i * 2 + 1] = (sample shr 8).toByte()
-                }
-                session.pushAudio(AudioFrame(bytes))
+                session.pushPcm(samples, offset)
             }
         }
 
-    internal suspend fun recognizeFrames(onPartial: (TranslationLine) -> Unit,
-                                         send: suspend (RecognitionSession) -> Unit): TranslationLine =
+    private suspend fun RecognitionSession.pushPcm(samples: ShortArray, offset: Int) {
+        val bytes = ByteArray(AudioFrame.FRAME_BYTES)
+        try {
+            for (i in 0 until minOf(SAMPLES_PER_FRAME, samples.size - offset)) {
+                val sample = samples[offset + i].toInt()
+                bytes[i * 2] = sample.toByte()
+                bytes[i * 2 + 1] = (sample shr 8).toByte()
+            }
+            pushAudio(AudioFrame(bytes))
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    private suspend fun recognizeFrames(onPartial: (TranslationLine) -> Unit, live: Boolean = false,
+                                        send: suspend (RecognitionSession) -> Unit): TranslationLine =
         withTimeoutOrNull(timeoutMs) {
             val session = engine.open(RecognitionRequest(language = language))
             try {
                 coroutineScope {
-                    val writer = launch(Dispatchers.IO) {
-                        send(session)
-                        session.finish()
-                    }
-                    val event = session.events.first { event ->
-                        if (event !is RecognitionEvent.Partial) true
-                        else {
-                            onPartial(TranslationLine(language ?: "und", event.text))
-                            false
+                    val sent = AtomicBoolean(false)
+                    val reader = async(start = CoroutineStart.UNDISPATCHED) {
+                        session.events.first { event ->
+                            if (event !is RecognitionEvent.Partial) true
+                            else {
+                                onPartial(TranslationLine(language ?: "und", event.text))
+                                false
+                            }
                         }
                     }
-                    writer.cancelAndJoin()
+                    val writer = async(Dispatchers.IO) {
+                        send(session)
+                        sent.set(true)
+                        session.finish()
+                    }
+                    val event = try {
+                        select {
+                            reader.onAwait { it }
+                            writer.onAwait { reader.await() }
+                        }
+                    } finally {
+                        writer.cancel()
+                        reader.cancel()
+                    }
+                    // A live provider may not publish a guessed final before the actual cut.
+                    if (live && !sent.get()) throw ExtensionUnavailableException()
                     when (event) {
                         is RecognitionEvent.Final -> TranslationLine(language ?: "und", event.text)
                         is RecognitionEvent.Error -> throw ExtensionUnavailableException()

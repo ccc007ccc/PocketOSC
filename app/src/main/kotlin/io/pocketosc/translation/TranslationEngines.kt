@@ -11,10 +11,18 @@ internal interface StreamingRecognizer : Recognizer {
     override suspend fun recognize(segment: AudioSegment): TranslationLine = recognize(segment) { }
 }
 
+/** Only engines implementing this contract receive frames before the cut is known. */
+internal interface FrameRecognizer : StreamingRecognizer {
+    suspend fun recognize(stream: SpeechStream, onPartial: (TranslationLine) -> Unit): TranslationLine
+}
+
 internal suspend fun Recognizer.recognize(
-    segment: AudioSegment,
+    segment: SpeechInput,
     onPartial: (TranslationLine) -> Unit,
-): TranslationLine = if (this is StreamingRecognizer) recognize(segment, onPartial) else recognize(segment)
+): TranslationLine = when (segment) {
+    is SpeechStream -> (this as FrameRecognizer).recognize(segment, onPartial)
+    is AudioSegment -> if (this is StreamingRecognizer) recognize(segment, onPartial) else recognize(segment)
+}
 
 internal fun interface Translator {
     suspend fun translate(source: TranslationLine, target: String): String

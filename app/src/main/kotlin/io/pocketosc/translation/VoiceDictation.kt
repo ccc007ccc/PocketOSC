@@ -58,7 +58,7 @@ internal class VoiceDictation(
     private var work: Job? = null
     private var preview: Job? = null
     private val text = DictationText()
-    private val queue = Channel<AudioSegment>(4, onUndeliveredElement = { it.pcm.fill(0) })
+    private val queue = Channel<SpeechInput>(4, onUndeliveredElement = SpeechInput::release)
     private val recognizing = AtomicBoolean(false)
     private val overrun = AtomicBoolean(false)
 
@@ -175,7 +175,7 @@ internal class VoiceDictation(
                             ensureActive()
                             if (isHeld) partial = text.append(candidate, audio.overlapMs > 0, provisional = true)
                         }
-                    } finally { audio.pcm.fill(0) }
+                    } finally { audio.release() }
                 }
                 continue
             }
@@ -209,12 +209,12 @@ internal class VoiceDictation(
                 }
             } finally {
                 recognizing.set(false)
-                audio.pcm.fill(0)
+                audio.release()
             }
         }
     }
 
-    private suspend fun recognize(audio: AudioSegment): String? {
+    private suspend fun recognize(audio: SpeechInput): String? {
         val provisional = audio.reason == AudioSegment.End.PAUSE
         val onPartial: (TranslationLine) -> Unit = { line ->
             if (isHeld) {
@@ -225,7 +225,7 @@ internal class VoiceDictation(
             }
         }
         return try {
-            val result = if (online) speechRetry.run {
+            val result = if (online && audio !is SpeechStream) speechRetry.run {
                 cleanTranscript(recognizer.recognize(audio, onPartial).text)
             } else withTimeoutOrNull(if (provisional) 4_000L else 15_000L) {
                 cleanTranscript(recognizer.recognize(audio, onPartial).text)
@@ -250,21 +250,23 @@ internal class VoiceDictation(
     }
 
     /** Never block AudioRecord on inference. Drop stale queued segments together on overload. */
-    private fun offer(owner: CoroutineScope, audio: AudioSegment) {
+    private fun offer(owner: CoroutineScope, audio: SpeechInput) {
         if (queue.trySend(audio).isSuccess) return
         if (audio.reason != AudioSegment.End.PAUSE) {
             if (!overrun.getAndSet(true)) owner.launch { warnGap() }
-            while (true) (queue.tryReceive().getOrNull() ?: break).pcm.fill(0)
+            while (true) (queue.tryReceive().getOrNull() ?: break).release()
             if (queue.trySend(audio).isSuccess) return
         }
-        audio.pcm.fill(0)
+        audio.release()
     }
 
     private suspend fun record(owner: CoroutineScope): Long = withContext(Dispatchers.IO) {
         voiceCaptureLock.withLock {
             if (!isHeld) return@withLock 0L
             val meter = SpeechMeter()
-            val segmenter = Segmenter(0, 0, streaming = true, vad = meter::accept)
+            val segmenter = Segmenter(0, 0, streaming = true, vad = meter::accept,
+                earliestStreamMs = MIN_MS.toLong(),
+                onStream = if (recognizer is FrameRecognizer) { stream -> offer(owner, stream) } else null)
             var ms = 0L
             var previewed = false
             try {
@@ -289,7 +291,7 @@ internal class VoiceDictation(
                             if (segment != null) {
                                 offer(owner, segment)
                                 previewed = false
-                            } else if (live && !online && !previewed && !recognizing.get()) {
+                            } else if (live && !online && recognizer !is FrameRecognizer && !previewed && !recognizing.get()) {
                                 segmenter.preview(PREVIEW_MS)?.let {
                                     offer(owner, it)
                                     previewed = true
