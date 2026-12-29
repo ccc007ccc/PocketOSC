@@ -7,6 +7,7 @@ import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.Inet4Address;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -24,6 +25,8 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import javax.jmdns.JmDNS;
+import javax.jmdns.ServiceInfo;
 
 /** Small plain-TCP provider implementing the PocketOSC LAN extension wire protocol. */
 public final class LanDictionaryTcpServer implements AutoCloseable {
@@ -47,6 +50,9 @@ public final class LanDictionaryTcpServer implements AutoCloseable {
     private volatile Thread acceptThread;
 
     public LanDictionaryTcpServer(InetAddress bindAddress, int port) {
+        if (!(bindAddress instanceof Inet4Address) || bindAddress.isAnyLocalAddress() || bindAddress.isMulticastAddress()) {
+            throw new IllegalArgumentException("Bind to a concrete IPv4 interface address");
+        }
         if (port < 0 || port > 65_535) throw new IllegalArgumentException("Port is outside 0..65535");
         this.bindAddress = bindAddress;
         this.requestedPort = port;
@@ -227,11 +233,34 @@ public final class LanDictionaryTcpServer implements AutoCloseable {
             }
         }
         LanDictionaryTcpServer server = new LanDictionaryTcpServer(InetAddress.getByName(host), port);
+        JmDNS dnsSd = null;
         try (server) {
             int activePort = server.start();
+            InetAddress address = InetAddress.getByName(host);
+            if (!address.isLoopbackAddress()) {
+                dnsSd = JmDNS.create(address);
+                dnsSd.registerService(serviceInfo(activePort));
+                System.out.println("Published _pocketosc-ext._tcp. on " + address.getHostAddress());
+            }
             Runtime.getRuntime().addShutdownHook(new Thread(server::close));
             System.out.println("PocketOSC dictionary extension listening on " + host + ":" + activePort);
             new java.util.concurrent.CountDownLatch(1).await();
+        } finally {
+            if (dnsSd != null) dnsSd.close();
         }
+    }
+
+    static ServiceInfo serviceInfo(int port) throws IOException {
+        Map<String, String> attributes = Map.of(
+                "id", EXTENSION_ID,
+                "name", "PocketOSC LAN Dictionary Demo",
+                "version", "1.0.0",
+                "api", "1",
+                "caps", "translation",
+                "runtime", "offline,lan",
+                "langs", "en-US,zh-CN");
+        return ServiceInfo.create("_pocketosc-ext._tcp.local.",
+                "PocketOSC-EXT-" + EXTENSION_ID.substring(0, Math.min(49, EXTENSION_ID.length())),
+                port, 0, 0, attributes);
     }
 }

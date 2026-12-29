@@ -7,10 +7,23 @@ import java.io.DataOutputStream;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import javax.jmdns.ServiceInfo;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 
 public class LanDictionaryTcpServerTest {
+    @Test public void publishesThePocketOscDnsSdTypeAndRequiredTxtAttributes() throws Exception {
+        ServiceInfo info = LanDictionaryTcpServer.serviceInfo(47_470);
+
+        assertEquals("_pocketosc-ext._tcp.local.", info.getType());
+        assertEquals("PocketOSC-EXT-org.pocketosc.extension.dictionary-lan-demo", info.getName());
+        assertEquals(47_470, info.getPort());
+        assertEquals("org.pocketosc.extension.dictionary-lan-demo", info.getPropertyString("id"));
+        assertEquals("1", info.getPropertyString("api"));
+        assertEquals("translation", info.getPropertyString("caps"));
+        assertEquals("offline,lan", info.getPropertyString("runtime"));
+    }
+
     @Test public void translatesUsingThePocketOscLanWireFormat() throws Exception {
         try (LanDictionaryTcpServer server = new LanDictionaryTcpServer(InetAddress.getLoopbackAddress(), 0)) {
             int port = server.start();

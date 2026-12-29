@@ -249,7 +249,7 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 ### 阶段四，局域网扩展
 
-状态，PocketOSC 端的 DNS-SD 搜索、能力显示、显式选择、流式音频客户端和翻译客户端已接入。新增了[独立 TCP 服务端参考实现](../examples/lan-extension-server/README.zh-CN.md)，通过 loopback 回环测试握手和翻译响应。它是词典联调服务，不是正式引擎。Android DNS-SD 发布与 Quest/Pico 实机网络测试仍待完成。
+状态，PocketOSC 端的 DNS-SD 搜索、能力显示、显式选择、流式音频客户端和翻译客户端已接入。新增了[独立 LAN 服务端参考实现](../examples/lan-extension-server/README.zh-CN.md)，包括 JmDNS 服务发布，并通过 loopback 回环测试握手、TXT 记录和翻译响应。它是词典联调服务，不是正式引擎。Android 扩展 APK 端的服务发布与 Quest/Pico 实机网络测试仍待完成。
 
 - 增加独立扩展服务发现类型
 - 支持局域网识别和翻译扩展
