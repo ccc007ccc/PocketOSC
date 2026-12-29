@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withContext
@@ -54,7 +55,7 @@ internal class ExtensionServiceClient(
                 call.result.await()
             } ?: throw ExtensionUnavailableException()
         } finally {
-            call.disconnect()
+            if (call.result.isCompleted) call.disconnect() else call.abort()
         }
     }
 
@@ -69,7 +70,7 @@ internal class ExtensionServiceClient(
             })
             call
         } catch (error: Throwable) {
-            call.disconnect()
+            call.abort()
             throw error
         }
     }
@@ -100,8 +101,14 @@ internal class ExtensionServiceClient(
                 active[id] = this
                 if (closed || done) throw ExtensionUnavailableException()
                 val intent = Intent(ACTION_BIND).setComponent(component)
-                bound = context.bindService(intent, this, Context.BIND_AUTO_CREATE)
-                if (!bound) throw ExtensionUnavailableException()
+                // Android can allocate a connection record even when bindService returns false.
+                bound = true
+                val accepted = try {
+                    context.bindService(intent, this, Context.BIND_AUTO_CREATE)
+                } catch (_: SecurityException) {
+                    false
+                }
+                if (!accepted) throw ExtensionUnavailableException()
             }
             val verified = withTimeoutOrNull(minOf(timeoutMs, 6_000L)) {
                 ready.await()
@@ -129,6 +136,16 @@ internal class ExtensionServiceClient(
             } catch (_: RemoteException) {
                 disconnect()
                 throw ExtensionUnavailableException()
+            }
+        }
+
+        suspend fun abort() {
+            try {
+                if (remote != null) withContext(NonCancellable) {
+                    runCatching { send(CANCEL_REQUEST) }
+                }
+            } finally {
+                disconnect()
             }
         }
 
@@ -193,9 +210,7 @@ internal class ExtensionServiceClient(
             send(FINISH_RECOGNITION)
         }
 
-        override suspend fun cancel() {
-            try { runCatching { send(CANCEL_RECOGNITION) } } finally { disconnect() }
-        }
+        override suspend fun cancel() = abort()
 
         override fun receive(type: Int, data: Bundle) {
             val text = data.getString("text").orEmpty()

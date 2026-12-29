@@ -155,9 +155,19 @@ internal object NewRouteChecks {
                     // A reply that never arrives must not hold a binding or poison later requests.
                     val stalled = ExtensionServiceClient(app, descriptor, timeoutMs = 500)
                     runBlocking {
-                        val error = runCatching { stalled.translate(TranslationRequest("stall", "en", "zh")) }.exceptionOrNull()
-                        check(error is ExtensionUnavailableException)
-                        stalled.close()
+                        // Keep a second binding alive so unbind alone cannot stop a pending translation.
+                        val parallel = client.open(RecognitionRequest())
+                        try {
+                            val error = runCatching { stalled.translate(TranslationRequest("stall", "en", "zh")) }.exceptionOrNull()
+                            check(error is ExtensionUnavailableException)
+                            check(client.translate(TranslationRequest("check-cancel", "en", "zh")).text == "cancelled")
+                            parallel.pushAudio(AudioFrame(ByteArray(AudioFrame.FRAME_BYTES)))
+                            parallel.finish()
+                            check(withTimeout(5_000) { parallel.events.last() } == RecognitionEvent.Final("done"))
+                        } finally {
+                            parallel.cancel()
+                            stalled.close()
+                        }
                         check(runCatching { stalled.open(RecognitionRequest()) }.isFailure)
                     }
                     ui { browser.sendWithExtension(manifest) }

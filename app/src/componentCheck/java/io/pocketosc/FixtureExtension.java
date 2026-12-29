@@ -13,11 +13,21 @@ import static io.pocketosc.extensions.ExtensionServiceProtocol.*;
 
 /** Only packaged in the isolated componentCheck APK. Never uses the network or microphone. */
 public final class FixtureExtension extends Service {
+    private long stalled = -1;
+    private boolean cancelled;
+
     private final Messenger client = new Messenger(new Handler(Looper.getMainLooper(), message -> {
         if (message.sendingUid != android.os.Process.myUid()) return true;
         Bundle data = message.getData();
         if (message.what == TRANSLATE && "hello".equals(data.getString("text"))) {
             reply(message, EVENT_TRANSLATION_RESULT, "你好");
+        } else if (message.what == TRANSLATE && "stall".equals(data.getString("text"))) {
+            stalled = data.getLong(EXTRA_REQUEST_ID);
+            cancelled = false;
+        } else if (message.what == CANCEL_REQUEST && data.getLong(EXTRA_REQUEST_ID) == stalled) {
+            cancelled = true;
+        } else if (message.what == TRANSLATE && "check-cancel".equals(data.getString("text"))) {
+            reply(message, EVENT_TRANSLATION_RESULT, cancelled ? "cancelled" : "pending");
         } else if (message.what == FINISH_RECOGNITION) {
             for (int i = 0; i < 120; i++) reply(message, EVENT_PARTIAL, "temp-" + i);
             reply(message, EVENT_FINAL, "done");
