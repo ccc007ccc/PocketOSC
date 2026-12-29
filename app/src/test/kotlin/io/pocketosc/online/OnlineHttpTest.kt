@@ -2,7 +2,12 @@ package io.pocketosc.online
 
 import io.pocketosc.translation.AudioSegment
 import io.pocketosc.translation.TranslationLine
+import io.pocketosc.extensions.AudioFrame
+import io.pocketosc.extensions.RecognitionEvent
+import io.pocketosc.extensions.RecognitionRequest
+import io.pocketosc.extensions.TranslationRequest
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.toList
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -130,6 +135,44 @@ class OnlineHttpTest {
         service.deleteKey(draft.provider)
         expect(OnlineError.KEY_REQUIRED) { audio.recognize(segment) }
         expect(OnlineError.KEY_REQUIRED) { text.translate(TranslationLine("zh", "你好"), "en") }
+        assertEquals(2, seen.size)
+    }
+
+    @Test fun cloudExtensionsUseSavedProviderProfilesWithoutChangingOfficialSelectionOrFallingBack() = runBlocking {
+        val seen = mutableListOf<Fixture>()
+        val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { url ->
+            val response = when (url.path) {
+                "/v1/chat/completions" -> """{"choices":[{"message":{"content":"Hello"}}]}"""
+                "/v1/audio/transcriptions" -> """{"text":"你好","language":"zh"}"""
+                else -> error("Unexpected request path")
+            }
+            Fixture(url, response).also { seen += it }
+        })
+        service.save(draft, sample)
+        val selectedBefore = service.selected
+        val translation = service.extensionTranslator(draft.provider)
+        val recognition = service.extensionRecognizer(draft.provider)
+        assertTrue(seen.isEmpty())
+
+        val translated = translation.translate(TranslationRequest("你好", "zh", "en"))
+        val session = recognition.open(RecognitionRequest(language = "zh"))
+        session.pushAudio(AudioFrame(ByteArray(AudioFrame.FRAME_BYTES)))
+        session.finish()
+
+        assertEquals("Hello", translated.text)
+        assertEquals(listOf(RecognitionEvent.Final("你好")), session.events.toList())
+        assertEquals(selectedBefore, service.selected)
+        assertEquals(2, seen.size)
+        assertTrue(seen.all { it.getRequestProperty("Authorization") == "Bearer $sample" })
+        session.cancel()
+
+        service.deleteKey(draft.provider)
+        try {
+            translation.translate(TranslationRequest("你好", "zh", "en"))
+            fail("Deleted cloud profile must not run")
+        } catch (expected: IllegalStateException) {
+            assertEquals("Cloud translation profile is unavailable.", expected.message)
+        }
         assertEquals(2, seen.size)
     }
 
