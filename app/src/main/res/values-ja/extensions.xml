@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="extensions_center">拡張センター</string>
+    <string name="extensions_center_subtitle">さまざまな提供元の音声認識と翻訳拡張を管理します</string>
+    <string name="extensions_installed">インストール済み拡張</string>
+    <string name="extensions_capabilities">拡張の機能</string>
+    <string name="extensions_speech">音声認識</string>
+    <string name="extensions_translation">テキスト翻訳</string>
+    <string name="extensions_speech_help">partial と final を返すストリーミング認識</string>
+    <string name="extensions_translation_help">独立したテキスト翻訳エンジン</string>
+    <string name="extensions_import">拡張パッケージをインポート</string>
+    <string name="extensions_import_help">第1段階では API とルーティングを整備します。パッケージ導入は後続です。</string>
+    <string name="extensions_empty">拡張はまだありません</string>
+    <string name="extensions_empty_help">公式モデルとサービスはモデル管理に残ります。ここでは他の提供元のエンジンを管理します。</string>
+    <string name="extensions_phase_one">このバージョンでは API、独立ルート、レジストリを追加しました。クラウド、ローカル、LAN アダプターは後続で対応します。</string>
+    <string name="extensions_status_installed">インストール済み</string>
+    <string name="extensions_status_disabled">無効</string>
+    <string name="extensions_status_unavailable">利用不可</string>
+    <string name="extensions_status_error">エラー</string>
+</resources>

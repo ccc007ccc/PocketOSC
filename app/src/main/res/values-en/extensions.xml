@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="extensions_center">Extension center</string>
+    <string name="extensions_center_subtitle">Manage speech and translation extensions from different sources</string>
+    <string name="extensions_installed">Installed extensions</string>
+    <string name="extensions_capabilities">Capabilities</string>
+    <string name="extensions_speech">Speech recognition</string>
+    <string name="extensions_translation">Text translation</string>
+    <string name="extensions_speech_help">Streaming recognition with partial and final results</string>
+    <string name="extensions_translation_help">Independent text translation engines</string>
+    <string name="extensions_import">Import extension package</string>
+    <string name="extensions_import_help">The first phase establishes the API and routing. Package import follows.</string>
+    <string name="extensions_empty">No extensions installed</string>
+    <string name="extensions_empty_help">Official models and services remain in Models. This area will manage engines from other sources.</string>
+    <string name="extensions_phase_one">This version adds the extension API, independent routes and registry. Cloud, local and LAN adapters will follow.</string>
+    <string name="extensions_status_installed">Installed</string>
+    <string name="extensions_status_disabled">Disabled</string>
+    <string name="extensions_status_unavailable">Unavailable</string>
+    <string name="extensions_status_error">Error</string>
+</resources>

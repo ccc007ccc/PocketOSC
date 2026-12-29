@@ -1,0 +1,194 @@
+package io.pocketosc.extensions
+
+import kotlinx.coroutines.flow.Flow
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Public API version used by extension manifests and service adapters. */
+const val EXTENSION_API_VERSION = 1
+
+/** Capabilities are intentionally independent so speech and translation can be routed separately. */
+enum class ExtensionCapability {
+    SPEECH_RECOGNITION,
+    TRANSLATION,
+}
+
+enum class ExtensionRuntime {
+    CLOUD,
+    OFFLINE,
+    LAN,
+}
+
+enum class ExtensionStatus {
+    INSTALLED,
+    DISABLED,
+    UNAVAILABLE,
+    ERROR,
+}
+
+data class ExtensionManifest(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val version: String,
+    val packageName: String = id,
+    val serviceClass: String = "",
+    val apiVersion: Int = EXTENSION_API_VERSION,
+    val capabilities: Set<ExtensionCapability>,
+    val runtimes: Set<ExtensionRuntime>,
+    val languages: List<String> = emptyList(),
+    val minAppVersion: String = "",
+    val license: String = "",
+    val sourceUrl: String = "",
+) {
+    init {
+        require(ID_PATTERN.matches(id)) { "Invalid extension id: $id" }
+        require(ID_PATTERN.matches(packageName)) { "Invalid extension package name: $packageName" }
+        require(serviceClass.isBlank() || SERVICE_PATTERN.matches(serviceClass)) {
+            "Invalid extension service class: $serviceClass"
+        }
+        require(name.isNotBlank()) { "Extension name must not be blank" }
+        require(version.isNotBlank()) { "Extension version must not be blank" }
+        require(SEMVER_PATTERN.matches(version)) { "Extension version must use SemVer: $version" }
+        require(apiVersion > 0) { "Extension API version must be positive" }
+        require(capabilities.isNotEmpty()) { "Extension must provide a capability" }
+        require(runtimes.isNotEmpty()) { "Extension must declare a runtime" }
+        require(languages.all { it.isNotBlank() }) { "Extension languages must not be blank" }
+        require(sourceUrl.isBlank() || sourceUrl.startsWith("https://")) {
+            "Extension source URL must use HTTPS"
+        }
+    }
+
+    companion object {
+        private val ID_PATTERN = Regex("[a-z0-9]+(?:[._-][a-z0-9]+)*")
+        private val SERVICE_PATTERN = Regex("[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)+")
+        private val SEMVER_PATTERN = Regex(
+            "(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)" +
+                "(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?"
+        )
+    }
+}
+
+/** Manifest parsing stays separate from package installation so it can be used by index checks too. */
+object ExtensionManifestJson {
+    fun parse(value: String): ExtensionManifest = parse(JSONObject(value))
+
+    fun parse(json: JSONObject): ExtensionManifest {
+        val capabilities = json.requiredArray("capabilities").map { name ->
+            when (name) {
+                "speech_recognition" -> ExtensionCapability.SPEECH_RECOGNITION
+                "translation" -> ExtensionCapability.TRANSLATION
+                else -> error("Unknown extension capability: $name")
+            }
+        }.toSet()
+        val runtimes = json.requiredArray("runtime", "runtimes").map { name ->
+            when (name) {
+                "cloud" -> ExtensionRuntime.CLOUD
+                "offline" -> ExtensionRuntime.OFFLINE
+                "lan" -> ExtensionRuntime.LAN
+                else -> error("Unknown extension runtime: $name")
+            }
+        }.toSet()
+        return ExtensionManifest(
+            id = json.getString("id"),
+            name = json.getString("name"),
+            description = json.optString("description"),
+            version = json.getString("version"),
+            packageName = json.optString("packageName", json.getString("id")),
+            serviceClass = json.optString("serviceClass"),
+            apiVersion = json.optInt("apiVersion", EXTENSION_API_VERSION),
+            capabilities = capabilities,
+            runtimes = runtimes,
+            languages = json.optionalArray("languages"),
+            minAppVersion = json.optString("minAppVersion"),
+            license = json.optString("license"),
+            sourceUrl = json.optString("sourceUrl"),
+        )
+    }
+
+    private fun JSONObject.requiredArray(vararg names: String): List<String> {
+        val key = names.firstOrNull { has(it) } ?: error("Missing ${names.first()}")
+        return getJSONArray(key).strings()
+    }
+
+    private fun JSONObject.optionalArray(name: String): List<String> =
+        if (has(name) && !isNull(name)) getJSONArray(name).strings() else emptyList()
+
+    private fun JSONArray.strings(): List<String> = buildList(length()) {
+        for (index in 0 until length()) add(getString(index))
+    }
+}
+
+data class ExtensionRecord(
+    val manifest: ExtensionManifest,
+    val status: ExtensionStatus = ExtensionStatus.INSTALLED,
+)
+
+enum class ExtensionTask {
+    SPEECH,
+    TRANSLATION,
+}
+
+data class ExtensionRoute(val extensionId: String? = null) {
+    val isLocal: Boolean get() = extensionId == null
+}
+
+/** 16 kHz mono PCM16LE is shared by built-in and external speech adapters. */
+data class AudioFrame(
+    val pcm16le: ByteArray,
+    val sampleRateHz: Int = SAMPLE_RATE_HZ,
+    val channels: Int = CHANNELS,
+) {
+    init {
+        require(sampleRateHz == SAMPLE_RATE_HZ) { "Audio must use 16 kHz" }
+        require(channels == CHANNELS) { "Audio must be mono" }
+        require(pcm16le.isNotEmpty() && pcm16le.size % 2 == 0) { "Audio must contain PCM16LE samples" }
+    }
+
+    val durationMs: Int get() = pcm16le.size * 1000 / 2 / sampleRateHz
+
+    companion object {
+        const val SAMPLE_RATE_HZ = 16_000
+        const val CHANNELS = 1
+        const val FRAME_DURATION_MS = 20
+        const val FRAME_BYTES = SAMPLE_RATE_HZ * FRAME_DURATION_MS / 1000 * 2
+    }
+}
+
+data class RecognitionRequest(
+    val language: String? = null,
+    val hints: List<String> = emptyList(),
+)
+
+sealed interface RecognitionEvent {
+    data class Partial(val text: String, val confidence: Float? = null) : RecognitionEvent
+    data class Final(val text: String, val confidence: Float? = null) : RecognitionEvent
+    data class Error(val code: String, val message: String) : RecognitionEvent
+}
+
+interface ExtensionRecognizer {
+    suspend fun open(request: RecognitionRequest): RecognitionSession
+}
+
+interface RecognitionSession {
+    val events: Flow<RecognitionEvent>
+    suspend fun pushAudio(frame: AudioFrame)
+    suspend fun finish()
+    suspend fun cancel()
+}
+
+data class TranslationRequest(
+    val text: String,
+    val sourceLanguage: String? = null,
+    val targetLanguage: String,
+)
+
+data class TranslationResult(
+    val text: String,
+    val sourceLanguage: String? = null,
+    val targetLanguage: String,
+)
+
+interface ExtensionTranslator {
+    suspend fun translate(request: TranslationRequest): TranslationResult
+}

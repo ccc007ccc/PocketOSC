@@ -15,6 +15,12 @@ import io.pocketosc.chat.ChatSession
 import io.pocketosc.chat.PhraseStore
 import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.components.ModelLibrary
+import io.pocketosc.extensions.ExtensionRegistry
+import io.pocketosc.extensions.ExtensionAdapterRegistry
+import io.pocketosc.extensions.ExtensionTask
+import io.pocketosc.extensions.ExtensionUnavailableException
+import io.pocketosc.extensions.ExtensionRouting
+import io.pocketosc.extensions.SharedPreferencesExtensionRouteStore
 import io.pocketosc.i18n.LocalePreferences
 import io.pocketosc.network.CaptionRoute
 import io.pocketosc.network.OscDevice
@@ -101,6 +107,9 @@ internal class PocketSession internal constructor(
     internal fun webResources(language: String) = LocalePreferences.forLanguage(app, language).resources
     val components = ComponentLibrary.get(app)
     val models = ModelLibrary(components)
+    /** External engines are registered and routed independently from official models. */
+    val extensions = ExtensionRegistry()
+    val extensionRoutes = ExtensionRouting(SharedPreferencesExtensionRouteStore(prefs), extensions)
     val osc = OscSettings(prefs)
     val discovery = OscDiscovery(app, scope, ::applyDiscoveredTarget)
     val phrases = PhraseStore(prefs)
@@ -115,20 +124,42 @@ internal class PocketSession internal constructor(
         chatRetry = OnlineRetry(onlineChime::play)
         offline.localTasks(speech, text)
     }
+    /** Runtime bindings are optional. A selected extension with no binding stays unavailable. */
+    val extensionAdapters = ExtensionAdapterRegistry()
+    private fun extensionRecognizer(): Recognizer? = extensionAdapters.recognizer(extensionRoutes.speech.extensionId)
+        ?.let(::ExtensionRecognizerAdapter)
+    private fun extensionTranslator(): Translator? = extensionAdapters.translator(extensionRoutes.translation.extensionId)
+        ?.let(::ExtensionTranslatorAdapter)
+    private fun extensionReady(task: ExtensionTask): Boolean {
+        val id = extensionRoutes.route(task).extensionId ?: return true
+        if (!extensions.supports(id, task)) return false
+        return when (task) {
+            ExtensionTask.SPEECH -> extensionRecognizer() != null
+            ExtensionTask.TRANSLATION -> extensionTranslator() != null
+        }
+    }
     // Resolve the exact approved session. Never substitute a new peer at the same address,
     // fall back to a paid provider or load a local model after a disconnect.
     private fun clientFor(speech: Boolean) = sharing.client?.takeIf { it.peer === routes.peer(speech) }
     private fun currentRecognizer(): Recognizer = when {
+        extensionRoutes.speech.extensionId != null -> extensionRecognizer()
+            ?: throw ExtensionUnavailableException(extensionRoutes.speech.extensionId!!)
         routes.peer(true) != null -> clientFor(true) ?: throw SharedModelFailure()
         else -> routes.speech?.let(routes.accounts::recognizer) ?: offline.recognizer
     }
     private fun currentTranslator(): Translator = when {
+        extensionRoutes.translation.extensionId != null -> extensionTranslator()
+            ?: throw ExtensionUnavailableException(extensionRoutes.translation.extensionId!!)
         routes.peer(false) != null -> clientFor(false) ?: throw SharedModelFailure()
         else -> routes.translation?.let(routes.accounts::translator) ?: offline.translator
     }
-    val dictationReady get() = !offline.switching && if (routes.peer(true) != null)
+    val dictationReady get() = !offline.switching && if (extensionRoutes.speech.extensionId != null)
+        extensionReady(ExtensionTask.SPEECH)
+    else if (routes.peer(true) != null)
         clientFor(true) != null && lanGranted else routes.speech != null || offline.dictationReady
-    val translationModelReady get() = !offline.switching && if (routes.peer(false) != null)
+    val translationModelReady get() = !offline.switching && if (extensionRoutes.translation.extensionId != null)
+        extensionReady(ExtensionTask.TRANSLATION)
+    else if (routes.peer(false) != null)
         clientFor(false) != null && lanGranted else routes.translation != null || offline.translationModelReady
     val speechReady get() = dictationReady && translationModelReady
     val shareable: ModelOffer? get() {
@@ -327,7 +358,9 @@ internal class PocketSession internal constructor(
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         if (!chat.takeEditor(false)) return false
         dictation?.cancel()
-        dictation = VoiceDictation(source, currentRecognizer(), live = routes.local(true), online = routes.speech != null,
+        dictation = VoiceDictation(source, currentRecognizer(),
+            live = routes.local(true) || extensionRoutes.speech.extensionId != null,
+            online = routes.speech != null,
             onOnlineError = onlineChime::play, feedback = feedback)
             .also { it.start(scope) }
         return true

@@ -28,6 +28,7 @@ import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.Group
 import io.pocketosc.ui.LocalGlass
 import io.pocketosc.ui.LocalOpenModels
+import io.pocketosc.ui.LocalOpenExtensions
 import io.pocketosc.ui.LocalOpenPhrases
 import io.pocketosc.ui.ModelSection
 import io.pocketosc.ui.Note
@@ -70,6 +71,7 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
     val activity = LocalActivity.current as MainActivity
     val chat = tools.chat
     val models = LocalOpenModels.current
+    val extensions = LocalOpenExtensions.current
     val requestModel = LocalModelRequest.current
     val phrases = LocalOpenPhrases.current
     val enabled = tools.ui.page == Page.SETTINGS
@@ -110,6 +112,9 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
         Group {
             ActionRow(stringResource(R.string.models_center), icon = Glyph.Models, value = taskLabel(tools, true),
                 onClick = { models(ModelSection.VOICE) })
+            RowDivider(true)
+            ActionRow(stringResource(R.string.extensions_center), icon = Glyph.Link,
+                subtitle = stringResource(R.string.extensions_center_subtitle), onClick = extensions)
             RowDivider(true)
             ActionRow(stringResource(R.string.models_processing), icon = Glyph.Web, tint = blue,
                 value = stringResource(when {

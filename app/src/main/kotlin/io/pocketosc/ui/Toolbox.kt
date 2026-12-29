@@ -44,6 +44,7 @@ import io.pocketosc.ui.chat.PhrasesDialog
 import io.pocketosc.ui.models.LocalModelRequest
 import io.pocketosc.ui.models.ModelActionHost
 import io.pocketosc.ui.models.ModelCenter
+import io.pocketosc.ui.extensions.ExtensionCenter
 import io.pocketosc.ui.models.rememberModelDialogs
 import io.pocketosc.ui.quest.BackgroundHelp
 import io.pocketosc.ui.quest.BackgroundSetupPrompt
@@ -55,7 +56,7 @@ internal fun installToolbox(activity: MainActivity) {
     activity.setContent { ToolboxContent(activity) }
 }
 
-private enum class Overlay { TARGET, WEB, MODELS, PHRASES }
+private enum class Overlay { TARGET, WEB, MODELS, EXTENSIONS, PHRASES }
 
 @Composable
 internal fun ToolboxContent(activity: MainActivity) {
@@ -83,6 +84,7 @@ private fun ToolboxWindow(activity: MainActivity) {
     val protect = { focus.clearFocus(force = true); screenProtection = true }
     val models: (ModelSection) -> Unit = { section = it; show(Overlay.MODELS) }
     val phrases = { show(Overlay.PHRASES) }
+    val extensions = { show(Overlay.EXTENSIONS) }
     val colors = MaterialTheme.colorScheme
     val keepAwake = ui.cameraOpen
     SideEffect { activity.window.decorView.keepScreenOn = keepAwake }
@@ -124,6 +126,7 @@ private fun ToolboxWindow(activity: MainActivity) {
                     Overlay.TARGET -> TargetDialog(tools, network, close)
                     Overlay.WEB -> WebDialog(tools, network, close)
                     Overlay.MODELS -> ModelCenter(activity, section, close)
+                    Overlay.EXTENSIONS -> ExtensionCenter(tools, close)
                     Overlay.PHRASES -> PhrasesDialog(tools.phrases, close)
                     else -> Unit
                 }
@@ -140,7 +143,7 @@ private fun ToolboxWindow(activity: MainActivity) {
             }
             CompositionLocalProvider(LocalToolHeaderInset provides header, LocalToolBottomInset provides footer,
                 LocalOpenModels provides models, LocalModelRequest provides modelDialogs.request,
-                LocalOpenPhrases provides phrases) {
+                LocalOpenPhrases provides phrases, LocalOpenExtensions provides extensions) {
                 Box(Modifier.widthIn(max = 1160.dp).fillMaxSize()) {
                     if (Build.VERSION.SDK_INT >= 31 && LocalGlass.current) GlassKit.Host(body, bars) else { body(); bars() }
                 }

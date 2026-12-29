@@ -34,6 +34,7 @@ internal val LocalToolHeaderInset = staticCompositionLocalOf { 0.dp }
 internal val LocalToolBottomInset = staticCompositionLocalOf { 0.dp }
 internal val LocalOpenModels = staticCompositionLocalOf<(ModelSection) -> Unit> { {} }
 internal val LocalOpenPhrases = staticCompositionLocalOf<() -> Unit> { {} }
+internal val LocalOpenExtensions = staticCompositionLocalOf<() -> Unit> { {} }
 internal enum class ModelSection { VOICE, BODY, RUNTIMES }
 
 @Composable

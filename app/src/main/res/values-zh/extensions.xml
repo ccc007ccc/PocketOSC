@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="extensions_center">扩展中心</string>
+    <string name="extensions_center_subtitle">管理来自不同来源的识别和翻译扩展</string>
+    <string name="extensions_installed">已安装扩展</string>
+    <string name="extensions_capabilities">扩展能力</string>
+    <string name="extensions_speech">语音识别</string>
+    <string name="extensions_translation">文字翻译</string>
+    <string name="extensions_speech_help">支持流式 partial 和 final 结果的识别引擎</string>
+    <string name="extensions_translation_help">支持独立文本请求的翻译引擎</string>
+    <string name="extensions_import">导入扩展包</string>
+    <string name="extensions_import_help">第一阶段先完成接口和路由，扩展包导入随后加入</string>
+    <string name="extensions_empty">还没有安装扩展</string>
+    <string name="extensions_empty_help">官方模型和服务仍在模型中心管理。这里将用于导入和管理其他来源的扩展引擎。</string>
+    <string name="extensions_phase_one">当前版本已建立扩展 API、独立路由和注册表。云端、本机、局域网适配器将在后续阶段接入。</string>
+    <string name="extensions_status_installed">已安装</string>
+    <string name="extensions_status_disabled">已停用</string>
+    <string name="extensions_status_unavailable">不可用</string>
+    <string name="extensions_status_error">异常</string>
+</resources>
