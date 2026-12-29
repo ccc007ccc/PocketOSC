@@ -238,7 +238,7 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 ### 阶段三，独立扩展服务
 
-状态，包导入、系统安装器入口、注册持久化、系统卸载入口和 Messenger 客户端已接入。独立扩展 APK 模板、完整状态恢复验证和 Quest/Pico 实机验证仍待完成。
+状态，包导入、系统安装器入口、注册持久化、系统卸载入口和 Messenger 客户端已接入。新增了[可构建的独立翻译扩展示例](../examples/extension-demo/README.zh-CN.md)，用于验证 APK 服务声明、独立进程 IPC 和 `.pocketoscx` 打包。该词典只用于联调，不是正式翻译引擎。完整状态恢复和 Quest/Pico 实机验证仍待完成。
 
 - 定义扩展 APK 服务和本地通信协议
 - 增加 `.pocketoscx` 导入、安装、删除和更新

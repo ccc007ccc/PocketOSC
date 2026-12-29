@@ -34,15 +34,19 @@ def checkout():
 def package_errors(path):
     parts = path.parts
     language = "kotlin" if path.suffix == ".kt" else "java"
-    if (len(parts) < 7 or parts[0] not in {"app", "core"} or parts[1] != "src" or
-            parts[3:6] != (language, "io", "pocketosc")):
-        yield f"{path}: expected <module>/src/<sourceSet>/{language}/io/pocketosc/"
+    try:
+        source_index = parts.index("src")
+    except ValueError:
+        source_index = -1
+    if (source_index < 1 or source_index + 3 >= len(parts) or
+            parts[source_index + 2] != language or not parts[source_index + 3:-1]):
+        yield f"{path}: expected <module>/src/<sourceSet>/{language}/<package path>/"
         return
     source = read(path)
-    expected = ".".join(parts[4:-1])
+    expected = ".".join(parts[source_index + 3:-1])
     if re.findall(r"(?m)^package\s+([\w.]+)", source) != [expected]:
         yield f"{path}: expected package {expected}"
-    if parts[0] == "core" and re.search(r"\b(?:androidx?|com\.android)\.", source):
+    if parts[:source_index] == ("core",) and re.search(r"\b(?:androidx?|com\.android)\.", source):
         yield f"{path}: keep Android code in app"
 
 
@@ -151,7 +155,7 @@ def main():
     if errors:
         sys.exit("\n".join(errors))
     sources = sum(p.suffix in {".kt", ".java"} for p in files)
-    print(f"PASS {sources} Java/Kotlin packages, core boundaries, local links, web assets, navigation and locales")
+    print(f"PASS {sources} Java/Kotlin packages, module boundaries, local links, web assets, navigation and locales")
 
 
 if __name__ == "__main__":
