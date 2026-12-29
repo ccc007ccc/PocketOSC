@@ -80,6 +80,7 @@ def verifySpake = tasks.register('verifyAdbSpake') {
 
 dependencies {
     implementation project(':core')
+    implementation project(':extension-protocol')
     implementation 'androidx.activity:activity-compose:1.13.1'
     implementation platform('androidx.compose:compose-bom:2026.09.00')
     implementation 'io.github.neoruaa.glasmio:glasmio-ui:0.1.7'

@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Public API version used by extension manifests and service adapters. */
-const val EXTENSION_API_VERSION = 1
+const val EXTENSION_API_VERSION = ExtensionServiceProtocol.API_VERSION
 
 private fun defaultExtensionPackageName(id: String): String = id.split('.').joinToString(".") { segment ->
     val normalized = segment.replace('-', '_')

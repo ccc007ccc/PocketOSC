@@ -45,6 +45,7 @@ python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.
 | 位置 | 职责 |
 | --- | --- |
 | `core/src` | 姿态数据、解算、OSC 编解码及 JVM 单测 |
+| `extension-protocol/src` | 扩展 APK 与局域网提供方共用的纯 JVM 协议常量和编解码 |
 | `app/src/main/{java,kotlin}/io/pocketosc` | 手机会话、硬件、网络、模型和界面 |
 | `app/src/main/cpp` | GGUF 文字翻译和识别、可选 Vulkan 与 Hexagon 支持、QNN 识别适配器 |
 | `app/src/main/aidl/io/pocketosc/translation` | GPU 和 NPU 私有进程的模型会话接口 |

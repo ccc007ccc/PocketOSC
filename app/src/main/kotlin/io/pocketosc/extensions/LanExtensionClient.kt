@@ -34,10 +34,10 @@ internal class LanExtensionClient(
             val streams = Streams(socket, host.manifest.apiVersion)
             streams.handshake(host.manifest.id)
             streams.send(ExtensionServiceProtocol.OPEN_RECOGNITION, encode {
-                writeNullableString(request.language, 64)
+                LanExtensionWire.writeNullableString(this, request.language, 64)
                 require(request.hints.size <= 64) { "Too many recognition hints" }
                 writeInt(request.hints.size)
-                request.hints.forEach { writeString(it, 1024) }
+                request.hints.forEach { LanExtensionWire.writeString(this, it, 1024) }
             })
             Session(socket, streams)
         } catch (error: Exception) {
@@ -53,18 +53,20 @@ internal class LanExtensionClient(
             val streams = Streams(socket, host.manifest.apiVersion)
             streams.handshake(host.manifest.id)
             streams.send(ExtensionServiceProtocol.TRANSLATE, encode {
-                writeString(request.text, MAX_TEXT_CHARS)
-                writeNullableString(request.sourceLanguage, 64)
-                writeString(request.targetLanguage, 64)
+                LanExtensionWire.writeString(this, request.text, MAX_TEXT_CHARS)
+                LanExtensionWire.writeNullableString(this, request.sourceLanguage, 64)
+                LanExtensionWire.writeString(this, request.targetLanguage, 64)
             })
             while (true) {
-                val (type, payload) = streams.read()
+                val packet = streams.read()
+                val type = packet.type()
+                val payload = packet.payload()
                 when (type) {
                     ExtensionServiceProtocol.EVENT_TRANSLATION_RESULT -> {
                         val input = DataInputStream(ByteArrayInputStream(payload))
-                        val text = input.readString(MAX_TEXT_CHARS)
-                        val source = input.readNullableString(64)
-                        val target = input.readString(64)
+                        val text = LanExtensionWire.readString(input, MAX_TEXT_CHARS)
+                        val source = LanExtensionWire.readNullableString(input, 64)
+                        val target = LanExtensionWire.readString(input, 64)
                         return@withContext TranslationResult(text, source, target)
                     }
                     ExtensionServiceProtocol.EVENT_ERROR -> throw remoteFailure(payload)
@@ -149,7 +151,9 @@ internal class LanExtensionClient(
         private suspend fun receiveEvents() {
             try {
                 while (!closed.isCompleted) {
-                    val (type, payload) = withContext(Dispatchers.IO) { streams.read() }
+                    val packet = withContext(Dispatchers.IO) { streams.read() }
+                    val type = packet.type()
+                    val payload = packet.payload()
                     when (type) {
                         ExtensionServiceProtocol.EVENT_PARTIAL -> eventsChannel.send(readRecognition(payload, final = false))
                         ExtensionServiceProtocol.EVENT_FINAL -> {
@@ -175,7 +179,7 @@ internal class LanExtensionClient(
 
         private fun readRecognition(payload: ByteArray, final: Boolean): RecognitionEvent {
             val input = DataInputStream(ByteArrayInputStream(payload))
-            val text = input.readString(MAX_TEXT_CHARS)
+            val text = LanExtensionWire.readString(input, MAX_TEXT_CHARS)
             val confidence = if (input.readBoolean()) input.readFloat().takeIf(Float::isFinite) else null
             return if (final) RecognitionEvent.Final(text, confidence) else RecognitionEvent.Partial(text, confidence)
         }
@@ -201,7 +205,7 @@ internal class LanExtensionClient(
             LanExtensionWire.write(output, type, payload)
         }
 
-        fun read(): Pair<Int, ByteArray> = LanExtensionWire.read(input)
+        fun read(): LanExtensionWire.Packet = LanExtensionWire.read(input)
     }
 
     private fun encode(block: DataOutputStream.() -> Unit): ByteArray = ByteArrayOutputStream().use { bytes ->
@@ -211,7 +215,7 @@ internal class LanExtensionClient(
 
     private fun remoteFailure(payload: ByteArray): LanExtensionRemoteException {
         val input = DataInputStream(ByteArrayInputStream(payload))
-        return LanExtensionRemoteException(input.readString(128), input.readString(2048))
+        return LanExtensionRemoteException(LanExtensionWire.readString(input, 128), LanExtensionWire.readString(input, 2048))
     }
 
     private fun LanExtensionRemoteException.toEvent() = RecognitionEvent.Error(code, message.orEmpty())
@@ -224,59 +228,3 @@ internal class LanExtensionClient(
         const val RESPONSE_TIMEOUT_MS = 120_000
     }
 }
-
-internal object LanExtensionWire {
-    const val MAGIC = 0x504f5845 // POXE
-    const val PROTOCOL_VERSION = 1
-    const val MAX_PACKET_BYTES = 128 * 1024
-
-    fun writeHandshake(output: DataOutputStream, extensionId: String, apiVersion: Int) {
-        output.writeInt(MAGIC)
-        output.writeInt(PROTOCOL_VERSION)
-        output.writeInt(apiVersion)
-        output.writeString(extensionId, 96)
-        output.flush()
-    }
-
-    fun write(output: DataOutputStream, type: Int, payload: ByteArray) {
-        if (payload.size + 1 > MAX_PACKET_BYTES) throw IOException("Extension packet is too large")
-        output.writeInt(payload.size + 1)
-        output.writeByte(type)
-        output.write(payload)
-        output.flush()
-    }
-
-    fun read(input: DataInputStream): Pair<Int, ByteArray> {
-        val length = input.readInt()
-        if (length !in 1..MAX_PACKET_BYTES) throw IOException("Invalid extension packet size")
-        val type = input.readUnsignedByte()
-        val payload = ByteArray(length - 1)
-        input.readFully(payload)
-        return type to payload
-    }
-}
-
-private fun DataOutputStream.writeString(value: String, maxChars: Int) {
-    require(value.length <= maxChars) { "Extension string is too long" }
-    val bytes = value.encodeToByteArray(throwOnInvalidSequence = true)
-    require(bytes.size <= maxChars * 4) { "Extension string is too large" }
-    writeInt(bytes.size)
-    write(bytes)
-}
-
-private fun DataOutputStream.writeNullableString(value: String?, maxChars: Int) {
-    writeBoolean(value != null)
-    if (value != null) writeString(value, maxChars)
-}
-
-private fun DataInputStream.readString(maxChars: Int): String {
-    val size = readInt()
-    if (size !in 0..maxChars * 4) throw IOException("Invalid extension string size")
-    val bytes = ByteArray(size)
-    readFully(bytes)
-    val value = bytes.decodeToString(throwOnInvalidSequence = true)
-    if (value.length > maxChars) throw IOException("Extension string is too long")
-    return value
-}
-
-private fun DataInputStream.readNullableString(maxChars: Int): String? = if (readBoolean()) readString(maxChars) else null

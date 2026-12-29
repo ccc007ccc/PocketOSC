@@ -31,9 +31,9 @@ class LanExtensionProtocolTest {
             assertEquals(EXTENSION_API_VERSION, input.readInt())
             val name = ByteArray(input.readInt()).also(input::readFully).decodeToString()
             assertEquals("org.example.engine", name)
-            val (type, payload) = LanExtensionWire.read(input)
-            assertEquals(ExtensionServiceProtocol.PUSH_AUDIO, type)
-            assertArrayEquals(byteArrayOf(1, 2, 3), payload)
+            val packet = LanExtensionWire.read(input)
+            assertEquals(ExtensionServiceProtocol.PUSH_AUDIO, packet.type())
+            assertArrayEquals(byteArrayOf(1, 2, 3), packet.payload())
         }
     }
 
@@ -64,8 +64,9 @@ class LanExtensionProtocolTest {
                     assertEquals(EXTENSION_API_VERSION, input.readInt())
                     val idLength = input.readInt()
                     assertEquals("org.example.translate", ByteArray(idLength).also(input::readFully).decodeToString())
-                    val (type, payload) = LanExtensionWire.read(input)
-                    assertEquals(ExtensionServiceProtocol.TRANSLATE, type)
+                    val packet = LanExtensionWire.read(input)
+                    assertEquals(ExtensionServiceProtocol.TRANSLATE, packet.type())
+                    val payload = packet.payload()
                     val request = DataInputStream(ByteArrayInputStream(payload))
                     assertEquals("hello", readString(request))
                     assertNull(if (request.readBoolean()) readString(request) else null)
@@ -114,7 +115,7 @@ class LanExtensionProtocolTest {
                     input.readInt()
                     val idLength = input.readInt()
                     ByteArray(idLength).also(input::readFully)
-                    assertEquals(ExtensionServiceProtocol.OPEN_RECOGNITION, LanExtensionWire.read(input).first)
+                    assertEquals(ExtensionServiceProtocol.OPEN_RECOGNITION, LanExtensionWire.read(input).type())
                     accepted.countDown()
                     runCatching { input.readInt() }
                     peerClosed.countDown()
