@@ -33,6 +33,7 @@ public final class DeviceChecks extends Instrumentation {
     private int screenSeconds;
     private String review, quest, downloads, acceleration, engineSetup, benchmark, gameMic, routeRestart;
     private String hostedSettings;
+    private String adbFixture;
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, captionRoute, questWindow, qnnAsr;
@@ -70,6 +71,7 @@ public final class DeviceChecks extends Instrumentation {
         webRoutes = arguments != null && "yes".equals(arguments.getString("webRoutes"));
         online = arguments != null && "yes".equals(arguments.getString("online"));
         routeRestart = arguments == null ? null : arguments.getString("routeRestart");
+        adbFixture = arguments == null ? null : arguments.getString("adbFixture");
         cpuAsr = arguments != null && "yes".equals(arguments.getString("cpuAsr"));
         senseVoice = arguments != null && "yes".equals(arguments.getString("senseVoice"));
         acceleration = arguments == null ? null : arguments.getString("acceleration");
@@ -119,6 +121,11 @@ public final class DeviceChecks extends Instrumentation {
             }
             if (webRoutes) {
                 NewRouteChecks.run(this);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (adbFixture != null) {
+                AdbChecks.run(this, adbFixture);
                 results.putString("result", "PASS");
                 return;
             }

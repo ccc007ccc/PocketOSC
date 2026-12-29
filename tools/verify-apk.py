@@ -17,7 +17,7 @@ import engine_pack
 LICENSES = {'SAM-LICENSE.txt', 'QNN-LICENSE.pdf', 'QNN-NOTICE.txt',
             'ONNXRuntime-LICENSE.txt', 'ONNXRuntime-ThirdPartyNotices.txt',
             'ONNXRuntime-QNN-LICENSE.txt', 'ONNXRuntime-QNN-ThirdPartyNotices.txt'}
-BASE_LIBRARIES = {'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so',
+BASE_LIBRARIES = {'libandroidx.graphics.path.so', 'libimage_processing_util_jni.so', 'libconscrypt_jni.so',
                   'libsurface_util_jni.so', 'libglasmio_liquid_menu_sdf.so'}
 SOURCE_ASSETS = {'assets/runtimes.txt', 'assets/runtimes.sig', 'assets/runtimes.pub', 'assets/hexagon.txt',
                  'assets/web/controller.html', 'assets/web/controller.js', 'assets/web/controller-i18n.js', 'assets/web/controller.css',

@@ -2,47 +2,21 @@ package io.pocketosc.quest
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.SystemClock
-import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
-import com.tananaev.adblib.AdbBase64
-import com.tananaev.adblib.AdbConnection
-import com.tananaev.adblib.AdbCrypto
+import io.pocketosc.network.bindLan
 import io.pocketosc.network.localEndpoint
-import java.io.File
+import io.pocketosc.network.localEndpointOrNull
+import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
-
-// No user-supplied text reaches the shell. One stream for the lifetime of the session.
-internal const val SAMPLE_COMMAND = """
-    echo model=$(getprop ro.product.model)
-    echo soc=$(getprop ro.soc.model)
-    echo renderer=$(cat /sys/class/kgsl/kgsl-3d0/gpu_model 2>/dev/null)
-    echo android=$(getprop ro.build.version.release)
-    echo cores=$(grep -c '^cpu[0-9]' /proc/stat)
-    while true; do
-        echo cpu=$(head -1 /proc/stat)
-        awk '/^Mem(Total|Available):/ {print substr($1,1,length($1)-1) "=" $2}' /proc/meminfo
-        echo gpu=$(cat /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage 2>/dev/null)
-        echo END
-        sleep 1
-    done
-"""
-
-private val adbKeyLock = Any()
-private fun adbKey(context: Context): AdbCrypto = synchronized(adbKeyLock) {
-    val encode = AdbBase64 { Base64.encodeToString(it, Base64.NO_WRAP) }
-    val privateKey = File(context.noBackupFilesDir, "adbkey")
-    val publicKey = File(context.noBackupFilesDir, "adbkey.pub")
-    if (privateKey.exists() && publicKey.exists()) AdbCrypto.loadAdbKeyPair(encode, privateKey, publicKey)
-    else AdbCrypto.generateAdbKeyPair(encode).also { it.saveAdbKeyPair(privateKey, publicKey) }
-}
 
 internal class QuestMonitor(
     private val context: Context,
@@ -51,12 +25,15 @@ internal class QuestMonitor(
     private val onConnectionChanged: () -> Unit
 ) {
     var host by mutableStateOf(prefs.getString("quest", "").orEmpty())
+        private set
     var port by mutableStateOf(prefs.getString("adbPort", "5555").orEmpty())
+        private set
     var running by mutableStateOf(false)
         private set
     var reading by mutableStateOf<Reading?>(null)
         private set
     var error by mutableStateOf("")
+        private set
     var retry by mutableIntStateOf(0)
         private set
     private var streamJob: Job? = null
@@ -72,83 +49,150 @@ internal class QuestMonitor(
 
     val fresh get() = ready && SystemClock.elapsedRealtime() - sampledAt <= 2500
 
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private val wireless = WirelessDevices(prefs.getString("wirelessDevices", null))
+    val setup = AdbSetup(context, scope, ::paired, ::connect)
+    var encrypted by mutableStateOf(false)
+        private set
+    var connectionId = 0L
+        private set
+
+    fun known(device: AdbDevice) = wireless.known(device)
+
     fun save() {
         prefs.edit {
             putString("quest", host)
             putString("adbPort", port)
+            putString("wirelessDevices", wireless.encode())
         }
     }
 
-    fun start() {
-        if (running) return
-        val endpoint = try { localEndpoint(host, port) } catch (_: IllegalArgumentException) {
+    fun editAddress(host: String = this.host, port: String = this.port) {
+        if (running || setup.active) return
+        connectionId++
+        this.host = host
+        this.port = port
+        error = ""
+    }
+
+    private fun paired(device: WirelessDevice) {
+        connectionId++
+        host = device.host
+        port = ""
+        error = ""
+        wireless.remember(device)
+        save()
+    }
+
+    fun start() = connect(host, port)
+
+    fun connect(device: AdbDevice) {
+        require(device.service != AdbService.PAIR)
+        connect(device.host, device.port.toString(), device)
+    }
+
+    fun connect(host: String, port: String) = connect(host, port, null)
+
+    private fun connect(host: String, port: String, device: AdbDevice?) {
+        if (running || setup.busy) return
+        val endpoint = localEndpointOrNull(host, port)
+        if (endpoint == null) {
             error = "请填写 Quest 的局域网 IPv4 和有效的 ADB 端口。"
             return
         }
+        val address = endpoint.address.hostAddress!!
+        val number = endpoint.port.toString()
+        val remembered = wireless.target(address, endpoint.port, device)
+        val guid = remembered?.guid
+        setup.close()
+        connectionId++
+        this.host = address
+        this.port = number
         save()
         error = ""
         running = true
+        encrypted = remembered != null
         onConnectionChanged()
         if (!running) return
         streamJob = scope.launch {
             val delays = longArrayOf(1500, 4000, 10000)
+            var target: InetSocketAddress = endpoint
+            var network = device?.network
             while (isActive) {
+                if (guid != null && (retry > 0 || device == null && remembered.port != null)) {
+                    // adbd can change its TLS listener after wireless debugging restarts.
+                    val updated = AdbDiscovery(context, this, listOf(AdbService.TLS)).lookup(guid, address, network)
+                    if (updated != null) {
+                        target = localEndpoint(updated.host, updated.port.toString())
+                        network = updated.network
+                    }
+                }
                 val tcp = Socket()
                 socket = tcp
                 try {
-                    withContext(Dispatchers.IO) { collect(tcp, endpoint) }
+                    collect(tcp, target, network, encrypted, guid)
                     break
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (failure: Exception) {
                     if (socket !== tcp) break
                     // Only retry a previously live stream. Do not loop on an invalid host or first authorization.
                     val connected = ready || retry > 0
                     if (!connected || retry >= delays.size) {
+                        val wireless = encrypted || failure is WirelessAuthorizationFailed
                         stop()
-                        error = if (connected) "重连失败，请检查头显、Wi-Fi 和手机后台耗电设置。"
-                            else "连接失败。请检查 IP、网络 ADB 端口，并在头显内允许调试。"
+                        error = when {
+                            connected -> "重连失败，请检查头显、Wi-Fi 和手机后台耗电设置。"
+                            wireless -> "无线调试连接失败。请重新查找设备或核对连接端口。若设备已取消授权，请重新配对。"
+                            else -> "连接失败。请检查 IP、网络 ADB 端口，并在头显内允许调试。"
+                        }
                         break
                     }
                     socket = null
                     samples = 0
                     reading = null
-                    retry++
+                    val backoff = delays[retry++]
                     onConnectionChanged()
-                    delay(delays[retry - 1])
+                    delay(backoff)
                 }
             }
         }
     }
 
-    private suspend fun collect(tcp: Socket, endpoint: InetSocketAddress) {
-        tcp.use {
-            val key = adbKey(context)
-            currentCoroutineContext().ensureActive()
-            tcp.connect(endpoint, 5000)
-            tcp.soTimeout = 35000
-            AdbConnection.create(tcp, key).use { connection ->
-                check(runInterruptible { connection.connect(30, TimeUnit.SECONDS, false) })
-                tcp.soTimeout = 5000
-                val parser = SampleParser()
-                val buffer = StringBuilder()
-                (withTimeoutOrNull(6000) { runInterruptible { connection.open("shell:" + SAMPLE_COMMAND.trimIndent()) } }
-                    ?: error("ADB shell timed out")).use { stream ->
-                    while (currentCoroutineContext().isActive) {
-                        val block = withTimeoutOrNull(6000) {
-                            while (buffer.indexOf("\nEND\n") < 0) {
-                                buffer.append(runInterruptible { stream.read() }.toString(Charsets.UTF_8).replace("\r", ""))
-                                check(buffer.length <= 8192)
+    private suspend fun collect(tcp: Socket, endpoint: InetSocketAddress, network: Network?,
+                                secure: Boolean, guid: String?) = coroutineScope {
+        // SO_TIMEOUT covers idle reads. Also close a stalled handshake or incomplete sample
+        // when a peer trickles bytes without completing a record.
+        var deadline = SystemClock.elapsedRealtime() + 42_000
+        val timer = launch {
+            while (isActive) {
+                val left = deadline - SystemClock.elapsedRealtime()
+                if (left <= 0) { runCatching { tcp.close() }; break }
+                delay(minOf(left, 1_000))
+            }
+        }
+        try {
+            withContext(Dispatchers.IO) {
+                tcp.use {
+                    connectivity.bindLan(network, endpoint.address as Inet4Address) { it.bindSocket(tcp) }
+                    tcp.connect(endpoint, 5000)
+                    AdbStream(tcp).monitor(secure, { legacyAdbKey(context) }, connected = { tls ->
+                        withContext(Dispatchers.Main.immediate) {
+                            if (socket === tcp) {
+                                encrypted = tls
+                                port = endpoint.port.toString()
+                                if (tls) wireless.remember(WirelessDevice(host, endpoint.port, guid))
+                                save()
+                                deadline = SystemClock.elapsedRealtime() + 6000
                             }
-                            val end = buffer.indexOf("\nEND\n")
-                            buffer.substring(0, end).also { buffer.delete(0, end + 5) }
-                        } ?: error("Sample timed out")
-                        val sample = parser.parse(block)
+                        }
+                    }) { sample ->
                         withContext(Dispatchers.Main.immediate) {
                             if (socket === tcp) {
                                 samples++
                                 reading = sample
                                 sampledAt = SystemClock.elapsedRealtime()
+                                deadline = sampledAt + 6000
                                 if (ready && retry > 0) {
                                     retry = 0
                                     onConnectionChanged()
@@ -158,15 +202,17 @@ internal class QuestMonitor(
                     }
                 }
             }
-        }
+        } finally { timer.cancel() }
     }
 
     fun stop() {
+        setup.close()
         streamJob?.cancel()
         streamJob = null
         runCatching { socket?.close() }
         socket = null
         running = false
+        encrypted = false
         retry = 0
         samples = 0
         reading = null

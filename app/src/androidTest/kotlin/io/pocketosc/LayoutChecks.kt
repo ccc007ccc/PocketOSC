@@ -274,6 +274,43 @@ internal object LayoutChecks {
             await("Sheet did not release focus") { root.hasWindowFocus() }
             SystemClock.sleep(240)
         }
+        fun checkPairingSheet() {
+            val monitor = activity.monitor
+            val original = monitor.host to monitor.port
+            if (button("输入配对码", true) == null) scrollContent(up = true)
+            click("输入配对码", true)
+            await("Missing pairing sheet") { monitor.setup.active && !root.hasWindowFocus() }
+            assertSecure(true)
+            click("手填配对地址", true)
+            fun fields(): List<AccessibilityNodeInfo> = buildList {
+                fun visit(node: AccessibilityNodeInfo?) {
+                    if (node == null || node.packageName != context.packageName) return
+                    if (node.isVisibleToUser && node.isEditable) add(node)
+                    for (i in 0 until node.childCount) visit(node.getChild(i))
+                }
+                visit(activeWindow())
+            }
+            fun fill(index: Int, value: String) {
+                val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }
+                await("Cannot fill pairing field $index") {
+                    fields().getOrNull(index)?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) == true
+                }
+            }
+            await("Missing private code field") { fields().let { it.size == 3 && it.last().isPassword } }
+            assertSecure(true)
+            fill(0, "127.0.0.1:43210")
+            await("Pairing address paste") { fields().getOrNull(1)?.text?.contains("43210") == true }
+            fill(2, "01234")
+            await("Incomplete pairing code accepted") { button("配对并连接", true)?.isEnabled == false }
+            fill(2, "012345")
+            await("Six-digit code not accepted") { button("配对并连接", true)?.isEnabled == true }
+            fill(1, "43211")
+            await("Code kept after address change") { button("配对并连接", true)?.isEnabled == false }
+            closeSheet()
+            assertSecure(false)
+            check(!monitor.running && !monitor.setup.active && !monitor.setup.discovery.running)
+            check(original == monitor.host to monitor.port)
+        }
         fun page(value: Page) {
             if (activity.ui.page != value) click(value.title, true)
             await("Navigation did not open $value") { activity.ui.page == value }
@@ -1486,6 +1523,7 @@ internal object LayoutChecks {
                 if (find("默认模板") != null) click("设备监控", true)
                 await("Monitor page not visible") { find("无线 ADB") != null }
                 val quest = capture("$theme-quest")
+                if (theme == "light") checkPairingSheet()
                 click("OSC 目标")
                 settle()
                 check(find("使用头显 IP") != null)

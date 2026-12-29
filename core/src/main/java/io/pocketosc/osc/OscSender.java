@@ -58,9 +58,13 @@ public final class OscSender implements Closeable {
         socket.close();
     }
 
-    // Literal dotted decimal only. Avoid DNS, shorthand, and ambiguous octal addresses.
     public static InetSocketAddress validateEndpoint(String value, int port) {
         if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid UDP port");
+        return new InetSocketAddress(parseAddress(value), port);
+    }
+
+    // Literal dotted decimal only. Avoid DNS, shorthand, and ambiguous octal addresses.
+    public static InetAddress parseAddress(String value) {
         if (value == null || !value.matches("[0-9]{1,3}(?:\\.[0-9]{1,3}){3}")) {
             throw new IllegalArgumentException("Expected an IPv4 address");
         }
@@ -77,7 +81,7 @@ public final class OscSender implements Closeable {
             throw new IllegalArgumentException("Expected a unicast IPv4 address");
         }
         try {
-            return new InetSocketAddress(InetAddress.getByAddress(bytes), port);
+            return InetAddress.getByAddress(bytes);
         } catch (UnknownHostException impossible) {
             // getByAddress always accepts four bytes, without a name lookup.
             throw new AssertionError(impossible);

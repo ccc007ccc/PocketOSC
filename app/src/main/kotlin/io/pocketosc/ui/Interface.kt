@@ -244,8 +244,9 @@ internal fun SheetHeader(title: String, close: () -> Unit, back: (() -> Unit)? =
 }
 
 @Composable
-internal fun PocketSheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    PocketModal(close) { dismiss ->
+internal fun PocketSheet(title: String, close: () -> Unit, secure: Boolean = false,
+                         content: @Composable ColumnScope.() -> Unit) {
+    PocketModal(close, secure = secure) { dismiss ->
         SheetHeader(title, dismiss)
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
             .padding(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 22.dp),

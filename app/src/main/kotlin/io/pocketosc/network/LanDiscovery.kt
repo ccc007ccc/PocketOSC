@@ -73,6 +73,7 @@ internal abstract class LanDiscovery<S : Any, D : Any>(
     }
 
     fun stop() {
+        failed = false
         if (!running) return
         running = false
         main.removeCallbacks(settle)
@@ -84,7 +85,6 @@ internal abstract class LanDiscovery<S : Any, D : Any>(
         for (record in previous) release(record)
         devices = emptyList()
         searching = false
-        failed = false
         changed()
     }
 

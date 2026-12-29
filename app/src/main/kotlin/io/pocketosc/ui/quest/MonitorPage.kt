@@ -138,6 +138,17 @@ private fun RowScope.Gauge(label: String, value: Int?, tint: Color) {
 @Composable
 private fun ConnectPanel(m: QuestMonitor, oscHost: String, network: NetworkAccess) {
     val focus = LocalFocusManager.current
+    var picker by remember { mutableStateOf<AdbPicker?>(null) }
+    var manual by rememberSaveable { mutableStateOf(m.host.isNotBlank()) }
+    var visible by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) { onDispose { visible = false } }
+    fun open(mode: AdbPicker) {
+        focus.clearFocus()
+        network { if (visible && !m.running) picker = mode }
+    }
+    picker?.let { mode ->
+        DevicePicker(m, mode, { picker = null }, { manual = true; picker = null })
+    }
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GlyphTile(Glyph.Radio, Color(0xff316fc7))
@@ -146,11 +157,22 @@ private fun ConnectPanel(m: QuestMonitor, oscHost: String, network: NetworkAcces
         }
         if (!m.running) {
             Note(stringResource(R.string.quest_hint))
-            EndpointFields("Quest IPv4", m.host, stringResource(R.string.port), m.port,
-                changeHost = { m.host = it; m.error = "" }, changePort = { m.port = it; m.error = "" })
-            if (oscHost.isNotEmpty() && m.host != oscHost) CompactAction(stringResource(R.string.quest_fill)) {
-                if (!m.running) { m.host = oscHost; m.error = ""; m.save() }
-                focus.clearFocus()
+            if (!manual && m.host.isBlank()) {
+                PrimaryAction(stringResource(R.string.adb_find), icon = Glyph.Radio) { open(AdbPicker.FIND) }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (manual || m.host.isNotBlank()) CompactAction(stringResource(R.string.adb_find)) { open(AdbPicker.FIND) }
+                CompactAction(stringResource(R.string.adb_pair)) { open(AdbPicker.PAIR) }
+                if (!manual && m.host.isBlank()) CompactAction(stringResource(R.string.adb_manual)) { manual = true }
+            }
+            if (manual || m.host.isNotBlank()) {
+                EndpointFields("Quest IPv4", m.host, stringResource(R.string.port), m.port,
+                    changeHost = { manual = true; m.editAddress(host = it) }, changePort = { m.editAddress(port = it) })
+                if (m.port.isEmpty()) Note(stringResource(R.string.adb_port_help))
+                if (oscHost.isNotEmpty() && m.host != oscHost) CompactAction(stringResource(R.string.quest_fill)) {
+                    if (!m.running) { m.editAddress(host = oscHost); m.save() }
+                    focus.clearFocus()
+                }
             }
         }
         when {
@@ -162,20 +184,20 @@ private fun ConnectPanel(m: QuestMonitor, oscHost: String, network: NetworkAcces
             }
             m.reading == null -> {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Note(stringResource(R.string.quest_allow))
+                Note(stringResource(if (m.encrypted) R.string.adb_connecting else R.string.quest_allow))
             }
             !m.ready -> Note(stringResource(R.string.quest_sampling))
-            else -> Note(stringResource(R.string.quest_background))
+            else -> Note((if (m.encrypted) "TLS · " else "") + stringResource(R.string.quest_background))
         }
         val host = m.host
         val port = m.port
-        PrimaryAction(stringResource(when {
+        if (m.running || manual || m.host.isNotBlank()) PrimaryAction(stringResource(when {
             m.reading != null -> R.string.quest_stop
             m.running -> R.string.action_cancel
             else -> R.string.quest_start
         }), stop = m.running, icon = if (m.running) Glyph.Stop else Glyph.Link) {
             focus.clearFocus()
-            if (m.running) m.stop() else network { if (m.host == host && m.port == port) m.start() }
+            if (m.running) m.stop() else network { if (visible && m.host == host && m.port == port) m.start() }
         }
     }
     BackgroundHelp(adb = !m.running)

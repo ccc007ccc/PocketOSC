@@ -167,15 +167,17 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (!selectTarget(device)) return error(targetLockHint)
         }
         "connect" -> {
+            if (monitor.setup.active) return error("请先在手机上完成设备选择或配对。")
             require(!monitor.running)
             val host = q.getString("host").trim()
             val port = q.getInt("adbPort").toString()
             localEndpoint(host, port)
-            monitor.host = host
-            monitor.port = port
-            monitor.start()
+            monitor.connect(host, port)
         }
-        "disconnect" -> monitor.stop()
+        "disconnect" -> {
+            if (monitor.setup.active) return error("请先在手机上完成设备选择或配对。")
+            monitor.stop()
+        }
         "configureSplit" -> {
             if (q.getLong("revision") != chat.revision) return error("手机上的发送设置已变化，请重试。")
             val seconds = q.getInt("seconds")

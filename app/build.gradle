@@ -63,6 +63,21 @@ android {
     }
 }
 
+// Only this pinned, standalone JVM implementation is resolved through JitPack.
+def spake = configurations.create('adbSpake') {
+    canBeConsumed = false
+    transitive = false
+}
+def verifySpake = tasks.register('verifyAdbSpake') {
+    inputs.files(spake)
+    doLast {
+        def sum = java.security.MessageDigest.getInstance('SHA-256').digest(inputs.files.singleFile.bytes)
+        if (sum.encodeHex().toString() != '919ba1fc24f0695fa1c756307afebbc8582bbfc456b374fe2c32229c9a1f2eab') {
+            throw new GradleException('Unexpected SPAKE2 dependency for wireless ADB')
+        }
+    }
+}
+
 dependencies {
     implementation project(':core')
     implementation 'androidx.activity:activity-compose:1.13.1'
@@ -70,6 +85,9 @@ dependencies {
     implementation 'io.github.neoruaa.glasmio:glasmio-ui:0.1.7'
     implementation 'androidx.compose.material3:material3'
     implementation 'com.tananaev:adblib:1.3'
+    adbSpake 'com.github.rhythmcache:spake2-kt:v1.0.2'
+    implementation files(spake).builtBy(verifySpake)
+    implementation 'org.conscrypt:conscrypt-android:2.10.0'
     constraints {
         implementation('androidx.fragment:fragment:1.8.9') {
             because 'CameraX brings Fragment 1.1.0, which predates Activity Result permissions'
