@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 /** Small storage abstraction keeps routing tests independent of Android SharedPreferences. */
 internal interface ExtensionRouteStore {
     fun get(key: String): String?
-    fun put(key: String, value: String?)
+    fun save(speech: String?, translation: String?): Boolean
 }
 
 internal class ExtensionRouting(
@@ -26,6 +26,10 @@ internal class ExtensionRouting(
 
     val speech: ExtensionRoute get() = speechRoute
     val translation: ExtensionRoute get() = translationRoute
+    var storageFailure by mutableStateOf(false)
+        private set
+    fun dismissStorageFailure() { storageFailure = false }
+
     val hasSelection: Boolean get() = speech.extensionId != null || translation.extensionId != null
     val editingAllowed: Boolean get() = !busy()
 
@@ -41,43 +45,26 @@ internal class ExtensionRouting(
     fun select(task: ExtensionTask, extensionId: String?): Boolean {
         if (busy()) return false
         if (extensionId != null && !registry.supports(extensionId, task)) return false
-        if (route(task).extensionId == extensionId) return true
-        val next = ExtensionRoute(extensionId)
-        when (task) {
-            ExtensionTask.SPEECH -> {
-                speechRoute = next
-                store.put(SPEECH_KEY, extensionId)
-            }
-            ExtensionTask.TRANSLATION -> {
-                translationRoute = next
-                store.put(TRANSLATION_KEY, extensionId)
-            }
-        }
-        changed()
+        return save(if (task == ExtensionTask.SPEECH) extensionId else speech.extensionId,
+            if (task == ExtensionTask.TRANSLATION) extensionId else translation.extensionId, notify = true)
+    }
+
+    private fun save(asr: String?, text: String?, notify: Boolean): Boolean {
+        if (asr == speech.extensionId && text == translation.extensionId) return true
+        storageFailure = !store.save(asr, text)
+        if (storageFailure) return false
+        speechRoute = ExtensionRoute(asr)
+        translationRoute = ExtensionRoute(text)
+        if (notify) changed()
         return true
     }
 
     fun clear(task: ExtensionTask): Boolean = select(task, null)
 
-    fun clearAll(): Boolean {
-        if (busy()) return false
-        if (useOfficial(speech = true, text = true)) changed()
-        return true
-    }
+    fun clearAll(): Boolean = !busy() && save(null, null, notify = true)
 
     /** Called only after an explicit model selection succeeds. The model owner sends one change. */
-    internal fun useOfficial(speech: Boolean, text: Boolean): Boolean {
-        var cleared = false
-        if (speech && !speechRoute.isLocal) {
-            speechRoute = ExtensionRoute()
-            store.put(SPEECH_KEY, null)
-            cleared = true
-        }
-        if (text && !translationRoute.isLocal) {
-            translationRoute = ExtensionRoute()
-            store.put(TRANSLATION_KEY, null)
-            cleared = true
-        }
-        return cleared
-    }
+    internal fun useOfficial(speech: Boolean, text: Boolean): Boolean =
+        save(if (speech) null else speechRoute.extensionId,
+            if (text) null else translationRoute.extensionId, notify = false)
 }

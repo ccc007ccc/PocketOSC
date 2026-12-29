@@ -9,8 +9,13 @@ class ExtensionRoutingTest {
     private class Store : ExtensionRouteStore {
         val values = mutableMapOf<String, String>()
         override fun get(key: String): String? = values[key]
-        override fun put(key: String, value: String?) {
-            if (value == null) values.remove(key) else values[key] = value
+        var writable = true
+        override fun save(speech: String?, translation: String?): Boolean {
+            if (!writable) return false
+            values.clear()
+            speech?.let { values[ExtensionRouting.SPEECH_KEY] = it }
+            translation?.let { values[ExtensionRouting.TRANSLATION_KEY] = it }
+            return true
         }
     }
 
@@ -37,6 +42,30 @@ class ExtensionRoutingTest {
         assertTrue(reopened.clear(ExtensionTask.SPEECH))
         assertNull(reopened.speech.extensionId)
         assertEquals("org.example.translate", reopened.translation.extensionId)
+    }
+
+    @Test fun aFailedWriteCannotChangeEitherRouteOrNotifyTheSession() {
+        val store = Store()
+        val registry = ExtensionRegistry()
+        val id = "org.example.both"
+        registry.put(ExtensionRecord(manifest(id, ExtensionCapability.entries.toSet())))
+        var changes = 0
+        val routes = ExtensionRouting(store, registry, changed = { changes++ })
+        for (task in ExtensionTask.entries) assertTrue(routes.select(task, id))
+        store.writable = false
+        assertFalse(routes.clearAll())
+        assertFalse(routes.clear(ExtensionTask.SPEECH))
+        assertTrue(routes.storageFailure)
+        assertEquals(2, changes)
+        val restarted = ExtensionRouting(store, registry)
+        for (task in ExtensionTask.entries) {
+            assertEquals(id, routes.route(task).extensionId)
+            assertEquals(routes.route(task), restarted.route(task))
+        }
+        store.writable = true
+        assertTrue(routes.clearAll())
+        assertFalse(routes.storageFailure)
+        assertEquals(3, changes)
     }
 
     @Test fun incompatibleOrBusySelectionIsRejected() {

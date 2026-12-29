@@ -16,8 +16,13 @@ class ModelRoutingTest {
         val store = object : ExtensionRouteStore {
             val data = mutableMapOf<String, String>()
             override fun get(key: String) = data[key]
-            override fun put(key: String, value: String?) {
-                if (value == null) data.remove(key) else data[key] = value
+            var writable = true
+            override fun save(speech: String?, translation: String?): Boolean {
+                if (!writable) return false
+                data.clear()
+                speech?.let { data[ExtensionRouting.SPEECH_KEY] = it }
+                translation?.let { data[ExtensionRouting.TRANSLATION_KEY] = it }
+                return true
             }
         }
         val registry = ExtensionRegistry()
@@ -32,6 +37,13 @@ class ModelRoutingTest {
         assertTrue(routes.external && routes.cloud(false))
         assertNull(routes.translation)
         assertEquals(profile.provider, accounts.selected.text)
+        store.writable = false
+        assertFalse(routes.select(false, null))
+        assertTrue(overrides.storageFailure)
+        assertEquals(profile.provider, accounts.selected.text)
+        assertEquals(id, routes.extension(false)?.id)
+        store.writable = true
+        overrides.dismissStorageFailure()
         registry.remove(id)
         assertTrue(routes.external && !routes.local(false))
         assertEquals(ModelRoute.Extension(id, null), routes.current(false))

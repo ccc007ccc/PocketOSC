@@ -7,17 +7,29 @@ import androidx.core.content.edit
 /** User-visible package operations must not succeed until the disk write succeeds. */
 @SuppressLint("UseKtx") // SharedPreferences.edit(commit = true) discards the success flag.
 internal fun SharedPreferences.commitExtensionValue(key: String, value: String?) {
-    check(edit().putString(key, value).commit())
+    val previous = getString(key, null)
+    if (!edit().putString(key, value).commit()) {
+        // A failed SharedPreferences commit still modifies its in-process cache.
+        edit { putString(key, previous) }
+        error("Unable to persist extension settings")
+    }
 }
 
 internal class SharedPreferencesExtensionRouteStore(
     private val preferences: SharedPreferences,
 ) : ExtensionRouteStore {
     override fun get(key: String): String? = preferences.getString(key, null)
-    override fun put(key: String, value: String?) {
+    @SuppressLint("UseKtx") // Never report a choice that could disappear on immediate process death.
+    override fun save(speech: String?, translation: String?): Boolean {
+        val oldSpeech = get(ExtensionRouting.SPEECH_KEY)
+        val oldText = get(ExtensionRouting.TRANSLATION_KEY)
+        if (preferences.edit().putString(ExtensionRouting.SPEECH_KEY, speech)
+                .putString(ExtensionRouting.TRANSLATION_KEY, translation).commit()) return true
         preferences.edit {
-            if (value == null) remove(key) else putString(key, value)
+            putString(ExtensionRouting.SPEECH_KEY, oldSpeech)
+            putString(ExtensionRouting.TRANSLATION_KEY, oldText)
         }
+        return false
     }
 }
 

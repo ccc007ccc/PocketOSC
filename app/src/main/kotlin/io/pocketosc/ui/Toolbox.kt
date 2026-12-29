@@ -132,7 +132,13 @@ private fun ToolboxWindow(activity: MainActivity) {
                 }
                 ModelActionHost(activity, modelDialogs)
                 BackgroundSetupPrompt(activity, tools)
-                if (tools.routes.storageFailure) PocketAlert(onDismissRequest = { tools.routes.storageFailure = false },
+                if (tools.extensionRoutes.storageFailure) PocketAlert(
+                    onDismissRequest = tools.extensionRoutes::dismissStorageFailure,
+                    text = { Text(stringResource(R.string.extensions_selection_failed)) },
+                    confirmButton = {
+                        TextButton(onClick = tools.extensionRoutes::dismissStorageFailure) { Text(stringResource(R.string.action_ok)) }
+                    })
+                else if (tools.routes.storageFailure) PocketAlert(onDismissRequest = { tools.routes.storageFailure = false },
                     text = { Text(stringResource(R.string.models_save_failed)) }, confirmButton = {
                         TextButton(onClick = { tools.routes.storageFailure = false }) { Text(stringResource(R.string.action_ok)) }
                     })

@@ -85,13 +85,19 @@ internal class ModelRouting(
     private fun update(speech: ModelRoute, text: ModelRoute, chooseSpeech: Boolean = false,
                        chooseText: Boolean = false): Boolean {
         val updated = speech != asr || text != mt
-        if (providers(speech, text) != providers(asr, mt) && !persist(speech, text)) {
+        val changedProviders = providers(speech, text) != providers(asr, mt)
+        if (changedProviders && !persist(speech, text)) {
             changed(local(true), local(false))
+            return false
+        }
+        val cleared = chooseSpeech && extension(true) != null || chooseText && extension(false) != null
+        if (cleared && extensions?.useOfficial(chooseSpeech, chooseText) != true) {
+            // The override is still in force. Roll back the underlying provider choice as well.
+            if (changedProviders && !persist(asr, mt)) changed(local(true), local(false))
             return false
         }
         asr = speech
         mt = text
-        val cleared = extensions?.useOfficial(chooseSpeech, chooseText) == true
         if (updated || cleared) changed(local(true), local(false))
         return true
     }

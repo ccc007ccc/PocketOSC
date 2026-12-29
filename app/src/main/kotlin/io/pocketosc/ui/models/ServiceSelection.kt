@@ -27,7 +27,7 @@ internal fun ServiceSelection(tools: PocketSession, request: (ModelRequest) -> U
     var accounts by remember { mutableStateOf(false) }
     var pending by remember(routes.accountsRevision) { mutableStateOf<Pair<Boolean, OnlineProfile>?>(null) }
     fun choose(speech: Boolean, profile: OnlineProfile?) {
-        if (!routes.select(speech, profile) && !routes.storageFailure) {
+        if (!routes.select(speech, profile) && !routes.storageFailure && !tools.extensionRoutes.storageFailure) {
             Toast.makeText(context, R.string.models_changed, Toast.LENGTH_SHORT).show()
         }
     }

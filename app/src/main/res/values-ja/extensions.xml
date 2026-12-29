@@ -68,4 +68,5 @@
     <string name="extensions_reset_speech">音声認識をモデルの設定に戻す</string>
     <string name="extensions_reset_text">翻訳をモデルの設定に戻す</string>
     <string name="extensions_no_matches">該当する拡張機能はありません</string>
+    <string name="extensions_selection_failed">拡張機能の選択を保存できませんでした。前の選択が有効です。後でもう一度お試しください。</string>
 </resources>

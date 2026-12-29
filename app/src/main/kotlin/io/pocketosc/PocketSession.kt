@@ -113,10 +113,7 @@ internal class PocketSession internal constructor(
     val extensionIndexes get() = extensionHost.indexes
     val lanExtensionDiscovery get() = extensionHost.discovery
     val extensionRoutes = ExtensionRouting(SharedPreferencesExtensionRouteStore(prefs), extensions,
-        busy = {
-            voice != null || dictation?.busy == true || chat.live || chat.locked || chat.composing ||
-                ui.active || sharing.active || offline.switching || benchmarkRunning
-        },
+        busy = { !routes.editable || sharing.active || extensionPackages.busy },
         changed = ::routesChanged)
     val osc = OscSettings(prefs)
     val discovery = OscDiscovery(app, scope, ::applyDiscoveredTarget)
