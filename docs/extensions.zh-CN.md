@@ -149,7 +149,7 @@ APK 的 `versionName` 必须与清单 `version` 完全相同，Android 包名必
 
 ## 索引仓库
 
-扩展目录与主程序分开管理。推荐建立 `PocketOSC-extension-index` 仓库，只保存静态索引、Schema、提交规范和校验工作流，不把所有扩展源码复制到索引仓库。
+扩展目录与主程序分开管理。`extension-index-template/` 已准备成可独立初始化为 `PocketOSC-extension-index` 的模板，只保存静态索引、Schema、提交规范和手动校验器，不把所有扩展源码复制到索引仓库。
 
 ```text
 PocketOSC-extension-index/
@@ -157,10 +157,15 @@ PocketOSC-extension-index/
 ├─ channels/stable.json
 ├─ channels/experimental.json
 ├─ channels/archived.json
-├─ blocked.json
+├─ schema/extension-index.schema.json
+├─ schema/extension-channel.schema.json
+├─ schema/extension-index-entry.schema.json
 ├─ schema/extension-manifest.schema.json
+├─ scripts/validate_index.py
 └─ docs/submission.zh-CN.md
 ```
+
+`index.json` 指向三个频道文件，每个扩展 ID 在索引中只能出现一次。模板验证器在 Python 标准库内检查字段、SemVer、HTTPS、ID 唯一性、扩展包 SHA-256、ZIP 路径、清单一致性、内部 checksums 和 APK 容器 ABI。命令为 `python3 -m unittest discover -s tests -v`、`python3 scripts/validate_index.py`，以及联网复核用的 `python3 scripts/validate_index.py --verify-downloads`。它不会解析 APK 二进制清单或替代 Android 安装校验。
 
 应用读取静态 JSON 并缓存结果。应用不逐项调用 GitHub REST API。索引中的下载地址可以指向 GitHub、GitLab、对象存储、自建服务器或其他 HTTPS 地址。
 
@@ -179,9 +184,9 @@ extensionTranslationRoute
 
 识别和翻译可以分别选择扩展。扩展不可用时保留选择并显示不可用状态，等待用户明确切换。扩展不会自动降级到付费在线服务。
 
-## GitHub Actions
+## GitHub Actions 目标设计
 
-索引仓库必须启用以下自动检查。
+索引仓库正式建立后，建议启用以下自动检查。当前模板提供可手动运行的校验器，远程仓库、工作流和应用侧索引获取尚未建立。
 
 ### Pull Request 检查
 
@@ -261,7 +266,7 @@ Android 扩展提供方可以调用 `LanExtensionAnnouncement.serviceInfo(manife
 
 ### 阶段五，索引仓库和发布
 
-状态，Schema 和本地索引模型已完成。独立索引仓库与 Actions 工作流尚未建立。
+状态，Schema、本地索引模型、独立仓库模板和本地验证器已完成。独立托管仓库、Actions 工作流、应用侧获取与缓存尚未建立。
 
 - 建立 `PocketOSC-extension-index`
 - 发布 Schema 和提交流程
