@@ -63,7 +63,10 @@ internal class ExtensionServiceClient(
     }
 
     private inner class Session(private val requestId: Long) : RecognitionSession {
-        private val eventsChannel = Channel<RecognitionEvent>(Channel.BUFFERED)
+        // Messenger replies arrive on the main looper through a non-suspending Handler.
+        // Keep the newest partial and let terminal final/error events replace it so a
+        // burst of previews cannot fill the queue and discard the only final result.
+        private val eventsChannel = Channel<RecognitionEvent>(Channel.CONFLATED)
         override val events: Flow<RecognitionEvent> = eventsChannel.receiveAsFlow()
         private var closed = false
         private var finishSent = false
