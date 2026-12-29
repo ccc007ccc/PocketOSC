@@ -31,7 +31,7 @@ import io.pocketosc.pose.PoseModels
 import io.pocketosc.pose.componentId
 import io.pocketosc.pose.description
 import io.pocketosc.pose.hardwareNotice
-import io.pocketosc.quest.localEndpoint
+import io.pocketosc.network.localEndpoint
 import io.pocketosc.solve.PoseSolver.Smoothing
 import io.pocketosc.online.model
 import io.pocketosc.translation.GgufDevice

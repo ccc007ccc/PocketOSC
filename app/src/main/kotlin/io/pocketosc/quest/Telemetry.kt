@@ -2,16 +2,8 @@ package io.pocketosc.quest
 
 import io.pocketosc.chat.ChatText
 import io.pocketosc.chat.fields
-import io.pocketosc.osc.OscSender
-import java.net.InetSocketAddress
 import java.util.Locale
 import kotlin.math.roundToInt
-
-internal fun localEndpoint(host: String, port: String): InetSocketAddress {
-    val endpoint = OscSender.validateEndpoint(host.trim(), port.toIntOrNull() ?: 0)
-    require(endpoint.address.isSiteLocalAddress || endpoint.address.isLoopbackAddress)
-    return endpoint
-}
 
 internal data class Hardware(val model: String, val soc: String, val renderer: String, val android: String, val cores: Int?) {
     val chips get() = listOf(soc, renderer).filter(String::isNotBlank).joinToString(" · ")

@@ -4,15 +4,10 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
-import android.system.ErrnoException
-import android.system.OsConstants
 import java.net.DatagramSocket
 import java.net.Inet4Address
-import java.net.SocketException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -62,12 +57,12 @@ internal class CaptionRoute(context: Context, private val disconnected: (String)
             })
         }
         return try {
-            val link = selectLink(peer, discovered?.network) ?: return null
+            val link = connectivity.selectLink(peer, discovered?.network) ?: return null
             source = discovered
             watch(link, generation)
-            CaptionConnection(bind = { socket -> bind(link, peer) { link.network.bindSocket(socket) } },
+            CaptionConnection(bind = { socket -> connectivity.bindLan(link.network, peer, link) { it.bindSocket(socket) } },
                 network = link.network, discovered = discovered, muted = { _, port ->
-                    queryGameMuted(peer, port) { socket -> bind(link, peer) { link.network.bindSocket(socket) } }
+                    queryGameMuted(peer, port) { socket -> connectivity.bindLan(link.network, peer, link) { it.bindSocket(socket) } }
                 })
         } catch (_: RuntimeException) {
             close()
@@ -88,42 +83,6 @@ internal class CaptionRoute(context: Context, private val disconnected: (String)
         networkCallback = null
     }
 
-    private data class LanLink(val network: Network, val address: Inet4Address, val prefix: Int)
-
-    private inline fun bind(link: LanLink, peer: Inet4Address, select: () -> Unit) {
-        try {
-            select()
-        } catch (failure: SocketException) {
-            // A VPN may forbid explicit network selection. Leave the unsent socket on
-            // manual chat's system route only while the same LAN still matches.
-            val errno = (failure.cause as? ErrnoException)?.errno
-            if (errno != OsConstants.EPERM && errno != OsConstants.EACCES) throw failure
-            val manager = connectivity ?: throw failure
-            val active = manager.getNetworkCapabilities(manager.activeNetwork)
-            if (active?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true ||
-                selectLink(peer, null) != link) throw failure
-        }
-    }
-
-    @Suppress("DEPRECATION") // Local Wi-Fi can coexist with default mobile data.
-    private fun selectLink(peer: Inet4Address, expected: Network?): LanLink? {
-        if (!peer.isSiteLocalAddress) return null
-        val manager = connectivity ?: return null
-        val links = manager.allNetworks.filter { expected == null || it == expected }.flatMap { network ->
-            val capabilities = manager.getNetworkCapabilities(network)
-            if (capabilities == null || !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
-                !(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) emptyList()
-            else manager.getLinkProperties(network)?.linkAddresses.orEmpty().mapNotNull { link ->
-                val local = link.address as? Inet4Address
-                if (local != null && local.isSiteLocalAddress && local != peer && sameSubnet(local, peer, link.prefixLength))
-                    LanLink(network, local, link.prefixLength) else null
-            }
-        }.distinct()
-        val prefix = links.maxOfOrNull { it.prefix } ?: return null
-        return links.singleOrNull { it.prefix == prefix }
-    }
-
     private fun watch(link: LanLink, ticket: Int) {
         val manager = checkNotNull(connectivity)
         val watcher = object : ConnectivityManager.NetworkCallback() {
@@ -136,24 +95,9 @@ internal class CaptionRoute(context: Context, private val disconnected: (String)
                     }) disconnected("手机局域网地址已变化，请重新检查。")
             }
         }
-        val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build()
-        manager.registerNetworkCallback(request, watcher, main)
+        manager.registerNetworkCallback(lanRequest(), watcher, main)
         networkCallback = watcher
         val current = manager.getLinkProperties(link.network) ?: error("LAN lost")
         check(current.linkAddresses.any { it.address == link.address && it.prefixLength == link.prefix })
     }
-}
-
-internal fun sameSubnet(a: Inet4Address, b: Inet4Address, prefix: Int): Boolean {
-    val first = a.address
-    val second = b.address
-    if (prefix !in 1..32) return false
-    for (i in first.indices) {
-        val bits = (prefix - i * 8).coerceIn(0, 8)
-        val mask = (0xff shl (8 - bits)) and 0xff
-        if (((first[i].toInt() xor second[i].toInt()) and mask) != 0) return false
-    }
-    return true
 }

@@ -2,6 +2,7 @@ package io.pocketosc.quest
 
 import io.pocketosc.chat.Chatbox
 import io.pocketosc.network.OscTarget
+import io.pocketosc.network.localEndpoint
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress

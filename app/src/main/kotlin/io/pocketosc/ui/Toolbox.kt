@@ -39,6 +39,7 @@ import io.pocketosc.MainActivity
 import io.pocketosc.Page
 import io.pocketosc.PocketSession
 import io.pocketosc.R
+import io.pocketosc.network.pastedEndpoint
 import io.pocketosc.ui.chat.PhrasesDialog
 import io.pocketosc.ui.models.LocalModelRequest
 import io.pocketosc.ui.models.ModelActionHost
@@ -255,15 +256,21 @@ private fun PageTitle(pager: ToolPager, tight: Boolean, modifier: Modifier) {
 @Composable
 internal fun EndpointFields(hostLabel: String, host: String, portLabel: String, port: String,
                             changeHost: (String) -> Unit, changePort: (String) -> Unit) {
+    fun editHost(input: String) {
+        if (':' !in input) return changeHost(input)
+        val pasted = pastedEndpoint(input) ?: return
+        changeHost(pasted.address.hostAddress!!)
+        changePort(pasted.port.toString())
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Keep all five port digits visible at large font scales and in narrow Quest panels.
         if (maxWidth / LocalDensity.current.fontScale < 246.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                EndpointField(hostLabel, host, Modifier.fillMaxWidth(), true, changeHost)
+                EndpointField(hostLabel, host, Modifier.fillMaxWidth(), true, ::editHost)
                 EndpointField(portLabel, port, Modifier.fillMaxWidth(), false, changePort)
             }
         } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EndpointField(hostLabel, host, Modifier.weight(2.1f), true, changeHost)
+            EndpointField(hostLabel, host, Modifier.weight(2.1f), true, ::editHost)
             EndpointField(portLabel, port, Modifier.weight(1f), false, changePort)
         }
     }
@@ -275,7 +282,7 @@ private fun EndpointField(label: String, value: String, modifier: Modifier, ip: 
     val focus = LocalFocusManager.current
     val limit = if (ip) 15 else 5
     OutlinedTextField(value, { input ->
-        if (input.length <= limit && input.all { it in '0'..'9' || (ip && it == '.') }) change(input)
+        if (ip && ':' in input || input.length <= limit && input.all { it in '0'..'9' || (ip && it == '.') }) change(input)
     }, modifier = modifier, singleLine = true,
         shape = RoundedCornerShape(13.dp), label = { Text(label, fontSize = 12.sp, maxLines = 1) },
         placeholder = { if (ip) Text("192.168.1.2", fontSize = 12.sp) }, textStyle = MaterialTheme.typography.bodyMedium,

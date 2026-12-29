@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import io.pocketosc.TrackingSession
-import io.pocketosc.quest.localEndpoint
 
 internal const val LOCAL_OSC_HOST = "127.0.0.1"
 

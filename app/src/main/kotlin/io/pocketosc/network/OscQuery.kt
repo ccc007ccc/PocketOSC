@@ -1,6 +1,5 @@
 package io.pocketosc.network
 
-import android.net.Network
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -21,10 +20,10 @@ internal fun vrchatOscPort(info: JSONObject): Int? {
 }
 
 /** Read only the small HOST_INFO response from the resolved LAN address. */
-internal fun oscQueryPort(network: Network?, address: Inet4Address, queryPort: Int): Int? {
+internal fun oscQueryPort(address: Inet4Address, queryPort: Int, bind: (Socket) -> Unit): Int? {
     if (!address.isSiteLocalAddress || queryPort !in 1..65535) return null
     return try {
-        val info = readQuery(address, queryPort, "/?HOST_INFO") { network?.bindSocket(it) } ?: return VRC_OSC_PORT
+        val info = readQuery(address, queryPort, "/?HOST_INFO", bind) ?: return VRC_OSC_PORT
         vrchatOscPort(info)
     } catch (_: IOException) { VRC_OSC_PORT }
     catch (_: JSONException) { VRC_OSC_PORT }

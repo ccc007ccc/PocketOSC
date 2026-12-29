@@ -12,6 +12,7 @@ import androidx.core.content.edit
 import com.tananaev.adblib.AdbBase64
 import com.tananaev.adblib.AdbConnection
 import com.tananaev.adblib.AdbCrypto
+import io.pocketosc.network.localEndpoint
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
