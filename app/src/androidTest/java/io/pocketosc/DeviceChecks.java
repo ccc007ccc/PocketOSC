@@ -319,6 +319,9 @@ public final class DeviceChecks extends Instrumentation {
     @Override public void callActivityOnCreate(Activity activity, Bundle savedInstanceState) {
         if (activity instanceof MainActivity main) {
             main.settingsName = hostedSettings != null ? hostedSettings : manualSpeech ? MANUAL_SPEECH_SETTINGS : TEST_SETTINGS;
+            var preferences = main.getSharedPreferences(main.settingsName, Context.MODE_PRIVATE);
+            if (questWindow) preferences.edit().remove("backgroundSettingsPromptSeen").commit();
+            else preferences.edit().putBoolean("backgroundSettingsPromptSeen", true).commit();
         }
         super.callActivityOnCreate(activity, savedInstanceState);
     }
