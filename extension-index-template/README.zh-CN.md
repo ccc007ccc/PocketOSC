@@ -31,7 +31,7 @@ python3 scripts/validate_index.py --verify-downloads
 
 验证器检查 APK ZIP 结构和 ABI，不解析二进制 AndroidManifest.xml，也不代替 Android 系统的签名、包名、服务声明及安装检查。提交者仍需用 PocketOSC 导入流程复验扩展包。
 
-此模板不含 GitHub Actions 工作流。将索引仓库建立在托管平台后，可把上述测试和验证命令接入仓库自己的 PR 检查。定时下载复核需要单独设计网络重试和告警策略，失败时不得自动删除索引条目。
+模板已经包含两个 GitHub Actions 工作流。`validate.yml` 在 Push、Pull Request 和手动触发时运行单测与结构校验。`health-check.yml` 每周一运行下载、长度、SHA-256、ZIP 结构和 APK 容器校验，也可以手动触发。健康检查失败只让工作流失败，不会自动删除、改写或下架索引条目。仓库维护者应根据工作流失败记录人工复核。
 
 ## 频道约定
 
