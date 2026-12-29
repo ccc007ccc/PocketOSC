@@ -46,6 +46,17 @@ internal object AdbChecks {
                 }
             }
             val address = localEndpoint(HOST, pair)
+            // The peer tries three invalid self-signed certificates before valid pairing.
+            for (reason in listOf("client only", "no signing usage", "unknown critical extension")) {
+                withContext(Dispatchers.Main) {
+                    monitor.setup.open()
+                    monitor.setup.pair(address, CODE, null)
+                }
+                await(reason) { !monitor.setup.busy }
+                withContext(Dispatchers.Main) {
+                    check(monitor.setup.stage == PairStage.FAILED && prefs.all.isEmpty() && !monitor.running) { reason }
+                }
+            }
             withContext(Dispatchers.Main) {
                 monitor.setup.open()
                 monitor.setup.pair(address, "654321", null)

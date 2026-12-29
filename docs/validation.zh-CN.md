@@ -4,11 +4,19 @@
 
 ## v0.6.4 发布验收
 
-2026 年 12 月 29 日，在 OnePlus PJZ110 的 Android 16 隔离包和私有测试显示屏上复验。正式包为 `io.pocketosc`，版本码 16。[发布页](https://github.com/ccc007ccc/PocketOSC/releases/tag/v0.6.4)提供 `PocketOSC.apk` 和 `SHA256SUMS`。
+2026 年 12 月 29 日，在 OnePlus PJZ110 的 Android 16 隔离包和私有测试显示屏上复验。正式包为 `io.pocketosc`。[发布页](https://github.com/ccc007ccc/PocketOSC/releases/tag/v0.6.4)提供 `PocketOSC.apk` 和 `SHA256SUMS`。
+
+### 版本码 17
+
+- 版本名仍为 0.6.4。应用内更新按版本名比较，已安装版本码 16 的用户需要手动下载覆盖。
+- [ADB 证书校验](development.zh-CN.md#代码边界)增加用途和关键扩展检查。仅在私有 ADB 校验器上标注 Lint 例外。Debug、Release Lint 均无错误或警告。核心库 33 项、应用 402 项 JVM 测试通过。
+- 手机隔离包连接 [BoringSSL 回环对端](#无线-adb)，分别拒绝了只允许客户端认证、只允许密钥加密、带未知关键扩展的三张证书。用不同的配对和连接证书验证了错误模拟码、正常配对、断线重连及重建会话。未连接实体头显。
+
+### 首次发布（版本码 16）
 
 - 从清理后的项目构建，核心库 33 项、应用 402 项 JVM 测试全部通过，无跳过项。工程结构、资源、本地链接、运行库清单签名、区间和解压摘要通过。Debug、Release Lint 各有 0 个错误和 1 条 `CustomX509TrustManager` 警告，涉及 [ADB 临时自签名证书](development.zh-CN.md#代码边界)。此连接仅适用于可信局域网。
 - 正式直装包为 5,227,759 字节，SHA-256 为 `5f70fc8309bf7fdf9dea6ef956d90eeee9fb8b3c22b79149534260aa2e0ebdd8`。签名证书与 v0.6.3 一致，包名、四语资源、图像、原生库、JNI 和 16 KiB 对齐通过。重压缩前后 434 个条目的内容和存储方式相同。
-- [v0.6.4 标签](https://github.com/ccc007ccc/PocketOSC/tree/v0.6.4)指向 `aa940f9`。从草稿和正式发布页分别下载 APK 与校验文件，均与本地文件逐字节一致。GitHub 最新正式版与隔离包一致，手机检查更新返回 `update_current`。这次未覆盖安装手机和头显上的正式版。
+- 首次发布对应[提交 `aa940f9`](https://github.com/ccc007ccc/PocketOSC/commit/aa940f91e9e98d57b5f2927528f4c8bc0dfd06fe)。从草稿和正式发布页分别下载 APK 与校验文件，均与本地文件逐字节一致。GitHub 最新正式版与隔离包一致，手机检查更新返回 `update_current`。这次未覆盖安装手机和头显上的正式版。
 - 继续使用原版适配器 ZIP。Python 下载检查遇到响应长度异常，改用 curl 通过 HTTPS 复验整包、两个适配器区间和断点续传。四次区间请求均返回 206，压缩内容和解压后的摘要均与直装包索引一致。
 - [在线选择恢复](#在线选择恢复)通过。强停后恢复了分别确认的两个服务，未启动收音、发送或付费请求。更改其中一个账号只撤销对应任务的选择。模拟服务、网页授权、VPN 下手填和模拟发现的 OSC 回环均通过。
 - [无线 ADB](#无线-adb)在独立 BoringSSL 回环对端通过取消、错误模拟码、前导零、密钥一致性、分片、断线重连和重建会话测试。传统 TCP 授权、拒绝加密降级、服务名和地址匹配另用内存数据验证。本轮没有连接实体头显或真实 adbd。
@@ -298,7 +306,7 @@ bash tools/adb-fixture/run.sh
 su -c 'am instrument -w -e fixtureWindow yes -e adbFixture <配对端口>,<连接端口> io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 ```
 
-核对 [AdbChecks](../app/src/androidTest/kotlin/io/pocketosc/AdbChecks.kt) 的通过标记和脚本的退出码。对端应拒绝不匹配的模拟码、完成一次配对并提供三次独立采样。检查取消、前导零、手动补连接端口、断线重连和重建会话。对端不执行收到的命令，不需要打开手机的真实调试服务。布局测试另查配对窗口的截屏保护、地址粘贴、换地址清码及关闭后释放查找。
+核对 [AdbChecks](../app/src/androidTest/kotlin/io/pocketosc/AdbChecks.kt) 的通过标记和脚本的退出码。手机应在握手阶段拒绝三张无效证书，且不保存配对信息。随后对端应拒绝不匹配的模拟码、完成一次配对并换用独立的连接证书提供三次采样。检查取消、前导零、手动补连接端口、断线重连和重建会话。对端不执行收到的命令，不需要打开手机的真实调试服务。布局测试另查配对窗口的截屏保护、地址粘贴、换地址清码及关闭后释放查找。
 
 ### 在线选择恢复
 

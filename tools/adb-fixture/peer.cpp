@@ -160,7 +160,7 @@ static void sample(SSL_CTX* context, int server, const PublicKey& key) {
 }
 
 int main(int argc, char** argv) {
-    CHECK(argc == 3);
+    CHECK(argc == 8);
     setvbuf(stdout, nullptr, _IOLBF, 0);
     alarm(120);
     signal(SIGPIPE, SIG_IGN);
@@ -180,8 +180,24 @@ int main(int argc, char** argv) {
     int monitor = listener();
     puts("");
     fflush(stdout);
+    // These self-signed certificates differ in usage or critical extensions.
+    // A completed handshake would mean the client accepted an invalid certificate.
+    for (int i = 5; i < argc; ++i) {
+        int fd = accept(pairing, nullptr, nullptr);
+        CHECK(fd >= 0);
+        bssl::UniquePtr<SSL> tls(SSL_new(context.get()));
+        CHECK(SSL_use_certificate_file(tls.get(), argv[i], SSL_FILETYPE_PEM));
+        CHECK(SSL_check_private_key(tls.get()));
+        CHECK(SSL_set_fd(tls.get(), fd));
+        CHECK(SSL_accept(tls.get()) <= 0);
+        ERR_clear_error();
+        close(fd);
+        puts("PASS refused invalid server certificate");
+    }
     pair(context.get(), pairing, false);
     auto key = pair(context.get(), pairing, true);
+    CHECK(SSL_CTX_use_certificate_file(context.get(), argv[3], SSL_FILETYPE_PEM));
+    CHECK(SSL_CTX_use_PrivateKey_file(context.get(), argv[4], SSL_FILETYPE_PEM));
     sample(context.get(), monitor, key);
     sample(context.get(), monitor, key);
     sample(context.get(), monitor, key);

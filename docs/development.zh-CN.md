@@ -103,7 +103,7 @@ flowchart TD
 - 视图放在 `ui` 的对应功能目录。页面横滑让标题与选中块跟随同一分页进度，直接拖动导航才触发镜片形变。玻璃控件的采样层应独立于控件自身。保留低版本系统、减少透明效果和 Quest 窗口路径。
 - 网页资源集中于 `app/src/main/assets/web`。增减资源时同步 `RemotePanel` 和 APK 清单。手机与网页的语言选项保持一致，文案和格式参数覆盖所有语言。
 - OSC 与 ADB 共用[局域网地址检查](../app/src/main/kotlin/io/pocketosc/network/LocalEndpoint.kt)、[网络选择](../app/src/main/kotlin/io/pocketosc/network/LanRoute.kt)和[服务发现](../app/src/main/kotlin/io/pocketosc/network/LanDiscovery.kt)，分别保存目标。[AdbSetup](../app/src/main/kotlin/io/pocketosc/quest/AdbSetup.kt)仅在本机弹窗内配对，临时端口和六位码不落盘。[AdbStream](../app/src/main/kotlin/io/pocketosc/quest/AdbStream.kt)只打开固定的只读采样流，已确认的加密端点拒绝降级。断线时清除读数并停止监控广播。
-- Android 无线调试在配对和连接时分别生成临时自签名证书。[AdbTls](../app/src/main/kotlin/io/pocketosc/quest/AdbTls.kt)只在单个 ADB 套接字上校验证书有效期、签发者和自签名。配对码验证本次配对，后续由目标设备核准客户端公钥。服务名、地址和临时证书本身都不能证明目标身份，只在可信网络使用。不要将该证书策略用于 HTTPS、在线服务或组件下载。
+- Android 无线调试在配对和连接时分别生成临时自签名证书。[AdbTls](../app/src/main/kotlin/io/pocketosc/quest/AdbTls.kt)只在单个 ADB 套接字上校验单张证书的有效期、签发者和自签名。若证书限制用途，必须允许数字签名和 TLS 服务端认证。遇到不支持的关键扩展时拒绝握手。[AOSP 的 ADB 证书](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/crypto/x509_generator.cpp)没有共用的受信任 CA，因此只给私有的 `DeviceCertificate` 标注 `CustomX509TrustManager` Lint 例外。配对码验证本次配对，后续由目标设备核准客户端公钥。服务名、地址和临时证书本身都不能证明目标身份，只在可信网络使用。不要将该证书策略用于 HTTPS、在线服务或组件下载。
 - [在线账号](online.zh-CN.md)由手机管理，分别保存用户确认的语音和文字服务选择。重启时核对账号和任务是否可用，只恢复选择。录音、聊天翻译和实时发送仍需在本次会话中由用户开启。控制网页不能改账号、读取密钥、启动录音或代为调用在线推理。网络适配测试应使用合成请求及模拟服务，检查异常信息、日志和网页状态不含凭据或服务商返回的原始错误。
 - 模型与可选运行库由组件中心按需获取、验证、租用和释放。变更版本时核对来源、许可证、摘要和依赖，更新签名清单与测试。合成测速样音的内容固定，设备录音、照片、视频、模型文件、外部 SDK 和构建产物不得入库。
 - [公开回放](validation.zh-CN.md#公开样片)只放在 `.local` 和隔离包的私有目录。不得将个人素材、截帧、原始转写或可识别个人的测试输出放入 Git、APK 或运行库 ZIP。文档中的两张界面预览使用隔离包的模拟数据，更新前逐张检查内容。

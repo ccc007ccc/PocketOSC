@@ -1,10 +1,12 @@
 package io.pocketosc.quest
 
+import android.annotation.SuppressLint
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import com.tananaev.adblib.AdbCrypto
 import org.conscrypt.Conscrypt
 import java.net.Socket
+import java.security.GeneralSecurityException
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -63,9 +65,14 @@ internal object AdbTls {
         return tls
     }
 
-    // Pairing and adbd create separate, ephemeral self-signed certificates. The code
-    // authenticates the pairing exchange. ADB does not provide a persistent server CA.
+    // Pairing and adbd generate separate self-signed certificates with no shared CA.
+    // Only the ADB socket above uses this policy. The code authenticates pairing;
+    // a valid self-signature alone cannot identify a device on the LAN.
+    @SuppressLint("CustomX509TrustManager")
     private object DeviceCertificate : X509TrustManager {
+        private const val SERVER_AUTH = "1.3.6.1.5.5.7.3.1"
+        private const val ANY_USAGE = "2.5.29.37.0"
+
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
             throw CertificateException("Client certificates not accepted")
@@ -73,7 +80,21 @@ internal object AdbTls {
             val cert = chain.singleOrNull() ?: throw CertificateException("Expected a device certificate")
             if (cert.issuerX500Principal != cert.subjectX500Principal) throw CertificateException("Unexpected issuer")
             cert.checkValidity()
-            cert.verify(cert.publicKey)
+            if (cert.hasUnsupportedCriticalExtension()) throw CertificateException("Unknown critical extension")
+
+            // TLS 1.3 requires digitalSignature when keyUsage is present. AOSP's
+            // self-signed ADB certificate also sets CA:TRUE and has no extendedKeyUsage.
+            val usage = cert.keyUsage
+            if (usage != null && usage.firstOrNull() != true) throw CertificateException("Signing not permitted")
+            val purposes = cert.extendedKeyUsage
+            if (purposes != null && SERVER_AUTH !in purposes && ANY_USAGE !in purposes) {
+                throw CertificateException("Server authentication not permitted")
+            }
+            try {
+                cert.verify(cert.publicKey)
+            } catch (e: GeneralSecurityException) {
+                throw CertificateException("Invalid device certificate signature", e)
+            }
         }
     }
 
