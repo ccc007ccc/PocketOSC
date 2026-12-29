@@ -10,14 +10,11 @@ import io.pocketosc.extensions.TranslationRequest
 import io.pocketosc.extensions.TranslationResult
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import kotlinx.coroutines.awaitCancellation
 
 class ExtensionAdaptersTest {
     @Test fun recognizerAdapterUsesTwentyMillisecondPcmFramesAndFinalText() = runBlocking {
@@ -101,42 +98,21 @@ class ExtensionAdaptersTest {
         assertEquals("zh", captured?.targetLanguage)
     }
 
-    @Test fun batchEngineReceivesPcmAndEmitsOnlyFinalAfterFinish() = runBlocking {
-        var received: ShortArray? = null
-        var requestedLanguage: String? = null
-        val engine = BufferedExtensionRecognizer(recognize = { request, segment ->
-            requestedLanguage = request.language
-            received = segment.pcm.copyOf()
-            assertEquals(40L, segment.endMs)
-            TranslationLine("en", "ready")
+    @Test fun rejectsAnUnexpectedTranslationLanguage() = runBlocking {
+        val adapter = ExtensionTranslatorAdapter(object : ExtensionTranslator {
+            override suspend fun translate(request: TranslationRequest) = TranslationResult("reply", "en", "ja")
         })
-        val session = engine.open(RecognitionRequest(language = "en"))
-        val expected = ShortArray(640) { (it * 17 - 4_000).toShort() }
-        val pcm = ByteBuffer.allocate(expected.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-        expected.forEach(pcm::putShort)
-        val bytes = pcm.array()
-        session.pushAudio(AudioFrame(bytes.copyOfRange(0, AudioFrame.FRAME_BYTES)))
-        session.pushAudio(AudioFrame(bytes.copyOfRange(AudioFrame.FRAME_BYTES, bytes.size)))
-
-        session.finish()
-
-        assertEquals("en", requestedLanguage)
-        assertArrayEquals(expected, received)
-        assertEquals(listOf(RecognitionEvent.Final("ready")), session.events.toList())
-        session.cancel()
-        engine.close()
+        assertTrue(runCatching { adapter.translate(TranslationLine("en", "hello"), "zh") }.isFailure)
     }
-
-    @Test fun batchEngineHidesProviderErrorsFromRecognitionEvents() = runBlocking {
-        val engine = BufferedExtensionRecognizer(recognize = { _, _ -> error("secret provider response") })
-        val session = engine.open(RecognitionRequest())
-        session.pushAudio(AudioFrame(ByteArray(AudioFrame.FRAME_BYTES)))
-
-        session.finish()
-
-        assertEquals(listOf(RecognitionEvent.Error("engine_error", "The recognition engine failed.")),
-            session.events.toList())
-        session.cancel()
-        engine.close()
+    @Test fun timeoutsCoverOpeningTheSessionAndWaitingForTranslation() = runBlocking {
+        val delayed = object : ExtensionRecognizer, ExtensionTranslator {
+            override suspend fun open(request: RecognitionRequest): RecognitionSession = awaitCancellation()
+            override suspend fun translate(request: TranslationRequest): TranslationResult = awaitCancellation()
+        }
+        val segment = AudioSegment(1, 1, 0, 20, ShortArray(320), 0, AudioSegment.End.SILENCE)
+        assertTrue(runCatching { ExtensionRecognizerAdapter(delayed, timeoutMs = 50).recognize(segment) }.isFailure)
+        assertTrue(runCatching {
+            ExtensionTranslatorAdapter(delayed, timeoutMs = 50).translate(TranslationLine("en", "hello"), "zh")
+        }.isFailure)
     }
 }

@@ -1,5 +1,9 @@
 package io.pocketosc.extensions
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 /** Small storage abstraction keeps routing tests independent of Android SharedPreferences. */
 internal interface ExtensionRouteStore {
     fun get(key: String): String?
@@ -17,8 +21,8 @@ internal class ExtensionRouting(
         const val TRANSLATION_KEY = "extensionTranslationRoute"
     }
 
-    private var speechRoute = ExtensionRoute(store.get(SPEECH_KEY))
-    private var translationRoute = ExtensionRoute(store.get(TRANSLATION_KEY))
+    private var speechRoute by mutableStateOf(ExtensionRoute(store.get(SPEECH_KEY)))
+    private var translationRoute by mutableStateOf(ExtensionRoute(store.get(TRANSLATION_KEY)))
 
     val speech: ExtensionRoute get() = speechRoute
     val translation: ExtensionRoute get() = translationRoute
@@ -30,11 +34,14 @@ internal class ExtensionRouting(
         ExtensionTask.TRANSLATION -> translationRoute
     }
 
+    fun record(id: String) = registry.find(id)
+
     fun isAvailable(task: ExtensionTask): Boolean = registry.supports(route(task).extensionId ?: return false, task)
 
     fun select(task: ExtensionTask, extensionId: String?): Boolean {
         if (busy()) return false
         if (extensionId != null && !registry.supports(extensionId, task)) return false
+        if (route(task).extensionId == extensionId) return true
         val next = ExtensionRoute(extensionId)
         when (task) {
             ExtensionTask.SPEECH -> {
@@ -54,11 +61,23 @@ internal class ExtensionRouting(
 
     fun clearAll(): Boolean {
         if (busy()) return false
-        speechRoute = ExtensionRoute()
-        translationRoute = ExtensionRoute()
-        store.put(SPEECH_KEY, null)
-        store.put(TRANSLATION_KEY, null)
-        changed()
+        if (useOfficial(speech = true, text = true)) changed()
         return true
+    }
+
+    /** Called only after an explicit model selection succeeds. The model owner sends one change. */
+    internal fun useOfficial(speech: Boolean, text: Boolean): Boolean {
+        var cleared = false
+        if (speech && !speechRoute.isLocal) {
+            speechRoute = ExtensionRoute()
+            store.put(SPEECH_KEY, null)
+            cleared = true
+        }
+        if (text && !translationRoute.isLocal) {
+            translationRoute = ExtensionRoute()
+            store.put(TRANSLATION_KEY, null)
+            cleared = true
+        }
+        return cleared
     }
 }

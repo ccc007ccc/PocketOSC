@@ -7,8 +7,9 @@ import org.json.JSONObject
 class ExtensionModelsTest {
     private class Store(initial: List<ExtensionRecord> = emptyList()) : ExtensionRecordStore {
         var records = initial
+        var writes = 0
         override fun read() = records
-        override fun write(records: List<ExtensionRecord>) { this.records = records.toList() }
+        override fun write(records: List<ExtensionRecord>) { writes++; this.records = records.toList() }
     }
 
     @Test fun audioFrameReportsTheStandardTwentyMillisecondFrame() {
@@ -50,15 +51,13 @@ class ExtensionModelsTest {
         assertTrue(ExtensionRegistry(store).installed.isEmpty())
     }
 
-    @Test fun builtInRecordsAreTransientAndDoNotBecomeInstalledPackages() {
+    @Test fun reservedBuiltinIdsCannotReplaceSavedSelections() {
         val store = Store()
         val registry = ExtensionRegistry(store)
         val manifest = ExtensionManifest("builtin.offline.test.speech", "Built-in", version = "1.0.0",
             capabilities = setOf(ExtensionCapability.SPEECH_RECOGNITION), runtimes = setOf(ExtensionRuntime.OFFLINE))
-        val record = ExtensionRecord(manifest, source = ExtensionSource.BUILTIN)
-
-        assertTrue(registry.put(record))
-        assertEquals(record, registry.find(manifest.id))
+        assertFalse(registry.put(ExtensionRecord(manifest)))
+        assertNull(registry.find(manifest.id))
         assertTrue(store.records.isEmpty())
     }
 
@@ -75,6 +74,9 @@ class ExtensionModelsTest {
         assertTrue(registry.supports(peer.routeId, ExtensionTask.SPEECH))
         assertEquals(installed, registry.find(manifest.id))
         assertEquals(peer, registry.find(peer.routeId))
+        repeat(5) { registry.put(peer) }
+        registry.remove(peer.routeId)
+        assertEquals(1, store.writes)
         assertEquals(listOf(installed), store.records)
     }
     @Test fun manifestJsonParsesTheStableWireNames() {
@@ -129,4 +131,3 @@ class ExtensionModelsTest {
         assertEquals("org.example.name_with_dash", implicitPackage.packageName)
     }
 }
-

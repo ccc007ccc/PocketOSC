@@ -4,7 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** In-memory registry for installed extensions. Package installation will populate this registry later. */
+/** Only package records survive a restart. LAN records belong to the live discovery session. */
 internal interface ExtensionRecordStore {
     fun read(): List<ExtensionRecord>
     fun write(records: List<ExtensionRecord>)
@@ -21,15 +21,23 @@ internal class ExtensionRegistry(private val store: ExtensionRecordStore = Empty
 
     val installed: List<ExtensionRecord> get() = records
 
+    private fun valid(record: ExtensionRecord): Boolean {
+        if (record.manifest.apiVersion != EXTENSION_API_VERSION) return false
+        return when (record.source) {
+            ExtensionSource.PACKAGE -> record.routeId == record.manifest.id && !record.routeId.startsWith("builtin.")
+            ExtensionSource.LAN -> record.routeId.startsWith("lan:")
+        }
+    }
+
     fun register(record: ExtensionRecord): Boolean {
-        if (record.manifest.apiVersion > EXTENSION_API_VERSION) return false
+        if (!valid(record)) return false
         if (records.any { it.routeId == record.routeId }) return false
         publish(records + record)
         return true
     }
 
     fun put(record: ExtensionRecord): Boolean {
-        if (record.manifest.apiVersion > EXTENSION_API_VERSION) return false
+        if (!valid(record)) return false
         val index = records.indexOfFirst { it.routeId == record.routeId }
         publish(if (index < 0) records + record else records.toMutableList().also { it[index] = record })
         return true
@@ -61,7 +69,9 @@ internal class ExtensionRegistry(private val store: ExtensionRecordStore = Empty
     }
 
     private fun publish(next: List<ExtensionRecord>) {
-        store.write(next.filter { it.source == ExtensionSource.PACKAGE })
+        if (next == records) return
+        val packages = next.filter { it.source == ExtensionSource.PACKAGE }
+        if (packages != records.filter { it.source == ExtensionSource.PACKAGE }) store.write(packages)
         records = next
     }
 }

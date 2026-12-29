@@ -23,7 +23,7 @@ import kotlinx.coroutines.sync.withLock
 internal class ExtensionServiceClient(
     private val context: Context,
     private val descriptor: ExtensionServiceDescriptor,
-) : ExtensionRecognizer, ExtensionTranslator, AutoCloseable {
+) : ExtensionEngine {
     private val connection = Connection()
 
     override fun close() = connection.close()

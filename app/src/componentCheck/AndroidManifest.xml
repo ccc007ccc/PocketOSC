@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission android:name="${applicationId}.permission.FIXTURE" android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.permission.FIXTURE" />
+    <application>
+        <service android:name="io.pocketosc.FixtureExtension" android:exported="true"
+            android:permission="${applicationId}.permission.FIXTURE" android:process=":extensionCheck">
+            <intent-filter>
+                <action android:name="io.pocketosc.extension.BIND" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

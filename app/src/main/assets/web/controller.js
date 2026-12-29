@@ -260,9 +260,10 @@ function api(body, signal, keepalive = false) {
   return fetch('/api', {method:'POST', cache:'no-store', signal, keepalive,
     headers:{'Content-Type':'application/json'}, body:JSON.stringify({...body, uiLanguage:pocketLocale.language})});
 }
-function externalModel(offline,key) { return !!(offline[key+'Cloud'] || offline[key+'Lan']); }
+function externalModel(offline,key) { return !!(offline[key+'Cloud'] || offline[key+'Lan'] || offline[key+'Extension']); }
 function lanModel(offline) { return !!(offline.asrLan || offline.mtLan); }
 function phoneOnly(s) {
+  if (s.offline.asrExtension || s.offline.mtExtension) return t('请在应用内管理扩展和相关任务。');
   return lanModel(s.offline) ? t('请在应用内管理局域网模型和相关任务。') : t('在线服务只能在手机上使用。');
 }
 // Browser edits must never send a draft to a LAN peer or a paid service.
@@ -1127,7 +1128,7 @@ function renderHistory(history) {
 function renderSettings(s) {
   set('settingsTarget',addressOf(s));
   set('modelSummary',s.downloading >= 0 ? t('正在下载 · {0}%',s.downloading) : size(s.componentDisk));
-  const mode = key => s.offline[key+'Lan'] ? t('局域网模型') : s.offline[key+'Cloud'] ? t('在线服务') : t('本机模型');
+  const mode = key => s.offline[key+'Extension'] ? t('扩展中心') : s.offline[key+'Lan'] ? t('局域网模型') : s.offline[key+'Cloud'] ? t('在线服务') : t('本机模型');
   set('processingMode', t('语音识别')+' · '+mode('asr')+' / '+t('文字翻译')+' · '+mode('mt'));
   set('settingsTargetLanguage', externalModel(s.offline,'mt') ? mode('mt')+' · '+s.translationLabel : s.translationLabel);
   set('version',t('版本 {0}',s.version));
@@ -1202,7 +1203,7 @@ function renderManualOptions(s, locked) {
   $('liveNote').classList.toggle('warn', s.live);
   set('liveNote', !s.live ? '' : owns ? t('网页输入实时公开至 {0} · 其他玩家可见',addressOf(s)) :
     t('{0}正在实时显示。本页不会自动公开输入，可关闭实时显示。',s.liveWeb ? t('其他网页') : t('手机')));
-  set('translationInfo', s.offline.mtLan ? phoneOnly(s) : cloud ? (s.translate ? t('请在手机上使用在线翻译，或关闭翻译后发送原文。') :
+  set('translationInfo', s.offline.mtLan || s.offline.mtExtension ? phoneOnly(s) : cloud ? (s.translate ? t('请在手机上使用在线翻译，或关闭翻译后发送原文。') :
     t('在线翻译需在手机上授权和使用。网页可发送原文。')) :
     !s.translationReady && s.offline.checkingModel ? t('手机正在试运行模型，请稍候。') :
     !s.translationReady ? t('离线翻译未就绪，请检查手机上的模型。') :
@@ -1385,7 +1386,7 @@ function updateLanguage() {
   const modified = $('manualLanguage').value !== s.translationLanguage || $('manualOriginal').checked !== s.showOriginal;
   $('languageFields').disabled = !!changed || busy || externalModel(s.offline,'mt');
   $('saveLanguage').disabled = $('languageFields').disabled || !modified;
-  set('languageNote', s.offline.mtLan ? phoneOnly(s) : s.offline.mtCloud ? t('在线翻译会上传文字，可能产生费用。请在手机上授权和使用。') :
+  set('languageNote', s.offline.mtLan || s.offline.mtExtension ? phoneOnly(s) : s.offline.mtCloud ? t('在线翻译会上传文字，可能产生费用。请在手机上授权和使用。') :
     changed ? t('草稿或翻译设置已变化，请关闭后重新打开。') :
     busy ? t('请先完成输入并停止发送和实时显示。') :
     !s.translationReady && s.offline.checkingModel ? t('手机正在试运行模型，请稍候。') :
@@ -1422,6 +1423,7 @@ $('followGameMic').onchange = event => {
 };
 $('stopVoice').onclick = () => request('stopCaptions',{ticket:snapshot.voice.ticket});
 function captionPrivacyNote(offline) {
+  if (offline.asrExtension || offline.mtExtension) return t('请在应用内管理扩展和相关任务。');
   if (lanModel(offline)) return t('局域网任务会将语音片段或文字发给已确认的设备。网页不接收音频。') +
     (offline.asrCloud || offline.mtCloud ? ' ' + t('在线任务可能计费。') : '');
   const {asrCloud, mtCloud} = offline;
@@ -1435,7 +1437,7 @@ function renderCaptions(s) {
   const {targets, original, labels} = preferences;
   const {asrCloud, mtCloud, asr, mt, checkingModel} = s.offline;
   const lan = lanModel(s.offline);
-  const cloud = asrCloud || mtCloud || lan;
+  const cloud = asrCloud || mtCloud || lan || s.offline.asrExtension || s.offline.mtExtension;
   const missing = !externalModel(s.offline,'asr') && !asr.ready || !externalModel(s.offline,'mt') && !mt.ready;
   const lost = s.offline.asrLan && !asr.ready || s.offline.mtLan && !mt.ready;
   set('voiceDevice', addressOf(s));

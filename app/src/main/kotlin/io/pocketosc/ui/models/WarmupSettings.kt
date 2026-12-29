@@ -24,7 +24,7 @@ internal fun OfflineWarmupSettings(tools: PocketSession, close: () -> Unit) {
     Note(stringResource(R.string.warm_help))
     for (speech in listOf(true, false)) {
         val models = tools.offline
-        val online = tools.routes.forTask(speech) != null
+        val online = !tools.routes.local(speech)
         val automatic = models.autoWarm(speech)
         val state by models.warmState(speech).collectAsState()
         val installed = if (speech) models.backendReady(models.speechBackend) else models.textReady(models.textModel)

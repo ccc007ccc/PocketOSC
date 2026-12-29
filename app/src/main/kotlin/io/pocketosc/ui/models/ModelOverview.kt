@@ -34,8 +34,13 @@ internal fun CaptionPack(tools: PocketSession, request: (ModelRequest) -> Unit, 
         Text(stringResource(R.string.models_routes), Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
             .semantics { heading() }, color = colors.onPrimaryContainer,
             style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        val extensions = LocalOpenExtensions.current
         ActiveTasks(tools) { speech ->
-            if (tools.routes.local(speech)) jump(speech) else processing()
+            when {
+                tools.routes.extension(speech) != null -> extensions()
+                tools.routes.local(speech) -> jump(speech)
+                else -> processing()
+            }
         }
         Row(Modifier.fillMaxWidth().padding(top = 5.dp).clip(RoundedCornerShape(15.dp))
             .background(colors.surface.copy(alpha = if (LocalGlassPanel.current) .8f else 1f))
@@ -51,6 +56,11 @@ internal fun CaptionPack(tools: PocketSession, request: (ModelRequest) -> Unit, 
                     style = MaterialTheme.typography.bodySmall)
             }
             Symbol(Glyph.Chevron, size = 15.dp, tint = colors.primary)
+        }
+        TextButton(onClick = extensions, modifier = Modifier.fillMaxWidth()) {
+            Symbol(Glyph.Link, size = 18.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.extensions_center))
         }
         if (missing.isNotEmpty()) {
             Box(Modifier.padding(horizontal = 4.dp, vertical = 9.dp)) {
@@ -72,12 +82,14 @@ internal fun ActiveTasks(tools: PocketSession, select: ((Boolean) -> Unit)? = nu
     val models = tools.offline
     val color = if (select == null) colors.onSurface else colors.onPrimaryContainer
     for (asr in listOf(true, false)) {
+        val extension = tools.routes.extension(asr)
         val profile = tools.routes.forTask(asr)
         val peer = tools.routes.peer(asr)
         val label = stringResource(if (asr) R.string.warm_asr else R.string.warm_mt)
         val id = if (asr) models.speechBackend.component else models.textModel.component
         val ready = if (asr) tools.dictationReady else tools.translationModelReady
         val engine = when {
+            extension != null -> stringResource(R.string.extensions_center)
             peer != null -> stringResource(R.string.sharing_title)
             profile != null -> providerTitle(profile.provider)
             asr && models.speechBackend.qnn -> "NPU · QNN"
@@ -85,7 +97,8 @@ internal fun ActiveTasks(tools: PocketSession, select: ((Boolean) -> Unit)? = nu
             asr -> models.speechDevice.label
             else -> models.textDevice.label
         }
-        val name = if (peer != null && !ready) stringResource(R.string.sharing_lost)
+        val name = if (extension != null) taskLabel(tools, asr)
+            else if (peer != null && !ready) stringResource(R.string.sharing_lost)
             else peer?.offer?.label(asr) ?: profile?.model(asr) ?: tools.modelName(id)
         val action = if (select == null) Modifier else Modifier.clickable(role = Role.Button) { select(asr) }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).then(action)
@@ -100,6 +113,8 @@ internal fun ActiveTasks(tools: PocketSession, select: ((Boolean) -> Unit)? = nu
                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             when {
+                extension != null -> Symbol(Glyph.Link, description = stringResource(R.string.extensions_center),
+                    size = 16.dp, tint = if (ready) colors.primary else colors.error)
                 peer != null -> Symbol(Glyph.Radio, description = stringResource(R.string.sharing_title),
                     size = 16.dp, tint = if (ready) colors.primary else colors.error)
                 profile != null -> Symbol(Glyph.Web, description = stringResource(R.string.models_remote),

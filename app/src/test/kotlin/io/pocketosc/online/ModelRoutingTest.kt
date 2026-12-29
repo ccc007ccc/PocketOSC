@@ -1,5 +1,6 @@
 package io.pocketosc.online
 
+import io.pocketosc.extensions.*
 import io.pocketosc.sharing.ModelOffer
 import io.pocketosc.sharing.ModelPeer
 import kotlinx.coroutines.CancellationException
@@ -8,6 +9,52 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelRoutingTest {
+    @Test fun extensionOwnsItsTaskUntilAnExplicitChangeEvenWhenMissingOrAccountsChange() = runBlocking {
+        val accounts = OnlineModels(OnlineVaultTest.ephemeralVault())
+        val profile = OnlineProfile(OnlineProvider.GROQ)
+        accounts.save(profile, "synthetic-account")
+        val store = object : ExtensionRouteStore {
+            val data = mutableMapOf<String, String>()
+            override fun get(key: String) = data[key]
+            override fun put(key: String, value: String?) {
+                if (value == null) data.remove(key) else data[key] = value
+            }
+        }
+        val registry = ExtensionRegistry()
+        val id = "org.example.cloud"
+        val record = ExtensionRecord(ExtensionManifest(id, "Example", version = "1.0.0",
+            capabilities = ExtensionCapability.entries.toSet(), runtimes = setOf(ExtensionRuntime.CLOUD)))
+        registry.put(record)
+        val overrides = ExtensionRouting(store, registry)
+        val routes = ModelRouting(accounts, { false }, overrides) { _, _ -> }
+        assertTrue(routes.select(false, profile))
+        assertTrue(overrides.select(ExtensionTask.TRANSLATION, id))
+        assertTrue(routes.external && routes.cloud(false))
+        assertNull(routes.translation)
+        assertEquals(profile.provider, accounts.selected.text)
+        registry.remove(id)
+        assertTrue(routes.external && !routes.local(false))
+        assertEquals(ModelRoute.Extension(id, null), routes.current(false))
+        val reopened = ModelRouting(accounts, { false }, ExtensionRouting(store, registry)) { _, _ -> }
+        assertNull(reopened.translation)
+        assertEquals(routes.current(false), reopened.current(false))
+        assertTrue(routes.select(true, profile))
+        accounts.deleteKey(profile.provider, routes::accountChanged)
+        assertTrue(routes.local(true))
+        assertEquals(id, routes.extension(false)?.id)
+        assertTrue(routes.select(false, null))
+        assertTrue(routes.local(false) && !overrides.hasSelection)
+        registry.put(record)
+        assertTrue(overrides.select(ExtensionTask.SPEECH, id))
+        val peer = ModelPeer(ModelOffer("ASR", "MT"), "local")
+        assertTrue(routes.selectPeer(peer, false, true))
+        assertEquals(id, routes.extension(true)?.id)
+        assertSame(peer, routes.peer(false))
+        routes.clear()
+        assertFalse(routes.external)
+        assertFalse(overrides.hasSelection)
+    }
+
     @Test fun lanGrantsArePerTaskSessionOnlyAndNeverRestoreAPaidFallback() = runBlocking {
         val accounts = OnlineModels(OnlineVaultTest.ephemeralVault())
         val profile = OnlineProfile(OnlineProvider.GROQ)

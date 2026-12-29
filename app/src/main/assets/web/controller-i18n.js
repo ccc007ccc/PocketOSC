@@ -3,6 +3,8 @@
 // message, discovered device name, model title or telemetry value through the catalog.
 const pocketLocale = (() => {
   const messages = {
+    '请在应用内管理扩展和相关任务。':['Manage extensions and their tasks in the app.','拡張機能とその処理はアプリで管理してください。','확장과 관련 작업은 앱에서 관리하세요.'],
+    '扩展中心':['Extensions','拡張機能','확장 센터'],
     '局域网模型':['LAN models','LAN モデル','LAN 모델'],
     '在线任务可能计费。':['Online tasks may incur charges.','オンライン処理には料金がかかる場合があります。','온라인 작업에는 요금이 부과될 수 있습니다.'],
     '请在应用内管理局域网模型和相关任务。':['Manage LAN models and their tasks in the app.','LAN モデルとその処理はアプリで管理してください。','LAN 모델과 관련 작업은 앱에서 관리하세요.'],

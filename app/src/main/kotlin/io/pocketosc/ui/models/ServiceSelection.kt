@@ -43,7 +43,7 @@ internal fun ServiceSelection(tools: PocketSession, request: (ModelRequest) -> U
                 subtitle = stringResource(R.string.models_account_help), onClick = { accounts = true })
         }
         if (!routes.editable) Note(stringResource(R.string.sharing_busy), error = true)
-        if (speechProfiles.isEmpty() && textProfiles.isEmpty() && !routes.shared && tools.sharing.client == null) {
+        if (speechProfiles.isEmpty() && textProfiles.isEmpty() && !routes.external && tools.sharing.client == null) {
             Group { ActiveTasks(tools) }
         } else {
             for (speech in listOf(true, false)) {
@@ -125,6 +125,11 @@ private fun PocketSession.localTaskLabel(speech: Boolean): String {
 
 @Composable
 internal fun taskLabel(tools: PocketSession, speech: Boolean): String {
+    tools.routes.extension(speech)?.let { choice ->
+        val name = choice.record?.manifest?.name ?: stringResource(R.string.extensions_center)
+        return if (if (speech) tools.dictationReady else tools.translationModelReady) name
+            else name + " · " + stringResource(R.string.extensions_status_unavailable)
+    }
     tools.routes.peer(speech)?.let { peer ->
         return if (tools.sharing.client?.peer === peer) stringResource(R.string.sharing_title) + " · " + peer.offer.label(speech)
             else stringResource(R.string.sharing_lost)
@@ -135,13 +140,18 @@ internal fun taskLabel(tools: PocketSession, speech: Boolean): String {
 
 @Composable
 internal fun CloudNotice(tools: PocketSession, speech: Boolean, translation: Boolean) {
-    if (speech && tools.routes.peer(true) != null) Note(stringResource(R.string.sharing_dictation))
-    if (translation && tools.routes.peer(false) != null) Note(stringResource(R.string.sharing_text))
+    for (asr in listOf(true, false)) {
+        if ((if (asr) speech else translation) && tools.routes.extension(asr) != null) {
+            Note(stringResource(R.string.extensions_center) + " · " + taskLabel(tools, asr))
+        }
+    }
+    if (speech && tools.routes.lan(true)) Note(stringResource(R.string.sharing_dictation))
+    if (translation && tools.routes.lan(false)) Note(stringResource(R.string.sharing_text))
     val labels = mutableListOf<String>()
-    if (speech && tools.routes.speech != null) {
+    if (speech && tools.routes.cloud(true)) {
         labels += stringResource(R.string.warm_asr) + " · " + taskLabel(tools, true)
     }
-    if (translation && tools.routes.translation != null) {
+    if (translation && tools.routes.cloud(false)) {
         labels += stringResource(R.string.warm_mt) + " · " + taskLabel(tools, false)
     }
     if (labels.isNotEmpty()) {

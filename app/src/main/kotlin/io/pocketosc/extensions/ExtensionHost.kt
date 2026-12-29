@@ -1,0 +1,89 @@
+package io.pocketosc.extensions
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.CoroutineScope
+
+internal interface ExtensionEngine : ExtensionRecognizer, ExtensionTranslator, AutoCloseable
+
+internal class ExtensionUnavailableException : IllegalStateException("Extension unavailable")
+
+/** Owns the clients for this application session. Discovery is demand-driven.
+ * A selected, disconnected device remains selected but can never receive new input. */
+internal class ExtensionHost(
+    context: Context,
+    prefs: SharedPreferences,
+    scope: CoroutineScope,
+    private val allowed: () -> Boolean,
+) : AutoCloseable {
+    val registry = ExtensionRegistry(SharedPreferencesExtensionRecordStore(prefs))
+    val packages = ExtensionPackageManager(context)
+    val indexes = ExtensionIndexRepository(HttpsExtensionIndexTransport(),
+        SharedPreferencesExtensionIndexCacheStore(prefs), SharedPreferencesExtensionIndexSourceStore(prefs))
+    val discovery = LanExtensionDiscovery(context, scope, ::syncDevices)
+    private val clients = mutableMapOf<String, Pair<LanExtensionHost, LanExtensionClient>>()
+    private var selected = emptySet<String>()
+    private var browsing = false
+
+    fun browse(enabled: Boolean) {
+        browsing = enabled
+        refreshDiscovery()
+    }
+
+    private fun refreshDiscovery() {
+        if (allowed() && (browsing || selected.isNotEmpty())) discovery.start() else discovery.stop()
+    }
+
+    fun refresh(routes: ExtensionRouting, active: Boolean) {
+        selected = if (active) listOfNotNull(routes.speech.extensionId, routes.translation.extensionId)
+            .filter { it.startsWith("lan:") }.toSet() else emptySet()
+        if (!active || !allowed()) browsing = false
+        refreshDiscovery()
+        syncDevices()
+    }
+
+    private fun syncDevices() {
+        val hosts = discovery.devices.associateBy { it.routeId }
+        for (id in clients.keys - hosts.keys) clients.remove(id)?.second?.close()
+        for (record in registry.installed) {
+            if (record.source != ExtensionSource.LAN || record.routeId in hosts) continue
+            if (record.routeId in selected) registry.updateStatus(record.routeId, ExtensionStatus.UNAVAILABLE)
+            else registry.remove(record.routeId)
+        }
+        for ((id, host) in hosts) {
+            if (clients[id]?.first != host) {
+                clients.remove(id)?.second?.close()
+                clients[id] = host to LanExtensionClient(host)
+            }
+            registry.put(ExtensionRecord(host.manifest, ExtensionStatus.INSTALLED, id, ExtensionSource.LAN,
+                "${host.endpoint.address.hostAddress}:${host.endpoint.port}"))
+        }
+    }
+
+    fun ready(id: String, task: ExtensionTask): Boolean {
+        if (!registry.supports(id, task)) return false
+        return when (registry.find(id)?.source) {
+            ExtensionSource.LAN -> allowed() && clients.containsKey(id)
+            ExtensionSource.PACKAGE -> true
+            null -> false
+        }
+    }
+
+    fun engine(id: String, task: ExtensionTask): ExtensionEngine {
+        if (!ready(id, task)) throw ExtensionUnavailableException()
+        val record = registry.find(id) ?: throw ExtensionUnavailableException()
+        return when (record.source) {
+            ExtensionSource.PACKAGE -> packages.serviceClient(record.manifest)
+            ExtensionSource.LAN -> clients[id]?.second
+        } ?: throw ExtensionUnavailableException()
+    }
+
+    override fun close() {
+        selected = emptySet()
+        browsing = false
+        discovery.stop()
+        clients.values.forEach { it.second.close() }
+        clients.clear()
+        packages.close()
+    }
+}

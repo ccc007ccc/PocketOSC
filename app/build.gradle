@@ -14,6 +14,10 @@ def officialSigning = releaseKeystore && releasePassword
 android {
     buildFeatures { compose = true; buildConfig = true; aidl = true }
     namespace = 'io.pocketosc'
+    if (componentCheck) {
+        sourceSets.debug.java.srcDir 'src/componentCheck/java'
+        sourceSets.debug.manifest.srcFile 'src/componentCheck/AndroidManifest.xml'
+    }
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     buildToolsVersion = '37.0.0'
     // Compress DEX for direct APK downloads. Android extracts it during installation.

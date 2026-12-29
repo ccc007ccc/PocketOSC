@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 /** Plain TCP extension transport for a peer explicitly selected from the LAN discovery list. */
 internal class LanExtensionClient(
     private val host: LanExtensionHost,
-) : ExtensionRecognizer, ExtensionTranslator, AutoCloseable {
+) : ExtensionEngine {
     private val socketLock = Any()
     private val sockets = mutableSetOf<Socket>()
     private var closed = false

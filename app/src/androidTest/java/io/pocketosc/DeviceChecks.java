@@ -128,6 +128,10 @@ public final class DeviceChecks extends Instrumentation {
                 return;
             }
             if (webRoutes) {
+                if (fixtureWindow) {
+                    preview = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                }
                 NewRouteChecks.run(this);
                 results.putString("result", "PASS");
                 return;

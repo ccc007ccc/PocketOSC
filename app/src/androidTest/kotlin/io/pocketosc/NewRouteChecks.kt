@@ -5,6 +5,10 @@ import android.app.Instrumentation
 import android.content.Context
 import android.os.SystemClock
 import io.pocketosc.chat.Chatbox
+import io.pocketosc.chat.Delivery
+import io.pocketosc.extensions.*
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.withTimeout
 import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.network.LOCAL_OSC_HOST
 import io.pocketosc.network.OscTarget
@@ -113,6 +117,27 @@ internal object NewRouteChecks {
                     check(packet.data.copyOf(packet.length).contentEquals(Chatbox.packet(ORIGINAL, publish = true)))
                     awaitEditable()
                     ui { browser.returnToLocal() }
+                    val manifest = ExtensionManifest("org.example.fixture", "Fixture", version = BuildConfig.VERSION_NAME,
+                        packageName = app.packageName, serviceClass = "io.pocketosc.FixtureExtension",
+                        capabilities = ExtensionCapability.entries.toSet(), runtimes = setOf(ExtensionRuntime.OFFLINE))
+                    val client = checkNotNull(session.extensionPackages.serviceClient(manifest))
+                    runBlocking {
+                        withTimeout(8_000) {
+                            val recognition = client.open(RecognitionRequest())
+                            try {
+                                recognition.pushAudio(AudioFrame(ByteArray(AudioFrame.FRAME_BYTES)))
+                                recognition.finish()
+                                check(recognition.events.last() == RecognitionEvent.Final("done"))
+                            } finally { recognition.cancel() }
+                        }
+                    }
+                    ui { browser.sendWithExtension(manifest) }
+                    udp.soTimeout = 8_000
+                    packet.length = packet.data.size
+                    udp.receive(packet)
+                    check(packet.data.copyOf(packet.length).contentEquals(Chatbox.packet("你好", publish = true)))
+                    awaitEditable()
+                    ui { browser.checkUnavailableExtension(manifest) }
                 } finally {
                     ui { session.close() }
                 }
@@ -174,6 +199,37 @@ internal object NewRouteChecks {
         private fun preferences(previous: JSONObject) = JSONObject().put("previous", previous)
             .put("preferences", JSONObject().put("targets", JSONArray(captions.targets))
                 .put("original", captions.showOriginal).put("labels", captions.labels))
+
+        fun sendWithExtension(manifest: ExtensionManifest) {
+            check(routes.select(false, profile))
+            check(session.extensions.register(ExtensionRecord(manifest)))
+            check(session.extensionRoutes.select(ExtensionTask.TRANSLATION, manifest.id))
+            check(routes.translation == null && !routes.local(false) && session.translationModelReady)
+            chat.configureTranslation("zh", false)
+            chat.enableTranslation(true)
+            chat.editManual("hello", false)
+            check(chat.translate && chat.send(Delivery.POST))
+        }
+
+        fun checkUnavailableExtension(manifest: ExtensionManifest) {
+            val id = manifest.id
+            val reason = "请在应用内管理扩展和相关任务。"
+            val offline = request("state", JSONObject().put("full", true)).getJSONObject("offline")
+            check(offline.getBoolean("mtExtension") && !offline.getBoolean("mtCloud"))
+            check(session.extensions.put(ExtensionRecord(manifest.copy(runtimes = setOf(ExtensionRuntime.CLOUD)))))
+            check(request("state", JSONObject().put("full", true)).getJSONObject("offline").getBoolean("mtCloud"))
+            request("post", text("blocked-extension-post"), reason)
+            request("configureTranslation", target().put("language", "en").put("showOriginal", false), reason)
+            request("manualOptions", options(live = true, translate = true), reason)
+            session.extensions.updateStatus(id, ExtensionStatus.DISABLED)
+            check(!session.translationModelReady && routes.translation == null)
+            session.extensions.remove(id)
+            check(!session.translationModelReady && !routes.local(false) && routes.translation == null)
+            request("post", text("blocked-missing-extension"), reason)
+            check(routes.select(false, null))
+            check(routes.local(false) && !session.extensionRoutes.hasSelection)
+            account.checkPrivate(JSONObject())
+        }
 
         fun pairingPrivacy() {
             val monitor = session.monitor

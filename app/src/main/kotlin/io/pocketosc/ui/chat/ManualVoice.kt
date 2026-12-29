@@ -68,11 +68,14 @@ internal fun ManualDictationField(modifier: Modifier, tools: PocketSession, enab
         notice(strings.getString(if (allowed) R.string.chat_mic_ok else R.string.chat_mic_denied))
     }
     if (!tools.dictationReady && test == null) {
-        OutlinedButton(onClick = setupModels(tools, ModelFeature.SPEECH), enabled = enabled,
+        val extension = tools.routes.extension(true) != null
+        val setup = if (extension) io.pocketosc.ui.LocalOpenExtensions.current else setupModels(tools, ModelFeature.SPEECH)
+        OutlinedButton(onClick = setup, enabled = enabled,
             modifier = modifier.heightIn(min = 48.dp),
             shape = RoundedCornerShape(18.dp)) {
             Text(stringResource(when {
                 tools.offline.switching -> R.string.models_switching
+                extension -> R.string.extensions_center
                 tools.routes.peer(true) != null -> R.string.sharing_title
                 else -> R.string.chat_get_voice
             }),
@@ -85,7 +88,7 @@ internal fun ManualDictationField(modifier: Modifier, tools: PocketSession, enab
             false
         } else start()
     }, finish = finish, cancel = cancel, modifier = modifier, tag = "holdToDictate", height = 48.dp,
-        live = live, auto = auto, online = tools.routes.speech != null)
+        live = live, auto = auto, online = tools.routes.cloud(true))
 }
 
 /** Freeze the text and caret at the start of capture. A remote edit also advances the draft revision. */

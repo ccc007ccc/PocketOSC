@@ -4,27 +4,51 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.pocketosc.sharing.ModelPeer
+import io.pocketosc.extensions.ExtensionRecord
+import io.pocketosc.extensions.ExtensionRouting
+import io.pocketosc.extensions.ExtensionRuntime
+import io.pocketosc.extensions.ExtensionSource
+
+/** One resolved destination per task. A missing or disabled extension still owns its route. */
+internal sealed interface ModelRoute {
+    data object Local : ModelRoute
+    data class Cloud(val profile: OnlineProfile) : ModelRoute
+    data class Shared(val peer: ModelPeer) : ModelRoute
+    data class Extension(val id: String, val record: ExtensionRecord?) : ModelRoute {
+        val lan get() = record?.source == ExtensionSource.LAN || id.startsWith("lan:")
+        val cloud get() = record?.manifest?.runtimes?.contains(ExtensionRuntime.CLOUD) == true
+    }
+}
 
 /** Remember confirmed choices separately. Restoring a selection never opens a microphone,
  * enables chat translation, resumes a live session or contacts a provider. */
 internal class ModelRouting(
     val accounts: OnlineModels,
     private val busy: () -> Boolean,
+    private val extensions: ExtensionRouting? = null,
     private val changed: (speechLocal: Boolean, textLocal: Boolean) -> Unit,
 ) {
-    private data class Route(val cloud: OnlineProfile? = null, val peer: ModelPeer? = null) {
-        val local get() = cloud == null && peer == null
+    private var asr by mutableStateOf<ModelRoute>(ModelRoute.Local)
+    private var mt by mutableStateOf<ModelRoute>(ModelRoute.Local)
+    private fun stored(recognition: Boolean) = if (recognition) asr else mt
+    fun current(recognition: Boolean): ModelRoute {
+        val overrides = extensions ?: return stored(recognition)
+        val choice = if (recognition) overrides.speech else overrides.translation
+        val id = choice.extensionId ?: return stored(recognition)
+        return ModelRoute.Extension(id, overrides.record(id))
     }
-    private var asr by mutableStateOf(Route())
-    private var mt by mutableStateOf(Route())
-    val speech get() = asr.cloud
-    val translation get() = mt.cloud
-    fun peer(recognition: Boolean) = if (recognition) asr.peer else mt.peer
-    fun local(recognition: Boolean) = if (recognition) asr.local else mt.local
-    val shared get() = asr.peer != null || mt.peer != null
-    val external get() = shared || online
+    fun extension(recognition: Boolean) = current(recognition) as? ModelRoute.Extension
+    fun forTask(recognition: Boolean) = (current(recognition) as? ModelRoute.Cloud)?.profile
+    val speech get() = forTask(true)
+    val translation get() = forTask(false)
+    fun peer(recognition: Boolean) = (current(recognition) as? ModelRoute.Shared)?.peer
+    fun local(recognition: Boolean) = current(recognition) === ModelRoute.Local
+    fun cloud(recognition: Boolean) = forTask(recognition) != null || extension(recognition)?.cloud == true
+    fun lan(recognition: Boolean) = peer(recognition) != null || extension(recognition)?.lan == true
+    val shared get() = peer(true) != null || peer(false) != null
+    val external get() = !local(true) || !local(false)
     val accountsRevision get() = accounts.revision
-    val online get() = speech != null || translation != null
+    val online get() = cloud(true) || cloud(false)
     val editable get() = !accounts.editing && !busy()
     var storageFailure by mutableStateOf(false)
 
@@ -33,51 +57,51 @@ internal class ModelRouting(
         fun restore(provider: OnlineProvider?, recognition: Boolean) = provider?.let(accounts::profile)?.takeIf {
             it.configuredFor(recognition) && accounts.hasKey(it)
         }
-        asr = Route(restore(saved.speech, true))
-        mt = Route(restore(saved.text, false))
-        if (saved != SelectedProviders(speech?.provider, translation?.provider)) {
-            persist(asr, mt)
-        }
+        asr = official(restore(saved.speech, true))
+        mt = official(restore(saved.text, false))
+        if (saved != providers(asr, mt)) persist(asr, mt)
     }
 
-    // All paths (consent, local model changes and account invalidation) commit the
-    // pair together. A storage error must never turn a local task into a paid one.
-    private fun persist(recognition: Route, text: Route): Boolean {
+    private fun official(profile: OnlineProfile?) = profile?.let(ModelRoute::Cloud) ?: ModelRoute.Local
+    private fun ModelRoute.provider() = (this as? ModelRoute.Cloud)?.profile?.provider
+    private fun providers(speech: ModelRoute, text: ModelRoute) = SelectedProviders(speech.provider(), text.provider())
+
+    private fun persist(speech: ModelRoute, text: ModelRoute): Boolean {
         try {
-            // A LAN grant belongs only to the live, explicitly verified connection.
-            accounts.selected = SelectedProviders(recognition.cloud?.provider, text.cloud?.provider)
+            accounts.selected = providers(speech, text)
         } catch (failure: OnlineException) {
             if (failure.reason != OnlineError.STORAGE) throw failure
-            asr = Route()
-            mt = Route()
+            asr = ModelRoute.Local
+            mt = ModelRoute.Local
             storageFailure = true
             return false
         }
-        asr = recognition
-        mt = text
         storageFailure = false
         return true
     }
 
-    private fun update(recognition: Route, text: Route): Boolean {
-        if (recognition == asr && text == mt) return true
-        val saved = if (recognition.cloud == speech && text.cloud == translation) {
-            asr = recognition
-            mt = text
-            true
-        } else persist(recognition, text)
-        changed(asr.local, mt.local)
-        return saved
+    // Only an explicit user choice can displace an extension. Invalidation of an
+    // underlying account never silently changes which engine receives data.
+    private fun update(speech: ModelRoute, text: ModelRoute, chooseSpeech: Boolean = false,
+                       chooseText: Boolean = false): Boolean {
+        val updated = speech != asr || text != mt
+        if (providers(speech, text) != providers(asr, mt) && !persist(speech, text)) {
+            changed(local(true), local(false))
+            return false
+        }
+        asr = speech
+        mt = text
+        val cleared = extensions?.useOfficial(chooseSpeech, chooseText) == true
+        if (updated || cleared) changed(local(true), local(false))
+        return true
     }
 
     fun selectPeer(peer: ModelPeer, recognition: Boolean, text: Boolean): Boolean {
         if (!editable || !recognition && !text || recognition && !peer.offer.available(true) ||
             text && !peer.offer.available(false)) return false
-        val remote = Route(peer = peer)
-        return update(if (recognition) remote else asr, if (text) remote else mt)
+        val remote = ModelRoute.Shared(peer)
+        return update(if (recognition) remote else asr, if (text) remote else mt, recognition, text)
     }
-
-    fun forTask(recognition: Boolean) = if (recognition) speech else translation
 
     fun available(recognition: Boolean) = OnlineProvider.entries.map(accounts::profile).filter { profile ->
         accounts.hasKey(profile) && profile.configuredFor(recognition)
@@ -86,20 +110,25 @@ internal class ModelRouting(
     /** Re-check the exact displayed host, protocol and model after the user confirms. */
     fun select(recognition: Boolean, profile: OnlineProfile?): Boolean {
         if (!editable || profile != null && profile !in available(recognition)) return false
-        return if (recognition) update(Route(profile), mt) else update(asr, Route(profile))
+        return choose(recognition, official(profile))
     }
 
-    /** After the paired offline selection succeeds it may still be unloading the old engine. */
+    private fun choose(recognition: Boolean, route: ModelRoute) =
+        if (recognition) update(route, mt, chooseSpeech = true) else update(asr, route, chooseText = true)
+
+    /** The offline selection may still be unloading its previous model. */
     fun returnToLocal(recognition: Boolean) {
-        if (recognition) update(Route(), mt) else update(asr, Route())
+        choose(recognition, ModelRoute.Local)
     }
 
     fun accountChanged(provider: OnlineProvider) {
-        update(if (speech?.provider == provider) Route() else asr, if (translation?.provider == provider) Route() else mt)
+        update(if (asr.provider() == provider) ModelRoute.Local else asr,
+            if (mt.provider() == provider) ModelRoute.Local else mt)
     }
 
     fun clear() {
-        update(Route(), Route())
+        // A confirmed model change may still be unloading the previous engine.
+        update(ModelRoute.Local, ModelRoute.Local, chooseSpeech = true, chooseText = true)
     }
 }
 

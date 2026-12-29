@@ -26,11 +26,6 @@ internal class OnlineModels(
 
     fun profile(provider: OnlineProvider): OnlineProfile = vault.profile(provider)
     fun hasKey(profile: OnlineProfile): Boolean = vault.hasKey(profile)
-    /** Built-in cloud extensions are listed only for a saved provider/task pair. */
-    fun extensionAvailable(provider: OnlineProvider, speech: Boolean): Boolean {
-        val configured = profile(provider)
-        return configured.configuredFor(speech) && hasKey(configured)
-    }
     var selected: SelectedProviders by vault::selected
 
     private val mutations = Mutex()

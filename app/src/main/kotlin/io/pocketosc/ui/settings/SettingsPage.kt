@@ -118,6 +118,7 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
             RowDivider(true)
             ActionRow(stringResource(R.string.models_processing), icon = Glyph.Web, tint = blue,
                 value = stringResource(when {
+                    tools.extensionRoutes.hasSelection -> R.string.extensions_center
                     tools.routes.shared -> R.string.sharing_title
                     tools.routes.online -> R.string.models_remote
                     else -> R.string.models_local

@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
+    DisposableEffect(tools) { onDispose { tools.extensionHost.browse(false) } }
     val activity = LocalActivity.current as MainActivity
     val network = networkAction(activity)
     val context = LocalContext.current
@@ -76,9 +77,7 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
             val id = record.manifest.id
             tools.extensionPackages.removeClient(id)
             tools.extensionPackages.deleteStaged(id)
-            tools.extensionAdapters.remove(id)
-            if (tools.extensionRoutes.speech.extensionId == id) tools.extensionRoutes.clear(io.pocketosc.extensions.ExtensionTask.SPEECH)
-            if (tools.extensionRoutes.translation.extensionId == id) tools.extensionRoutes.clear(io.pocketosc.extensions.ExtensionTask.TRANSLATION)
+            // Preserve a selected route as unavailable until the user explicitly chooses another.
             tools.extensions.remove(id)
             message = removedMessage
         } else if (record != null) message = installCancelled
@@ -252,7 +251,7 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
                         tools.lanExtensionDiscovery.failed -> R.string.extensions_status_unavailable
                         else -> R.string.status_ready
                     }), onClick = {
-                        network.request(notifications = false) { tools.startExtensionDiscovery() }
+                        network.request(notifications = false) { tools.extensionHost.browse(true) }
                     })
                 RowDivider(true)
                 ActionRow(stringResource(R.string.extensions_speech), icon = Glyph.Voice,

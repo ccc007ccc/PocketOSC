@@ -64,6 +64,7 @@ import io.pocketosc.ui.models.setupModels
 import io.pocketosc.ui.models.SharedModels
 import io.pocketosc.ui.models.SharingRow
 import io.pocketosc.ui.models.taskLabel
+import io.pocketosc.online.ModelRoute
 import io.pocketosc.online.OnlineProfile
 import io.pocketosc.sharing.ModelPeer
 import io.pocketosc.ui.notice
@@ -77,11 +78,12 @@ private data class CaptionRequest(
     val asrDevice: GgufDevice, val mtDevice: GgufDevice,
     val speech: OnlineProfile?, val translation: OnlineProfile?, val followGameMic: Boolean,
     val lanSpeech: ModelPeer?, val lanText: ModelPeer?,
+    val speechExtension: ModelRoute.Extension?, val textExtension: ModelRoute.Extension?,
 )
 
 private fun PocketSession.captionRequest() = CaptionRequest(osc.target, captionOptions, speechBackend,
     offline.textModel, offline.speechDevice, offline.textDevice, routes.speech, routes.translation, followGameMic,
-    routes.peer(true), routes.peer(false))
+    routes.peer(true), routes.peer(false), routes.extension(true), routes.extension(false))
 private val PocketSession.captionBusy get() = chat.locked || chat.live || benchmarkRunning || dictation?.busy == true
 private val OscTarget.hasGame get() = endpoint?.address is java.net.Inet4Address
 
@@ -183,10 +185,17 @@ private fun ConfirmCaptions(request: CaptionRequest, reason: Int, dismiss: () ->
                     Text(request.target.label, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
                     Text(output, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
-                val cloud = request.speech != null || request.translation != null
+                val extensions = listOfNotNull(request.speechExtension, request.textExtension)
+                val cloud = request.speech != null || request.translation != null || extensions.any { it.cloud }
+                if (extensions.isNotEmpty()) Note(stringResource(R.string.extensions_catalog_warning))
+                for (extension in extensions.distinct()) {
+                    Note(stringResource(R.string.extensions_center) + " · " +
+                        (extension.record?.manifest?.name ?: stringResource(R.string.extensions_status_unavailable)))
+                }
                 request.speech?.let { Note(stringResource(R.string.warm_asr) + " · " + providerTitle(it.provider)) }
                 request.translation?.let { Note(stringResource(R.string.warm_mt) + " · " + providerTitle(it.provider)) }
-                val shared = request.lanSpeech != null || request.lanText != null
+                val shared = request.lanSpeech != null || request.lanText != null || extensions.any { it.lan }
+                if (extensions.any { it.lan }) Note(stringResource(R.string.extensions_lan_plaintext))
                 if (request.lanSpeech != null) Note(stringResource(R.string.sharing_dictation) + " · " + request.lanSpeech.address)
                 if (request.lanText != null) Note(stringResource(R.string.sharing_text) + " · " + request.lanText.address)
                 if (request.followGameMic) {

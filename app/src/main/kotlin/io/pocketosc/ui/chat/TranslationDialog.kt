@@ -32,9 +32,12 @@ internal fun TranslationDialog(tools: PocketSession, close: () -> Unit) {
     var sharing by remember { mutableStateOf(false) }
     val chat = tools.chat
     val models = LocalOpenModels.current
+    val extensions = io.pocketosc.ui.LocalOpenExtensions.current
+    val extension = tools.routes.extension(false)
     val enabled = !chat.locked && !chat.live && !chat.composing && tools.dictation?.busy != true
     PocketSheet(stringResource(R.string.chat_language), close) {
-        if (tools.routes.translation != null) Note(stringResource(R.string.translation_online, taskLabel(tools, false)))
+        if (tools.routes.cloud(false)) Note(stringResource(R.string.translation_online, taskLabel(tools, false)))
+        else if (extension != null) Note(taskLabel(tools, false))
         else if (tools.routes.peer(false) != null) Note(stringResource(
             if (chat.translationReady) R.string.sharing_text else R.string.sharing_lost))
         else Note(stringResource(R.string.translation_explain))
@@ -43,7 +46,9 @@ internal fun TranslationDialog(tools: PocketSession, close: () -> Unit) {
                 onChange = chat::enableTranslation)
             RowDivider(icon = true)
             ActionRow(stringResource(R.string.warm_mt), value = taskLabel(tools, false), icon = Glyph.Models,
-                onClick = { close(); models(ModelSection.VOICE) })
+                onClick = { close(); if (extension != null) extensions() else models(ModelSection.VOICE) })
+        } else if (extension != null) {
+            PrimaryAction(stringResource(R.string.extensions_center), icon = Glyph.Link) { close(); extensions() }
         } else if (tools.routes.peer(false) != null) {
             Group { SharingRow(tools) { sharing = true } }
         } else {

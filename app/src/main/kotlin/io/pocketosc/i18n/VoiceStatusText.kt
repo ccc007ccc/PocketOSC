@@ -7,6 +7,7 @@ internal fun StatusMessages.voiceMessages() {
         "LAN モデルが切断されました。再接続するか別のモデルを選んでください。", "LAN 모델 연결이 끊겼습니다. 다시 연결하거나 다른 모델을 선택하세요.")
     text("局域网模型处理失败，请检查共享设备。", "LAN inference failed. Check the sharing device.",
         "LAN モデルでの処理に失敗しました。共有端末を確認してください。", "LAN 모델 처리 실패. 공유 기기를 확인하세요.")
+    text("请在应用内管理扩展和相关任务。", "Manage extensions and their tasks in the app.", "拡張機能とその処理はアプリで管理してください。", "확장과 관련 작업은 앱에서 관리하세요.")
     text("在线服务只能在手机上使用。", "Only the phone can use online services.", "オンラインサービスは端末でのみ利用できます。", "온라인 서비스는 휴대폰에서만 사용할 수 있습니다.")
     text("模型或运行设备不可用，请检查下载与使用状态。", "The model or device is unavailable. Check downloads and active tasks.", "モデルや実行デバイスが利用できません。ダウンロードと使用状況を確認してください。", "모델 또는 실행 장치를 사용할 수 없습니다. 다운로드와 실행 상태를 확인하세요.")
     text("在线服务认证失败，请检查密钥、区域和权限。", "Online authentication failed. Check your key, region and permissions.", "オンライン認証に失敗しました。キー、リージョン、権限を確認してください。", "인증에 실패했습니다. 키, 리전, 권한을 확인하세요.")

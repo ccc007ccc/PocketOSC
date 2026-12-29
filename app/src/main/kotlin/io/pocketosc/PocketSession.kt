@@ -15,28 +15,9 @@ import io.pocketosc.chat.ChatSession
 import io.pocketosc.chat.PhraseStore
 import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.components.ModelLibrary
-import io.pocketosc.extensions.ExtensionRegistry
-import io.pocketosc.extensions.ExtensionAdapterRegistry
-import io.pocketosc.extensions.ExtensionPackageManager
-import io.pocketosc.extensions.ExtensionIndexRepository
-import io.pocketosc.extensions.HttpsExtensionIndexTransport
-import io.pocketosc.extensions.ExtensionSource
-import io.pocketosc.extensions.ExtensionCapability
-import io.pocketosc.extensions.ExtensionManifest
-import io.pocketosc.extensions.ExtensionRecognizer
-import io.pocketosc.extensions.ExtensionRuntime
-import io.pocketosc.extensions.ExtensionTranslator
-import io.pocketosc.extensions.LanExtensionClient
-import io.pocketosc.extensions.LanExtensionDiscovery
-import io.pocketosc.extensions.LanExtensionHost
-import io.pocketosc.extensions.ExtensionRecord
-import io.pocketosc.extensions.ExtensionStatus
-import io.pocketosc.extensions.SharedPreferencesExtensionRecordStore
-import io.pocketosc.extensions.SharedPreferencesExtensionIndexCacheStore
-import io.pocketosc.extensions.SharedPreferencesExtensionIndexSourceStore
-import io.pocketosc.extensions.ExtensionTask
-import io.pocketosc.extensions.ExtensionUnavailableException
+import io.pocketosc.extensions.ExtensionHost
 import io.pocketosc.extensions.ExtensionRouting
+import io.pocketosc.extensions.ExtensionTask
 import io.pocketosc.extensions.SharedPreferencesExtensionRouteStore
 import io.pocketosc.i18n.LocalePreferences
 import io.pocketosc.network.CaptionRoute
@@ -47,9 +28,7 @@ import io.pocketosc.network.OscTarget
 import io.pocketosc.online.ModelRouting
 import io.pocketosc.online.OnlineChime
 import io.pocketosc.online.OnlineModels
-import io.pocketosc.online.OnlineProvider
-import io.pocketosc.online.extensionRecognizer
-import io.pocketosc.online.extensionTranslator
+import io.pocketosc.online.ModelRoute
 import io.pocketosc.online.OnlineRetry
 import io.pocketosc.pose.PoseModels
 import io.pocketosc.pose.benchmarkPose
@@ -128,16 +107,17 @@ internal class PocketSession internal constructor(
     val components = ComponentLibrary.get(app)
     val models = ModelLibrary(components)
     /** External engines are registered and routed independently from official models. */
-    val extensions = ExtensionRegistry(SharedPreferencesExtensionRecordStore(prefs))
-    val extensionPackages = ExtensionPackageManager(app)
-    val extensionIndexes = ExtensionIndexRepository(HttpsExtensionIndexTransport(),
-        SharedPreferencesExtensionIndexCacheStore(prefs), SharedPreferencesExtensionIndexSourceStore(prefs))
+    val extensionHost = ExtensionHost(app, prefs, scope) { lanGranted }
+    val extensions get() = extensionHost.registry
+    val extensionPackages get() = extensionHost.packages
+    val extensionIndexes get() = extensionHost.indexes
+    val lanExtensionDiscovery get() = extensionHost.discovery
     val extensionRoutes = ExtensionRouting(SharedPreferencesExtensionRouteStore(prefs), extensions,
         busy = {
             voice != null || dictation?.busy == true || chat.live || chat.locked || chat.composing ||
                 ui.active || sharing.active || offline.switching || benchmarkRunning
         },
-        changed = ::syncLocalModelUse)
+        changed = ::routesChanged)
     val osc = OscSettings(prefs)
     val discovery = OscDiscovery(app, scope, ::applyDiscoveredTarget)
     val phrases = PhraseStore(prefs)
@@ -148,206 +128,46 @@ internal class PocketSession internal constructor(
         occupied = ::modelsOccupied, captioning = { voice != null || sharing.hosting != null },
         translating = { chat.translate })
     private fun modelsOccupied() = dictation?.busy == true || chat.live || chat.locked || chat.composing || ui.active
-    val routes = ModelRouting(accounts, { offlineBenchmarkBlocked }) { speech, text ->
+    val routes: ModelRouting = ModelRouting(accounts, { offlineBenchmarkBlocked }, extensionRoutes) { _, _ ->
+        routesChanged()
+    }
+
+    private fun routesChanged() {
         chatRetry = OnlineRetry(onlineChime::play)
-        offline.localTasks(speech && extensionRoutes.speech.isLocal, text && extensionRoutes.translation.isLocal)
-    }
-    /** Runtime bindings are optional. A selected extension with no binding stays unavailable. */
-    val extensionAdapters = ExtensionAdapterRegistry()
-    private val lanExtensionClients = mutableMapOf<String, Pair<LanExtensionHost, LanExtensionClient>>()
-    private val lanExtensionRouteIds = mutableSetOf<String>()
-    val lanExtensionDiscovery = LanExtensionDiscovery(app, scope, ::syncLanExtensions)
-
-    init {
-        extensionPackages.reconcile(extensions)
-        syncLocalModelUse()
-        syncBuiltInExtensions()
-        scope.launch {
-            snapshotFlow {
-                accounts.revision to (OnlineProvider.entries.flatMap { provider ->
-                    listOf(accounts.extensionAvailable(provider, true), accounts.extensionAvailable(provider, false))
-                } + SpeechBackend.entries.map(offline::backendReady) + TextModel.entries.map(offline::textReady))
-            }.collect { syncBuiltInExtensions() }
-        }
-        if (lanGranted && (extensionRoutes.speech.extensionId?.startsWith("lan:") == true ||
-            extensionRoutes.translation.extensionId?.startsWith("lan:") == true)) {
-            lanExtensionDiscovery.start()
-        }
+        offline.localTasks(routes.local(true), routes.local(false))
+        refreshExtensionDiscovery()
     }
 
-    private fun syncLocalModelUse() {
-        offline.localTasks(routes.local(true) && extensionRoutes.speech.isLocal,
-            routes.local(false) && extensionRoutes.translation.isLocal)
+    private fun refreshExtensionDiscovery() {
+        extensionHost.refresh(extensionRoutes, !stopping && (screen != null || voice != null))
     }
 
-    private fun syncBuiltInExtensions() {
-        val desired = linkedMapOf<String, ExtensionRecord>()
-        val resources = LocalePreferences.localized(app).resources
-        val cloudLabel = resources.getString(R.string.extensions_runtime_cloud)
-        val offlineLabel = resources.getString(R.string.extensions_runtime_offline)
-        val speechLabel = resources.getString(R.string.extensions_speech)
-        val translationLabel = resources.getString(R.string.extensions_translation)
-        fun add(id: String, name: String, capability: ExtensionCapability, runtime: ExtensionRuntime,
-                available: Boolean = true) {
-            val manifest = ExtensionManifest(id = id, name = name, version = "1.0.0",
-                capabilities = setOf(capability), runtimes = setOf(runtime))
-            desired[id] = ExtensionRecord(manifest,
-                if (available) ExtensionStatus.INSTALLED else ExtensionStatus.UNAVAILABLE,
-                routeId = id, source = ExtensionSource.BUILTIN)
-        }
-
-        OnlineProvider.entries.forEach { provider ->
-            val suffix = provider.name.lowercase()
-            if (accounts.extensionAvailable(provider, speech = true)) {
-                val id = "builtin.cloud.$suffix.speech"
-                add(id, "${provider.title} · $cloudLabel $speechLabel", ExtensionCapability.SPEECH_RECOGNITION,
-                    ExtensionRuntime.CLOUD)
-                if (extensionAdapters.recognizer(id) == null) extensionAdapters.register(id,
-                    recognizer = accounts.extensionRecognizer(provider))
-            }
-            if (accounts.extensionAvailable(provider, speech = false)) {
-                val id = "builtin.cloud.$suffix.translation"
-                add(id, "${provider.title} · $cloudLabel $translationLabel", ExtensionCapability.TRANSLATION,
-                    ExtensionRuntime.CLOUD)
-                if (extensionAdapters.translator(id) == null) extensionAdapters.register(id,
-                    translator = accounts.extensionTranslator(provider))
-            }
-        }
-        SpeechBackend.entries.forEach { backend ->
-            val id = "builtin.offline.${backend.name.lowercase()}.speech"
-            val ready = offline.backendReady(backend)
-            add(id, "${backend.title} · $offlineLabel $speechLabel", ExtensionCapability.SPEECH_RECOGNITION,
-                ExtensionRuntime.OFFLINE, ready)
-            if (ready && extensionAdapters.recognizer(id) == null) {
-                offline.extensionRecognizer(backend)?.let { extensionAdapters.register(id, recognizer = it) }
-            } else if (!ready) extensionAdapters.remove(id)
-        }
-        TextModel.entries.forEach { model ->
-            val id = "builtin.offline.${model.name.lowercase()}.translation"
-            val ready = offline.textReady(model)
-            add(id, "Hy-MT3 ${model.title} · $offlineLabel $translationLabel", ExtensionCapability.TRANSLATION,
-                ExtensionRuntime.OFFLINE, ready)
-            if (ready && extensionAdapters.translator(id) == null) {
-                offline.extensionTranslator(model)?.let { extensionAdapters.register(id, translator = it) }
-            } else if (!ready) extensionAdapters.remove(id)
-        }
-
-        extensions.installed.filter { it.source == ExtensionSource.BUILTIN && it.routeId !in desired }
-            .forEach { stale ->
-                extensionAdapters.remove(stale.routeId)
-                extensions.remove(stale.routeId)
-            }
-        desired.values.forEach { record ->
-            if (extensions.find(record.routeId) != record) extensions.put(record)
-        }
+    private fun ready(speech: Boolean): Boolean = !offline.switching && when (val route = routes.current(speech)) {
+        ModelRoute.Local -> if (speech) offline.dictationReady else offline.translationModelReady
+        is ModelRoute.Cloud -> true
+        is ModelRoute.Shared -> lanGranted && sharing.client?.peer === route.peer
+        is ModelRoute.Extension -> extensionHost.ready(route.id, if (speech) ExtensionTask.SPEECH else ExtensionTask.TRANSLATION)
     }
 
-    fun startExtensionDiscovery() {
-        if (lanGranted) lanExtensionDiscovery.start()
+    private fun clientFor(route: ModelRoute.Shared) =
+        sharing.client?.takeIf { lanGranted && it.peer === route.peer } ?: throw SharedModelFailure()
+
+    private fun currentRecognizer(): Recognizer = when (val route = routes.current(true)) {
+        ModelRoute.Local -> offline.recognizer
+        is ModelRoute.Cloud -> accounts.recognizer(route.profile)
+        is ModelRoute.Shared -> clientFor(route)
+        is ModelRoute.Extension -> ExtensionRecognizerAdapter(extensionHost.engine(route.id, ExtensionTask.SPEECH))
     }
 
-    private fun syncLanExtensions() {
-        val hosts = lanExtensionDiscovery.devices
-        val nextIds = hosts.mapTo(linkedSetOf()) { it.routeId }
-        (lanExtensionRouteIds - nextIds).forEach { id ->
-            lanExtensionClients.remove(id)
-            extensionAdapters.remove(id)
-            extensions.updateStatus(id, ExtensionStatus.UNAVAILABLE)
-        }
-        hosts.forEach { host ->
-            extensions.put(ExtensionRecord(host.manifest, ExtensionStatus.INSTALLED, host.routeId,
-                ExtensionSource.LAN, "${host.endpoint.address.hostAddress}:${host.endpoint.port}"))
-            val old = lanExtensionClients[host.routeId]
-            if (old?.first != host) {
-                val client = LanExtensionClient(host)
-                lanExtensionClients[host.routeId] = host to client
-                extensionAdapters.register(host.routeId, client, client)
-            }
-        }
-        lanExtensionRouteIds.clear()
-        lanExtensionRouteIds.addAll(nextIds)
-    }
-    private fun extensionRecognizer(): Recognizer? {
-        val id = extensionRoutes.speech.extensionId ?: return null
-        val record = extensions.find(id) ?: return null
-        val adapter = extensionAdapters.recognizer(id) ?: when (record.source) {
-            ExtensionSource.PACKAGE -> extensionPackages.serviceClient(record.manifest)
-            ExtensionSource.BUILTIN -> builtInRecognizer(record)?.also { extensionAdapters.register(id, recognizer = it) }
-            ExtensionSource.LAN -> null
-        }
-        return adapter?.let(::ExtensionRecognizerAdapter)
-    }
-    private fun extensionTranslator(): Translator? {
-        val id = extensionRoutes.translation.extensionId ?: return null
-        val record = extensions.find(id) ?: return null
-        val adapter = extensionAdapters.translator(id) ?: when (record.source) {
-            ExtensionSource.PACKAGE -> extensionPackages.serviceClient(record.manifest)
-            ExtensionSource.BUILTIN -> builtInTranslator(record)?.also { extensionAdapters.register(id, translator = it) }
-            ExtensionSource.LAN -> null
-        }
-        return adapter?.let(::ExtensionTranslatorAdapter)
+    private fun currentTranslator(route: ModelRoute = routes.current(false)): Translator = when (route) {
+        ModelRoute.Local -> offline.translator
+        is ModelRoute.Cloud -> accounts.translator(route.profile)
+        is ModelRoute.Shared -> clientFor(route)
+        is ModelRoute.Extension -> ExtensionTranslatorAdapter(extensionHost.engine(route.id, ExtensionTask.TRANSLATION))
     }
 
-    private fun builtInRecognizer(record: ExtensionRecord): ExtensionRecognizer? {
-        val id = record.routeId
-        if (id.startsWith("builtin.cloud.") && id.endsWith(".speech")) {
-            val name = id.removePrefix("builtin.cloud.").removeSuffix(".speech")
-            val provider = OnlineProvider.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
-            return if (accounts.extensionAvailable(provider, speech = true)) accounts.extensionRecognizer(provider) else null
-        }
-        if (id.startsWith("builtin.offline.") && id.endsWith(".speech")) {
-            val name = id.removePrefix("builtin.offline.").removeSuffix(".speech")
-            val backend = SpeechBackend.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
-            return offline.extensionRecognizer(backend)
-        }
-        return null
-    }
-
-    private fun builtInTranslator(record: ExtensionRecord): ExtensionTranslator? {
-        val id = record.routeId
-        if (id.startsWith("builtin.cloud.") && id.endsWith(".translation")) {
-            val name = id.removePrefix("builtin.cloud.").removeSuffix(".translation")
-            val provider = OnlineProvider.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
-            return if (accounts.extensionAvailable(provider, speech = false)) accounts.extensionTranslator(provider) else null
-        }
-        if (id.startsWith("builtin.offline.") && id.endsWith(".translation")) {
-            val name = id.removePrefix("builtin.offline.").removeSuffix(".translation")
-            val model = TextModel.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
-            return offline.extensionTranslator(model)
-        }
-        return null
-    }
-    private fun extensionReady(task: ExtensionTask): Boolean {
-        val id = extensionRoutes.route(task).extensionId ?: return true
-        if (!extensions.supports(id, task)) return false
-        return when (task) {
-            ExtensionTask.SPEECH -> extensionRecognizer() != null
-            ExtensionTask.TRANSLATION -> extensionTranslator() != null
-        }
-    }
-    // Resolve the exact approved session. Never substitute a new peer at the same address,
-    // fall back to a paid provider or load a local model after a disconnect.
-    private fun clientFor(speech: Boolean) = sharing.client?.takeIf { it.peer === routes.peer(speech) }
-    private fun currentRecognizer(): Recognizer = when {
-        extensionRoutes.speech.extensionId != null -> extensionRecognizer()
-            ?: throw ExtensionUnavailableException(extensionRoutes.speech.extensionId!!)
-        routes.peer(true) != null -> clientFor(true) ?: throw SharedModelFailure()
-        else -> routes.speech?.let(routes.accounts::recognizer) ?: offline.recognizer
-    }
-    private fun currentTranslator(): Translator = when {
-        extensionRoutes.translation.extensionId != null -> extensionTranslator()
-            ?: throw ExtensionUnavailableException(extensionRoutes.translation.extensionId!!)
-        routes.peer(false) != null -> clientFor(false) ?: throw SharedModelFailure()
-        else -> routes.translation?.let(routes.accounts::translator) ?: offline.translator
-    }
-    val dictationReady get() = !offline.switching && if (extensionRoutes.speech.extensionId != null)
-        extensionReady(ExtensionTask.SPEECH)
-    else if (routes.peer(true) != null)
-        clientFor(true) != null && lanGranted else routes.speech != null || offline.dictationReady
-    val translationModelReady get() = !offline.switching && if (extensionRoutes.translation.extensionId != null)
-        extensionReady(ExtensionTask.TRANSLATION)
-    else if (routes.peer(false) != null)
-        clientFor(false) != null && lanGranted else routes.translation != null || offline.translationModelReady
+    val dictationReady get() = ready(true)
+    val translationModelReady get() = ready(false)
     val speechReady get() = dictationReady && translationModelReady
     val shareable: ModelOffer? get() {
         val speech = if (routes.local(true) && offline.dictationReady) {
@@ -407,17 +227,14 @@ internal class PocketSession internal constructor(
 
     val chat: ChatSession = ChatSession(prefs, scope, monitor, osc,
         translator = Translator { source, target ->
-            val selected = routes.translation
-            if (selected == null) currentTranslator().translate(source, target)
-            else {
-                val adapter = routes.accounts.translator(selected)
-                chatRetry.run {
-                    if (routes.translation != selected) throw CancellationException("Online route changed")
-                    adapter.translate(source, target)
-                }
-            }
+            val route = routes.current(false)
+            val adapter = currentTranslator(route)
+            if (route is ModelRoute.Cloud) chatRetry.run {
+                if (routes.current(false) != route) throw CancellationException("Online route changed")
+                adapter.translate(source, target)
+            } else adapter.translate(source, target)
         },
-        installed = { translationModelReady }, allowed = { lanGranted }, online = { routes.translation != null },
+        installed = { translationModelReady }, allowed = { lanGranted }, online = { !routes.local(false) },
         inferenceReserved = { benchmarkRunning || offline.switching }, voiceActive = { voice != null }, dictationActive = { dictation?.busy == true },
         manualPriority = { holdMs ->
             voice?.manualPriority()
@@ -491,7 +308,8 @@ internal class PocketSession internal constructor(
         scope.launch {
             snapshotFlow { targetLocked }.collect { if (!it) applyDiscoveredTarget() }
         }
-        if (routes.online) offline.localTasks(routes.speech == null, routes.translation == null)
+        extensionPackages.reconcile(extensions)
+        routesChanged()
         offline.observe()
     }
 
@@ -528,6 +346,7 @@ internal class PocketSession internal constructor(
         app.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
 
     fun refreshDiscovery() {
+        refreshExtensionDiscovery()
         if (!lanGranted) {
             if (sharing.active || sharing.discovery.running) sharing.stop(ShareProblem.NETWORK)
             stopVoice("已失去局域网权限，录音已停止。")
@@ -546,8 +365,8 @@ internal class PocketSession internal constructor(
         if (!chat.takeEditor(false)) return false
         dictation?.cancel()
         dictation = VoiceDictation(source, currentRecognizer(),
-            live = routes.local(true) || extensionRoutes.speech.extensionId != null,
-            online = routes.speech != null,
+            live = routes.local(true),
+            online = routes.cloud(true),
             onOnlineError = onlineChime::play, feedback = feedback)
             .also { it.start(scope) }
         return true
@@ -582,7 +401,7 @@ internal class PocketSession internal constructor(
         }
         val ticket = voiceTickets.incrementAndGet()
         val run = VoiceTranslation(scope, source, currentRecognizer(), currentTranslator(), choices,
-            onlineSpeech = routes.speech != null, onlineText = routes.translation != null,
+            onlineSpeech = routes.cloud(true), onlineText = routes.cloud(false),
             onOnlineError = onlineChime::play,
             onCaption = { generation, block, pages ->
                 if (voiceTicket == ticket) {
@@ -737,9 +556,6 @@ internal class PocketSession internal constructor(
     internal fun close() {
         stopAll()
         discovery.stop()
-        lanExtensionDiscovery.stop()
-        extensionAdapters.closeAll()
-        extensionPackages.close()
         scope.cancel()
         if (current === this) current = null
     }
@@ -750,8 +566,7 @@ internal class PocketSession internal constructor(
         offline.stop()
         cancelDictation()
         stopVoice()
-        extensions.installed.filter { it.source == ExtensionSource.BUILTIN }
-            .forEach { extensionAdapters.remove(it.routeId) }
+        extensionHost.close()
         components.pauseAll()
         chat.stop()
         monitor.stop()

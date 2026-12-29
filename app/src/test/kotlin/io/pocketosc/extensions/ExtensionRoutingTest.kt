@@ -1,5 +1,7 @@
 package io.pocketosc.extensions
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -70,5 +72,22 @@ class ExtensionRoutingTest {
         assertEquals(1, changes)
         assertTrue(routes.clearAll())
         assertEquals(2, changes)
+    }
+    @Test fun changingASelectionInvalidatesComposeAndIgnoresRepeatedTaps() {
+        val registry = ExtensionRegistry()
+        registry.put(ExtensionRecord(manifest()))
+        var notifications = 0
+        val routes = ExtensionRouting(Store(), registry, changed = { notifications++ })
+        val observer = SnapshotStateObserver { it() }
+        var invalidated = false
+        observer.start()
+        try {
+            Snapshot.sendApplyNotifications()
+            observer.observeReads(Unit, { invalidated = true }) { routes.speech.extensionId }
+            repeat(2) { assertTrue(routes.select(ExtensionTask.SPEECH, "org.example.speech")) }
+            Snapshot.sendApplyNotifications()
+            assertTrue(invalidated)
+            assertEquals(1, notifications)
+        } finally { observer.stop() }
     }
 }

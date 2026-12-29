@@ -10,10 +10,6 @@ import io.pocketosc.BuildConfig
 import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.components.GGUF_HTP_RUNTIME
 import io.pocketosc.components.Phase
-import io.pocketosc.extensions.ExtensionRecognizer
-import io.pocketosc.extensions.ExtensionTranslator
-import io.pocketosc.extensions.TranslationRequest
-import io.pocketosc.extensions.TranslationResult
 import kotlinx.coroutines.*
 
 internal data class ModelPair(val speech: SpeechBackend, val text: TextModel) {
@@ -210,34 +206,6 @@ internal class OfflineModels(
 
     fun backendReady(backend: SpeechBackend) = backendSupported(backend) && components[backend.component].ready
     fun textReady(model: TextModel) = components[model.component].ready
-
-    /** A separately owned engine instance for extension routing. It shares verified model files
-     * with the official engine but never changes or borrows its selected model/device. */
-    fun extensionRecognizer(backend: SpeechBackend): ExtensionRecognizer? {
-        if (!backendReady(backend)) return null
-        val engine: OfflineRecognizer = when (backend) {
-            SpeechBackend.CPU, SpeechBackend.CPU_LITE -> QwenRecognizer(repository, scope, backend)
-            SpeechBackend.QNN, SpeechBackend.QNN_LITE -> QnnRecognizer(app, repository, scope, backend)
-            SpeechBackend.SENSE_VOICE -> SenseVoiceRecognizer(repository, scope)
-        }
-        return BufferedExtensionRecognizer(
-            recognize = { _, segment -> engine.recognize(segment) },
-            closeEngine = { scope.launch { engine.unloadAndWait() } },
-        )
-    }
-
-    fun extensionTranslator(model: TextModel): ExtensionTranslator? {
-        if (!textReady(model)) return null
-        val engine = GgufTranslator(repository, scope, model)
-        return BufferedExtensionTranslator(
-            translate = { request: TranslationRequest ->
-                val text = engine.translate(TranslationLine(request.sourceLanguage ?: "und", request.text),
-                    request.targetLanguage)
-                TranslationResult(text, request.sourceLanguage, request.targetLanguage)
-            },
-            closeEngine = engine::unload,
-        )
-    }
 
     val dictationReady get() = !switching && removing != speechBackend.component && backendReady(speechBackend) &&
         (speechDevice != GgufDevice.HEXAGON || npuReady)

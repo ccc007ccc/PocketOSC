@@ -222,7 +222,7 @@ data class ExtensionRecord(
     val endpoint: String? = null,
 )
 
-enum class ExtensionSource { BUILTIN, PACKAGE, LAN }
+enum class ExtensionSource { PACKAGE, LAN }
 
 enum class ExtensionTask {
     SPEECH,
@@ -233,7 +233,7 @@ data class ExtensionRoute(val extensionId: String? = null) {
     val isLocal: Boolean get() = extensionId == null
 }
 
-/** 16 kHz mono PCM16LE is shared by built-in and external speech adapters. */
+/** 16 kHz mono PCM16LE is used by the speech IPC and LAN transports. */
 data class AudioFrame(
     val pcm16le: ByteArray,
     val sampleRateHz: Int = SAMPLE_RATE_HZ,
