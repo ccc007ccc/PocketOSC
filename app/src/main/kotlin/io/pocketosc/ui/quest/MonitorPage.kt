@@ -1,9 +1,6 @@
 package io.pocketosc.ui.quest
 
-import android.content.Intent
 import android.os.Build
-import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -22,7 +19,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.net.toUri
+import io.pocketosc.AppSettings
+import io.pocketosc.DeviceProfile
 import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.quest.QuestMonitor
@@ -34,7 +32,7 @@ import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.GlyphTile
 import io.pocketosc.ui.Group
 import io.pocketosc.ui.LocalNight
-import io.pocketosc.ui.LocalQuestWindow
+import io.pocketosc.ui.LocalDevice
 import io.pocketosc.ui.LocalToolBottomInset
 import io.pocketosc.ui.LocalToolHeaderInset
 import io.pocketosc.ui.NetworkAccess
@@ -206,19 +204,17 @@ private fun ConnectPanel(m: QuestMonitor, oscHost: String, network: NetworkAcces
 @Composable
 internal fun BackgroundHelp(adb: Boolean = false) {
     val context = LocalContext.current
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    val device = LocalDevice.current
+    val quest = device == DeviceProfile.QUEST
+    var expanded by rememberSaveable { mutableStateOf(quest && !adb) }
     val colors = MaterialTheme.colorScheme
-    fun open(intent: Intent) {
-        if (runCatching { context.startActivity(intent) }.isFailure) {
-            Toast.makeText(context, R.string.bg_missing, Toast.LENGTH_SHORT).show()
-        }
-    }
     Group {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
-            .heightIn(min = if (LocalQuestWindow.current) 62.dp else 52.dp).padding(horizontal = 16.dp),
+            .heightIn(min = if (device.headset) 62.dp else 52.dp).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Symbol(Glyph.Info, size = 19.dp, tint = colors.primary)
             Text(stringResource(when {
+                quest && !adb -> R.string.bg_quest_title
                 expanded -> R.string.bg_close
                 adb -> R.string.quest_help
                 else -> R.string.bg_help
@@ -229,15 +225,21 @@ internal fun BackgroundHelp(adb: Boolean = false) {
         Disclosure(expanded) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (adb) Note(stringResource(R.string.quest_network))
-                val colorOs = Build.MANUFACTURER.lowercase() in setOf("oneplus", "oppo", "realme")
-                Note(stringResource(if (colorOs) R.string.bg_coloros else R.string.bg_allow))
-                Note(stringResource(R.string.bg_battery))
+                if (quest) {
+                    Note(stringResource(R.string.bg_quest_steps))
+                    Note(stringResource(R.string.bg_quest_permissions))
+                } else {
+                    val colorOs = Build.MANUFACTURER.lowercase() in setOf("oneplus", "oppo", "realme")
+                    Note(stringResource(if (colorOs) R.string.bg_coloros else R.string.bg_allow))
+                    Note(stringResource(R.string.bg_battery))
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + context.packageName).toUri())
-                    val notifications = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    TextButton(onClick = { open(details) }) { Text(stringResource(R.string.open_settings)) }
-                    TextButton(onClick = { open(notifications) }) { Text(stringResource(R.string.bg_notifications)) }
+                    TextButton(onClick = { AppSettings.show(context, device) }) {
+                        Text(stringResource(if (quest) R.string.bg_android_settings else R.string.open_settings))
+                    }
+                    TextButton(onClick = { AppSettings.show(context, device, notifications = true) }) {
+                        Text(stringResource(R.string.bg_notifications))
+                    }
                 }
             }
         }

@@ -33,7 +33,8 @@ internal class AdbDiscovery(context: Context, scope: CoroutineScope, services: L
     LanDiscovery<AdbService, AdbDevice>(context, scope, services.associateWith { it.type }) {
     override fun accept(type: AdbService, name: String) = adbServiceName(type, name)
 
-    override suspend fun resolve(type: AdbService, name: String, network: Network?, address: Inet4Address, port: Int) =
+    override suspend fun resolve(type: AdbService, name: String, network: Network?, address: Inet4Address,
+                                 port: Int, attributes: Map<String, ByteArray?>) =
         AdbDevice(type, name, address.hostAddress!!, port, network)
 
     override fun merge(devices: List<AdbDevice>) = devices.sortedWith(compareBy({ it.service }, { it.host }, { it.port }))

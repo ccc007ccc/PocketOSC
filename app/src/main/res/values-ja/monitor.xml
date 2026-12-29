@@ -59,4 +59,9 @@
     <string name="bg_battery">バックグラウンド動作は電池を消費します。通知から配信やすべてのタスクを停止できます。</string>
     <string name="bg_notifications">通知設定</string>
     <string name="bg_missing">この端末では設定を開けません。</string>
+    <string name="bg_quest_title">Quest のバックグラウンド動作と権限</string>
+    <string name="bg_quest_steps">VRChat に戻る前に、下の Android アプリ設定から PocketOSC の「アプリのバッテリー使用量」で「制限なし」を選びます。設定済みなら変更は不要です。</string>
+    <string name="bg_quest_permissions">バックグラウンドで字幕を使うには「権限」でマイクを許可します。PocketOSC に戻って字幕を開始してからアプリを切り替えてください。電池の消費が増えます。</string>
+    <string name="bg_android_settings">Android のアプリ設定を開く</string>
+    <string name="bg_quest_manual">Android の設定 → アプリ → すべてのアプリで PocketOSC を選んでください。</string>
 </resources>

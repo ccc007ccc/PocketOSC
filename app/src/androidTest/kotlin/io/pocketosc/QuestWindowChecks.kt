@@ -1,6 +1,7 @@
 package io.pocketosc
 
 import android.app.Instrumentation
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -30,7 +32,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import io.pocketosc.ui.AlertContent
-import io.pocketosc.ui.LocalQuestWindow
+import io.pocketosc.ui.LocalDevice
 import io.pocketosc.ui.NetworkAccess
 import io.pocketosc.ui.ToolboxContent
 import io.pocketosc.ui.ToolboxTheme
@@ -39,9 +41,35 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Synthetic window and mouse input on Android. Real Horizon OS and hand tracking are separate checks. */
 internal object QuestWindowChecks {
+    private fun checkSettingsIntents(context: Context) {
+        val selected = mutableListOf<String>()
+        check(AppSettings.open(context, DeviceProfile.QUEST, notifications = true) { intent ->
+            check(intent.`package` == "com.android.settings")
+            selected.add(checkNotNull(intent.action))
+            when (intent.action) {
+                Settings.ACTION_APP_NOTIFICATION_SETTINGS -> {
+                    check(intent.getStringExtra(Settings.EXTRA_APP_PACKAGE) == context.packageName)
+                    throw ActivityNotFoundException()
+                }
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS -> {
+                    check(intent.dataString == "package:" + context.packageName)
+                    throw SecurityException()
+                }
+                Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS -> check(intent.data == null)
+                else -> error("Unexpected settings route")
+            }
+        })
+        check(selected == AppSettings.destinations(DeviceProfile.QUEST, true))
+        check(!AppSettings.open(context, DeviceProfile.QUEST) { throw ActivityNotFoundException() })
+        check(AppSettings.open(context, DeviceProfile.STANDARD) {
+            check(it.`package` == null && it.dataString == "package:" + context.packageName)
+        })
+    }
+
     @JvmStatic fun run(test: Instrumentation, settings: String) {
         val context = test.targetContext
         check(context.packageName == "io.pocketosc.check")
+        checkSettingsIntents(context)
         @Suppress("DEPRECATION")
         val activityInfo = context.packageManager.getActivityInfo(ComponentName(context, MainActivity::class.java), 0)
         check(activityInfo.screenOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
@@ -105,7 +133,7 @@ internal object QuestWindowChecks {
                 check(activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
                     "PocketOSC requests an orientation during startup"
                 }
-                activity.questWindow = true
+                activity.deviceProfile = DeviceProfile.QUEST
                 check(!activity.trackingCameraAvailable())
                 // Fit a reduced 2D panel without changing the device's orientation lock or display settings.
                 activity.setContent { Box(Modifier.widthIn(max = 480.dp).heightIn(max = 440.dp)) { ToolboxContent(activity) } }
@@ -152,7 +180,7 @@ internal object QuestWindowChecks {
                 activity.chat.editManual("Quest window", composing = false)
                 activity.chat.enableSplit(true)
                 activity.setContent {
-                    CompositionLocalProvider(LocalQuestWindow provides true,
+                    CompositionLocalProvider(LocalDevice provides DeviceProfile.QUEST,
                         LocalDensity provides Density(LocalDensity.current.density, 1f)) {
                         ToolboxTheme(activity) {
                             Box(Modifier.requiredSize(230.dp, 142.dp)) {
@@ -181,7 +209,7 @@ internal object QuestWindowChecks {
             val accepted = AtomicBoolean()
             test.runOnMainSync {
                 activity.setContent {
-                    CompositionLocalProvider(LocalQuestWindow provides true,
+                    CompositionLocalProvider(LocalDevice provides DeviceProfile.QUEST,
                         LocalDensity provides Density(LocalDensity.current.density, 1f)) {
                         ToolboxTheme(activity) {
                             Box(Modifier.requiredSize(268.dp, if (shallow.value) 142.dp else 260.dp)) {

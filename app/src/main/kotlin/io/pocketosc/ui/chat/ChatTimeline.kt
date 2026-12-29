@@ -27,6 +27,7 @@ import io.pocketosc.R
 import io.pocketosc.chat.SentMessage
 import io.pocketosc.ui.GlassKit
 import io.pocketosc.ui.Glyph
+import io.pocketosc.ui.LocalGlass
 import io.pocketosc.ui.LocalNight
 import io.pocketosc.ui.Symbol
 import kotlinx.coroutines.launch
@@ -79,7 +80,7 @@ internal fun ChatTimeline(history: List<SentMessage>, configured: Boolean, modif
                     .clickable(onClickLabel = copy) {
                         scope.launch { clipboard.setClipEntry(ClipData.newPlainText(label, message.text).toClipEntry()) }
                     }
-                if (Build.VERSION.SDK_INT >= 31) GlassKit.Bubble(message.text, bubble)
+                if (Build.VERSION.SDK_INT >= 31 && LocalGlass.current) GlassKit.Bubble(message.text, bubble)
                 else Box(bubble.clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)).background(Color(0xff007963))
                     .padding(horizontal = 15.dp, vertical = 10.dp)) {
                     Text(message.text, color = Color.White)

@@ -219,7 +219,7 @@ private fun ComponentCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
                         .clickable(role = Role.Button) { expanded = !expanded }
-                        .heightIn(min = if (LocalQuestWindow.current) 49.dp else 44.dp).padding(horizontal = 2.dp),
+                        .heightIn(min = if (LocalDevice.current.headset) 49.dp else 44.dp).padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(if (expanded) stringResource(R.string.models_hide) else label, Modifier.weight(1f, fill = false),
                             color = colors.primary, style = MaterialTheme.typography.labelMedium)

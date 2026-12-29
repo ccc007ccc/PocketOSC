@@ -18,6 +18,12 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+// A vendor ROM may omit DNS-SD or fail to initialize its system service.
+// Manual addresses remain usable without multicast discovery.
+internal fun Context.nsdOrNull(): NsdManager? = try {
+    getSystemService(NsdManager::class.java)
+} catch (_: RuntimeException) { null }
+
 /** Main-thread DNS-SD lifecycle shared by the OSC, ADB and model pickers. Each browser owns
  * its own subscriptions. Only resolved, private IPv4 endpoints leave this class. */
 internal abstract class LanDiscovery<S : Any, D : Any>(
@@ -25,10 +31,11 @@ internal abstract class LanDiscovery<S : Any, D : Any>(
     private val changed: () -> Unit = {},
 ) {
     protected abstract fun accept(type: S, name: String): Boolean
-    protected abstract suspend fun resolve(type: S, name: String, network: Network?, address: Inet4Address, port: Int): D?
+    protected abstract suspend fun resolve(type: S, name: String, network: Network?, address: Inet4Address,
+                                           port: Int, attributes: Map<String, ByteArray?>): D?
     protected open fun merge(devices: List<D>) = devices
 
-    private val nsd = context.getSystemService(NsdManager::class.java)
+    private val nsd by lazy(LazyThreadSafetyMode.NONE) { context.nsdOrNull() }
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executor { main.post(it) }
     private val browsers = mutableMapOf<S, NsdManager.DiscoveryListener>()
@@ -55,7 +62,7 @@ internal abstract class LanDiscovery<S : Any, D : Any>(
 
     fun start() {
         if (running) return
-        if (nsd == null) { failed = true; return }
+        val manager = nsd ?: run { failed = true; return }
         running = true
         failed = false
         for ((type, name) in types) {
@@ -63,8 +70,8 @@ internal abstract class LanDiscovery<S : Any, D : Any>(
             browsers[type] = listener
             try {
                 if (Build.VERSION.SDK_INT >= 33) {
-                    nsd.discoverServices(name, NsdManager.PROTOCOL_DNS_SD, lanRequest(), executor, listener)
-                } else nsd.discoverServices(name, NsdManager.PROTOCOL_DNS_SD, listener)
+                    manager.discoverServices(name, NsdManager.PROTOCOL_DNS_SD, lanRequest(), executor, listener)
+                } else manager.discoverServices(name, NsdManager.PROTOCOL_DNS_SD, listener)
             } catch (_: RuntimeException) {
                 browsers.remove(type)
             }
@@ -139,8 +146,9 @@ internal abstract class LanDiscovery<S : Any, D : Any>(
             override fun onServiceUpdated(info: NsdServiceInfo) { resolved(key, record, info) }
         }
         try {
-            nsd!!.registerServiceInfoCallback(record.info, executor, callback)
-            record.stop = { nsd.unregisterServiceInfoCallback(callback) }
+            val manager = checkNotNull(nsd)
+            manager.registerServiceInfoCallback(record.info, executor, callback)
+            record.stop = { manager.unregisterServiceInfoCallback(callback) }
         } catch (_: RuntimeException) { resolved(key, record, null) }
     }
 
@@ -179,7 +187,7 @@ internal abstract class LanDiscovery<S : Any, D : Any>(
             return
         }
         record.query = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val device = resolve(key.type, key.name, key.network, address, info.port)
+            val device = resolve(key.type, key.name, key.network, address, info.port, info.attributes)
             if (records[key] !== record || record.revision != revision) return@launch
             record.device = device
             publish(true)

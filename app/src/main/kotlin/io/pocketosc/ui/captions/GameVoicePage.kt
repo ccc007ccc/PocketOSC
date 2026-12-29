@@ -1,10 +1,7 @@
 package io.pocketosc.ui.captions
 
 import android.Manifest
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,9 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import io.pocketosc.AppSettings
+import io.pocketosc.DeviceProfile
 import io.pocketosc.MainActivity
 import io.pocketosc.Page
 import io.pocketosc.PocketSession
@@ -48,7 +46,7 @@ import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.Group
 import io.pocketosc.ui.LocalNight
 import io.pocketosc.ui.LocalOpenModels
-import io.pocketosc.ui.LocalQuestWindow
+import io.pocketosc.ui.LocalDevice
 import io.pocketosc.ui.ModelSection
 import io.pocketosc.ui.NetworkAccess
 import io.pocketosc.ui.Note
@@ -69,6 +67,7 @@ import io.pocketosc.ui.models.taskLabel
 import io.pocketosc.online.OnlineProfile
 import io.pocketosc.sharing.ModelPeer
 import io.pocketosc.ui.notice
+import io.pocketosc.ui.quest.BackgroundHelp
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
@@ -228,7 +227,10 @@ internal fun GameVoicePage(tools: PocketSession, wide: Boolean, network: Network
             // A concurrent edit to another option must not be overwritten or block a local tap.
             if (tools.ui.page == Page.CAPTIONS) tools.updateCaptionOptions(options, next)
         }
-        if (active == null) Group { CaptionHelpRow(showHelp) }
+        if (active == null) {
+            if (LocalDevice.current == DeviceProfile.QUEST) BackgroundHelp()
+            Group { CaptionHelpRow(showHelp) }
+        }
     }
     if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         ToolColumn(Modifier.weight(1f)) { controls() }
@@ -451,18 +453,18 @@ private fun CaptionResults(active: VoiceTranslation, sent: String) {
 @Composable
 private fun MicSettings(onGranted: () -> Unit = {}) {
     val context = LocalContext.current
+    val device = LocalDevice.current
+    val quest = device == DeviceProfile.QUEST
     var unavailable by remember { mutableStateOf(false) }
     val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         // Returning from system settings never grants consent to start captioning.
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) onGranted()
     }
-    if (unavailable) Note(stringResource(R.string.cap_settings_hint))
+    if (quest) Note(stringResource(R.string.bg_quest_steps))
+    if (unavailable) Note(stringResource(if (quest) R.string.bg_quest_manual else R.string.cap_settings_hint))
     else TextButton(onClick = {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + context.packageName).toUri())
-        try { settings.launch(intent) }
-        catch (_: ActivityNotFoundException) { unavailable = true }
-        catch (_: SecurityException) { unavailable = true }
-    }) { Text(stringResource(R.string.open_settings)) }
+        unavailable = !AppSettings.open(context, device) { settings.launch(it) }
+    }) { Text(stringResource(if (quest) R.string.bg_android_settings else R.string.open_settings)) }
 }
 
 @Composable
@@ -509,7 +511,7 @@ private fun CaptionOptions(options: TranslationOptions, enabled: Boolean, update
                             val selected = position >= 0
                             val canToggle = enabled && (!selected || targets.size > 1)
                             val shape = RoundedCornerShape(15.dp)
-                            Row(Modifier.weight(1f).heightIn(min = if (LocalQuestWindow.current) 56.dp else 48.dp)
+                            Row(Modifier.weight(1f).heightIn(min = if (LocalDevice.current.headset) 56.dp else 48.dp)
                                 .clip(shape).background(if (selected) colors.primaryContainer else colors.surfaceContainerLow)
                                 .toggleable(selected, enabled = canToggle, role = Role.Checkbox) {
                                     update(options.copy(targets = if (selected) targets - code else targets + code))

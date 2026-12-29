@@ -76,7 +76,7 @@ internal fun PocketModal(
             onDispose { }
         }
         LaunchedEffect(Unit) { opening.animateTo(1f, tween(if (alert) 200 else 290)) }
-        val glass = Build.VERSION.SDK_INT >= 31 && !LocalReduced.current && !LocalQuestWindow.current
+        val glass = Build.VERSION.SDK_INT >= 31 && !LocalReduced.current && !LocalDevice.current.headset
         val dark = LocalNight.current
         val dim = if (dark) .45f else .24f
         val shape = RoundedCornerShape(if (alert) 27.dp else 33.dp)
@@ -85,7 +85,7 @@ internal fun PocketModal(
         Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = dim * opening.value) }) {
             Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { dismiss() } })
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-                val centered = alert || maxWidth >= 650.dp || LocalQuestWindow.current
+                val centered = alert || maxWidth >= 650.dp || LocalDevice.current.headset
                 val compact = maxHeight < 440.dp
                 val padding = if (compact) 6.dp else if (alert) 22.dp else 12.dp
                 val limit = (maxHeight - padding * 2).coerceAtLeast(0.dp)

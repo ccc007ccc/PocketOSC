@@ -43,7 +43,6 @@ import io.pocketosc.network.pastedEndpoint
 import io.pocketosc.ui.chat.PhrasesDialog
 import io.pocketosc.ui.models.LocalModelRequest
 import io.pocketosc.ui.models.ModelActionHost
-import io.pocketosc.ui.models.SharingApproval
 import io.pocketosc.ui.models.ModelCenter
 import io.pocketosc.ui.models.rememberModelDialogs
 import io.pocketosc.ui.quest.BackgroundHelp
@@ -59,7 +58,7 @@ private enum class Overlay { TARGET, WEB, MODELS, PHRASES }
 
 @Composable
 internal fun ToolboxContent(activity: MainActivity) {
-    CompositionLocalProvider(LocalQuestWindow provides activity.questWindow) {
+    CompositionLocalProvider(LocalDevice provides activity.deviceProfile) {
         ToolboxTheme(activity) { ToolboxWindow(activity) }
     }
 }
@@ -86,23 +85,23 @@ private fun ToolboxWindow(activity: MainActivity) {
     val colors = MaterialTheme.colorScheme
     val keepAwake = ui.cameraOpen
     SideEffect { activity.window.decorView.keepScreenOn = keepAwake }
-    val quest = LocalQuestWindow.current
+    val headset = LocalDevice.current.headset
     Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onSurface) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
             val density = LocalDensity.current
             val ime = WindowInsets.ime.getBottom(density) > 0
             // A shallow split window may only have enough height for three rail items.
             // Share one row with the toolbar so every destination stays within reach.
-            val inline = !ime && maxHeight < if (quest) 360.dp else 280.dp
+            val inline = !ime && maxHeight < if (headset) 360.dp else 280.dp
             val rail = !ime && !inline && maxWidth >= 680.dp &&
-                (quest || maxHeight < 520.dp || maxWidth >= 900.dp)
-            val wide = maxWidth - (if (rail) 102.dp else 0.dp) >= (if (quest) 720.dp else 650.dp)
+                (headset || maxHeight < 520.dp || maxWidth >= 900.dp)
+            val wide = maxWidth - (if (rail) 102.dp else 0.dp) >= (if (headset) 720.dp else 650.dp)
             val hideBars = maxHeight < 115.dp || (ime && maxHeight < 330.dp)
-            val footer = if (hideBars || rail || inline || ime) 0.dp else if (quest) 94.dp else 84.dp
+            val footer = if (hideBars || rail || inline || ime) 0.dp else if (headset) 94.dp else 84.dp
             val header = when {
                 hideBars -> 0.dp
-                inline -> if (quest) 84.dp else 66.dp
-                quest -> 76.dp
+                inline -> if (headset) 84.dp else 66.dp
+                headset -> 76.dp
                 else -> 62.dp
             }
             val margin = if (maxWidth < 360.dp) 12.dp else 16.dp
@@ -128,7 +127,6 @@ private fun ToolboxWindow(activity: MainActivity) {
                     else -> Unit
                 }
                 ModelActionHost(activity, modelDialogs)
-                tools.sharing.pending?.let { key(it) { SharingApproval(it) } }
                 if (tools.routes.storageFailure) PocketAlert(onDismissRequest = { tools.routes.storageFailure = false },
                     text = { Text(stringResource(R.string.models_save_failed)) }, confirmButton = {
                         TextButton(onClick = { tools.routes.storageFailure = false }) { Text(stringResource(R.string.action_ok)) }
@@ -142,7 +140,7 @@ private fun ToolboxWindow(activity: MainActivity) {
                 LocalOpenModels provides models, LocalModelRequest provides modelDialogs.request,
                 LocalOpenPhrases provides phrases) {
                 Box(Modifier.widthIn(max = 1160.dp).fillMaxSize()) {
-                    if (Build.VERSION.SDK_INT >= 31) GlassKit.Host(body, bars) else { body(); bars() }
+                    if (Build.VERSION.SDK_INT >= 31 && LocalGlass.current) GlassKit.Host(body, bars) else { body(); bars() }
                 }
             }
         }
@@ -164,18 +162,18 @@ private fun Header(tools: PocketSession, pager: ToolPager, target: () -> Unit, w
     val hasTarget = endpoint.endpoint != null
     val broadcast = tools.chat.publishing
     val captioning = tools.voice != null
-    val quest = LocalQuestWindow.current
+    val headset = LocalDevice.current.headset
     val downloading = tools.components.downloadProgress()
     BoxWithConstraints(modifier.background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = .86f), bg.copy(alpha = 0f))))
         .padding(horizontal = if (inline) 8.dp else 14.dp), contentAlignment = Alignment.CenterStart) {
         val readableWidth = maxWidth / LocalDensity.current.fontScale
         val compact = readableWidth < 410.dp
         val tight = inline || readableWidth < 350.dp
-        val collapse = inline && maxWidth < (if (quest) 456.dp else 394.dp)
+        val collapse = inline && maxWidth < (if (headset) 456.dp else 394.dp)
         val showTargetText = when {
             inline -> readableWidth >= 660.dp
-            !hasTarget -> readableWidth >= if (quest) 310.dp else 282.dp
-            quest -> readableWidth >= 352.dp
+            !hasTarget -> readableWidth >= if (headset) 310.dp else 282.dp
+            headset -> readableWidth >= 352.dp
             else -> readableWidth >= 317.dp
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -191,7 +189,7 @@ private fun Header(tools: PocketSession, pager: ToolPager, target: () -> Unit, w
             } else if (!collapse) GlassPill {
                 Row(Modifier.clip(CircleShape).clickable(onClick = target, role = Role.Button)
                     .semantics { contentDescription = targetLabel }
-                    .height(if (LocalQuestWindow.current) 52.dp else 44.dp)
+                    .height(if (LocalDevice.current.headset) 52.dp else 44.dp)
                     .padding(horizontal = if (tight) 11.dp else 14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Symbol(Glyph.Target, size = 19.dp, tint = colors.primary)

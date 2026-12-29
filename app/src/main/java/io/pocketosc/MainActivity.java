@@ -11,10 +11,8 @@ import io.pocketosc.web.RemotePanel;
 
 import android.Manifest;
 import android.content.Context;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.net.Uri;
 import android.hardware.display.DisplayManager;
 
 import org.json.JSONArray;
@@ -28,7 +26,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.util.Log;
 
 import androidx.activity.ComponentActivity;
@@ -47,7 +44,8 @@ import io.pocketosc.pose.PoseModels;
 public final class MainActivity extends ComponentActivity implements CameraController.Listener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final AtomicReference<FrameAnalyzer.Frame> latest = new AtomicReference<>();
-    PreviewView preview;
+    private PreviewView preview;
+    private DisplayManager cameraDisplays;
     PoseOverlay overlay;
     TrackingState ui;
     PocketSession tools;
@@ -75,7 +73,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     OscSettings osc;
     QuestMonitor monitor;
     ModelLibrary models;
-    boolean questWindow;
+    DeviceProfile deviceProfile;
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayChanged(int id) { rotationChanged(); }
         @Override public void onDisplayAdded(int id) { }
@@ -103,7 +101,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         LocalePreferences.migrate(this);
-        questWindow = DeviceProfile.isQuest(Build.MANUFACTURER, Build.MODEL);
+        deviceProfile = DeviceProfile.current(getPackageManager(), getResources().getConfiguration());
         tools = PocketSession.get(this, settingsName);
         ui = tools.getUi();
         osc = tools.getOsc();
@@ -111,8 +109,6 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         remote = tools.getRemote();
         chat = tools.getChat();
         models = tools.getModels();
-        preview = new PreviewView(this);
-        preview.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         overlay = new PoseOverlay(this, null);
         trackerNames = getResources().getStringArray(R.array.tracker_names);
         profiles = getResources().getStringArray(R.array.profiles);
@@ -129,8 +125,14 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     public TrackingState getUi() { return ui; }
     public ModelLibrary getModels() { return models; }
     public OscSettings getOsc() { return osc; }
-    public boolean getQuestWindow() { return questWindow; }
-    public PreviewView getPreview() { return preview; }
+    public DeviceProfile getDeviceProfile() { return deviceProfile; }
+    public PreviewView getPreview() {
+        if (preview == null) {
+            preview = new PreviewView(this);
+            preview.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
+        }
+        return preview;
+    }
     public PoseOverlay getOverlay() { return overlay; }
 
     boolean setOscTarget(OscTarget target) {
@@ -155,8 +157,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     public void requestPreview() {
         if (tools.getBenchmarkRunning() || !trackingCameraAvailable() || !models.ready(ui.getModel())) return;
         if (granted(Manifest.permission.CAMERA)) openCamera();
-        else if (ui.getSettingsNeeded()) startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getPackageName())));
+        else if (ui.getSettingsNeeded()) AppSettings.show(this, deviceProfile);
         else requestCamera.launch(Manifest.permission.CAMERA);
     }
 
@@ -169,7 +170,6 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         super.onStart();
         tools.attach(this);
         onModelsChanged();
-        getSystemService(DisplayManager.class).registerDisplayListener(displayListener, main);
     }
 
     @Override public void onConfigurationChanged(Configuration config) {
@@ -182,7 +182,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     public boolean trackingCameraAvailable() {
-        return DeviceProfile.allowsTrackingCamera(questWindow,
+        return deviceProfile.allowsTrackingCamera(
                 getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY));
     }
 
@@ -237,7 +237,9 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         if (tools.getBenchmarkRunning() || camera != null || !trackingCameraAvailable() || !models.ready(ui.getModel()) || !granted(Manifest.permission.CAMERA)) return;
         resumeCamera = true;
         status(R.string.loading);
-        camera = new CameraController(this, preview, this, getSharedPreferences(settingsName + ".camera", MODE_PRIVATE));
+        camera = new CameraController(this, getPreview(), this, getSharedPreferences(settingsName + ".camera", MODE_PRIVATE));
+        cameraDisplays = getSystemService(DisplayManager.class);
+        if (cameraDisplays != null) cameraDisplays.registerDisplayListener(displayListener, main);
         controls();
         camera.start();
         preview.setKeepScreenOn(true);
@@ -248,6 +250,8 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         if (camera == null) return;
         var old = camera;
         camera = null;
+        if (cameraDisplays != null) cameraDisplays.unregisterDisplayListener(displayListener);
+        cameraDisplays = null;
         source = null;
         stopTracking();
         old.afterFrame(analyzer::close);
@@ -518,7 +522,6 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     @Override protected void onStop() {
-        getSystemService(DisplayManager.class).unregisterDisplayListener(displayListener);
         tools.detach(this);
         boolean wasOpen = resumeCamera;
         closeCamera();

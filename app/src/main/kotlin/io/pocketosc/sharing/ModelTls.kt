@@ -6,36 +6,48 @@ import org.conscrypt.Conscrypt
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.Socket
-import java.nio.ByteBuffer
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.Principal
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
+import java.util.Base64
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.security.auth.x500.X500Principal
-import kotlinx.coroutines.async
-import kotlinx.coroutines.withTimeoutOrNull
 
-/** A temporary public certificate bootstraps TLS. Identity is confirmed separately:
- * both screens must compare the TLS exporter for this exact live connection.
- * No trust override, reusable credential or authorization survives disconnection. */
+/** Each endpoint proves possession of its own key over TLS 1.3. The selected
+ * DNS-SD record also binds a discovered address to its advertised certificate.
+ * The LAN itself is trusted. A discovery record is not a user identity. */
 internal object ModelTls {
-    private const val MAGIC = 0x504d4c01 // PML, protocol v1
-    private const val ALIAS = "io.pocketosc.model-sharing.v1"
+    private const val MAGIC = 0x504d4c02
+    private const val ALIAS = "io.pocketosc.model-sharing.v2"
     private val provider by lazy { Conscrypt.newProvider() }
     private fun context() = SSLContext.getInstance("TLS", provider)
 
-    internal class Host(val ssl: SSLContext, val certificate: ByteArray)
+    internal class Identity(val keys: X509ExtendedKeyManager, val certificate: ByteArray) {
+        val fingerprint = fingerprint(certificate)
+    }
 
-    fun host(): Host {
+    private fun fingerprint(certificate: ByteArray) =
+        Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(certificate))
+
+    @Synchronized fun identity(profile: String): Identity {
+        val alias = "$ALIAS.$profile"
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
+        createKey(alias)
+        val entry = store.getEntry(alias, null) as KeyStore.PrivateKeyEntry
+        val certificate = entry.certificate as X509Certificate
+        return Identity(DeviceKeys(entry, certificate), certificate.encoded)
+    }
+
+    private fun createKey(alias: String) {
+        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
             .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_NONE)
             .setCertificateSubject(X500Principal("CN=PocketOSC Models"))
@@ -43,14 +55,9 @@ internal object ModelTls {
         KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
             initialize(spec)
         }.generateKeyPair()
-        val entry = store.getEntry(ALIAS, null) as KeyStore.PrivateKeyEntry
-        val certificate = entry.certificate as X509Certificate
-        val ssl = context()
-        ssl.init(arrayOf(ServerIdentity(entry, certificate)), null, null)
-        return Host(ssl, certificate.encoded)
     }
 
-    private class ServerIdentity(private val entry: KeyStore.PrivateKeyEntry, private val cert: X509Certificate) :
+    private class DeviceKeys(private val entry: KeyStore.PrivateKeyEntry, private val cert: X509Certificate) :
         X509ExtendedKeyManager() {
         override fun getPrivateKey(alias: String?) = entry.privateKey.takeIf { alias == ALIAS }
         override fun getCertificateChain(alias: String?) = if (alias == ALIAS) arrayOf(cert) else null
@@ -60,11 +67,14 @@ internal object ModelTls {
             ALIAS.takeIf { type == "EC" }
         override fun chooseEngineServerAlias(type: String?, issuers: Array<out Principal>?, engine: SSLEngine?) =
             chooseServerAlias(type, issuers, null)
-        override fun getClientAliases(type: String?, issuers: Array<out Principal>?): Array<String>? = null
-        override fun chooseClientAlias(types: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?): String? = null
+        override fun getClientAliases(type: String?, issuers: Array<out Principal>?) = getServerAliases(type, issuers)
+        override fun chooseClientAlias(types: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) =
+            ALIAS.takeIf { types?.contains("EC") == true }
+        override fun chooseEngineClientAlias(types: Array<out String>?, issuers: Array<out Principal>?, engine: SSLEngine?) =
+            ALIAS.takeIf { types?.contains("EC") == true }
     }
 
-    private fun bootstrap(encoded: ByteArray): SSLContext {
+    private fun bootstrap(encoded: ByteArray, local: Identity): SSLContext {
         val cert = CertificateFactory.getInstance("X.509")
             .generateCertificate(encoded.inputStream()) as X509Certificate
         require(cert.encoded.contentEquals(encoded) && cert.subjectX500Principal == cert.issuerX500Principal)
@@ -76,60 +86,34 @@ internal object ModelTls {
         }
         val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
         factory.init(anchors)
-        return context().apply { init(null, factory.trustManagers, null) }
+        return context().apply { init(arrayOf(local.keys), factory.trustManagers, null) }
     }
 
     /** The caller owns the underlying socket and its cancellation deadline. */
-    suspend fun open(raw: Socket, host: Host?, confirm: suspend (String) -> Boolean): SSLSocket {
+    fun open(raw: Socket, local: Identity, hosting: Boolean, expectedFingerprint: String? = null): SSLSocket {
         raw.tcpNoDelay = true
         raw.soTimeout = 8_000
         val input = DataInputStream(raw.getInputStream())
         val output = DataOutputStream(raw.getOutputStream())
-        val certificate = if (host != null) {
-            require(input.readInt() == MAGIC)
-            output.writeInt(MAGIC)
-            output.writeInt(host.certificate.size)
-            output.write(host.certificate)
-            output.flush()
-            host.certificate
-        } else {
-            output.writeInt(MAGIC)
-            output.flush()
-            require(input.readInt() == MAGIC)
-            val size = input.readInt()
-            require(size in 128..4096)
-            ByteArray(size).also { input.readFully(it) }
-        }
-        val context = host?.ssl ?: bootstrap(certificate)
+        if (hosting) require(input.readInt() == MAGIC)
+        output.writeInt(MAGIC)
+        output.writeInt(local.certificate.size)
+        output.write(local.certificate)
+        output.flush()
+        if (!hosting) require(input.readInt() == MAGIC)
+        val size = input.readInt()
+        require(size in 128..4096)
+        val certificate = ByteArray(size).also(input::readFully)
+        if (expectedFingerprint != null) require(fingerprint(certificate) == expectedFingerprint)
+        val context = bootstrap(certificate, local)
         val tls = context.socketFactory.createSocket(raw, raw.inetAddress.hostAddress, raw.port, true) as SSLSocket
         try {
-            tls.useClientMode = host == null
+            tls.useClientMode = !hosting
+            if (hosting) tls.needClientAuth = true
             tls.enabledProtocols = arrayOf("TLSv1.3")
             tls.startHandshake()
-            if (host == null) require(tls.session.peerCertificates.single().encoded.contentEquals(certificate))
-            val binding = checkNotNull(Conscrypt.exportKeyingMaterial(tls, "EXPORTER-PocketOSC-Models-v1", null, 4))
-            val code = ((ByteBuffer.wrap(binding).int ushr 1) % 1_000_000).toString().padStart(6, '0')
-            binding.fill(0)
-            tls.soTimeout = 65_000
-            // Watch the other screen while the prompt is visible. A peer that cancels
-            // must dismiss this prompt too, even when we have not answered yet.
-            val accepted = withTimeoutOrNull(60_000) {
-                val remote = async {
-                    if (tls.inputStream.read() != 1) throw SharedModelFailure()
-                }
-                try {
-                    if (!confirm(code)) throw SharedModelFailure()
-                    tls.outputStream.write(1)
-                    tls.outputStream.flush()
-                    remote.await()
-                    true
-                } finally {
-                    // A blocking read must finish before the timeout scope can return.
-                    if (!remote.isCompleted) runCatching { raw.close() }
-                }
-            }
-            if (accepted != true) throw SharedModelFailure()
-            tls.soTimeout = 8_000
+            val peer = tls.session.peerCertificates.single()
+            require(peer.encoded.contentEquals(certificate))
             return tls
         } catch (failure: Throwable) {
             runCatching { tls.close() }

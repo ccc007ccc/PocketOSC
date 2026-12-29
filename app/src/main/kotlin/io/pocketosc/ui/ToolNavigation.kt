@@ -52,7 +52,7 @@ internal fun ToolNavigation(tools: PocketSession, motion: ToolPager, rail: Boole
                             modifier: Modifier = Modifier, inHeader: Boolean = false) {
     val ui = tools.ui
     val colors = MaterialTheme.colorScheme
-    val quest = LocalQuestWindow.current
+    val headset = LocalDevice.current.headset
     val focus = LocalFocusManager.current
     val choose: (Page) -> Unit = { next ->
         if (next != ui.page) {
@@ -65,7 +65,7 @@ internal fun ToolNavigation(tools: PocketSession, motion: ToolPager, rail: Boole
         rail -> modifier.padding(start = 8.dp).width(82.dp).verticalScroll(rememberScrollState()).padding(vertical = 10.dp)
         else -> modifier.padding(start = 12.dp, end = 12.dp, bottom = 9.dp).widthIn(max = 560.dp).fillMaxWidth()
     }
-    val glass = !quest && !LocalReduced.current && Build.VERSION.SDK_INT >= 33
+    val glass = !headset && !LocalReduced.current && Build.VERSION.SDK_INT >= 33
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val drag = remember(motion, rtl) { TabDrag(motion, rtl) }
     val tabs: @Composable (Modifier, State<Float>?) -> Unit = { layer, lens ->
@@ -75,19 +75,21 @@ internal fun ToolNavigation(tools: PocketSession, motion: ToolPager, rail: Boole
         )
         if (rail) {
             Column(items) {
-                Page.entries.forEach { page -> NavItem(motion, page, Modifier.fillMaxWidth(), choose, lens) }
+                Page.entries.forEach { page -> NavItem(motion, page, Modifier.fillMaxWidth(), choose, lens,
+                    page == Page.SETTINGS && tools.settingsNotices.hasAny) }
             }
         } else {
-            val gesture = if (lens != null || quest) Modifier else Modifier
+            val gesture = if (lens != null || headset) Modifier else Modifier
                 .onSizeChanged { drag.width = it.width }
                 .draggable(drag, Orientation.Horizontal, onDragStarted = { drag.start(it.x) })
             Row(items.then(gesture), verticalAlignment = Alignment.CenterVertically) {
-                Page.entries.forEach { page -> NavItem(motion, page, Modifier.weight(1f), choose, lens) }
+                Page.entries.forEach { page -> NavItem(motion, page, Modifier.weight(1f), choose, lens,
+                    page == Page.SETTINGS && tools.settingsNotices.hasAny) }
             }
         }
     }
     if (Build.VERSION.SDK_INT >= 33 && glass) GlassNavigation(frame, motion, rail, tabs)
-    else if (quest) Surface(frame, shape = CircleShape, shadowElevation = 3.dp, color = colors.surface) { tabs(Modifier, null) }
+    else if (headset) Surface(frame, shape = CircleShape, shadowElevation = 3.dp, color = colors.surface) { tabs(Modifier, null) }
     else GlassPill(frame) { tabs(Modifier, null) }
 }
 
@@ -105,13 +107,13 @@ private fun Modifier.indicator(motion: ToolPager, color: Color, vertical: Boolea
 
 @Composable
 private fun NavItem(motion: ToolPager, page: Page, modifier: Modifier, choose: (Page) -> Unit,
-                    lens: State<Float>?) {
+                    lens: State<Float>?, notice: Boolean) {
     val colors = MaterialTheme.colorScheme
     if (lens != null) {
         NavArtwork(page, modifier.graphicsLayer {
             scaleX = 1f + .16f * lens.value
             scaleY = scaleX
-        }, colors.primary)
+        }, colors.primary, notice)
         return
     }
     val source = remember { MutableInteractionSource() }
@@ -126,17 +128,22 @@ private fun NavItem(motion: ToolPager, page: Page, modifier: Modifier, choose: (
     NavArtwork(page, modifier.clip(shape).background(if (hovered) colors.primary.copy(alpha = .08f) else Color.Transparent)
         .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
         .selectable(selected, source, null, role = Role.Tab, onClick = { choose(page) }).hoverable(source)
-        .graphicsLayer { scaleX = press; scaleY = press }, tint)
+        .graphicsLayer { scaleX = press; scaleY = press }, tint, notice)
 }
 
 @Composable
-private fun NavArtwork(page: Page, modifier: Modifier, tint: Color) {
-    Column(modifier.heightIn(min = if (LocalQuestWindow.current) 66.dp else 50.dp).padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Symbol(page.glyph, tint = tint, size = 23.dp)
-        Spacer(Modifier.height(1.dp))
-        Text(stringResource(page.label), color = tint, fontSize = 11.sp, lineHeight = 15.sp,
-            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun NavArtwork(page: Page, modifier: Modifier, tint: Color, notice: Boolean) {
+    Box(modifier.heightIn(min = if (LocalDevice.current.headset) 66.dp else 50.dp).padding(vertical = 4.dp),
+        contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(contentAlignment = Alignment.TopEnd) {
+                Symbol(page.glyph, tint = tint, size = 23.dp)
+                if (notice) NoticeDot(Modifier.offset(x = 3.dp, y = (-1).dp))
+            }
+            Spacer(Modifier.height(1.dp))
+            Text(stringResource(page.label), color = tint, fontSize = 11.sp, lineHeight = 15.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -149,7 +156,7 @@ internal fun ToolPages(activity: MainActivity, pager: PagerState, wide: Boolean,
     // Pager clips at its viewport. Keep the card margins inside each page so
     // shadows can fade naturally on both sides, including while the IME is open.
     HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(),
-        userScrollEnabled = !LocalQuestWindow.current,
+        userScrollEnabled = !LocalDevice.current.headset,
         beyondViewportPageCount = if (retainPages) Page.entries.lastIndex else 0) { index ->
         Box(Modifier.fillMaxSize().graphicsLayer {
             val distance = abs(pager.getOffsetDistanceInPages(index)).coerceAtMost(1f)

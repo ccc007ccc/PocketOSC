@@ -15,7 +15,8 @@ internal class OscDiscovery(context: Context, scope: CoroutineScope, changed: ()
 
     override fun accept(type: OscService, name: String) = isVrChatService(name)
 
-    override suspend fun resolve(type: OscService, name: String, network: Network?, address: Inet4Address, port: Int): OscDevice? {
+    override suspend fun resolve(type: OscService, name: String, network: Network?, address: Inet4Address,
+                                 port: Int, attributes: Map<String, ByteArray?>): OscDevice? {
         val query = type == OscService.QUERY
         val udp = if (!query) port else withContext(Dispatchers.IO) {
             oscQueryPort(address, port) { socket -> connectivity.bindLan(network, address) { it.bindSocket(socket) } }

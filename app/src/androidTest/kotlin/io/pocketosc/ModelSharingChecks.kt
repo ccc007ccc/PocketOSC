@@ -15,11 +15,12 @@ import io.pocketosc.translation.*
 import io.pocketosc.web.webRequest
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.Socket
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-/** Independent sessions on one isolated app. The only accepted client is our own
- * socket on the Wi-Fi interface. No account, microphone, camera or real OSC target. */
+/** Independent sessions in the isolated app. Connect only to the fixture's own
+ * Wi-Fi address. Use a trusted LAN since the host advertises a real service. */
 internal object ModelSharingChecks {
     @JvmStatic fun run(test: Instrumentation, settings: String, mode: String, results: Bundle) = runBlocking {
         val app = test.targetContext.applicationContext as Application
@@ -45,7 +46,8 @@ internal object ModelSharingChecks {
                 true
             } == true) { "$why host=${server.problem} guest=${client.problem} connections=${server.connections}" }
         }
-        // Use the real settings, pairing and routing dialogs on the private display.
+        // The host starts sharing once. A guest can select a device and route
+        // tasks without any further action at the host.
         suspend fun click(id: Int) {
             val label = primary.getString(id)
             fun find(node: AccessibilityNodeInfo?, match: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
@@ -103,28 +105,33 @@ internal object ModelSharingChecks {
                     ui { client.discovery.devices.first { it.address == address } }
                 }
                 results.putBoolean("discovered", device != null)
+                val start = android.os.SystemClock.elapsedRealtime()
                 ui { if (device != null) client.join(device) else client.joinManual(address) }
-                waitFor("confirm rejection") { client.pending != null && server.pending != null }
+                waitFor("direct connection") { client.client != null && server.connections == 1 }
+                results.putLong("connectMs", android.os.SystemClock.elapsedRealtime() - start)
                 ui {
-                    check(client.pending!!.digits == server.pending!!.digits)
-                    // One-sided cancellation also removes the other device's pending dialog.
-                    server.pending!!.decide(false)
+                    check(!guest.routes.shared && !guest.dictationReady)
+                    client.stop()
                 }
-                waitFor("rejected connection", 4_000) { !client.active && server.pending == null && client.pending == null }
-                ui { check(!guest.routes.shared && server.connections == 0 && server.hosting != null) }
+                waitFor("guest disconnected") { !client.active && server.connections == 0 && server.hosting != null }
+                // Check that a stale announcement cannot silently select a different server.
+                if (device != null) {
+                    withContext(Dispatchers.IO) {
+                        Socket().use { raw ->
+                            raw.connect(device.endpoint, 5_000)
+                            val identity = ModelTls.identity(guest.name)
+                            val mismatch = "0".repeat(43)
+                            check(device.fingerprint != mismatch)
+                            val result = runCatching { ModelTls.open(raw, identity, false, mismatch).close() }
+                            check(result.exceptionOrNull() is IllegalArgumentException)
+                        }
+                    }
+                    results.putBoolean("staleRecordRejected", true)
+                }
             }
             ui { client.joinManual(address) }
-            waitFor("pairing") { client.pending != null && server.pending != null }
-            ui {
-                val a = checkNotNull(server.pending)
-                val b = checkNotNull(client.pending)
-                check(a.address == address.substringBefore(':') && b.address == a.address)
-                check(a.digits.length == 6 && a.digits == b.digits && a.hosting && !b.hosting)
-                check(client.client == null && server.connections == 0)
-                if (guestScreen) a.decide(true) else b.decide(true)
-            }
-            click(R.string.sharing_confirm)
-            waitFor("connected") { client.client != null && server.connections == 1 }
+            waitFor("manual connection") { client.client != null && server.connections == 1 }
+            if (!real) results.putBoolean("reconnected", true)
             if (guestScreen) {
                 click(R.string.sharing_apply)
                 waitFor("model selection") { guest.routes.peer(true) != null && guest.routes.peer(false) != null }
@@ -150,17 +157,9 @@ internal object ModelSharingChecks {
             if (!real) {
                 // A second independent guest can use the same host, then leave on its own.
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-                val other = ModelSharing(app, scope, { guest.lanGranted }, {}, {})
+                val other = ModelSharing(app, scope, { guest.lanGranted }, {}, {}, "$settings.other")
                 try {
                     ui { other.joinManual(address) }
-                    waitFor("second guest") { other.pending != null && server.pending != null }
-                    ui {
-                        val request = checkNotNull(server.pending)
-                        val reply = checkNotNull(other.pending)
-                        check(request.address == address.substringBefore(':') && request.digits == reply.digits)
-                        request.decide(true)
-                        reply.decide(true)
-                    }
                     waitFor("two guests") { other.client != null && server.connections == 2 }
                     val extra = ui { checkNotNull(other.client) }
                     coroutineScope {
@@ -206,7 +205,7 @@ internal object ModelSharingChecks {
                 }
             } else delay(16_000) // keep the session open for one round of heartbeats
             ui { check(guest.speechReady); server.stop() }
-            waitFor("disconnect") { !client.active && guest.voice == null }
+            waitFor("disconnect") { !client.active && guest.voice == null && server.connections == 0 && !server.active }
             ui {
                 check(guest.routes.shared && !guest.dictationReady && !guest.translationModelReady)
                 check(guest.captionPack().isEmpty() && !guest.useSharedModels(remote.peer, true, true))

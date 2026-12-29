@@ -42,7 +42,7 @@ import io.pocketosc.ui.ActionMenu
 import io.pocketosc.ui.MenuAction
 import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.LocalOpenPhrases
-import io.pocketosc.ui.LocalQuestWindow
+import io.pocketosc.ui.LocalDevice
 import io.pocketosc.ui.LocalToolBottomInset
 import io.pocketosc.ui.LocalToolHeaderInset
 import io.pocketosc.ui.NetworkAccess
@@ -306,12 +306,12 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     }
 
     val colors = MaterialTheme.colorScheme
-    val quest = LocalQuestWindow.current
+    val headset = LocalDevice.current.headset
     BoxWithConstraints(Modifier.fillMaxSize().padding(top = LocalToolHeaderInset.current,
         bottom = LocalToolBottomInset.current), contentAlignment = Alignment.BottomCenter) {
         val available = maxHeight / LocalDensity.current.fontScale.coerceAtLeast(1f)
         val tight = available < 233.dp
-        val compressed = available < if (quest) 140.dp else 111.dp
+        val compressed = available < if (headset) 140.dp else 111.dp
         val gap = if (tight) 2.dp else 8.dp
         Column(Modifier.widthIn(max = if (wide) 740.dp else 640.dp).fillMaxSize().padding(bottom = gap),
             verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -476,7 +476,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                                 decorationBox = { inner ->
                                     val shape = RoundedCornerShape(22.dp)
-                                    Box(Modifier.fillMaxWidth().heightIn(min = if (quest) 52.dp else 46.dp)
+                                    Box(Modifier.fillMaxWidth().heightIn(min = if (headset) 52.dp else 46.dp)
                                         .background(colors.surfaceContainer, shape)
                                         .then(if (issue.isNotEmpty()) Modifier.border(1.dp, colors.error, shape) else Modifier)
                                         .padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
@@ -497,7 +497,7 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                             target.endpoint == null && valid -> R.string.choose_target
                             else -> R.string.chat_send
                         })
-                        Box(Modifier.size(if (quest) 52.dp else 44.dp).clip(CircleShape).background(sendColor)
+                        Box(Modifier.size(if (headset) 52.dp else 44.dp).clip(CircleShape).background(sendColor)
                             .clickable(enabled = stop || valid, role = Role.Button) {
                                 if (stop) chat.stop() else send()
                             }, contentAlignment = Alignment.Center) {
@@ -551,7 +551,7 @@ private fun PhraseStrip(items: List<String>, enabled: Boolean, manage: () -> Uni
                 Text(value.lineSequence().first(), Modifier.widthIn(max = 240.dp)
                     .clip(CircleShape).background(colors.surface)
                     .clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.chat_send)) { send(value) }
-                    .padding(horizontal = 13.dp, vertical = if (LocalQuestWindow.current) 13.dp else 9.dp),
+                    .padding(horizontal = 13.dp, vertical = if (LocalDevice.current.headset) 13.dp else 9.dp),
                     fontWeight = FontWeight.Medium, maxLines = 1, fontSize = 13.sp, overflow = TextOverflow.Ellipsis)
             }
         }

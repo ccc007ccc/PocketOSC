@@ -83,7 +83,7 @@ private fun CompactControl(active: Boolean, enabled: Boolean, modifier: Modifier
                            idleFill: Color = compactIdleFill(), dense: Boolean = false,
                            content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val quest = LocalQuestWindow.current
+    val headset = LocalDevice.current.headset
     val focused by source.collectIsFocusedAsState()
     val hovered by source.collectIsHoveredAsState()
     val shape = RoundedCornerShape(10.dp)
@@ -99,7 +99,7 @@ private fun CompactControl(active: Boolean, enabled: Boolean, modifier: Modifier
     )
     val focusRing = if (focused && enabled) Modifier.border(2.dp, if (active) Color.White else colors.primary, shape)
                     else Modifier
-    Box(modifier.sizeIn(minWidth = if (dense && !quest) 40.dp else 48.dp, minHeight = if (quest) 48.dp else 32.dp)
+    Box(modifier.sizeIn(minWidth = if (dense && !headset) 40.dp else 48.dp, minHeight = if (headset) 48.dp else 32.dp)
         .clip(shape).background(fill).then(focusRing).interaction()
         .hoverable(source, enabled)
         .padding(horizontal = if (dense) 5.dp else 10.dp, vertical = 5.dp), contentAlignment = alignment) {

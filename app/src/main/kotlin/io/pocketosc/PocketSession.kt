@@ -33,6 +33,9 @@ import io.pocketosc.service.VoiceTranslationService
 import io.pocketosc.sharing.*
 import io.pocketosc.solve.PoseSolver.Smoothing
 import io.pocketosc.translation.*
+import io.pocketosc.ui.settings.SettingsNotices
+import io.pocketosc.ui.settings.UPDATE_NOTICE
+import io.pocketosc.updates.ReleaseWatcher
 import io.pocketosc.web.RemotePanel
 import io.pocketosc.web.WebQuest
 import io.pocketosc.web.webEstimate
@@ -68,6 +71,10 @@ internal class PocketSession internal constructor(
     private val onlineChime = OnlineChime(scope)
     private var chatRetry = OnlineRetry(onlineChime::play)
     private val prefs = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+    val settingsNotices = SettingsNotices()
+    val releaseWatcher = ReleaseWatcher(scope, { LocalePreferences.language(app) }) {
+        settingsNotices.set(UPDATE_NOTICE, it)
+    }
     val ui = TrackingState().apply {
         height = prefs.getString("height", "").orEmpty()
         model = PoseModels.values().find { it.name == prefs.getString("model", "") } ?: PoseModels.FULL
@@ -95,7 +102,7 @@ internal class PocketSession internal constructor(
     val phrases = PhraseStore(prefs)
     private val captionRoute = CaptionRoute(app) { stopVoice(it) }
     val monitor = QuestMonitor(app, prefs, scope, ::connectionChanged)
-    val sharing = ModelSharing(app, scope, { lanGranted }, ::updateService, ::lostModels)
+    val sharing = ModelSharing(app, scope, { lanGranted }, ::updateService, ::lostModels, name)
     val offline = OfflineModels(app, prefs, components, scope,
         occupied = ::modelsOccupied, captioning = { voice != null || sharing.hosting != null },
         translating = { chat.translate })

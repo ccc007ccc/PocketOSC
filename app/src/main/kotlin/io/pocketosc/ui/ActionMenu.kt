@@ -24,7 +24,7 @@ internal data class MenuAction(
 )
 
 /** A shared anchored menu with a separate, opaque rendering path for older devices,
- * reduced transparency and pointer-driven Quest panels. */
+ * reduced transparency and pointer-driven headset panels. */
 @Composable
 internal fun ActionMenu(
     actions: List<MenuAction>,
@@ -34,7 +34,7 @@ internal fun ActionMenu(
     enabled: Boolean = true,
     anchor: @Composable (() -> Unit) -> Unit,
 ) {
-    if (Build.VERSION.SDK_INT >= 31 && !LocalReduced.current && !LocalQuestWindow.current) {
+    if (Build.VERSION.SDK_INT >= 31 && !LocalReduced.current && !LocalDevice.current.headset) {
         GlassKit.Menu(actions, expanded && enabled, onExpandedChange, width, enabled, anchor)
         return
     }
@@ -53,7 +53,7 @@ internal fun ActionMenu(
                     action.destructive -> colors.error
                     else -> colors.onSurface
                 }
-                DropdownMenuItem(modifier = Modifier.heightIn(min = if (LocalQuestWindow.current) 52.dp else 44.dp)
+                DropdownMenuItem(modifier = Modifier.heightIn(min = if (LocalDevice.current.headset) 52.dp else 44.dp)
                     .semantics { action.checked?.let { selected = it } },
                     enabled = action.enabled, onClick = {
                         onExpandedChange(false)

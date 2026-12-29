@@ -40,7 +40,7 @@ internal fun CaptionPack(tools: PocketSession, request: (ModelRequest) -> Unit, 
         Row(Modifier.fillMaxWidth().padding(top = 5.dp).clip(RoundedCornerShape(15.dp))
             .background(colors.surface.copy(alpha = if (LocalGlassPanel.current) .8f else 1f))
             .clickable(role = Role.Button, onClick = processing)
-            .heightIn(min = if (LocalQuestWindow.current) 54.dp else 44.dp)
+            .heightIn(min = if (LocalDevice.current.headset) 54.dp else 44.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Symbol(Glyph.Web, size = 18.dp, tint = colors.primary)
@@ -89,7 +89,7 @@ internal fun ActiveTasks(tools: PocketSession, select: ((Boolean) -> Unit)? = nu
             else peer?.offer?.label(asr) ?: profile?.model(asr) ?: tools.modelName(id)
         val action = if (select == null) Modifier else Modifier.clickable(role = Role.Button) { select(asr) }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).then(action)
-            .heightIn(min = if (LocalQuestWindow.current) 55.dp else 49.dp)
+            .heightIn(min = if (LocalDevice.current.headset) 55.dp else 49.dp)
             .padding(horizontal = if (select == null) 14.dp else 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Symbol(if (asr) Glyph.Mic else Glyph.Translate, size = 19.dp, tint = colors.primary)

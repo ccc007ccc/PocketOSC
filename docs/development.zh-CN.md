@@ -1,6 +1,6 @@
 # PocketOSC 开发约定
 
-[首页](../README.zh-CN.md) · [使用指南](guide.zh-CN.md) · [English build guide](build.md) · [组件管理](components.zh-CN.md) · [验收记录](validation.zh-CN.md)
+[首页](../README.zh-CN.md) · [使用指南](guide.zh-CN.md) · [English build guide](build.md) · [头显兼容性](headsets.zh-CN.md) · [组件管理](components.zh-CN.md) · [验收记录](validation.zh-CN.md)
 
 ## 从源码构建
 
@@ -59,7 +59,7 @@ python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.
 
 ```mermaid
 flowchart TD
-    A[手机与 Quest 二维窗口] --> S[PocketSession]
+    A[手机与头显二维窗口] --> S[PocketSession]
     B[浏览器] --> R[RemotePanel / WebControls]
     R --> S
     R --> W[WebModels]
@@ -95,21 +95,21 @@ flowchart TD
 | --- | --- | --- |
 | 手机、网页和通知栏 | [PocketSession](../app/src/main/kotlin/io/pocketosc/PocketSession.kt) 在主线程协调目标、资源占用和授权。[Toolbox](../app/src/main/kotlin/io/pocketosc/ui/Toolbox.kt) 负责页面和弹窗，[WebControls](../app/src/main/kotlin/io/pocketosc/web/WebControls.kt) 分发浏览器请求。[WebModels](../app/src/main/kotlin/io/pocketosc/web/WebModels.kt) 核对模型授权、依赖和选择，[WebQuest](../app/src/main/kotlin/io/pocketosc/web/WebQuest.kt) 管理网页查找与连接。网页只获得允许公开的状态 | [网页回环](validation.zh-CN.md#网页) |
 | 聊天与字幕 | [ChatSession](../app/src/main/kotlin/io/pocketosc/chat/ChatSession.kt) 串行发送并协调阅读时间。[VoiceTranslation](../app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) 处理持续收音和分句。按住说话走独立的 [VoiceDictation](../app/src/main/kotlin/io/pocketosc/translation/VoiceDictation.kt) | [聊天、布局和识别](validation.zh-CN.md#聊天布局和识别) |
-| 局域网模型 | [ModelSharing](../app/src/main/kotlin/io/pocketosc/sharing/ModelSharing.kt) 管理发现、连接、双端确认和前台服务状态。[ModelChannel](../app/src/main/kotlin/io/pocketosc/sharing/ModelChannel.kt) 负责收发结果、取消和保活。只有已经授权的连接才能访问共享端指定的本机适配器 | [局域网模型复验](validation.zh-CN.md#局域网模型复验) |
+| 局域网模型 | [ModelSharing](../app/src/main/kotlin/io/pocketosc/sharing/ModelSharing.kt) 管理发现、直连和前台服务状态。[ModelChannel](../app/src/main/kotlin/io/pocketosc/sharing/ModelChannel.kt) 负责收发结果、取消和保活。共享期间，同一子网内的客户端可访问指定的本机适配器 | [局域网模型复验](validation.zh-CN.md#局域网模型复验) |
 | 模型与下载 | [ModelRouting](../app/src/main/kotlin/io/pocketosc/online/ModelRouting.kt) 分开选择识别和翻译。[OfflineModels](../app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) 管理设备、预热和释放。下载前端共享清单，[ComponentQueue](../app/src/main/kotlin/io/pocketosc/components/ComponentQueue.kt) 串行更新状态，存储和校验在 IO 线程执行 | [轻量安装](validation.zh-CN.md#轻量安装和检查更新) |
 | 监控与追踪 | [QuestMonitor](../app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) 提供广播模板读数。[MainActivity](../app/src/main/java/io/pocketosc/MainActivity.java) 管理相机权限与生命周期。[PoseEngine](../app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt) 输出关键点，由 [PoseSolver](../core/src/main/java/io/pocketosc/solve/PoseSolver.java) 解算，[TrackerOutput](../core/src/main/java/io/pocketosc/osc/TrackerOutput.java) 编码 | [公开回放](validation.zh-CN.md#公开样片) |
-| 版本检查 | [ReleaseCheck](../app/src/main/kotlin/io/pocketosc/updates/ReleaseCheck.kt) 仅在用户点击时查询正式版。和在线推理共用[有长度限制的 JSON 读取器](../app/src/main/kotlin/io/pocketosc/network/JsonResponse.kt)，各自处理响应字段和错误。GitHub 请求不带账号或凭据 | [版本比较与限流](../app/src/test/kotlin/io/pocketosc/updates/ReleaseCheckTest.kt) |
+| 版本检查 | [ReleaseWatcher](../app/src/main/kotlin/io/pocketosc/updates/ReleaseWatcher.kt) 在会话中共享一次自动检查结果，设置页也可手动重试。[ReleaseCheck](../app/src/main/kotlin/io/pocketosc/updates/ReleaseCheck.kt) 和在线推理共用[有长度限制的 JSON 读取器](../app/src/main/kotlin/io/pocketosc/network/JsonResponse.kt)，各自处理响应字段和错误。GitHub 请求不带账号或凭据 | [版本比较与限流](../app/src/test/kotlin/io/pocketosc/updates/ReleaseCheckTest.kt) |
 
 ## 代码边界
 
 - 包名、命名空间用 `io.pocketosc`，包路径与源码目录一致。应用私有 JNI 库以 `libpocketosc_` 开头。改动 JNI 接口时同步核对 Kotlin 声明、C++ 导出、R8 规则和打包检查。
 - `core` 只放 JVM 可独立测试的位姿数据、解算与 OSC 编码。Android 权限、相机和服务由 `app` 接入。按功能放置业务代码和对应测试。`PocketSession` 协调手机、通知与网页，发送和推理共用会话规则。
-- 视图放在 `ui` 的对应功能目录。页面横滑让标题与选中块跟随同一分页进度，直接拖动导航才触发镜片形变。玻璃控件的采样层应独立于控件自身。保留低版本系统、减少透明效果和 Quest 窗口路径。
+- 视图放在 `ui` 的对应功能目录。页面横滑让标题与选中块跟随同一分页进度，直接拖动导航才触发镜片形变。玻璃控件的采样层应独立于控件自身。保留低版本系统、减少透明效果和[头显窗口](headsets.zh-CN.md)路径。
 - 网页资源集中于 `app/src/main/assets/web`。增减资源时同步 `RemotePanel` 和 APK 清单。手机与网页的语言选项保持一致，文案和格式参数覆盖所有语言。
 - OSC、ADB 与局域网模型共用[局域网地址检查](../app/src/main/kotlin/io/pocketosc/network/LocalEndpoint.kt)、[网络选择](../app/src/main/kotlin/io/pocketosc/network/LanRoute.kt)和[服务发现](../app/src/main/kotlin/io/pocketosc/network/LanDiscovery.kt)，分别保存目标。[AdbSetup](../app/src/main/kotlin/io/pocketosc/quest/AdbSetup.kt)仅在本机弹窗内配对，临时端口和六位码不落盘。[AdbStream](../app/src/main/kotlin/io/pocketosc/quest/AdbStream.kt)只打开固定的只读采样流，已确认的加密端点拒绝降级。断线时清除读数并停止监控广播。
 - Android 无线调试在配对和连接时分别生成临时自签名证书。[AdbTls](../app/src/main/kotlin/io/pocketosc/quest/AdbTls.kt)只在单个 ADB 套接字上校验单张证书的有效期、签发者和自签名。若证书限制用途，必须允许数字签名和 TLS 服务端认证。遇到不支持的关键扩展时拒绝握手。[AOSP 的 ADB 证书](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/crypto/x509_generator.cpp)没有共用的受信任 CA，因此只给私有的 `DeviceCertificate` 标注 `CustomX509TrustManager` Lint 例外。配对码验证本次配对，后续由目标设备核准客户端公钥。服务名、地址和临时证书本身都不能证明目标身份，只在可信网络使用。不要将该证书策略用于 HTTPS、在线服务或组件下载。
-- [局域网模型](guide.zh-CN.md#局域网模型)在选定的 Wi-Fi 或以太网私有 IPv4 上绑定动态 TCP 端口，使用 `_pocketosc-ml._tcp.` 发现。同一子网内可手输地址。服务名和地址仅供选择。[ModelTls](../app/src/main/kotlin/io/pocketosc/sharing/ModelTls.kt) 为本次共享生成一张自签名证书，客户端只在本次 TLS 连接上信任并核对该证书。两端根据当前 TLS 会话分别显示六位数字，用户核对并双向确认后才交换模型名称和任务。禁止记录数字或持久化连接授权。
-- [模型协议](../app/src/main/kotlin/io/pocketosc/sharing/ModelProtocol.kt)限定 16 kHz 单声道 PCM16LE、UTF-8 文本、目标语言和请求编号。最多四条连接，每条最多两项在途任务。只向对应的本地引擎提交请求。连接绑定到所选网络和会话，断开后停止相关录音和发送，旧选择保持不可用，禁止跨连接复用或自动切换到付费服务。网页只显示任务状态，不能配对或代调。
+- [局域网模型](guide.zh-CN.md#局域网模型)在选定的 Wi-Fi 或以太网私有 IPv4 上绑定动态 TCP 端口，使用 `_pocketosc-ml._tcp.` 发现。同一子网内可手输地址。[ModelTls](../app/src/main/kotlin/io/pocketosc/sharing/ModelTls.kt) 使用 TLS 1.3，双方验证临时证书及密钥持有证明。自动发现时检查所选 DNS-SD 记录的 `tls-sha256` 与连接证书一致，失效记录不能直接转到另一台设备。手输地址在没有广播记录时仅绑定本次连接的证书。发现广播无法证明设备归属，只有在可信网络上才应开启共享。协议 v2 不与 0.6.5 的 v1 混连。
+- [模型协议](../app/src/main/kotlin/io/pocketosc/sharing/ModelProtocol.kt)限定 16 kHz 单声道 PCM16LE、UTF-8 文本、目标语言和请求编号。最多四条连接，每条最多两项在途任务。只向对应的本地引擎提交请求。连接绑定到所选网络和会话，断开后停止相关录音和发送，旧选择保持不可用，禁止跨连接复用或自动切换到付费服务。网页只显示任务状态，不能发起模型连接或代调。
 - [在线账号](online.zh-CN.md)由手机管理，分别保存用户确认的语音和文字服务选择。重启时核对账号和任务是否可用，只恢复选择。录音、聊天翻译和实时发送仍需在本次会话中由用户开启。控制网页不能改账号、读取密钥、启动录音或代为调用在线推理。网络适配测试应使用合成请求及模拟服务，检查异常信息、日志和网页状态不含凭据或服务商返回的原始错误。
 - 模型与可选运行库由组件中心按需获取、验证、租用和释放。变更版本时核对来源、许可证、摘要和依赖，更新签名清单与测试。合成测速样音的内容固定，设备录音、照片、视频、模型文件、外部 SDK 和构建产物不得入库。
 - [公开回放](validation.zh-CN.md#公开样片)只放在 `.local` 和隔离包的私有目录。不得将个人素材、截帧、原始转写或可识别个人的测试输出放入 Git、APK 或运行库 ZIP。文档中的两张界面预览使用隔离包的模拟数据，更新前逐张检查内容。

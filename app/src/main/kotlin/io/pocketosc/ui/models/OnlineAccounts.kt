@@ -251,7 +251,7 @@ private fun ProviderRow(profile: OnlineProfile, saved: Boolean, select: () -> Un
     }
     val hint = if (saved) profile.baseUrl.substringAfter("https://").substringBefore('/') else capabilities
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = select)
-        .heightIn(min = if (LocalQuestWindow.current) 72.dp else 64.dp)
+        .heightIn(min = if (LocalDevice.current.headset) 72.dp else 64.dp)
         .padding(horizontal = 15.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(35.dp).background(swatch, RoundedCornerShape(11.dp)).clearAndSetSemantics { },

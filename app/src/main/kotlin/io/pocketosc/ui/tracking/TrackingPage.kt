@@ -55,7 +55,7 @@ import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.Group
 import io.pocketosc.ui.LocalNight
 import io.pocketosc.ui.LocalOpenModels
-import io.pocketosc.ui.LocalQuestWindow
+import io.pocketosc.ui.LocalDevice
 import io.pocketosc.ui.LocalToolBottomInset
 import io.pocketosc.ui.LocalToolHeaderInset
 import io.pocketosc.ui.ModelSection
@@ -133,7 +133,7 @@ private fun CapturePanel(activity: MainActivity, stage: TrackingStage, height: D
             // display rotation before binding, without opening a camera on page entry.
             if (stage == TrackingStage.STANDBY || live) CameraViews(activity, visible = live)
             if (live) ViewfinderControls(activity)
-            else BodyArtwork(activity.ui.points, LocalQuestWindow.current)
+            else BodyArtwork(activity.ui.points, LocalDevice.current.headset)
         }
         if (!live) Introduction(activity, stage, models)
     }
@@ -159,7 +159,7 @@ private fun Introduction(activity: MainActivity, stage: TrackingStage, models: (
         else -> R.string.tracking_position
     }
     val summary = when {
-        remote -> stringResource(if (LocalQuestWindow.current) R.string.tracking_headset else R.string.tracking_no_camera)
+        remote -> stringResource(if (LocalDevice.current.headset) R.string.tracking_headset else R.string.tracking_no_camera)
         checking -> stringResource(R.string.tracking_checking)
         unavailable -> notice(activity.models[ui.model].error)
         installing -> stringResource(R.string.tracking_downloading)

@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import io.pocketosc.DeviceProfile
 import io.pocketosc.MainActivity
 import io.pocketosc.i18n.LocalePreferences
 import io.pocketosc.i18n.statusText
@@ -68,7 +69,7 @@ private val dark = darkColorScheme(
     errorContainer = Color(0xff4c2227), onErrorContainer = Color(0xffffdfda), scrim = Color.Black
 )
 
-internal val LocalQuestWindow = staticCompositionLocalOf { false }
+internal val LocalDevice = staticCompositionLocalOf { DeviceProfile.STANDARD }
 internal val LocalLanguage = staticCompositionLocalOf { "zh" }
 internal val LocalNight = staticCompositionLocalOf { false }
 internal val LocalGlass = staticCompositionLocalOf { false }
@@ -87,7 +88,8 @@ internal fun ToolboxTheme(activity: MainActivity, content: @Composable () -> Uni
     val colors = if (night) dark else light
     val context = LocalContext.current
     val language = remember(context, LocalConfiguration.current) { LocalePreferences.language(context) }
-    val reduced = session.reduceGlass || session.ui.cameraOpen
+    val glass = Build.VERSION.SDK_INT >= 31 && LocalDevice.current.supportsGlass
+    val reduced = !glass || session.reduceGlass || session.ui.cameraOpen
     SideEffect {
         WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
             isAppearanceLightStatusBars = !night
@@ -95,8 +97,8 @@ internal fun ToolboxTheme(activity: MainActivity, content: @Composable () -> Uni
         }
     }
     CompositionLocalProvider(LocalLanguage provides language, LocalNight provides night,
-        LocalGlass provides (Build.VERSION.SDK_INT >= 31), LocalReduced provides reduced) {
-        if (Build.VERSION.SDK_INT >= 31) GlassKit.Theme(colors, night, reduced, content)
+        LocalGlass provides glass, LocalReduced provides reduced) {
+        if (Build.VERSION.SDK_INT >= 31 && glass) GlassKit.Theme(colors, night, reduced, content)
         else MaterialTheme(colorScheme = colors, typography = remember { pocketTypography(Typography()) }, content = content)
     }
 }

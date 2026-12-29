@@ -24,7 +24,7 @@ internal suspend fun <T> java.io.Closeable.whileOpen(block: suspend CoroutineSco
         try { block() } finally { guard.cancel() }
     }
 
-/** One approved TLS connection carries independent recognition and translation requests.
+/** One TLS connection carries independent recognition and translation requests.
  * Only the writer owns queued buffers. A stalled peer never blocks the capture thread. */
 internal class ModelChannel(private val socket: Socket) {
     private val outgoing = Channel<ModelFrame>(8, onUndeliveredElement = { it.clear() })

@@ -59,4 +59,9 @@
     <string name="bg_battery">后台运行会增加耗电。允许通知后可在通知栏停止广播或结束全部任务。</string>
     <string name="bg_notifications">通知设置</string>
     <string name="bg_missing">系统未提供此设置页面。</string>
+    <string name="bg_quest_title">Quest 后台运行与权限</string>
+    <string name="bg_quest_steps">切回 VRChat 前，打开下方的 Android 应用设置，在 PocketOSC 的「应用的电池用量」中选「无限制」。已设置过就无需重复。</string>
+    <string name="bg_quest_permissions">如需后台字幕，在「权限 → 麦克风」允许录音，回到 PocketOSC 开启字幕，再切换应用。后台运行会增加耗电。</string>
+    <string name="bg_android_settings">打开 Android 应用设置</string>
+    <string name="bg_quest_manual">请从 Android 设置 → 应用 → 查看所有应用中选择 PocketOSC。</string>
 </resources>

@@ -18,12 +18,6 @@ import java.net.Socket
 import java.util.concurrent.Semaphore
 import kotlinx.coroutines.*
 
-internal class PairCheck(val address: String, val digits: String, val hosting: Boolean) {
-    private val answer = CompletableDeferred<Boolean>()
-    fun decide(allow: Boolean) { answer.complete(allow) }
-    suspend fun await() = answer.await()
-}
-
 internal enum class ShareProblem { NETWORK, CONNECT, LOST }
 
 /** Commands and state live on main. Joining is exclusive with hosting, and neither
@@ -31,7 +25,7 @@ internal enum class ShareProblem { NETWORK, CONNECT, LOST }
 internal class ModelSharing(
     private val app: Context, private val scope: CoroutineScope,
     private val allowed: () -> Boolean, private val changed: () -> Unit,
-    private val disconnected: (ModelPeer) -> Unit,
+    private val disconnected: (ModelPeer) -> Unit, private val profile: String,
 ) {
     val discovery = ModelDiscovery(app, scope)
     private val manager = app.getSystemService(ConnectivityManager::class.java)
@@ -50,8 +44,6 @@ internal class ModelSharing(
         private set
     var connections by mutableIntStateOf(0)
         private set
-    var pending by mutableStateOf<PairCheck?>(null)
-        private set
     var problem by mutableStateOf<ShareProblem?>(null)
         private set
     val active get() = hosting != null || joining || client != null
@@ -64,13 +56,15 @@ internal class ModelSharing(
             val server = ServerSocket()
             server.whileOpen {
                 server.bind(InetSocketAddress(link.address, 0), 6)
-                val identity = ModelTls.host()
+                val identity = ModelTls.identity(profile)
                 withContext(Dispatchers.Main.immediate) {
                     check(session === owner)
                     address = link.address.hostAddress.orEmpty() + ":" + server.localPort
-                    advertisement = ModelAdvertisement(app) { advertised = it }.also { it.register(link, server.localPort) }
+                    advertisement = ModelAdvertisement(app) { advertised = it }.also {
+                        it.register(link, server.localPort, identity.fingerprint)
+                    }
                 }
-                // Bound concurrent handshakes as well as approved clients.
+                // Count handshakes and active clients against the same limit.
                 val slots = Semaphore(4)
                 while (isActive) {
                     val raw = server.accept()
@@ -91,9 +85,9 @@ internal class ModelSharing(
         }
     }
 
-    private suspend fun accept(owner: Job, raw: Socket, engines: SharedEngines, identity: ModelTls.Host) {
+    private suspend fun accept(owner: Job, raw: Socket, engines: SharedEngines, identity: ModelTls.Identity) {
         raw.whileOpen {
-            val tls = ModelTls.open(raw, identity) { confirm(owner, raw, it) }
+            val tls = ModelTls.open(raw, identity, hosting = true)
             tls.use {
                 withContext(Dispatchers.Main.immediate) {
                     check(session === owner && allowed())
@@ -113,17 +107,18 @@ internal class ModelSharing(
 
     fun join(device: ModelHost) {
         if (device !in discovery.devices) return fail(ShareProblem.NETWORK)
-        join(device.endpoint, device.link)
+        join(device.endpoint, device)
     }
 
     fun joinManual(value: String) {
         val endpoint = pastedEndpoint(value.trim()) ?: return fail(ShareProblem.NETWORK)
-        join(endpoint, null)
+        join(endpoint, discovery.devices.firstOrNull { it.endpoint == endpoint })
     }
 
-    private fun join(endpoint: InetSocketAddress, expected: LanLink?) {
+    private fun join(endpoint: InetSocketAddress, discovered: ModelHost?) {
         if (active || !allowed()) return
         val peer = endpoint.address as? Inet4Address ?: return fail(ShareProblem.NETWORK)
+        val expected = discovered?.link
         val link = manager.modelLink(peer, expected?.network) ?: return fail(ShareProblem.NETWORK)
         if (expected != null && link != expected) return fail(ShareProblem.NETWORK)
         joining = true
@@ -135,7 +130,8 @@ internal class ModelSharing(
                 // forbid explicit physical-network binding even for that same-device path.
                 if (link.address != peer) manager.bindLan(link.network, peer, link) { it.bindSocket(raw) }
                 raw.connect(endpoint, 5_000)
-                val tls = ModelTls.open(raw, null) { confirm(owner, raw, it) }
+                val tls = ModelTls.open(raw, ModelTls.identity(profile), hosting = false,
+                    expectedFingerprint = discovered?.fingerprint)
                 tls.use {
                     val offer = ModelTls.offered(tls)
                     val active = withContext(Dispatchers.Main.immediate) {
@@ -152,14 +148,6 @@ internal class ModelSharing(
     }
 
     private fun fail(cause: ShareProblem) { problem = cause }
-
-    private suspend fun confirm(owner: Job, raw: Socket, code: String) = withContext(Dispatchers.Main.immediate) {
-        if (session !== owner || pending != null || !allowed()) return@withContext false
-        val check = PairCheck(raw.inetAddress.hostAddress.orEmpty(), code, hosting != null)
-        pending = check
-        try { check.await() && session === owner }
-        finally { if (pending === check) pending = null }
-    }
 
     private fun start(link: LanLink, run: suspend (Job) -> Unit) {
         discovery.stop()
@@ -205,8 +193,6 @@ internal class ModelSharing(
         advertisement = null
         callback?.let { try { manager?.unregisterNetworkCallback(it) } catch (_: RuntimeException) { } }
         callback = null
-        pending?.decide(false)
-        pending = null
         job?.cancel()
         hosting = null
         joining = false

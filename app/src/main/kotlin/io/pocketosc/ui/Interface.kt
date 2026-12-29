@@ -87,17 +87,26 @@ internal fun RowDivider(icon: Boolean = false) {
 @Composable
 internal fun ActionRow(title: String, modifier: Modifier = Modifier, subtitle: String = "", value: String = "",
                        icon: Glyph? = null, tint: Color = Color(0xff00856e), enabled: Boolean = true,
-                       onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+                       onClick: (() -> Unit)? = null, notice: Boolean = false,
+                       trailing: (@Composable () -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val tap = if (onClick == null) Modifier else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-    Row(modifier.fillMaxWidth().then(tap).heightIn(min = if (LocalQuestWindow.current) 64.dp else 52.dp)
+    Row(modifier.fillMaxWidth().then(tap).heightIn(min = if (LocalDevice.current.headset) 64.dp else 52.dp)
         .padding(horizontal = 15.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (icon != null) GlyphTile(icon, tint)
         ActionLabels(Modifier.weight(1f), title, subtitle, value, enabled)
         if (trailing != null) trailing()
-        else if (onClick != null) Symbol(Glyph.Chevron, size = 16.dp, tint = colors.outline)
+        else {
+            if (notice) NoticeDot()
+            if (onClick != null) Symbol(Glyph.Chevron, size = 16.dp, tint = colors.outline)
+        }
     }
+}
+
+@Composable
+internal fun NoticeDot(modifier: Modifier = Modifier) {
+    Spacer(modifier.size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape))
 }
 
 /** Measure both labels at the actual font scale. A long value moves below
@@ -150,7 +159,7 @@ internal fun ToggleRow(title: String, checked: Boolean, subtitle: String = "", i
     ActionRow(title, Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         subtitle = subtitle, icon = icon, enabled = enabled) {
         Box(Modifier.clearAndSetSemantics { }) {
-            if (Build.VERSION.SDK_INT >= 31 && !LocalQuestWindow.current && !LocalReduced.current)
+            if (Build.VERSION.SDK_INT >= 31 && !LocalDevice.current.headset && !LocalReduced.current)
                 GlassKit.Toggle(checked, enabled, onChange)
             else Switch(checked, onCheckedChange = null, enabled = enabled)
         }
@@ -171,7 +180,7 @@ internal fun StatusPill(text: String, active: Boolean = true, error: Boolean = f
 
 @Composable
 internal fun Segments(labels: List<String>, selected: Int, enabled: Boolean = true, choose: (Int) -> Unit) {
-    if (Build.VERSION.SDK_INT >= 31 && !LocalQuestWindow.current && !LocalReduced.current) {
+    if (Build.VERSION.SDK_INT >= 31 && !LocalDevice.current.headset && !LocalReduced.current) {
         GlassKit.Segments(labels, selected, enabled, choose)
     } else Row(Modifier.fillMaxWidth().selectableGroup().background(MaterialTheme.colorScheme.surfaceVariant,
         CircleShape).padding(4.dp)) {
@@ -179,7 +188,7 @@ internal fun Segments(labels: List<String>, selected: Int, enabled: Boolean = tr
             val fill by animateColorAsState(if (index == selected) MaterialTheme.colorScheme.surface else Color.Transparent)
             Box(Modifier.weight(1f).clip(CircleShape).background(fill).selectable(selected == index,
                 enabled = enabled, role = Role.RadioButton, onClick = { choose(index) })
-                .heightIn(min = if (LocalQuestWindow.current) 48.dp else 36.dp), contentAlignment = Alignment.Center) {
+                .heightIn(min = if (LocalDevice.current.headset) 48.dp else 36.dp), contentAlignment = Alignment.Center) {
                 Text(item, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (index == selected) FontWeight.Bold else FontWeight.Medium)
             }
@@ -197,7 +206,7 @@ internal fun RoundButton(icon: Glyph, description: String, modifier: Modifier = 
     val pressed by source.collectIsPressedAsState()
     val tint = if (active) colors.primary else colors.onSurface
     val hover = if (focused || hovered || pressed) tint.copy(alpha = .14f) else Color.Transparent
-    Box(modifier.size(if (LocalQuestWindow.current) 52.dp else 44.dp).clip(CircleShape)
+    Box(modifier.size(if (LocalDevice.current.headset) 52.dp else 44.dp).clip(CircleShape)
         .background(hover).clickable(source, null, enabled, role = Role.Button, onClick = onClick)
         .hoverable(source, enabled), contentAlignment = Alignment.Center) {
         Symbol(icon, description = description, size = 21.dp, tint = if (enabled) tint else colors.outline)

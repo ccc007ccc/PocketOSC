@@ -11,7 +11,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import io.pocketosc.MainActivity
@@ -184,23 +183,6 @@ private fun OfferedModels(offer: ModelOffer) {
         if (offer.text.isNotBlank()) {
             if (offer.speech.isNotBlank()) RowDivider(true)
             ActionRow(stringResource(R.string.warm_mt), subtitle = offer.text, icon = Glyph.Translate)
-        }
-    }
-}
-
-@Composable
-internal fun SharingApproval(check: PairCheck) {
-    val reject = { check.decide(false) }
-    PocketModal(reject, ModalSize.ALERT, secure = true) {
-        AlertContent(confirmButton = {
-            TextButton(onClick = { check.decide(true) }) { Text(stringResource(R.string.sharing_confirm)) }
-        }, dismissButton = {
-            TextButton(onClick = reject) { Text(stringResource(R.string.action_cancel)) }
-        }, title = { Text(stringResource(R.string.sharing_check)) }) {
-            Text(check.address, style = MaterialTheme.typography.bodyMedium)
-            Text(check.digits.chunked(3).joinToString(" "), fontSize = 32.sp, letterSpacing = 3.sp,
-                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            Note(stringResource(if (check.hosting) R.string.sharing_check_host else R.string.sharing_check_guest))
         }
     }
 }

@@ -162,7 +162,7 @@ private fun LibraryTabs(section: ModelSection, modifier: Modifier, select: (Mode
                 Box(Modifier.weight(1f).clip(CircleShape)
                     .selectable(selected, role = Role.Tab) {
                         select(ModelSection.entries[index])
-                    }.heightIn(min = if (LocalQuestWindow.current) 50.dp else 41.dp)
+                    }.heightIn(min = if (LocalDevice.current.headset) 50.dp else 41.dp)
                     .padding(horizontal = 3.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
                     Text(label, color = tint, style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,

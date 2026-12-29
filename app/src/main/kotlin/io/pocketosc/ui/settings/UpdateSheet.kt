@@ -16,40 +16,26 @@ import androidx.lifecycle.LifecycleEventObserver
 import io.pocketosc.BuildConfig
 import io.pocketosc.MainActivity
 import io.pocketosc.R
-import io.pocketosc.i18n.LocalePreferences
 import io.pocketosc.ui.*
-import io.pocketosc.updates.Release
-import io.pocketosc.updates.ReleaseCheck
 import io.pocketosc.updates.ReleaseStatus
-import kotlinx.coroutines.cancel
 
 @Composable
 internal fun UpdateSheet(activity: MainActivity, close: () -> Unit) {
     val open = rememberOpenLink()
-    var attempt by remember { mutableIntStateOf(0) }
-    var result by remember(attempt) { mutableStateOf<Release?>(null) }
-    LaunchedEffect(activity, attempt) {
-        val lifecycle = activity.lifecycle
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            close()
-            return@LaunchedEffect
-        }
+    val watcher = activity.tools.releaseWatcher
+    val result = watcher.result
+    val dismiss = rememberUpdatedState(close)
+    DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                cancel()
-                close()
-            }
+            if (event == Lifecycle.Event.ON_STOP) dismiss.value()
         }
-        lifecycle.addObserver(observer)
-        try {
-            result = ReleaseCheck(language = LocalePreferences.language(activity)).check(BuildConfig.VERSION_NAME)
-        } finally {
-            lifecycle.removeObserver(observer)
-        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
     }
+    LaunchedEffect(activity) { if (watcher.result == null) watcher.refresh() }
     PocketSheet(stringResource(R.string.update_title), close) {
         val release = result
-        val status = release?.status
+        val status = if (watcher.checking) null else release?.status
         val error = when (status) {
             ReleaseStatus.LIMITED, ReleaseStatus.TIMEOUT, ReleaseStatus.NETWORK, ReleaseStatus.INVALID -> true
             else -> false
@@ -77,7 +63,7 @@ internal fun UpdateSheet(activity: MainActivity, close: () -> Unit) {
                 GlyphTile(glyph, if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                 Text(stringResource(title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
-            if (release == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (release == null || watcher.checking) LinearProgressIndicator(Modifier.fillMaxWidth())
             VersionRow(stringResource(R.string.update_installed), BuildConfig.VERSION_NAME)
             if (release != null && release.version.isNotEmpty())
                 VersionRow(stringResource(R.string.update_published), release.version)
@@ -92,7 +78,7 @@ internal fun UpdateSheet(activity: MainActivity, close: () -> Unit) {
         if (release?.page != null) {
             PrimaryAction(stringResource(R.string.update_open), icon = Glyph.Link) { open(release.page) }
         } else if (error) {
-            PrimaryAction(stringResource(R.string.action_retry), icon = Glyph.Refresh) { attempt++ }
+            PrimaryAction(stringResource(R.string.action_retry), icon = Glyph.Refresh) { watcher.refresh() }
         }
     }
 }

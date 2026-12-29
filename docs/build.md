@@ -11,7 +11,7 @@ bash tools/qnn-probe/fetch.sh
 
 The setup script checks [pinned AARs and licenses](../tools/qnn-probe/inputs.sha256). No model weights are needed. Debug builds use `io.pocketosc.debug` by default or `io.pocketosc.check` with `-PcomponentCheck`.
 
-Gradle restricts JitPack to the standalone [spake2-kt v1.0.2](https://github.com/rhythmcache/spake2-kt/tree/v1.0.2) JAR and checks its SHA-256 before use. Conscrypt Android 2.10.0 comes from Maven Central. Both dependencies support wireless ADB. The optional [loopback test](../tools/adb-fixture/run.sh) also needs Android BoringSSL on the build host.
+Gradle restricts JitPack to the standalone [spake2-kt v1.0.2](https://github.com/rhythmcache/spake2-kt/tree/v1.0.2) JAR and checks its SHA-256 before use. Conscrypt Android 2.10.0 comes from Maven Central. Both dependencies support wireless ADB. LAN model sharing also uses Conscrypt for TLS 1.3. The optional [loopback test](../tools/adb-fixture/run.sh) also needs Android BoringSSL on the build host.
 
 Default builds use the [published download catalog](../app/engines/inference.txt). The APK signature protects the URLs, offsets, sizes and SHA-256 digests. You can build the APK without the Qualcomm SDK or native compilation. Unset `QAIRT_SDK_ROOT` to use this default.
 

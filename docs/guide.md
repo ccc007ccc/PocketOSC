@@ -74,6 +74,10 @@ Ordinary screens allow screenshots, recording and casting. Check for private dra
 
 **To control your phone from the headset**, open [Web control](#web-control) in the Quest browser. No ADB connection is required. When installed on Quest, PocketOSC requests a resizable 1024 × 640 dp landscape panel. The headset layout has larger targets, simpler effects and support for pointer and directional navigation. For body tracking, use a stationary phone facing you. PocketOSC disables the tracking camera on the headset. The initial window size and local VRChat mic status queries were verified on a Quest 3.
 
+**Before switching back to the game on Quest**, go to **Settings → Quest background use and permissions → Open Android app settings**. Under PocketOSC, select **App battery usage → Unrestricted**. If the app list opens, choose PocketOSC first. You only need to change this once. Background use consumes more battery. To use the headset mic, allow it under **Permissions → Microphone** and start captions in PocketOSC before switching to the game. The shortcut is also available on the Captions page.
+
+See the [headset compatibility notes in Chinese](headsets.zh-CN.md) for PICO support. Startup and background recording on PICO remain unverified. The performance monitor is specific to Quest.
+
 **To monitor headset performance**, enable debugging on your own headset. Use the same trusted local network on both devices. The available options depend on the headset firmware.
 
 1. On the phone, open **Quest → Monitor**. Choose the option your headset supports.
@@ -124,17 +128,17 @@ Further reading in Chinese includes [components and compatibility](components.zh
 
 ## LAN models
 
-**Install PocketOSC 0.6.5 or later on both devices.** Connect both devices to the same trusted IPv4 subnet over Wi-Fi or Ethernet. Allow local network access and notifications when prompted.
+**Use the same version on both devices.** These direct connection steps apply to 0.6.6. [Version 0.6.5](https://github.com/ccc007ccc/PocketOSC/blob/v0.6.5/docs/guide.md#lan-models) uses a different protocol and cannot connect to this build. Connect both devices to the same trusted IPv4 subnet over Wi-Fi or Ethernet. Allow local network access and notifications when prompted.
 
 1. **On the phone**, install and select the offline models you want to share. Go to **Settings → Models & services → LAN models → Share on this device**. Check the list and tap **Start sharing**. The phone offers one ready local model per task. Stop sharing before changing models.
 2. **On the headset**, open **Settings → LAN models → Find a device** and select the phone. You can also open **LAN models** from **Captions** when models are missing. If discovery fails, enter the phone’s displayed `IP:port`. Guest Wi-Fi may block connections between devices.
-3. Keep both apps open. **Compare the six digits within one minute**. Tap **Numbers match** on both devices only if you recognize the device and both numbers match. Approve each guest separately. Up to four can stay connected.
+3. **Selecting a device connects directly.** No pairing or confirmation on the phone is needed. Up to four devices can connect at once. Any device on the same subnet can use the shared models while sharing is on. Only share on trusted networks. Stop sharing when you are done.
 4. Select recognition, translation or both on the headset and tap **Use selected models**. Unchecked tasks retain their current settings, including paid accounts. Typed translation only needs the translator. Selecting both tasks lets the headset skip both model downloads, warm-up and inference.
 5. For captions from the headset mic, choose your VRChat destination on the headset. Use **This device** if the game runs there too. Allow mic access and start captions before switching back to the game. The headset still captures and segments audio, transfers data, renders the interface and sends OSC. Background mic access depends on the OS and the game.
 
-Sharing uses an Android foreground service and needs no mic access on the phone. If locking the display interrupts a session, check battery and background restrictions on both devices. Disconnect or stop sharing in **LAN models**. A connection loss or network change stops captions using the shared models. Reconnect, verify the numbers and select the tasks again, or switch to local models under **Processing**. There is no automatic switch to local or paid services during the session.
+Sharing uses an Android foreground service and needs no mic access on the phone. If locking the display interrupts a session, check battery and background restrictions on both devices. Disconnect or stop sharing in **LAN models**. A connection loss or network change stops captions using the shared models. Reconnect and select the tasks again, or switch to local models under **Processing**. There is no automatic switch to local or paid services during the session.
 
-Discovery advertises the endpoint. After approval, PocketOSC sends the selected audio clips or text to the other device over an encrypted connection and receives the results. Model files stay on the phone. This interface is designed for paired PocketOSC apps. Web controls cannot approve a connection or invoke shared models. OSC and web connections retain their existing transport settings.
+Discovery advertises the endpoint and a certificate fingerprint. Choose a device you trust. The advertisement cannot establish who owns it. PocketOSC sends the selected audio clips or text to the other device over an encrypted connection and receives the results. Model files stay on the phone. Web controls cannot initiate a connection or invoke shared models. OSC and web connections retain their existing transport settings.
 
 ## Online services
 
@@ -153,4 +157,4 @@ Three trackers cover the waist and feet. The default five add knees. Six add the
 
 ## Check for updates
 
-Choose **Settings → Check for updates** on the phone to query the latest stable GitHub release. You can read a summary and open the release page. The app never installs updates automatically. Download `PocketOSC.apk` to install the app. Use `SHA256SUMS` to verify the download. The web settings page links to the latest release.
+The app checks the latest stable GitHub release on startup. If an update is available, a dot appears on Settings and Check for updates. Open **Settings → Check for updates** on the phone to read the summary and open the release page. The app never installs updates automatically. Download `PocketOSC.apk` to install the app. Use `SHA256SUMS` to verify the download. The web settings page links to the latest release.

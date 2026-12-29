@@ -70,7 +70,7 @@ APK 保留了 [llama.cpp 汇总的 Shaderc 与依赖声明](https://github.com/g
 
 ## 无线 ADB
 
-监控使用 [adblib 1.3](https://github.com/tananaev/adblib) 的 ADB 公钥格式和传统 TCP 授权接口，保留其 BSD 声明。六位码配对使用 [spake2-kt 1.0.2](https://github.com/rhythmcache/spake2-kt/tree/v1.0.2)。配对和加密监控使用 [Conscrypt Android 2.10.0](https://github.com/google/conscrypt/tree/2.10.0) 及其内含的 [BoringSSL](https://github.com/google/boringssl/tree/3dc4b63808921e914a3fb1fa61869abc3938781b)。后三项使用 Apache 2.0，Conscrypt 的上游 NOTICE 和 Chromium 证书列表的附加条款见[随包声明](../app/src/main/assets/THIRD_PARTY_NOTICES.txt)。
+监控使用 [adblib 1.3](https://github.com/tananaev/adblib) 的 ADB 公钥格式和传统 TCP 授权接口，保留其 BSD 声明。无线调试的六位码配对使用 [spake2-kt 1.0.2](https://github.com/rhythmcache/spake2-kt/tree/v1.0.2)。配对、加密监控和局域网模型连接使用 [Conscrypt Android 2.10.0](https://github.com/google/conscrypt/tree/2.10.0) 及其内含的 [BoringSSL](https://github.com/google/boringssl/tree/3dc4b63808921e914a3fb1fa61869abc3938781b)。后三项使用 Apache 2.0，Conscrypt 的上游 NOTICE 和 Chromium 证书列表的附加条款见[随包声明](../app/src/main/assets/THIRD_PARTY_NOTICES.txt)。
 
 配对测试用的 [BoringSSL 回环对端](../tools/adb-fixture/peer.cpp)只在开发机上编译，不进入 APK。
 

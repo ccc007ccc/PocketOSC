@@ -26,6 +26,7 @@ import io.pocketosc.ui.ActionRow
 import io.pocketosc.ui.ChoiceRow
 import io.pocketosc.ui.Glyph
 import io.pocketosc.ui.Group
+import io.pocketosc.ui.LocalGlass
 import io.pocketosc.ui.LocalOpenModels
 import io.pocketosc.ui.LocalOpenPhrases
 import io.pocketosc.ui.ModelSection
@@ -80,6 +81,7 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
     val language = LocalePreferences.selected(activity)
     val choices = LocalePreferences.options(activity)
     val link = rememberOpenLink()
+    val updateAvailable = tools.settingsNotices.contains(UPDATE_NOTICE)
     // Do not save this flag. A restored screen must never start a network check.
     var updates by remember(enabled) { mutableStateOf(false) }
 
@@ -140,9 +142,11 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
                     tools.setAppearance(modes[it])
                 }
             }
-            RowDivider()
-            ToggleRow(stringResource(R.string.reduce_glass), tools.reduceGlass,
-                stringResource(R.string.glass_hint)) { tools.setAppearance(reduce = it) }
+            if (LocalGlass.current) {
+                RowDivider()
+                ToggleRow(stringResource(R.string.reduce_glass), tools.reduceGlass,
+                    stringResource(R.string.glass_hint)) { tools.setAppearance(reduce = it) }
+            }
         }
         SectionTitle(stringResource(R.string.devices))
         Group {
@@ -156,7 +160,7 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
         BackgroundHelp()
         Group {
             ActionRow(stringResource(R.string.update_check), icon = Glyph.Refresh, tint = blue,
-                value = "GitHub", onClick = { updates = true })
+                value = "GitHub", notice = updateAvailable, onClick = { updates = true })
             RowDivider(true)
             ActionRow(stringResource(R.string.app_info), icon = Glyph.Info, tint = Color(0xff68778a),
                 value = BuildConfig.VERSION_NAME, onClick = { card = SettingsCard.ABOUT })
@@ -194,7 +198,8 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
                 }
             }
             Group {
-                ActionRow(stringResource(R.string.update_check), value = "GitHub", onClick = { updates = true })
+                ActionRow(stringResource(R.string.update_check), value = "GitHub", notice = updateAvailable,
+                    onClick = { updates = true })
                 RowDivider()
                 for ((title, url) in listOf(R.string.project to "", R.string.releases to "/releases",
                     R.string.issues to "/issues")) {
