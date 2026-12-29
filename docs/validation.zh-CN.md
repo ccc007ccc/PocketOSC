@@ -2,6 +2,15 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
+## v0.6.7 发布验收
+
+2026 年 12 月 29 日，版本码 22。正式版发布页为 [v0.6.7](https://github.com/ccc007ccc/PocketOSC/releases/tag/v0.6.7)。
+
+- 直装包 `PocketOSC.apk` 为 5,276,911 字节，SHA-256 为 `38f41e357cd09899450b6a272a9166dd44db64e19da7e0060055d97d5199bbba`。签名证书与 v0.6.6 一致，SHA-256 为 `525eb334c04870ec80c93edde1781cf6e56f79688fb38d1dd667d74a4e8fd814`。重压缩前后 434 项内容及存储方式一致，APK 签名、四语资源、JNI 和 16 KiB 对齐检查通过。
+- 核心库 33 项、应用 417 项 JVM 测试通过，无失败或跳过。Debug、Release Lint 均无报告，工程结构检查通过。公开推理运行库完整下载、两个区间及续传内容的压缩和解压摘要复验通过。
+- 首次打开时显示一次可跳过的后台运行说明，跳过或打开设置都会保存状态。OnePlus PJZ110 Android 16 隔离包的私有窗口用例检查了普通手机通用说明、模拟 Quest 的专属步骤、关闭后状态保持，以及 Quest Android 应用设置跳转目标。没有在实体 Quest 或 PICO 上验证电池设置操作，也未改变设备的电池策略或麦克风权限。
+- 后台服务沿用用户启动后显示前台通知、停止后不自动重启的设计。未发现应用启动时恢复录音、广播或模型共享的路径。Android 官方说明前台服务用于需要用户可见通知的持续任务，系统仍按服务类型和启动条件约束运行，见[前台服务说明](https://developer.android.com/develop/background-work/services/fgs)。
+
 ## v0.6.6 发布验收
 
 2026 年 12 月 29 日，版本码 21。正式包沿用 v0.6.5 的签名证书。覆盖范围如下。

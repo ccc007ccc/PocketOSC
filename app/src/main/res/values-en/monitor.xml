@@ -64,4 +64,7 @@
     <string name="bg_quest_permissions">For background captions, allow microphone access under Permissions. Return to PocketOSC and start captions before switching apps. Background use drains the battery.</string>
     <string name="bg_android_settings">Open Android app settings</string>
     <string name="bg_quest_manual">In Android Settings, go to Apps → See all apps → PocketOSC.</string>
+    <string name="bg_first_title">Background activity settings</string>
+    <string name="bg_first_steps">If you want broadcasts, web control, LAN models, or captions to continue after leaving PocketOSC, some systems may restrict background activity. You can open PocketOSC’s system app settings to review battery or background options, and adjust them only if you need background use.</string>
+    <string name="bg_later">Later</string>
 </resources>

@@ -64,4 +64,7 @@
     <string name="bg_quest_permissions">如需后台字幕，在「权限 → 麦克风」允许录音，回到 PocketOSC 开启字幕，再切换应用。后台运行会增加耗电。</string>
     <string name="bg_android_settings">打开 Android 应用设置</string>
     <string name="bg_quest_manual">请从 Android 设置 → 应用 → 查看所有应用中选择 PocketOSC。</string>
+    <string name="bg_first_title">后台运行设置</string>
+    <string name="bg_first_steps">如果希望广播、网页控制、局域网模型或字幕在离开 PocketOSC 后继续运行，部分系统可能会限制后台活动。可以打开 PocketOSC 的系统应用设置查看电池或后台选项，仅在需要后台运行时调整。</string>
+    <string name="bg_later">稍后</string>
 </resources>

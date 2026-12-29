@@ -71,6 +71,10 @@ internal class PocketSession internal constructor(
     private val onlineChime = OnlineChime(scope)
     private var chatRetry = OnlineRetry(onlineChime::play)
     private val prefs = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+    val backgroundSettingsPromptSeen get() = prefs.getBoolean("backgroundSettingsPromptSeen", false)
+    fun markBackgroundSettingsPromptSeen() = prefs.edit {
+        putBoolean("backgroundSettingsPromptSeen", true)
+    }
     val settingsNotices = SettingsNotices()
     val releaseWatcher = ReleaseWatcher(scope, { LocalePreferences.language(app) }) {
         settingsNotices.set(UPDATE_NOTICE, it)

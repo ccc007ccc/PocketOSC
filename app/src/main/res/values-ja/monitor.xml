@@ -64,4 +64,7 @@
     <string name="bg_quest_permissions">バックグラウンドで字幕を使うには「権限」でマイクを許可します。PocketOSC に戻って字幕を開始してからアプリを切り替えてください。電池の消費が増えます。</string>
     <string name="bg_android_settings">Android のアプリ設定を開く</string>
     <string name="bg_quest_manual">Android の設定 → アプリ → すべてのアプリで PocketOSC を選んでください。</string>
+    <string name="bg_first_title">バックグラウンド動作の設定</string>
+    <string name="bg_first_steps">PocketOSC を離れた後も配信、ウェブ操作、LAN モデル、字幕を続ける場合、一部のシステムではバックグラウンド動作が制限されることがあります。PocketOSC のシステムアプリ設定で電池やバックグラウンドの項目を確認し、必要な場合にのみ変更してください。</string>
+    <string name="bg_later">後で</string>
 </resources>

@@ -129,6 +129,7 @@ internal object QuestWindowChecks {
             }
         }
         try {
+            await("Missing one-time background guidance on the phone") { find("后台运行设置") != null }
             test.runOnMainSync {
                 check(activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
                     "PocketOSC requests an orientation during startup"
@@ -138,7 +139,14 @@ internal object QuestWindowChecks {
                 // Fit a reduced 2D panel without changing the device's orientation lock or display settings.
                 activity.setContent { Box(Modifier.widthIn(max = 480.dp).heightIn(max = 440.dp)) { ToolboxContent(activity) } }
             }
-            await("PocketOSC did not start in the text tool") { activity.ui.page == Page.TEXT && find("发送一次") != null }
+            await("PocketOSC did not open the text tool") { activity.ui.page == Page.TEXT }
+            await("Missing one-time headset background guidance") { find("Quest 后台运行与权限") != null }
+            await("Could not dismiss background guidance") {
+                generateSequence(find("稍后")) { it.parent }.firstOrNull { it.isClickable }
+                    ?.let { it.isEnabled && it.performAction(AccessibilityNodeInfo.ACTION_CLICK) } == true
+            }
+            await("Background guidance did not dismiss") { find("Quest 后台运行与权限") == null }
+            check(activity.tools.backgroundSettingsPromptSeen) { "Dismissing the first-run guidance was not saved" }
             for (page in listOf(Page.CAPTIONS, Page.QUEST, Page.SETTINGS, Page.TRACKING, Page.TEXT)) {
                 SystemClock.sleep(400)
                 mouseChoose(page.title)

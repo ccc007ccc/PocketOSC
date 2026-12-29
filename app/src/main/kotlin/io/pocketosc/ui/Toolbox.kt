@@ -46,6 +46,7 @@ import io.pocketosc.ui.models.ModelActionHost
 import io.pocketosc.ui.models.ModelCenter
 import io.pocketosc.ui.models.rememberModelDialogs
 import io.pocketosc.ui.quest.BackgroundHelp
+import io.pocketosc.ui.quest.BackgroundSetupPrompt
 import io.pocketosc.ui.settings.ScreenProtectionDialog
 import kotlin.math.abs
 
@@ -127,6 +128,7 @@ private fun ToolboxWindow(activity: MainActivity) {
                     else -> Unit
                 }
                 ModelActionHost(activity, modelDialogs)
+                BackgroundSetupPrompt(activity, tools)
                 if (tools.routes.storageFailure) PocketAlert(onDismissRequest = { tools.routes.storageFailure = false },
                     text = { Text(stringResource(R.string.models_save_failed)) }, confirmButton = {
                         TextButton(onClick = { tools.routes.storageFailure = false }) { Text(stringResource(R.string.action_ok)) }

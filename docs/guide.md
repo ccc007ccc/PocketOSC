@@ -74,6 +74,8 @@ Ordinary screens allow screenshots, recording and casting. Check for private dra
 
 **To control your phone from the headset**, open [Web control](#web-control) in the Quest browser. No ADB connection is required. When installed on Quest, PocketOSC requests a resizable 1024 × 640 dp landscape panel. The headset layout has larger targets, simpler effects and support for pointer and directional navigation. For body tracking, use a stationary phone facing you. PocketOSC disables the tracking camera on the headset. The initial window size and local VRChat mic status queries were verified on a Quest 3.
 
+The first time PocketOSC opens, it shows a one-time, dismissible background-settings guide. Quest gets the Android app-settings shortcut. Phones and other headsets are only advised to check system limits when needed. The app does not require changing battery settings for ordinary foreground use.
+
 **Before switching back to the game on Quest**, go to **Settings → Quest background use and permissions → Open Android app settings**. Under PocketOSC, select **App battery usage → Unrestricted**. If the app list opens, choose PocketOSC first. You only need to change this once. Background use consumes more battery. To use the headset mic, allow it under **Permissions → Microphone** and start captions in PocketOSC before switching to the game. The shortcut is also available on the Captions page.
 
 See the [headset compatibility notes in Chinese](headsets.zh-CN.md) for PICO support. Startup and background recording on PICO remain unverified. The performance monitor is specific to Quest.
@@ -128,7 +130,7 @@ Further reading in Chinese includes [components and compatibility](components.zh
 
 ## LAN models
 
-**Use the same version on both devices.** These direct connection steps apply to 0.6.6. [Version 0.6.5](https://github.com/ccc007ccc/PocketOSC/blob/v0.6.5/docs/guide.md#lan-models) uses a different protocol and cannot connect to this build. Connect both devices to the same trusted IPv4 subnet over Wi-Fi or Ethernet. Allow local network access and notifications when prompted.
+**Use the same version on both devices.** These direct connection steps apply to 0.6.7. [Version 0.6.5](https://github.com/ccc007ccc/PocketOSC/blob/v0.6.5/docs/guide.md#lan-models) uses a different protocol and cannot connect to this build. Connect both devices to the same trusted IPv4 subnet over Wi-Fi or Ethernet. Allow local network access and notifications when prompted.
 
 1. **On the phone**, install and select the offline models you want to share. Go to **Settings → Models & services → LAN models → Share on this device**. Check the list and tap **Start sharing**. The phone offers one ready local model per task. Stop sharing before changing models.
 2. **On the headset**, open **Settings → LAN models → Find a device** and select the phone. You can also open **LAN models** from **Captions** when models are missing. If discovery fails, enter the phone’s displayed `IP:port`. Guest Wi-Fi may block connections between devices.
