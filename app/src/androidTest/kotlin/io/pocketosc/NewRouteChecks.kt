@@ -120,7 +120,28 @@ internal object NewRouteChecks {
                     val manifest = ExtensionManifest("org.example.fixture", "Fixture", version = BuildConfig.VERSION_NAME,
                         packageName = app.packageName, serviceClass = "io.pocketosc.FixtureExtension",
                         capabilities = ExtensionCapability.entries.toSet(), runtimes = setOf(ExtensionRuntime.OFFLINE))
-                    val client = checkNotNull(session.extensionPackages.serviceClient(manifest))
+                    val android = ExtensionPackageManager(app)
+                    val info = checkNotNull(android.installed(manifest))
+                    val identity = ExtensionIdentity(ExtensionApkContract.signer(info), info.longVersionCode,
+                        java.io.File(checkNotNull(info.applicationInfo).sourceDir).apkDigest())
+                    val fixture = ExtensionRecord(manifest, identity = identity)
+                    val descriptor = checkNotNull(android.checkInstalled(fixture)).descriptor
+                    check(android.checkInstalled(fixture.copy(identity = identity.copy(signerSha256 = "0".repeat(64)))) == null)
+                    ui { check(session.extensions.register(fixture)) }
+                    fun refresh() = runBlocking { ui { session.extensionPackages.refresh() }.join() }
+                    refresh()
+                    ui { session.extensionPackages.toggle(fixture) }
+                    refresh()
+                    ui {
+                        val disabled = checkNotNull(session.extensions.find(manifest.id))
+                        check(disabled.status == ExtensionStatus.DISABLED)
+                        val store = SharedPreferencesExtensionRecordStore(app.getSharedPreferences(name, Context.MODE_PRIVATE))
+                        check(store.read().single() == disabled)
+                        check(session.extensionPackages.serviceClient(disabled) == null)
+                        session.extensionPackages.toggle(disabled)
+                    }
+                    refresh()
+                    val client = ui { checkNotNull(session.extensionPackages.serviceClient(fixture)) }
                     runBlocking {
                         withTimeout(8_000) {
                             val recognition = client.open(RecognitionRequest())
@@ -132,8 +153,7 @@ internal object NewRouteChecks {
                         }
                     }
                     // A reply that never arrives must not hold a binding or poison later requests.
-                    val stalled = ExtensionServiceClient(app,
-                        checkNotNull(session.extensionPackages.validateInstalled(manifest)), timeoutMs = 500)
+                    val stalled = ExtensionServiceClient(app, descriptor, timeoutMs = 500)
                     runBlocking {
                         val error = runCatching { stalled.translate(TranslationRequest("stall", "en", "zh")) }.exceptionOrNull()
                         check(error is ExtensionUnavailableException)
@@ -211,7 +231,7 @@ internal object NewRouteChecks {
 
         fun sendWithExtension(manifest: ExtensionManifest) {
             check(routes.select(false, profile))
-            check(session.extensions.register(ExtensionRecord(manifest)))
+            check(session.extensions.find(manifest.id)?.status == ExtensionStatus.INSTALLED)
             check(session.extensionRoutes.select(ExtensionTask.TRANSLATION, manifest.id))
             check(routes.translation == null && !routes.local(false) && session.translationModelReady)
             chat.configureTranslation("zh", false)

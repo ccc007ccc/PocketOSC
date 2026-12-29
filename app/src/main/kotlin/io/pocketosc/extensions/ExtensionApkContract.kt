@@ -2,51 +2,75 @@ package io.pocketosc.extensions
 
 import android.content.pm.PackageInfo
 import android.content.pm.ServiceInfo
-import java.io.ByteArrayInputStream
-import java.util.zip.ZipInputStream
+import java.io.DataInputStream
+import java.io.File
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 internal class ExtensionApkException(message: String) : IllegalArgumentException(message)
 
 /** Checks the parts of an extension APK that can be verified before Android installs it. */
 internal object ExtensionApkContract {
-    fun validateArchive(apkBytes: ByteArray, manifest: ExtensionManifest) {
-        if (apkBytes.isEmpty()) throw ExtensionApkException("Empty extension APK")
-        var hasAndroidManifest = false
-        var hasSupportedAbi = false
-        val paths = hashSetOf<String>()
-        var totalBytes = 0L
-        ZipInputStream(ByteArrayInputStream(apkBytes)).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
+    fun validateArchive(apk: File, checkActive: () -> Unit) {
+        ZipFile(apk).use { zip ->
+            require(zip.size() in 1..32_768)
+            val paths = hashSetOf<String>()
+            var remaining = MAX_APK_UNCOMPRESSED_BYTES
+            var hasNative = false
+            var hasArm64 = false
+            for (entry in zip.entries()) {
+                checkActive()
                 val name = entry.name
-                if (name.isBlank() || name.startsWith('/') || name.contains('\\') ||
-                    name.split('/').any { it == ".." }) {
-                    throw ExtensionApkException("Unsafe APK path")
-                }
-                if (!paths.add(name)) throw ExtensionApkException("Duplicate APK entry")
-                if (name == "AndroidManifest.xml") hasAndroidManifest = true
-                if (name.startsWith("lib/arm64-v8a/") && name.endsWith(".so")) hasSupportedAbi = true
-                val buffer = ByteArray(16 * 1024)
-                var entryBytes = 0L
-                while (true) {
-                    val read = zip.read(buffer)
-                    if (read < 0) break
-                    entryBytes += read
-                    totalBytes += read
-                    if (entryBytes > MAX_ENTRY_BYTES || totalBytes > MAX_APK_UNCOMPRESSED_BYTES) {
-                        throw ExtensionApkException("APK contents exceed the size limit")
-                    }
+                require(validArchivePath(name) && paths.add(name)) { "Invalid or duplicate APK path" }
+                require(entry.size in 0..minOf(MAX_ENTRY_BYTES, remaining)) { "APK exceeds size limit" }
+                remaining -= entry.size
+                if (!name.startsWith("lib/") || !name.endsWith(".so")) continue
+                require(name.count { it == '/' } == 2)
+                hasNative = true
+                if (name.startsWith("lib/arm64-v8a/")) {
+                    zip.getInputStream(entry).use { validateArm64(it, entry.size) }
+                    hasArm64 = true
                 }
             }
+            require(!hasNative || hasArm64) { "Missing ARM64 libraries" }
+            require((zip.getEntry("AndroidManifest.xml")?.size ?: 0) > 0) { "Missing APK manifest" }
         }
-        if (!hasAndroidManifest) throw ExtensionApkException("APK has no Android manifest")
-        // Java/Kotlin-only extensions do not need a native library. If native code is present,
-        // arm64-v8a is the only ABI supported by PocketOSC's current Android builds.
-        val hasNativeLibrary = paths.any { it.startsWith("lib/") && it.endsWith(".so") }
-        if (hasNativeLibrary && !hasSupportedAbi) {
-            throw ExtensionApkException("Extension APK has no arm64-v8a native library")
+    }
+
+    /** Read only the ELF header and program headers. The SDK zipalign check also runs at publication. */
+    internal fun validateArm64(input: InputStream, size: Long) {
+        val stream = DataInputStream(input)
+        fun read(length: Int): ByteBuffer =
+            ByteBuffer.wrap(ByteArray(length).also(stream::readFully)).order(ByteOrder.LITTLE_ENDIAN)
+        val elf = read(64)
+        require(elf.getInt(0) == 0x464c457f && elf[4].toInt() == 2 && elf[5].toInt() == 1)
+        require(elf.getShort(16).toInt() == 3 && elf.getShort(18).toInt() == 183)
+        val offset = elf.getLong(32)
+        val length = elf.getShort(54).toInt()
+        val count = elf.getShort(56).toInt()
+        require(length == 56 && count in 1..1024 && offset in 64L..65536L && offset + length * count <= size)
+        stream.readFully(ByteArray(offset.toInt() - 64))
+        var loads = 0
+        repeat(count) {
+            val header = read(length)
+            if (header.getInt(0) != 1) return@repeat
+            val fileOffset = header.getLong(8)
+            val address = header.getLong(16)
+            val align = header.getLong(48)
+            require(align >= 16384L && (align and (align - 1)) == 0L && address % align == fileOffset % align)
+            require(fileOffset in 0..size && header.getLong(32) in 0..(size - fileOffset))
+            loads++
         }
-        if (manifest.packageName.isBlank()) throw ExtensionApkException("Extension package name is blank")
+        require(loads > 0)
+    }
+
+    fun signer(packageInfo: PackageInfo): String {
+        val signer = packageInfo.signingInfo?.apkContentsSigners?.singleOrNull()
+            ?: throw ExtensionApkException("Expected one APK signer")
+        return MessageDigest.getInstance("SHA-256").digest(signer.toByteArray()).toHexString()
     }
 
     fun validatePackageInfo(packageInfo: PackageInfo, manifest: ExtensionManifest): ExtensionServiceDescriptor {
@@ -62,7 +86,10 @@ internal object ExtensionApkContract {
         if (serviceClass.isBlank()) throw ExtensionApkException("Extension serviceClass is required")
         val service = packageInfo.services.orEmpty().firstOrNull { serviceName(it, packageInfo.packageName) == serviceClass }
             ?: throw ExtensionApkException("Extension service is not declared")
-        if (!service.exported) throw ExtensionApkException("Extension service must be exported for binding")
+        if (!service.exported || !service.enabled || !application.enabled) {
+            throw ExtensionApkException("Extension service must be enabled and exported")
+        }
+        require(packageInfo.longVersionCode > 0)
         return ExtensionServiceDescriptor(packageInfo.packageName, serviceClass, manifest.apiVersion, manifest.id)
     }
 

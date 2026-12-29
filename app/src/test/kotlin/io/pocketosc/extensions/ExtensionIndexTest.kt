@@ -10,26 +10,7 @@ import org.junit.Test
 
 class ExtensionIndexTest {
     @Test fun parsesStableIndexEntry() {
-        val hash = "a".repeat(64)
-        val entry = ExtensionIndexJson.parse(JSONObject("""
-            {
-              "channel": "stable",
-              "downloadUrl": "https://example.org/extension.pocketoscx",
-              "sha256": "$hash",
-              "sizeBytes": 1234,
-              "verifiedAt": "2026-12-30",
-              "manifest": {
-                "id": "org.example.indexed",
-                "name": "Indexed",
-                "version": "1.0.0",
-                "packageName": "org.example.indexed",
-                "serviceClass": "org.example.indexed.Service",
-                "apiVersion": 1,
-                "capabilities": ["translation"],
-                "runtime": ["cloud"]
-              }
-            }
-        """))
+        val entry = ExtensionIndexJson.parse(sampleEntry())
         assertEquals(ExtensionIndexChannel.STABLE, entry.channel)
         assertEquals("org.example.indexed", entry.manifest.id)
         assertEquals(1234L, entry.sizeBytes)
@@ -37,11 +18,7 @@ class ExtensionIndexTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsNonHttpsDownloadUrl() {
-        ExtensionIndexEntry(
-            ExtensionManifest("org.example.indexed", "Indexed", version = "1.0.0",
-                capabilities = setOf(ExtensionCapability.TRANSLATION), runtimes = setOf(ExtensionRuntime.CLOUD)),
-            "http://example.org/extension.pocketoscx", "a".repeat(64), 1,
-            ExtensionIndexChannel.EXPERIMENTAL)
+        ExtensionIndexJson.parse(sampleEntry().put("downloadUrl", "http://example.org/a.pocketoscx"))
     }
 
     @Test fun parsesTheThreeChannelCatalogAndRejectsDuplicateIds() {
@@ -52,12 +29,7 @@ class ExtensionIndexTest {
               "archived":"channels/archived.json"
             }}
         """)
-        val entry = JSONObject("""
-            {"channel":"stable","downloadUrl":"https://example.org/a.pocketoscx","sha256":"${"a".repeat(64)}",
-             "sizeBytes":1234,"manifest":{"id":"org.example.indexed","name":"Indexed","version":"1.0.0",
-             "apiVersion":1,"packageName":"org.example.indexed","serviceClass":"org.example.indexed.Service",
-             "capabilities":["translation"],"runtime":["cloud"]}}
-        """)
+        val entry = sampleEntry()
         val docs = linkedMapOf<ExtensionIndexChannel, JSONObject>()
         for (channel in ExtensionIndexChannel.values()) {
             val entries = if (channel == ExtensionIndexChannel.STABLE) org.json.JSONArray().put(entry) else org.json.JSONArray()
@@ -118,8 +90,10 @@ class ExtensionIndexTest {
 
     private fun sampleEntry() = JSONObject("""
         {"channel":"stable","downloadUrl":"https://example.org/a.pocketoscx","sha256":"${"a".repeat(64)}",
+         "verifiedAt":"2026-12-25","verifiedDevices":["android"],"signerSha256":"${"b".repeat(64)}",
          "sizeBytes":1234,"manifest":{"id":"org.example.indexed","name":"Indexed","version":"1.0.0",
-             "apiVersion":1,"packageName":"org.example.indexed","serviceClass":"org.example.indexed.Service",
+         "author":"Example","license":"MIT","sourceUrl":"https://example.org/src","minAppVersion":"0.6.7",
+         "apiVersion":1,"packageName":"org.example.indexed","serviceClass":"org.example.indexed.Service",
          "capabilities":["translation"],"runtime":["cloud"]}}
     """)
 

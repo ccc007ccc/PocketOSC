@@ -16,8 +16,8 @@ internal class ExtensionHost(
     scope: CoroutineScope,
     private val allowed: () -> Boolean,
 ) : AutoCloseable {
-    val registry = ExtensionRegistry(SharedPreferencesExtensionRecordStore(prefs))
-    val packages = ExtensionPackageManager(context)
+    val registry = ExtensionRegistry()
+    val packages = ExtensionInstallations(context, prefs, registry, scope)
     val indexes = ExtensionIndexRepository(HttpsExtensionIndexTransport(),
         SharedPreferencesExtensionIndexCacheStore(prefs), SharedPreferencesExtensionIndexSourceStore(prefs))
     val discovery = LanExtensionDiscovery(context, scope, ::syncDevices)
@@ -62,10 +62,10 @@ internal class ExtensionHost(
 
     fun ready(id: String, task: ExtensionTask): Boolean {
         if (!registry.supports(id, task)) return false
-        return when (registry.find(id)?.source) {
+        val record = registry.find(id) ?: return false
+        return when (record.source) {
             ExtensionSource.LAN -> allowed() && clients.containsKey(id)
-            ExtensionSource.PACKAGE -> true
-            null -> false
+            ExtensionSource.PACKAGE -> packages.available(record)
         }
     }
 
@@ -73,7 +73,7 @@ internal class ExtensionHost(
         if (!ready(id, task)) throw ExtensionUnavailableException()
         val record = registry.find(id) ?: throw ExtensionUnavailableException()
         return when (record.source) {
-            ExtensionSource.PACKAGE -> packages.serviceClient(record.manifest)
+            ExtensionSource.PACKAGE -> packages.serviceClient(record)
             ExtensionSource.LAN -> clients[id]?.second
         } ?: throw ExtensionUnavailableException()
     }
@@ -84,6 +84,6 @@ internal class ExtensionHost(
         discovery.stop()
         clients.values.forEach { it.second.close() }
         clients.clear()
-        packages.close()
+        packages.closeClients()
     }
 }

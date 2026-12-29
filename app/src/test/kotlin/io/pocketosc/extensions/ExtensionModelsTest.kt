@@ -5,13 +5,6 @@ import org.junit.Test
 import org.json.JSONObject
 
 class ExtensionModelsTest {
-    private class Store(initial: List<ExtensionRecord> = emptyList()) : ExtensionRecordStore {
-        var records = initial
-        var writes = 0
-        override fun read() = records
-        override fun write(records: List<ExtensionRecord>) { writes++; this.records = records.toList() }
-    }
-
     @Test fun audioFrameReportsTheStandardTwentyMillisecondFrame() {
         val frame = AudioFrame(ByteArray(AudioFrame.FRAME_BYTES))
         assertEquals(20, frame.durationMs)
@@ -37,33 +30,28 @@ class ExtensionModelsTest {
         assertFalse(registry.supports("org.example.engine", ExtensionTask.SPEECH))
     }
 
-    @Test fun registryPersistsUpdatesAndRemovalThroughItsStore() {
-        val store = Store()
-        val registry = ExtensionRegistry(store)
+    @Test fun registryReplacesRecordsByIdAndRemovesTheirCapabilities() {
+        val registry = ExtensionRegistry()
         val first = ExtensionManifest("org.example.persist", "Persist", version = "1.0.0",
             capabilities = setOf(ExtensionCapability.TRANSLATION), runtimes = setOf(ExtensionRuntime.CLOUD))
         assertTrue(registry.register(ExtensionRecord(first)))
-        val reopened = ExtensionRegistry(store)
-        assertEquals("1.0.0", reopened.find(first.id)?.manifest?.version)
-        assertTrue(reopened.put(ExtensionRecord(first.copy(version = "2.0.0"))))
-        assertEquals("2.0.0", ExtensionRegistry(store).find(first.id)?.manifest?.version)
-        assertTrue(reopened.remove(first.id))
-        assertTrue(ExtensionRegistry(store).installed.isEmpty())
+        assertTrue(registry.put(ExtensionRecord(first.copy(version = "2.0.0"))))
+        assertEquals("2.0.0", registry.packages.single().manifest.version)
+        assertTrue(registry.remove(first.id))
+        assertTrue(registry.installed.isEmpty())
     }
 
     @Test fun reservedBuiltinIdsCannotReplaceSavedSelections() {
-        val store = Store()
-        val registry = ExtensionRegistry(store)
+        val registry = ExtensionRegistry()
         val manifest = ExtensionManifest("builtin.offline.test.speech", "Built-in", version = "1.0.0",
             capabilities = setOf(ExtensionCapability.SPEECH_RECOGNITION), runtimes = setOf(ExtensionRuntime.OFFLINE))
         assertFalse(registry.put(ExtensionRecord(manifest)))
         assertNull(registry.find(manifest.id))
-        assertTrue(store.records.isEmpty())
+        assertTrue(registry.packages.isEmpty())
     }
 
     @Test fun lanRecordsStayTransientAndUseTheirOwnRouteIdentifiers() {
-        val store = Store()
-        val registry = ExtensionRegistry(store)
+        val registry = ExtensionRegistry()
         val manifest = ExtensionManifest("org.example.shared", "LAN", version = "1.0.0",
             capabilities = setOf(ExtensionCapability.SPEECH_RECOGNITION), runtimes = setOf(ExtensionRuntime.LAN))
         val installed = ExtensionRecord(manifest.copy(name = "Installed"))
@@ -76,8 +64,8 @@ class ExtensionModelsTest {
         assertEquals(peer, registry.find(peer.routeId))
         repeat(5) { registry.put(peer) }
         registry.remove(peer.routeId)
-        assertEquals(1, store.writes)
-        assertEquals(listOf(installed), store.records)
+        assertEquals(listOf(installed), registry.installed)
+        assertEquals(listOf(installed), registry.packages)
     }
     @Test fun manifestJsonParsesTheStableWireNames() {
         val manifest = ExtensionManifestJson.parse(JSONObject("""

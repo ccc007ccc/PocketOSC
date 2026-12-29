@@ -1,0 +1,133 @@
+package io.pocketosc
+
+import android.app.ActivityOptions
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import androidx.core.content.FileProvider
+import io.pocketosc.extensions.*
+import java.io.File
+import java.util.concurrent.FutureTask
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+
+/** Test driver for an independently signed .pocketoscx on an isolated host.
+ * No automatic confirmation of system dialogs. The test runner installs the fixture between phases. */
+internal object ExtensionPackageChecks {
+    @JvmStatic fun run(test: Instrumentation, activity: MainActivity, phase: String, results: Bundle) {
+        check(activity.packageName == "io.pocketosc.check")
+        fun <T> ui(block: () -> T): T = FutureTask(block).also { test.runOnMainSync(it) }.get()
+        val session = activity.tools
+        val packages = session.extensionPackages
+        val manager = ExtensionPackageManager(activity)
+        fun refresh() = runBlocking { withTimeout(15_000) { ui { packages.refresh() }.join() } }
+        fun settle() {
+            val deadline = SystemClock.elapsedRealtime() + 20_000
+            while (ui { packages.busy }) {
+                check(SystemClock.elapsedRealtime() < deadline)
+                SystemClock.sleep(30)
+            }
+        }
+        fun record() = ui { session.extensions.installed.single { it.source == ExtensionSource.PACKAGE } }
+        fun prepare(): PreparedExtension {
+            val file = File(activity.filesDir, "extension-installs/input.pocketoscx")
+            val uri = FileProvider.getUriForFile(activity, activity.packageName + ".extension-files", file)
+            ui { packages.prepare(uri = uri) }
+            settle()
+            return checkNotNull(ui { packages.pending }) { "Preparation failed: ${ui { packages.notice }}" }
+        }
+        refresh()
+        when (phase) {
+            "stage", "cancel" -> {
+                val prepared = prepare()
+                val intent = manager.installIntent(prepared)
+                check(intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "content")
+                check(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+                check(manager.stage.recover {} == prepared)
+                if (phase == "cancel") {
+                    ui { packages.discard() }
+                    settle()
+                    check(manager.stage.recover {} == null && ui { packages.pending } == null)
+                } else {
+                    // Simulate process loss immediately after the user requested installation.
+                    manager.stage.requestInstall()
+                    check(manager.stage.recover {}?.requested == true)
+                }
+                results.putString("extension", prepared.manifest.id)
+                results.putString("version", prepared.manifest.version)
+            }
+            "link" -> {
+                val candidate = prepare()
+                ui { packages.confirm({ error("Unexpected permission page") }, { error("Unexpected installer") }) }
+                settle()
+                check(ui { packages.pending == null && packages.notice == InstallationNotice.INSTALLED })
+                check(record().identity == candidate.record.identity)
+            }
+            "installed", "disabled", "toggle" -> {
+                val current = record()
+                check(ui { packages.pending == null && packages.available(current) })
+                if (phase == "toggle") {
+                    ui { packages.toggle(current) }
+                    refresh()
+                    check(record().status != current.status)
+                } else {
+                    check(current.status == if (phase == "installed") ExtensionStatus.INSTALLED else ExtensionStatus.DISABLED)
+                }
+                results.putString("version", current.manifest.version)
+                results.putString("status", record().status.name)
+            }
+            "missing" -> {
+                val current = record()
+                check(!ui { packages.available(current) })
+                check(current.status == ExtensionStatus.UNAVAILABLE || current.status == ExtensionStatus.DISABLED)
+                check(ui { packages.serviceClient(current) == null })
+            }
+            "remove" -> {
+                val current = record()
+                var requested = false
+                ui { packages.remove(current) { intent ->
+                    requested = intent.action == Intent.ACTION_DELETE && intent.data?.schemeSpecificPart == current.manifest.packageName
+                } }
+                settle()
+                check(requested)
+            }
+            "removed" -> check(ui { session.extensions.installed.isEmpty() && packages.pending == null })
+            "translate", "launch", "launcher" -> {
+                val current = record()
+                if (phase == "launcher") {
+                    check(current.manifest.packageName == "org.pocketosc.extension.demo")
+                    val id = checkNotNull(activity.window.decorView.display).displayId
+                    check(id != 0)
+                    val launch = "am start -W --display $id -a android.intent.action.MAIN " +
+                        "-c android.intent.category.LAUNCHER -n org.pocketosc.extension.demo/.DictionaryActivity"
+                    val response = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                        test.uiAutomation.executeShellCommand(launch)
+                    ).bufferedReader().use { it.readText() }
+                    check("Status: ok" in response) { response.take(240) }
+                }
+                if (phase == "launch") {
+                    check(current.manifest.packageName == "org.pocketosc.extension.demo")
+                    val displayId = checkNotNull(activity.window.decorView.display).displayId
+                    check(displayId != 0)
+                    val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
+                    ui {
+                        packages.open(current) { intent ->
+                            check(intent.component?.packageName == current.manifest.packageName)
+                            activity.startActivity(intent, options.toBundle())
+                        }
+                    }
+                    settle()
+                    check(ui { packages.notice != InstallationNotice.NO_HANDLER })
+                    SystemClock.sleep(1_000)
+                }
+                val client = checkNotNull(ui { packages.serviceClient(current) })
+                val output = runBlocking {
+                    withTimeout(12_000) { client.translate(TranslationRequest("hello", "en", "zh")) }
+                }
+                check(output.text == "你好" && output.targetLanguage == "zh")
+            }
+            else -> error("Unknown extension fixture phase")
+        }
+    }
+}

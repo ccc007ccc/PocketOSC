@@ -27,6 +27,7 @@ internal class ExtensionServiceClient(
     private val context: Context,
     private val descriptor: ExtensionServiceDescriptor,
     private val timeoutMs: Long = 30_000L,
+    private val stillInstalled: () -> Boolean = { true },
 ) : ExtensionEngine {
     private val component = ComponentName(descriptor.packageName, descriptor.serviceClass)
     private val active = ConcurrentHashMap<Long, Request>()
@@ -102,7 +103,12 @@ internal class ExtensionServiceClient(
                 bound = context.bindService(intent, this, Context.BIND_AUTO_CREATE)
                 if (!bound) throw ExtensionUnavailableException()
             }
-            withTimeoutOrNull(minOf(timeoutMs, 6_000L)) { ready.await() } ?: throw ExtensionUnavailableException()
+            val verified = withTimeoutOrNull(minOf(timeoutMs, 6_000L)) {
+                ready.await()
+                // The package may have been replaced since discovery. Send no request before this check.
+                withContext(Dispatchers.IO) { stillInstalled() }
+            }
+            if (verified != true) throw ExtensionUnavailableException()
         }
 
         protected abstract fun receive(type: Int, data: Bundle)

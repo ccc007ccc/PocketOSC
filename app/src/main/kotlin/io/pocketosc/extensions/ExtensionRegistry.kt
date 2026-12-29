@@ -4,22 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** Only package records survive a restart. LAN records belong to the live discovery session. */
-internal interface ExtensionRecordStore {
-    fun read(): List<ExtensionRecord>
-    fun write(records: List<ExtensionRecord>)
-}
-
-private object EmptyExtensionRecordStore : ExtensionRecordStore {
-    override fun read() = emptyList<ExtensionRecord>()
-    override fun write(records: List<ExtensionRecord>) = Unit
-}
-
-internal class ExtensionRegistry(private val store: ExtensionRecordStore = EmptyExtensionRecordStore) {
-    var records by mutableStateOf(store.read())
+/** In-memory view of verified packages and live DNS-SD records. Scans never write user preferences. */
+internal class ExtensionRegistry {
+    var records by mutableStateOf(emptyList<ExtensionRecord>())
         private set
 
     val installed: List<ExtensionRecord> get() = records
+    val packages get() = records.filter { it.source == ExtensionSource.PACKAGE }
 
     private fun valid(record: ExtensionRecord): Boolean {
         if (record.manifest.apiVersion != EXTENSION_API_VERSION) return false
@@ -70,8 +61,6 @@ internal class ExtensionRegistry(private val store: ExtensionRecordStore = Empty
 
     private fun publish(next: List<ExtensionRecord>) {
         if (next == records) return
-        val packages = next.filter { it.source == ExtensionSource.PACKAGE }
-        if (packages != records.filter { it.source == ExtensionSource.PACKAGE }) store.write(packages)
         records = next
     }
 }

@@ -1,103 +1,142 @@
 package io.pocketosc.extensions
 
-import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
+import java.io.OutputStream
 import java.security.MessageDigest
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
+import kotlinx.coroutines.CancellationException
+import org.json.JSONObject
 
 internal data class ExtensionPackageInfo(
     val manifest: ExtensionManifest,
-    val apkBytes: ByteArray,
-    val iconBytes: ByteArray?,
-    val licenses: Map<String, ByteArray>,
+    val apkFile: File,
+    val apkSha256: String,
 )
 
-internal class ExtensionPackageException(message: String) : IllegalArgumentException(message)
+internal class ExtensionPackageException(message: String, cause: Throwable? = null) :
+    IllegalArgumentException(message, cause)
 
-/** Validates a .pocketoscx archive before any APK or model installation is attempted. */
+internal const val MAX_EXTENSION_PACKAGE_BYTES = 128L * 1024 * 1024
+internal val SHA256_HEX = Regex("[0-9a-f]{64}")
+
+internal fun validArchivePath(name: String): Boolean =
+    name.length in 1..256 && name.none { it.isISOControl() || it == '\\' || it == ':' } &&
+        name.removeSuffix("/").split('/').none { it.isBlank() || it == "." || it == ".." }
+
+/** The whole archive is verified before reading its contents. No entry chooses a filesystem path. */
 internal class ExtensionPackageValidator(
-    private val maxArchiveBytes: Long = 128L * 1024 * 1024,
+    private val maxArchiveBytes: Long = MAX_EXTENSION_PACKAGE_BYTES,
     private val maxEntryBytes: Long = 120L * 1024 * 1024,
 ) {
-    fun validate(input: InputStream): ExtensionPackageInfo {
-        val entries = linkedMapOf<String, ByteArray>()
-        var total = 0L
-        ZipInputStream(input).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                validatePath(entry)
-                if (entry.isDirectory) continue
-                if (entries.containsKey(entry.name)) throw ExtensionPackageException("Duplicate package entry")
-                val bytes = readLimited(zip, maxEntryBytes) { total += it; total <= maxArchiveBytes }
-                entries[entry.name] = bytes
-            }
-        }
-        val manifestBytes = entries["manifest.json"] ?: throw ExtensionPackageException("Missing manifest.json")
-        val apkBytes = entries["extension.apk"] ?: throw ExtensionPackageException("Missing extension.apk")
-        val checksumsBytes = entries["checksums.json"] ?: throw ExtensionPackageException("Missing checksums.json")
-        val manifest = try {
-            ExtensionManifestJson.parse(String(manifestBytes, Charsets.UTF_8))
-        } catch (error: Exception) {
-            throw ExtensionPackageException("Invalid extension manifest: ${error.message ?: "parse error"}")
-        }
-        if (manifest.apiVersion > EXTENSION_API_VERSION) {
-            throw ExtensionPackageException("Unsupported extension API ${manifest.apiVersion}")
-        }
-        verifyChecksums(checksumsBytes, entries)
+    fun validate(
+        input: InputStream,
+        directory: File,
+        indexed: ExtensionIndexEntry? = null,
+        checkActive: () -> Unit = {},
+    ): ExtensionPackageInfo {
+        val archive = File.createTempFile("input-", ".pocketoscx", directory)
+        val apk = File(directory, "extension.apk")
+        var created = false
+        var complete = false
         try {
-            ExtensionApkContract.validateArchive(apkBytes, manifest)
-        } catch (error: ExtensionApkException) {
-            throw ExtensionPackageException("Invalid extension APK: ${error.message}")
+            created = apk.createNewFile()
+            check(created) { "Staging directory is already in use" }
+            val buffer = ByteArray(64 * 1024)
+            val digest = archive.outputStream().use {
+                copy(input, it, buffer, indexed?.sizeBytes ?: maxArchiveBytes, checkActive)
+            }
+            if (indexed != null && (archive.length() != indexed.sizeBytes || digest != indexed.sha256)) {
+                throw ExtensionPackageException("Indexed archive does not match")
+            }
+            val info = ZipFile(archive).use { extract(it, apk, buffer, checkActive) }
+            if (indexed != null && indexed.manifest != info.manifest) {
+                throw ExtensionPackageException("Indexed manifest does not match")
+            }
+            ExtensionApkContract.validateArchive(apk, checkActive)
+            checkActive()
+            complete = true
+            return info
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: ExtensionPackageException) {
+            throw error
+        } catch (error: Exception) {
+            throw ExtensionPackageException("Invalid extension package", error)
+        } finally {
+            archive.delete()
+            if (created && !complete) apk.delete()
         }
-        val icon = entries["icon.webp"]
-        val licenses = entries.filterKeys { it.startsWith("licenses/") && it != "licenses/" }
-        return ExtensionPackageInfo(manifest, apkBytes, icon, licenses)
     }
 
-    private fun verifyChecksums(bytes: ByteArray, entries: Map<String, ByteArray>) {
-        val json = try { JSONObject(String(bytes, Charsets.UTF_8)) }
-        catch (error: Exception) { throw ExtensionPackageException("Invalid checksums.json: ${error.message}") }
-        val expectedEntries = entries.keys - "checksums.json"
-        val checksumEntries = json.keys().asSequence().toSet()
-        if (checksumEntries != expectedEntries) throw ExtensionPackageException("checksums.json does not cover package entries")
-        for (name in expectedEntries) {
-            val expected = json.optString(name).lowercase()
-            if (!SHA256.matches(expected)) throw ExtensionPackageException("Missing SHA-256 for $name")
-            if (sha256(entries.getValue(name)) != expected) {
-                throw ExtensionPackageException("$name SHA-256 mismatch")
+    private fun extract(
+        zip: ZipFile, apk: File, buffer: ByteArray, checkActive: () -> Unit,
+    ): ExtensionPackageInfo {
+        require(zip.size() in 3..128)
+        val names = mutableSetOf<String>()
+        val digests = mutableMapOf<String, String>()
+        var total = 0L
+        var manifest: ExtensionManifest? = null
+        var checksums: JSONObject? = null
+        for (entry in zip.entries()) {
+            checkActive()
+            val name = entry.name
+            require(validArchivePath(name) && names.add(name)) { "Invalid or duplicate package path" }
+            if (entry.isDirectory) {
+                require(name.startsWith("licenses/") && entry.size == 0L)
+                continue
+            }
+            val limit = when (name) {
+                "manifest.json", "checksums.json" -> 64L * 1024
+                "extension.apk" -> maxEntryBytes
+                "icon.webp" -> 1024L * 1024
+                else -> {
+                    require(name.startsWith("licenses/"))
+                    1024L * 1024
+                }
+            }
+            require(entry.size in 1..minOf(limit, maxEntryBytes, maxArchiveBytes - total))
+            total += entry.size
+            val json = if (name == "manifest.json" || name == "checksums.json") ByteArrayOutputStream() else null
+            val output = if (name == "extension.apk") apk.outputStream() else json
+            val digest = output.use {
+                zip.getInputStream(entry).use { source ->
+                    copy(source, output, buffer, entry.size, checkActive, exact = true)
+                }
+            }
+            if (name != "checksums.json") digests[name] = digest
+            if (json != null) {
+                val text = json.toByteArray().decodeToString(throwOnInvalidSequence = true)
+                if (name == "manifest.json") manifest = ExtensionManifestJson.parse(text) else checksums = JSONObject(text)
             }
         }
-    }
-
-    private fun validatePath(entry: ZipEntry) {
-        val name = entry.name
-        if (name.isBlank() || name.startsWith('/') || name.contains('\\') || name.split('/').any { it == ".." }) {
-            throw ExtensionPackageException("Unsafe package path")
+        val checks = requireNotNull(checksums)
+        require(checks.keys().asSequence().toSet() == digests.keys)
+        for ((name, digest) in digests) {
+            require(checks.stringField(name).lowercase() == digest) { "Package entry digest mismatch" }
         }
+        val result = requireNotNull(manifest)
+        require(result.apiVersion == EXTENSION_API_VERSION)
+        return ExtensionPackageInfo(result, apk, digests.getValue("extension.apk"))
     }
 
-    private fun readLimited(input: InputStream, limit: Long, onBytes: (Long) -> Boolean): ByteArray {
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        var count = 0L
+    private fun copy(
+        source: InputStream, sink: OutputStream?, buffer: ByteArray, limit: Long, checkActive: () -> Unit,
+        exact: Boolean = false,
+    ): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var remaining = limit
         while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            count += read
-            if (count > limit || !onBytes(read.toLong())) throw ExtensionPackageException("Package is too large")
-            output.write(buffer, 0, read)
+            checkActive()
+            val count = source.read(buffer)
+            if (count < 0) break
+            require(count > 0 && count <= remaining) { "Extension exceeds size limit" }
+            remaining -= count
+            digest.update(buffer, 0, count)
+            sink?.write(buffer, 0, count)
         }
-        return output.toByteArray()
-    }
-
-    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
-        .digest(bytes).joinToString("") { "%02x".format(it) }
-
-    private companion object {
-        val SHA256 = Regex("[0-9a-f]{64}")
-        const val DEFAULT_BUFFER_SIZE = 16 * 1024
+        require(!exact || remaining == 0L) { "Incomplete extension file" }
+        return digest.digest().toHexString()
     }
 }

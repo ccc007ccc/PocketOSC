@@ -34,7 +34,7 @@ public final class DeviceChecks extends Instrumentation {
     private String review, quest, downloads, acceleration, engineSetup, benchmark, gameMic, routeRestart;
     private String hostedSettings;
     private String adbFixture;
-    private String modelSharing;
+    private String modelSharing, extensionPackage;
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, captionRoute, questWindow, qnnAsr;
@@ -49,6 +49,7 @@ public final class DeviceChecks extends Instrumentation {
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        extensionPackage = arguments == null ? null : arguments.getString("extensionPackage");
         releaseCheck = arguments != null && "yes".equals(arguments.getString("releaseCheck"));
         engineSetup = arguments == null ? null : arguments.getString("engineSetup");
         benchmark = arguments == null ? null : arguments.getString("benchmark");
@@ -124,6 +125,14 @@ public final class DeviceChecks extends Instrumentation {
             }
             if (dictation) {
                 DictationChecks.run(this, TEST_SETTINGS, results);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (extensionPackage != null) {
+                require(fixtureWindow, "Use a private fixture display for extension packages");
+                preview = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                ExtensionPackageChecks.run(this, (MainActivity) preview, extensionPackage, results);
                 results.putString("result", "PASS");
                 return;
             }

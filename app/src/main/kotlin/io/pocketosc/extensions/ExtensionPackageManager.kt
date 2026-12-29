@@ -5,128 +5,160 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import io.pocketosc.BuildConfig
+import io.pocketosc.updates.SemanticVersion
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.io.FileInputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
-import java.security.MessageDigest
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 
-internal data class PreparedExtension(
-    val packageInfo: ExtensionPackageInfo,
-    val apkFile: File,
+internal data class CheckedExtension(
+    val record: ExtensionRecord,
     val descriptor: ExtensionServiceDescriptor,
+    val updatedAt: Long,
+    val apkPath: String,
 )
 
-/** Owns extension package files and leaves APK installation to Android's system installer. */
-internal class ExtensionPackageManager(
-    private val context: Context,
-    private val validator: ExtensionPackageValidator = ExtensionPackageValidator(),
-) {
-    private val root get() = File(context.filesDir, "extensions")
-    private val clients = ConcurrentHashMap<String, ExtensionServiceClient>()
+/** Android boundary. Package scans, downloads and staging run on the install controller's IO dispatcher. */
+internal class ExtensionPackageManager(private val context: Context) {
+    internal val stage = ExtensionStaging(File(context.filesDir, "extension-installs/pending"))
+    private val pm get() = context.packageManager
+    private val flags = PackageManager.GET_SERVICES or PackageManager.GET_SIGNING_CERTIFICATES
 
-    suspend fun prepare(uri: Uri): PreparedExtension = withContext(Dispatchers.IO) {
-        val packageInfo = context.contentResolver.openInputStream(uri)?.use(validator::validate)
-            ?: throw IOException("Cannot open extension package")
-        prepareValidated(packageInfo)
+    suspend fun prepare(
+        uri: Uri?, entry: ExtensionIndexEntry?, records: List<ExtensionRecord>,
+    ): PreparedExtension {
+        val job = currentCoroutineContext()
+        fun read(input: InputStream): PreparedExtension = stage.prepare(input, entry, { job.ensureActive() }) { info ->
+            inspect(info, records, entry)
+        }
+        if (entry != null) {
+            require(entry.channel != ExtensionIndexChannel.ARCHIVED)
+            return download(entry, ::read)
+        }
+        require(uri?.scheme == "content")
+        return context.contentResolver.openInputStream(requireNotNull(uri))?.use(::read)
+            ?: throw IOException("Cannot open extension")
     }
 
-    /** Downloads an indexed package with a strict byte count and digest before validating it. */
-    suspend fun prepare(entry: ExtensionIndexEntry): PreparedExtension {
-        val coroutineContext = currentCoroutineContext()
-        return withContext(Dispatchers.IO) {
-            val packageInfo = downloadAndValidate(entry) { coroutineContext.ensureActive() }
-            prepareValidated(packageInfo)
+    private fun inspect(
+        info: ExtensionPackageInfo, records: List<ExtensionRecord>, entry: ExtensionIndexEntry?,
+    ): ExtensionIdentity {
+        val manifest = info.manifest
+        require(manifest.packageName !in setOf(context.packageName, "io.pocketosc", "io.pocketosc.check", "io.pocketosc.debug"))
+        val archive = pm.getPackageArchiveInfo(info.apkFile.absolutePath, flags)
+            ?: throw ExtensionApkException("Invalid extension APK")
+        ExtensionApkContract.validatePackageInfo(archive, manifest)
+        require(checkNotNull(archive.applicationInfo).minSdkVersion <= Build.VERSION.SDK_INT)
+        val signer = ExtensionApkContract.signer(archive)
+        if (entry != null) require(entry.signerSha256 == signer)
+        val identity = ExtensionIdentity(signer, archive.longVersionCode, info.apkSha256)
+        checkCandidate(ExtensionRecord(manifest, identity = identity), records)
+        return identity
+    }
+
+    fun checkCandidate(
+        candidate: ExtensionRecord, records: List<ExtensionRecord>, checked: CheckedExtension? = null,
+    ): CheckedExtension? {
+        val manifest = candidate.manifest
+        val identity = requireNotNull(candidate.identity)
+        val offer = manifest.offer(records, BuildConfig.VERSION_NAME, identity.signerSha256, available = false)
+        require(offer == ExtensionOffer.INSTALL || offer == ExtensionOffer.UPDATE || offer == ExtensionOffer.REINSTALL)
+        candidate.checkUpgrade(records.find { it.source == ExtensionSource.PACKAGE && it.manifest.id == manifest.id })
+        val existing = installed(manifest) ?: return null
+        require(ExtensionApkContract.signer(existing) == identity.signerSha256)
+        if (existing.longVersionCode == identity.versionCode) {
+            // Explicit import of the very same APK can link an already installed extension.
+            return requireNotNull(checkInstalled(candidate, checked))
+        }
+        require(existing.longVersionCode < identity.versionCode)
+        val previous = requireNotNull(existing.versionName)
+        require(checkNotNull(SemanticVersion.parse(previous)) < checkNotNull(SemanticVersion.parse(manifest.version)))
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    fun installed(manifest: ExtensionManifest): PackageInfo? = try {
+        pm.getPackageInfo(manifest.packageName, flags)
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
+
+    /** Reuse a file hash only while Android still reports the same signed installation and source path. */
+    fun checkInstalled(record: ExtensionRecord, previous: CheckedExtension? = null): CheckedExtension? = runCatching {
+        val identity = record.identity ?: return null
+        val manifest = record.manifest
+        if (!manifest.compatibleWith(BuildConfig.VERSION_NAME)) return null
+        val info = installed(manifest) ?: return null
+        val application = info.applicationInfo ?: return null
+        if (info.longVersionCode != identity.versionCode || ExtensionApkContract.signer(info) != identity.signerSha256)
+            return null
+        val descriptor = ExtensionApkContract.validatePackageInfo(info, manifest).copy(serviceUid = application.uid)
+        val bindingService = pm.queryIntentServices(
+            Intent(ExtensionServiceProtocol.ACTION_BIND).setPackage(manifest.packageName), 0,
+        ).any { resolved ->
+            val service = resolved.serviceInfo ?: return@any false
+            service.packageName == descriptor.packageName && service.name == descriptor.serviceClass &&
+                (service.permission == null || context.checkSelfPermission(service.permission) == PackageManager.PERMISSION_GRANTED)
+        }
+        if (!bindingService) return null
+        val validated = CheckedExtension(record.copy(status = ExtensionStatus.INSTALLED),
+            descriptor, info.lastUpdateTime, application.sourceDir)
+        if (previous != validated) {
+            val apk = File(application.sourceDir)
+            if (apk.length() !in 1..MAX_EXTENSION_PACKAGE_BYTES || apk.apkDigest() != identity.apkSha256) return null
+        }
+        validated
+    }.getOrNull()
+
+    fun serviceClient(checked: CheckedExtension) = ExtensionServiceClient(context.applicationContext, checked.descriptor,
+        stillInstalled = { checkInstalled(checked.record, checked) == checked })
+
+    fun permissionIntent(): Intent? = if (pm.canRequestPackageInstalls()) null
+        else Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
+
+    fun installIntent(prepared: PreparedExtension): Intent {
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".extension-files", prepared.apkFile)
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
 
-    private fun prepareValidated(packageInfo: ExtensionPackageInfo): PreparedExtension {
-        val temporary = writeTemporary(packageInfo.apkBytes)
-        val archiveInfo = try {
-            context.packageManager.getPackageArchiveInfo(
-                temporary.absolutePath,
-                PackageManager.GET_SERVICES or PackageManager.GET_META_DATA,
-            ) ?: throw ExtensionApkException("Invalid extension APK")
-        } finally {
-            temporary.delete()
-        }
-        val descriptor = ExtensionApkContract.validatePackageInfo(archiveInfo, packageInfo.manifest)
-        val directory = File(root, packageInfo.manifest.id + "/" + packageInfo.manifest.version)
-        if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Cannot create extension directory")
-        val apk = File(directory, "extension.apk")
-        atomicWrite(apk, packageInfo.apkBytes)
-        atomicWrite(File(directory, "manifest.json"), ExtensionManifestJson.encode(packageInfo.manifest).toByteArray())
-        packageInfo.iconBytes?.let { atomicWrite(File(directory, "icon.webp"), it) }
-        packageInfo.licenses.forEach { (path, bytes) ->
-            val target = File(File(directory, "licenses"), path.removePrefix("licenses/"))
-            if (!target.canonicalPath.startsWith(File(directory, "licenses").canonicalPath + File.separator)) {
-                throw ExtensionPackageException("Unsafe license path")
-            }
-            atomicWrite(target, bytes)
-        }
-        return PreparedExtension(packageInfo, apk, descriptor)
-    }
+    fun uninstallIntent(manifest: ExtensionManifest): Intent = Intent(Intent.ACTION_DELETE, "package:${manifest.packageName}".toUri())
 
-    private fun downloadAndValidate(entry: ExtensionIndexEntry, checkActive: () -> Unit): ExtensionPackageInfo {
-        val uri = URI(entry.downloadUrl)
-        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank() || uri.rawUserInfo != null) {
-            throw IOException("Extension package URL must use HTTPS")
-        }
-        val connection = openHttpsDownload(uri)
-        val directory = File(context.cacheDir, "extension-validation")
-        if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Cannot create validation directory")
-        val file = File(directory, UUID.randomUUID().toString() + ".pocketoscx")
-        try {
-            val contentLength = connection.contentLengthLong
-            if (contentLength >= 0 && contentLength != entry.sizeBytes) {
-                throw IOException("Extension package size does not match the index")
-            }
-            val digest = MessageDigest.getInstance("SHA-256")
-            var total = 0L
-            FileOutputStream(file).use { output ->
-                connection.inputStream.use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    try {
-                        while (true) {
-                            checkActive()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            if (count == 0 || total > entry.sizeBytes - count) {
-                                throw IOException("Extension package exceeds its indexed size")
-                            }
-                            total += count
-                            digest.update(buffer, 0, count)
-                            output.write(buffer, 0, count)
-                        }
-                    } finally {
-                        buffer.fill(0)
+    fun launchIntent(manifest: ExtensionManifest): Intent =
+        pm.getLaunchIntentForPackage(manifest.packageName)
+            ?: Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${manifest.packageName}".toUri())
+
+    private suspend fun download(entry: ExtensionIndexEntry, read: (InputStream) -> PreparedExtension): PreparedExtension =
+        suspendCancellableCoroutine { continuation ->
+            val current = java.util.concurrent.atomic.AtomicReference<HttpURLConnection>()
+            continuation.invokeOnCancellation { current.getAndSet(null)?.disconnect() }
+            continuation.resumeWith(runCatching {
+                try {
+                    val connection = openHttpsDownload(URI(entry.downloadUrl)) {
+                        current.set(it)
+                        continuation.context.ensureActive()
                     }
+                    val length = connection.contentLengthLong
+                    if (length >= 0 && length != entry.sizeBytes) throw IOException("Incorrect extension package size")
+                    connection.inputStream.use(read)
+                } finally {
+                    current.getAndSet(null)?.disconnect()
                 }
-                output.fd.sync()
-            }
-            if (total != entry.sizeBytes || digest.digest().joinToString("") { "%02x".format(it) } != entry.sha256) {
-                throw IOException("Extension package does not match the indexed size or SHA-256")
-            }
-            val packageInfo = FileInputStream(file).use(validator::validate)
-            if (packageInfo.manifest != entry.manifest) throw IOException("Extension manifest does not match the index")
-            return packageInfo
-        } finally {
-            connection.disconnect()
-            file.delete()
+            })
         }
-    }
 
-    private fun openHttpsDownload(initial: URI): HttpURLConnection {
+    private fun openHttpsDownload(initial: URI, opened: (HttpURLConnection) -> Unit): HttpURLConnection {
         var target = initial
         repeat(MAX_REDIRECTS + 1) { attempt ->
             if (!target.scheme.equals("https", ignoreCase = true) || target.host.isNullOrBlank() ||
@@ -134,6 +166,7 @@ internal class ExtensionPackageManager(
                 throw IOException("Extension package redirect must use HTTPS")
             }
             val connection = target.toURL().openConnection() as HttpURLConnection
+            opened(connection)
             connection.connectTimeout = DOWNLOAD_CONNECT_TIMEOUT_MS
             connection.readTimeout = DOWNLOAD_READ_TIMEOUT_MS
             connection.instanceFollowRedirects = false
@@ -144,8 +177,8 @@ internal class ExtensionPackageManager(
                 connection.disconnect()
                 throw error
             }
-            if (status in 200..299) return connection
-            if (status !in 300..399) {
+            if (status == 200) return connection
+            if (status !in setOf(301, 302, 303, 307, 308)) {
                 connection.disconnect()
                 throw IOException("Extension package download returned HTTP $status")
             }
@@ -157,117 +190,6 @@ internal class ExtensionPackageManager(
             target = target.resolve(location)
         }
         throw IOException("Extension package redirect limit reached")
-    }
-
-    fun installIntent(prepared: PreparedExtension): Intent {
-        val authority = context.packageName + ".extension-files"
-        val uri = FileProvider.getUriForFile(context, authority, prepared.apkFile)
-        @Suppress("DEPRECATION")
-        return Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-        }
-    }
-
-    fun uninstallIntent(manifest: ExtensionManifest): Intent = Intent(
-        Intent.ACTION_DELETE,
-        "package:${manifest.packageName}".toUri(),
-    )
-
-    fun installed(manifest: ExtensionManifest): PackageInfo? = runCatching {
-        @Suppress("DEPRECATION")
-        context.packageManager.getPackageInfo(manifest.packageName, PackageManager.GET_SERVICES or PackageManager.GET_META_DATA)
-    }.getOrNull()
-
-    fun validateInstalled(manifest: ExtensionManifest): ExtensionServiceDescriptor? = runCatching {
-        val info = installed(manifest) ?: return null
-        val descriptor = ExtensionApkContract.validatePackageInfo(info, manifest)
-        val bindingService = context.packageManager.queryIntentServices(
-            Intent(ExtensionServiceProtocol.ACTION_BIND).setPackage(manifest.packageName),
-            0,
-        ).any { resolved ->
-            val service = resolved.serviceInfo ?: return@any false
-            service.packageName == descriptor.packageName &&
-                (if (service.name.startsWith('.')) service.packageName + service.name else service.name) == descriptor.serviceClass
-        }
-        if (!bindingService) return null
-        descriptor.copy(serviceUid = info.applicationInfo?.uid ?: return null)
-    }.getOrNull()
-
-    fun serviceClient(manifest: ExtensionManifest): ExtensionServiceClient? {
-        val descriptor = validateInstalled(manifest) ?: return null
-        val current = clients[manifest.id]
-        if (current != null && current.matches(descriptor)) return current
-        current?.close()
-        return ExtensionServiceClient(context.applicationContext, descriptor).also { clients[manifest.id] = it }
-    }
-
-    fun removeClient(id: String) {
-        clients.remove(id)?.close()
-    }
-
-    fun close() {
-        clients.values.forEach(ExtensionServiceClient::close)
-        clients.clear()
-    }
-
-    fun reconcile(registry: ExtensionRegistry) {
-        registry.installed.toList().forEach { record ->
-            val status = if (validateInstalled(record.manifest) != null) ExtensionStatus.INSTALLED
-                else ExtensionStatus.UNAVAILABLE
-            if (record.status != status) registry.updateStatus(record.manifest.id, status)
-        }
-        for (directory in root.listFiles().orEmpty().filter(File::isDirectory)) {
-            for (versionDirectory in directory.listFiles().orEmpty().filter(File::isDirectory)) {
-                val manifestFile = File(versionDirectory, "manifest.json")
-                val manifest = try {
-                    if (!manifestFile.isFile || manifestFile.length() > 64 * 1024) continue
-                    FileInputStream(manifestFile).bufferedReader().use { ExtensionManifestJson.parse(it.readText()) }
-                } catch (_: Exception) { continue }
-                if (manifest.id != directory.name || validateInstalled(manifest) == null) {
-                    versionDirectory.deleteRecursively()
-                    continue
-                }
-                registry.put(ExtensionRecord(manifest))
-                deleteStaged(manifest.id)
-                break
-            }
-        }
-    }
-
-    suspend fun remove(manifest: ExtensionManifest): Boolean = withContext(Dispatchers.IO) {
-        deleteStaged(manifest.id)
-        true
-    }
-
-    fun deleteStaged(id: String): Boolean {
-        val directory = File(root, id)
-        return !directory.exists() || directory.deleteRecursively()
-    }
-
-    internal fun stagedFile(id: String, version: String): File =
-        File(root, "$id/$version/extension.apk")
-
-    private fun writeTemporary(bytes: ByteArray): File {
-        val directory = File(context.cacheDir, "extension-validation")
-        if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Cannot create validation directory")
-        val file = File(directory, UUID.randomUUID().toString() + ".apk")
-        atomicWrite(file, bytes)
-        return file
-    }
-
-    private fun atomicWrite(target: File, bytes: ByteArray) {
-        val parent = target.parentFile ?: throw IOException("Extension resource has no parent directory")
-        if (!parent.mkdirs() && !parent.isDirectory) {
-            throw IOException("Cannot create extension resource directory")
-        }
-        val temporary = File(parent, target.name + ".tmp")
-        temporary.outputStream().use { it.write(bytes) }
-        if (!temporary.renameTo(target)) {
-            temporary.delete()
-            throw IOException("Cannot move extension package into place")
-        }
     }
 
     private companion object {

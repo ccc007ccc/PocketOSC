@@ -225,6 +225,7 @@ data class ExtensionRecord(
     val routeId: String = manifest.id,
     val source: ExtensionSource = ExtensionSource.PACKAGE,
     val endpoint: String? = null,
+    val identity: ExtensionIdentity? = null,
 )
 
 enum class ExtensionSource { PACKAGE, LAN }

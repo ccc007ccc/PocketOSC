@@ -293,6 +293,7 @@ internal class PocketSession internal constructor(
     private var activity = WeakReference<MainActivity>(null)
     val screen get() = activity.get()
     private val foregroundVoiceObserver = LifecycleEventObserver { owner, event ->
+        if (screen === owner && event == Lifecycle.Event.ON_RESUME) extensionPackages.refresh()
         if (screen === owner && event == Lifecycle.Event.ON_PAUSE) {
             offline.cancelBenchmark()
             cancelDictation()
@@ -308,7 +309,7 @@ internal class PocketSession internal constructor(
         scope.launch {
             snapshotFlow { targetLocked }.collect { if (!it) applyDiscoveredTarget() }
         }
-        extensionPackages.reconcile(extensions)
+        extensionPackages.refresh()
         routesChanged()
         offline.observe()
     }

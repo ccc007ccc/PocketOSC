@@ -2,6 +2,7 @@ package io.pocketosc.extensions
 
 import java.net.URI
 import java.security.MessageDigest
+import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -13,20 +14,23 @@ data class ExtensionIndexEntry(
     val sha256: String,
     val sizeBytes: Long,
     val channel: ExtensionIndexChannel,
-    val verifiedAt: String = "",
+    val signerSha256: String,
+    val verifiedAt: String,
+    val verifiedDevices: List<String>,
 ) {
     init {
-        val uri = URI(downloadUrl)
-        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() &&
-            uri.rawUserInfo == null && uri.rawFragment == null) { "Extension download URL must use HTTPS" }
-        require(SHA256.matches(sha256.lowercase())) { "Invalid extension package SHA-256" }
-        require(sizeBytes in 1..MAX_EXTENSION_PACKAGE_BYTES) { "Extension package size is out of range" }
-        require(manifest.apiVersion <= EXTENSION_API_VERSION) { "Unsupported extension API" }
-    }
-
-    private companion object {
-        val SHA256 = Regex("[0-9a-f]{64}")
-        const val MAX_EXTENSION_PACKAGE_BYTES = 128L * 1024 * 1024
+        require(validHttpsUrl(downloadUrl)) { "Invalid extension download URL" }
+        require(SHA256_HEX.matches(sha256) && SHA256_HEX.matches(signerSha256))
+        require(sizeBytes in 1..MAX_EXTENSION_PACKAGE_BYTES)
+        require(manifest.packageName.isNotBlank() && manifest.serviceClass.isNotBlank())
+        require(manifest.license.isNotBlank() && manifest.author.isNotBlank() && manifest.sourceUrl.isNotBlank())
+        require(manifest.minAppVersion.isNotBlank())
+        require(verifiedAt.length == 10 && runCatching { LocalDate.parse(verifiedAt).year > 0 }.getOrDefault(false))
+        require(verifiedDevices.isNotEmpty() && verifiedDevices.distinct().size == verifiedDevices.size)
+        require(verifiedDevices.all { it in setOf("android", "quest", "pico") })
+        if (channel == ExtensionIndexChannel.STABLE) {
+            require(io.pocketosc.updates.SemanticVersion.parse(manifest.version)?.preview == false)
+        }
     }
 }
 
@@ -34,7 +38,7 @@ object ExtensionIndexJson {
     fun parse(value: String): ExtensionIndexEntry = parse(JSONObject(value))
 
     fun parse(json: JSONObject): ExtensionIndexEntry {
-        val allowed = setOf("channel", "downloadUrl", "sha256", "sizeBytes", "verifiedAt", "manifest")
+        val allowed = setOf("channel", "downloadUrl", "sha256", "sizeBytes", "verifiedAt", "verifiedDevices", "signerSha256", "manifest")
         require(json.keys().asSequence().all { it in allowed }) { "Unknown extension index field" }
         val manifest = ExtensionManifestJson.parse(json.getJSONObject("manifest"))
         val channel = when (json.getString("channel")) {
@@ -47,11 +51,15 @@ object ExtensionIndexJson {
         require(rawSize is Int || rawSize is Long) { "Extension package size must be an integer" }
         return ExtensionIndexEntry(
             manifest = manifest,
-            downloadUrl = json.getString("downloadUrl"),
-            sha256 = json.getString("sha256").lowercase(),
+            downloadUrl = json.stringField("downloadUrl"),
+            sha256 = json.stringField("sha256").lowercase(),
             sizeBytes = (rawSize as Number).toLong(),
             channel = channel,
-            verifiedAt = json.optString("verifiedAt"),
+            signerSha256 = json.stringField("signerSha256").lowercase(),
+            verifiedAt = json.stringField("verifiedAt"),
+            verifiedDevices = requireNotNull(json.optJSONArray("verifiedDevices")).let { devices ->
+                List(devices.length()) { requireNotNull(devices.opt(it) as? String) }
+            },
         )
     }
 
@@ -60,7 +68,9 @@ object ExtensionIndexJson {
         put("downloadUrl", entry.downloadUrl)
         put("sha256", entry.sha256)
         put("sizeBytes", entry.sizeBytes)
-        if (entry.verifiedAt.isNotBlank()) put("verifiedAt", entry.verifiedAt)
+        put("signerSha256", entry.signerSha256)
+        put("verifiedAt", entry.verifiedAt)
+        put("verifiedDevices", JSONArray(entry.verifiedDevices))
         put("manifest", JSONObject(ExtensionManifestJson.encode(entry.manifest)))
     }
 }
@@ -71,9 +81,7 @@ data class ExtensionIndexSnapshot(
     val fetchedAtMillis: Long,
 ) {
     init {
-        val uri = URI(sourceUrl)
-        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() &&
-            uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+        require(validHttpsUrl(sourceUrl)) {
             "Extension index URL must be a public HTTPS URL"
         }
         require(fetchedAtMillis > 0)
@@ -119,7 +127,6 @@ object ExtensionIndexCatalogJson {
                 for (index in 0 until list.length()) {
                     val entry = ExtensionIndexJson.parse(list.getJSONObject(index))
                     require(entry.channel == channel) { "Entry channel does not match its index file" }
-                    require(entry.manifest.apiVersion <= EXTENSION_API_VERSION) { "Unsupported extension API" }
                     add(entry)
                 }
             }
