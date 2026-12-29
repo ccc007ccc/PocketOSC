@@ -5,6 +5,12 @@ import org.junit.Test
 import org.json.JSONObject
 
 class ExtensionModelsTest {
+    private class Store(initial: List<ExtensionRecord> = emptyList()) : ExtensionRecordStore {
+        var records = initial
+        override fun read() = records
+        override fun write(records: List<ExtensionRecord>) { this.records = records.toList() }
+    }
+
     @Test fun audioFrameReportsTheStandardTwentyMillisecondFrame() {
         val frame = AudioFrame(ByteArray(AudioFrame.FRAME_BYTES))
         assertEquals(20, frame.durationMs)
@@ -29,6 +35,20 @@ class ExtensionModelsTest {
         assertTrue(registry.updateStatus("org.example.engine", ExtensionStatus.DISABLED))
         assertFalse(registry.supports("org.example.engine", ExtensionTask.SPEECH))
     }
+
+    @Test fun registryPersistsUpdatesAndRemovalThroughItsStore() {
+        val store = Store()
+        val registry = ExtensionRegistry(store)
+        val first = ExtensionManifest("org.example.persist", "Persist", version = "1.0.0",
+            capabilities = setOf(ExtensionCapability.TRANSLATION), runtimes = setOf(ExtensionRuntime.CLOUD))
+        assertTrue(registry.register(ExtensionRecord(first)))
+        val reopened = ExtensionRegistry(store)
+        assertEquals("1.0.0", reopened.find(first.id)?.manifest?.version)
+        assertTrue(reopened.put(ExtensionRecord(first.copy(version = "2.0.0"))))
+        assertEquals("2.0.0", ExtensionRegistry(store).find(first.id)?.manifest?.version)
+        assertTrue(reopened.remove(first.id))
+        assertTrue(ExtensionRegistry(store).installed.isEmpty())
+    }
     @Test fun manifestJsonParsesTheStableWireNames() {
         val manifest = ExtensionManifestJson.parse(JSONObject("""
             {
@@ -48,6 +68,7 @@ class ExtensionModelsTest {
         assertTrue(ExtensionCapability.TRANSLATION in manifest.capabilities)
         assertTrue(ExtensionRuntime.LAN in manifest.runtimes)
         assertEquals(listOf("zh-CN", "en-US"), manifest.languages)
+        assertEquals(manifest, ExtensionManifestJson.parse(ExtensionManifestJson.encode(manifest)))
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -55,6 +76,13 @@ class ExtensionModelsTest {
         ExtensionManifest("org.example.bad", "Bad", version = "1.0.0",
             capabilities = setOf(ExtensionCapability.TRANSLATION),
             runtimes = setOf(ExtensionRuntime.CLOUD), sourceUrl = "http://example.org")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun manifestRejectsInvalidAndroidPackageName() {
+        ExtensionManifest("org.example.bad", "Bad", version = "1.0.0", packageName = "org.example.bad-name",
+            serviceClass = "org.example.bad.Service", capabilities = setOf(ExtensionCapability.TRANSLATION),
+            runtimes = setOf(ExtensionRuntime.CLOUD))
     }
 }
 

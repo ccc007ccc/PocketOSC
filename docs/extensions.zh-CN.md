@@ -8,7 +8,7 @@
 
 ## 当前实现状态
 
-第一阶段已经开始实现，当前版本包含以下基础能力。
+第一阶段和第二阶段的接口骨架已经进入代码。第三阶段的本地 APK 导入链路也已接入，状态如下。
 
 - `extensions` 包内提供扩展清单、能力、运行方式、状态和独立路由领域模型
 - 语音识别接口使用 16 kHz、单声道、PCM16LE 音频帧，并区分 partial、final 和错误事件
@@ -17,11 +17,14 @@
 - `ExtensionRouting` 使用独立的 `extensionSpeechRoute` 与 `extensionTranslationRoute` 偏好键
 - 设置页已经有扩展中心入口，扩展中心暂时显示空状态和第一阶段能力说明
 - 官方 `ModelRouting`、离线模型和局域网模型共享逻辑没有被扩展路由覆盖
-- 第二阶段已增加扩展适配器注册表，以及把流式识别和文字翻译适配到现有分段接口的桥接层
-- 第三阶段已增加 `.pocketoscx` 包的 ZIP 结构、路径安全、清单和 SHA-256 校验器，以及独立服务的消息常量，尚未接入系统 APK 安装器
+- 第二阶段已有适配器注册表，以及把流式识别和文字翻译适配到现有分段接口的桥接层。真实云端和离线扩展适配器仍待接入
+- 第三阶段已接入 `.pocketoscx` 选择、ZIP 路径和大小限制、完整文件 SHA-256、APK ZIP 结构与 ARM64 原生库检查
+- 导入包会检查 APK 包名、版本名和导出服务声明，再由 Android 系统安装器完成安装。Android 的“允许安装未知应用”授权由用户在系统页面确认
+- 已安装扩展清单会持久化。扩展可分别设为识别或翻译引擎，卸载时清除对应路由、服务连接和扩展暂存文件
+- 外部服务通过显式组件绑定和 Messenger IPC 独立进程通信，协议支持识别会话、音频帧、partial、final、错误、取消和翻译结果
 - 第五阶段的清单和索引 JSON Schema，以及本地索引条目模型已经建立，尚未连接远程索引仓库
 
-当前还没有接入外部 APK、`.pocketoscx` 导入、真实云端适配器或局域网扩展服务。扩展中心会明确显示这些能力处于后续阶段，避免用户误以为已经可以安装或调用未知扩展。
+仍待完成的重点是实机安装验证、独立扩展 APK 示例工程、后台进程恢复与错误场景测试，以及真实云端、离线和局域网扩展。Quest 和 Pico 尚未用扩展包实机验证。
 
 ## 用户界面
 
@@ -80,6 +83,33 @@ interface RecognitionSession {
 
 第一阶段可以在应用内按相同接口实现适配器，用来验证音频管线和路由。接口稳定后再拆成独立扩展包，不改变上层业务接口。
 
+#### Android 服务 IPC
+
+扩展 APK 需要声明带有 `io.pocketosc.extension.BIND` action 的 `exported` Service，manifest 的 `serviceClass` 必须指向该服务。建议服务使用 `android:process=":engine"`，避免推理阻塞扩展 APK 的 UI 进程。当前 Android 客户端通过显式组件和 `Messenger` 绑定，并在没有识别或翻译任务时解绑。
+
+```xml
+<service
+    android:name=".ExtensionService"
+    android:exported="true"
+    android:process=":engine">
+    <intent-filter>
+        <action android:name="io.pocketosc.extension.BIND" />
+    </intent-filter>
+</service>
+```
+
+PocketOSC 发往服务的 `Message.what` 值如下。所有请求都带 `io.pocketosc.extension.ID`、`io.pocketosc.extension.API_VERSION` 和 `io.pocketosc.extension.REQUEST_ID`。
+
+| what | 含义 | `Message.data` 字段 |
+| --- | --- | --- |
+| 1 | 打开识别 | `language` 字符串，可空；`hints` 字符串列表 |
+| 2 | 发送音频 | `pcm16le` 字节数组；`sampleRateHz` 固定 16000；`channels` 固定 1 |
+| 3 | 结束识别 | 无附加字段 |
+| 4 | 取消识别 | 无附加字段 |
+| 5 | 翻译 | `text`、可空的 `sourceLanguage`、`targetLanguage` |
+
+服务用请求中的 `replyTo` Messenger 回发事件。101 表示 partial，102 表示 final，103 表示错误，104 表示翻译结果。结果文本放在 `text`。识别结果可附 `confidence` 浮点数，错误附 `code` 和 `message`，翻译结果可回传 `sourceLanguage` 和 `targetLanguage`。final 或 error 结束识别会话。音频以 16 kHz 单声道 PCM16LE 发送，每帧最多 20 ms。
+
 ## 扩展包格式
 
 扩展包使用 `.pocketoscx` 后缀，外层为 ZIP，包含以下文件。
@@ -109,7 +139,13 @@ checksums.json
 }
 ```
 
-导入时检查包结构、路径安全、API 版本、清单一致性、文件大小、SHA-256、APK 清单、ABI、16 KiB 对齐和扩展服务声明。扩展拥有的模型和运行库由扩展自己管理，删除扩展时一并清理。
+导入时检查包结构、路径安全、API 版本、清单与 APK 包名和版本一致性、文件大小、每个文件的 SHA-256、APK 清单、ABI 和扩展服务声明。Android 安装器负责最终签名和平台包完整性检查。扩展拥有的模型和运行库由扩展自己管理，删除扩展时一并清理。
+
+当前导入器把 `.pocketoscx` 解包数据限制为 128 MiB，单个文件限制为 120 MiB。扩展模型不放入该包，应由扩展自身在安装后下载或管理。
+
+APK 的 `versionName` 必须与清单 `version` 完全相同，Android 包名必须符合平台格式。导入端会交叉核对清单和 APK。Android 系统安装器仍负责最终签名和包完整性验证。
+
+由于 APK 扩展需要调用 Android 系统安装器，当前应用声明了 `REQUEST_INSTALL_PACKAGES`。用户必须在 Android 系统设置中允许 PocketOSC 安装未知应用。通过应用商店发行时，需要单独核对商店对该权限的政策。
 
 ## 索引仓库
 
@@ -171,9 +207,11 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 ## 阶段计划
 
-完整计划分为五个阶段。阶段一和阶段二的基础代码已经开始落地，阶段三至阶段五会在适配器协议稳定后继续实现。
+完整计划分为五个阶段。源代码已覆盖阶段一的基础架构和阶段三的导入、安装、IPC骨架。下面仍列出剩余交付和验收工作。
 
 ### 阶段一，基础接口和路由
+
+状态，已完成代码基础和单元测试。
 
 - 新增扩展领域模型和 API 版本
 - 新增独立扩展路由状态
@@ -183,6 +221,8 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 ### 阶段二，内置适配器验证
 
+状态，适配器接口与桥接已完成，真实引擎接入和设备验证未完成。
+
 - 接入第一批云端语音识别适配器
 - 接入第一批本机离线识别适配器
 - 接入文字翻译适配器
@@ -191,6 +231,8 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 ### 阶段三，独立扩展服务
 
+状态，包导入、系统安装器入口、注册持久化、系统卸载入口和 Messenger 客户端已接入。独立扩展 APK 模板、完整状态恢复验证和 Quest/Pico 实机验证仍待完成。
+
 - 定义扩展 APK 服务和本地通信协议
 - 增加 `.pocketoscx` 导入、安装、删除和更新
 - 扩展在独立进程中运行
@@ -198,12 +240,16 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 ### 阶段四，局域网扩展
 
+状态，尚未实现。
+
 - 增加独立扩展服务发现类型
 - 支持局域网识别和翻译扩展
 - 增加音频分帧、partial、final、取消和保活
 - 与现有官方局域网模型保持独立路由和独立页面
 
 ### 阶段五，索引仓库和发布
+
+状态，Schema 和本地索引模型已完成。独立索引仓库与 Actions 工作流尚未建立。
 
 - 建立 `PocketOSC-extension-index`
 - 发布 Schema 和提交流程

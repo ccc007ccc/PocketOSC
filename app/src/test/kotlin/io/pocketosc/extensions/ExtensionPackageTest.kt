@@ -11,7 +11,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExtensionPackageTest {
-    private fun archive(apk: ByteArray = byteArrayOf(1, 2, 3), checksums: Boolean = true,
+    private fun fakeApk(): ByteArray = ByteArrayOutputStream().also { output ->
+        ZipOutputStream(output).use { zip ->
+            zip.putNextEntry(ZipEntry("AndroidManifest.xml"))
+            zip.write("binary manifest fixture".toByteArray())
+            zip.closeEntry()
+        }
+    }.toByteArray()
+
+    private fun archive(apk: ByteArray = fakeApk(), checksums: Boolean = true,
                         unsafe: Boolean = false, checksumApk: ByteArray = apk): ByteArray {
         val manifest = """
             {"id":"org.example.package","name":"Package","version":"1.0.0","apiVersion":1,
@@ -38,7 +46,7 @@ class ExtensionPackageTest {
     @Test fun validatesManifestApkAndChecksums() {
         val packageInfo = ExtensionPackageValidator().validate(ByteArrayInputStream(archive()))
         assertEquals("org.example.package", packageInfo.manifest.id)
-        assertTrue(packageInfo.apkBytes.contentEquals(byteArrayOf(1, 2, 3)))
+        assertTrue(packageInfo.apkBytes.contentEquals(fakeApk()))
     }
 
     @Test(expected = ExtensionPackageException::class)
@@ -55,6 +63,11 @@ class ExtensionPackageTest {
     fun rejectsChecksumMismatch() {
         ExtensionPackageValidator().validate(ByteArrayInputStream(
             archive(apk = byteArrayOf(9), checksumApk = byteArrayOf(3))))
+    }
+
+    @Test(expected = ExtensionPackageException::class)
+    fun rejectsNonApkPayloadEvenWhenItsChecksumMatches() {
+        ExtensionPackageValidator().validate(ByteArrayInputStream(archive(apk = byteArrayOf(1, 2, 3))))
     }
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")

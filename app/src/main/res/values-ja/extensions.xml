@@ -12,9 +12,21 @@
     <string name="extensions_import_help">第1段階では API とルーティングを整備します。パッケージ導入は後続です。</string>
     <string name="extensions_empty">拡張はまだありません</string>
     <string name="extensions_empty_help">公式モデルとサービスはモデル管理に残ります。ここでは他の提供元のエンジンを管理します。</string>
-    <string name="extensions_phase_one">このバージョンでは API、独立ルート、レジストリを追加しました。クラウド、ローカル、LAN アダプターは後続で対応します。</string>
+    <string name="extensions_phase_one">パッケージ検証、システムインストーラー、独立プロセスのサービス API、独立したルーティングを利用できます。エンジンは別の拡張 APK が提供します。</string>
     <string name="extensions_status_installed">インストール済み</string>
     <string name="extensions_status_disabled">無効</string>
     <string name="extensions_status_unavailable">利用不可</string>
     <string name="extensions_status_error">エラー</string>
+    <string name="extensions_installing">パッケージを検証して準備しています…</string>
+    <string name="extensions_install_success">システムインストーラーに渡しました</string>
+    <string name="extensions_install_cancelled">インストールをキャンセルしました</string>
+    <string name="extensions_install_failed">拡張パッケージを準備できませんでした</string>
+    <string name="extensions_use_speech">音声認識に使用</string>
+    <string name="extensions_use_translation">テキスト翻訳に使用</string>
+    <string name="extensions_selected">選択中</string>
+    <string name="extensions_not_selected">未選択</string>
+    <string name="extensions_remove">拡張をアンインストール</string>
+    <string name="extensions_removed">拡張を削除しました</string>
+    <string name="extensions_permission_needed">PocketOSC に拡張のインストールを許可してから再試行してください</string>
+    <string name="extensions_use_app_route">モデルとサービスの設定に従う</string>
 </resources>

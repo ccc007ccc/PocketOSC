@@ -5,8 +5,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /** In-memory registry for installed extensions. Package installation will populate this registry later. */
-internal class ExtensionRegistry {
-    var records by mutableStateOf<List<ExtensionRecord>>(emptyList())
+internal interface ExtensionRecordStore {
+    fun read(): List<ExtensionRecord>
+    fun write(records: List<ExtensionRecord>)
+}
+
+private object EmptyExtensionRecordStore : ExtensionRecordStore {
+    override fun read() = emptyList<ExtensionRecord>()
+    override fun write(records: List<ExtensionRecord>) = Unit
+}
+
+internal class ExtensionRegistry(private val store: ExtensionRecordStore = EmptyExtensionRecordStore) {
+    var records by mutableStateOf(store.read())
         private set
 
     val installed: List<ExtensionRecord> get() = records
@@ -14,21 +24,28 @@ internal class ExtensionRegistry {
     fun register(record: ExtensionRecord): Boolean {
         if (record.manifest.apiVersion > EXTENSION_API_VERSION) return false
         if (records.any { it.manifest.id == record.manifest.id }) return false
-        records = records + record
+        publish(records + record)
+        return true
+    }
+
+    fun put(record: ExtensionRecord): Boolean {
+        if (record.manifest.apiVersion > EXTENSION_API_VERSION) return false
+        val index = records.indexOfFirst { it.manifest.id == record.manifest.id }
+        publish(if (index < 0) records + record else records.toMutableList().also { it[index] = record })
         return true
     }
 
     fun updateStatus(id: String, status: ExtensionStatus): Boolean {
         val index = records.indexOfFirst { it.manifest.id == id }
         if (index < 0) return false
-        records = records.toMutableList().also { it[index] = it[index].copy(status = status) }
+        publish(records.toMutableList().also { it[index] = it[index].copy(status = status) })
         return true
     }
 
     fun remove(id: String): Boolean {
         val next = records.filterNot { it.manifest.id == id }
         if (next.size == records.size) return false
-        records = next
+        publish(next)
         return true
     }
 
@@ -41,5 +58,10 @@ internal class ExtensionRegistry {
             ExtensionTask.SPEECH -> ExtensionCapability.SPEECH_RECOGNITION in record.manifest.capabilities
             ExtensionTask.TRANSLATION -> ExtensionCapability.TRANSLATION in record.manifest.capabilities
         }
+    }
+
+    private fun publish(next: List<ExtensionRecord>) {
+        store.write(next)
+        records = next
     }
 }

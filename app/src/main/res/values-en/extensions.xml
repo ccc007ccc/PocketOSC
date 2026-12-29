@@ -9,12 +9,24 @@
     <string name="extensions_speech_help">Streaming recognition with partial and final results</string>
     <string name="extensions_translation_help">Independent text translation engines</string>
     <string name="extensions_import">Import extension package</string>
-    <string name="extensions_import_help">The first phase establishes the API and routing. Package import follows.</string>
+    <string name="extensions_import_help">Choose a .pocketoscx file, validate it, then use the system installer</string>
     <string name="extensions_empty">No extensions installed</string>
     <string name="extensions_empty_help">Official models and services remain in Models. This area will manage engines from other sources.</string>
-    <string name="extensions_phase_one">This version adds the extension API, independent routes and registry. Cloud, local and LAN adapters will follow.</string>
+    <string name="extensions_phase_one">Package validation, the system installer, an isolated-process service API and independent routing are available. Engine implementations come from separate extension APKs.</string>
     <string name="extensions_status_installed">Installed</string>
     <string name="extensions_status_disabled">Disabled</string>
     <string name="extensions_status_unavailable">Unavailable</string>
     <string name="extensions_status_error">Error</string>
+    <string name="extensions_installing">Validating and preparing the package…</string>
+    <string name="extensions_install_success">The package was handed to the system installer</string>
+    <string name="extensions_install_cancelled">Installation cancelled</string>
+    <string name="extensions_install_failed">Could not prepare the extension package</string>
+    <string name="extensions_use_speech">Use for speech recognition</string>
+    <string name="extensions_use_translation">Use for text translation</string>
+    <string name="extensions_selected">Selected</string>
+    <string name="extensions_not_selected">Not selected</string>
+    <string name="extensions_remove">Uninstall extension</string>
+    <string name="extensions_removed">Extension removed</string>
+    <string name="extensions_permission_needed">Allow PocketOSC to install extensions, then try again</string>
+    <string name="extensions_use_app_route">Follow model and service settings</string>
 </resources>

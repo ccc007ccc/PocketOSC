@@ -7,7 +7,6 @@ object ExtensionServiceProtocol {
     const val EXTRA_EXTENSION_ID = "io.pocketosc.extension.ID"
     const val EXTRA_API_VERSION = "io.pocketosc.extension.API_VERSION"
     const val EXTRA_REQUEST_ID = "io.pocketosc.extension.REQUEST_ID"
-    const val EXTRA_PAYLOAD = "io.pocketosc.extension.PAYLOAD"
 
     const val OPEN_RECOGNITION = 1
     const val PUSH_AUDIO = 2
@@ -17,16 +16,19 @@ object ExtensionServiceProtocol {
     const val EVENT_PARTIAL = 101
     const val EVENT_FINAL = 102
     const val EVENT_ERROR = 103
+    const val EVENT_TRANSLATION_RESULT = 104
 }
 
 data class ExtensionServiceDescriptor(
     val packageName: String,
     val serviceClass: String,
     val apiVersion: Int = EXTENSION_API_VERSION,
+    val extensionId: String = packageName,
 ) {
     init {
         require(packageName.isNotBlank())
         require(serviceClass.isNotBlank())
         require(apiVersion > 0)
+        require(extensionId.isNotBlank())
     }
 }

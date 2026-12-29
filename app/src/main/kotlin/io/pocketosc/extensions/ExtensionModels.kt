@@ -43,7 +43,7 @@ data class ExtensionManifest(
 ) {
     init {
         require(ID_PATTERN.matches(id)) { "Invalid extension id: $id" }
-        require(ID_PATTERN.matches(packageName)) { "Invalid extension package name: $packageName" }
+        require(PACKAGE_PATTERN.matches(packageName)) { "Invalid Android package name: $packageName" }
         require(serviceClass.isBlank() || SERVICE_PATTERN.matches(serviceClass)) {
             "Invalid extension service class: $serviceClass"
         }
@@ -61,7 +61,8 @@ data class ExtensionManifest(
 
     companion object {
         private val ID_PATTERN = Regex("[a-z0-9]+(?:[._-][a-z0-9]+)*")
-        private val SERVICE_PATTERN = Regex("[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)+")
+        private val PACKAGE_PATTERN = Regex("[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)+")
+        private val SERVICE_PATTERN = Regex("[A-Za-z_\\$][A-Za-z0-9_\\$]*(?:\\.[A-Za-z_\\$][A-Za-z0-9_\\$]*)+")
         private val SEMVER_PATTERN = Regex(
             "(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)" +
                 "(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?"
@@ -72,6 +73,26 @@ data class ExtensionManifest(
 /** Manifest parsing stays separate from package installation so it can be used by index checks too. */
 object ExtensionManifestJson {
     fun parse(value: String): ExtensionManifest = parse(JSONObject(value))
+
+    fun encode(manifest: ExtensionManifest): String = JSONObject().apply {
+        put("id", manifest.id)
+        put("name", manifest.name)
+        put("description", manifest.description)
+        put("version", manifest.version)
+        put("packageName", manifest.packageName)
+        put("serviceClass", manifest.serviceClass)
+        put("apiVersion", manifest.apiVersion)
+        put("capabilities", JSONArray().apply {
+            manifest.capabilities.forEach { put(if (it == ExtensionCapability.SPEECH_RECOGNITION) "speech_recognition" else "translation") }
+        })
+        put("runtime", JSONArray().apply {
+            manifest.runtimes.forEach { put(it.name.lowercase()) }
+        })
+        put("languages", JSONArray(manifest.languages))
+        put("minAppVersion", manifest.minAppVersion)
+        put("license", manifest.license)
+        put("sourceUrl", manifest.sourceUrl)
+    }.toString()
 
     fun parse(json: JSONObject): ExtensionManifest {
         val capabilities = json.requiredArray("capabilities").map { name ->
@@ -143,6 +164,7 @@ data class AudioFrame(
         require(sampleRateHz == SAMPLE_RATE_HZ) { "Audio must use 16 kHz" }
         require(channels == CHANNELS) { "Audio must be mono" }
         require(pcm16le.isNotEmpty() && pcm16le.size % 2 == 0) { "Audio must contain PCM16LE samples" }
+        require(pcm16le.size <= FRAME_BYTES) { "Audio frame must be at most 20 ms" }
     }
 
     val durationMs: Int get() = pcm16le.size * 1000 / 2 / sampleRateHz

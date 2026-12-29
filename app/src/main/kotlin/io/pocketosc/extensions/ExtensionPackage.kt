@@ -19,8 +19,8 @@ internal class ExtensionPackageException(message: String) : IllegalArgumentExcep
 
 /** Validates a .pocketoscx archive before any APK or model installation is attempted. */
 internal class ExtensionPackageValidator(
-    private val maxArchiveBytes: Long = 700L * 1024 * 1024,
-    private val maxEntryBytes: Long = 600L * 1024 * 1024,
+    private val maxArchiveBytes: Long = 128L * 1024 * 1024,
+    private val maxEntryBytes: Long = 120L * 1024 * 1024,
 ) {
     fun validate(input: InputStream): ExtensionPackageInfo {
         val entries = linkedMapOf<String, ByteArray>()
@@ -47,6 +47,11 @@ internal class ExtensionPackageValidator(
             throw ExtensionPackageException("Unsupported extension API ${manifest.apiVersion}")
         }
         verifyChecksums(checksumsBytes, entries)
+        try {
+            ExtensionApkContract.validateArchive(apkBytes, manifest)
+        } catch (error: ExtensionApkException) {
+            throw ExtensionPackageException("Invalid extension APK: ${error.message}")
+        }
         val icon = entries["icon.webp"]
         val licenses = entries.filterKeys { it.startsWith("licenses/") && it != "licenses/" }
         return ExtensionPackageInfo(manifest, apkBytes, icon, licenses)
@@ -55,13 +60,15 @@ internal class ExtensionPackageValidator(
     private fun verifyChecksums(bytes: ByteArray, entries: Map<String, ByteArray>) {
         val json = try { JSONObject(String(bytes, Charsets.UTF_8)) }
         catch (error: Exception) { throw ExtensionPackageException("Invalid checksums.json: ${error.message}") }
-        val apkHash = json.optString("extension.apk").lowercase()
-        if (!SHA256.matches(apkHash)) throw ExtensionPackageException("Missing extension.apk SHA-256")
-        val actual = sha256(entries["extension.apk"]!!)
-        if (actual != apkHash) throw ExtensionPackageException("extension.apk SHA-256 mismatch")
-        val manifestHash = json.optString("manifest.json").lowercase()
-        if (manifestHash.isNotBlank() && (!SHA256.matches(manifestHash) || sha256(entries["manifest.json"]!!) != manifestHash)) {
-            throw ExtensionPackageException("manifest.json SHA-256 mismatch")
+        val expectedEntries = entries.keys - "checksums.json"
+        val checksumEntries = json.keys().asSequence().toSet()
+        if (checksumEntries != expectedEntries) throw ExtensionPackageException("checksums.json does not cover package entries")
+        for (name in expectedEntries) {
+            val expected = json.optString(name).lowercase()
+            if (!SHA256.matches(expected)) throw ExtensionPackageException("Missing SHA-256 for $name")
+            if (sha256(entries.getValue(name)) != expected) {
+                throw ExtensionPackageException("$name SHA-256 mismatch")
+            }
         }
     }
 
@@ -70,7 +77,6 @@ internal class ExtensionPackageValidator(
         if (name.isBlank() || name.startsWith('/') || name.contains('\\') || name.split('/').any { it == ".." }) {
             throw ExtensionPackageException("Unsafe package path")
         }
-        if (name.startsWith("/")) throw ExtensionPackageException("Unsafe package path")
     }
 
     private fun readLimited(input: InputStream, limit: Long, onBytes: (Long) -> Boolean): ByteArray {

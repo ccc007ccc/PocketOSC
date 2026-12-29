@@ -17,6 +17,8 @@ import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.components.ModelLibrary
 import io.pocketosc.extensions.ExtensionRegistry
 import io.pocketosc.extensions.ExtensionAdapterRegistry
+import io.pocketosc.extensions.ExtensionPackageManager
+import io.pocketosc.extensions.SharedPreferencesExtensionRecordStore
 import io.pocketosc.extensions.ExtensionTask
 import io.pocketosc.extensions.ExtensionUnavailableException
 import io.pocketosc.extensions.ExtensionRouting
@@ -108,8 +110,13 @@ internal class PocketSession internal constructor(
     val components = ComponentLibrary.get(app)
     val models = ModelLibrary(components)
     /** External engines are registered and routed independently from official models. */
-    val extensions = ExtensionRegistry()
-    val extensionRoutes = ExtensionRouting(SharedPreferencesExtensionRouteStore(prefs), extensions)
+    val extensions = ExtensionRegistry(SharedPreferencesExtensionRecordStore(prefs))
+    val extensionPackages = ExtensionPackageManager(app)
+    init { extensionPackages.reconcile(extensions) }
+    val extensionRoutes = ExtensionRouting(SharedPreferencesExtensionRouteStore(prefs), extensions) {
+        voice != null || dictation?.busy == true || chat.live || chat.locked || chat.composing ||
+            ui.active || sharing.active || offline.switching || benchmarkRunning
+    }
     val osc = OscSettings(prefs)
     val discovery = OscDiscovery(app, scope, ::applyDiscoveredTarget)
     val phrases = PhraseStore(prefs)
@@ -126,10 +133,18 @@ internal class PocketSession internal constructor(
     }
     /** Runtime bindings are optional. A selected extension with no binding stays unavailable. */
     val extensionAdapters = ExtensionAdapterRegistry()
-    private fun extensionRecognizer(): Recognizer? = extensionAdapters.recognizer(extensionRoutes.speech.extensionId)
-        ?.let(::ExtensionRecognizerAdapter)
-    private fun extensionTranslator(): Translator? = extensionAdapters.translator(extensionRoutes.translation.extensionId)
-        ?.let(::ExtensionTranslatorAdapter)
+    private fun extensionRecognizer(): Recognizer? {
+        val id = extensionRoutes.speech.extensionId ?: return null
+        val manifest = extensions.find(id)?.manifest ?: return null
+        val adapter = extensionAdapters.recognizer(id) ?: extensionPackages.serviceClient(manifest)
+        return adapter?.let(::ExtensionRecognizerAdapter)
+    }
+    private fun extensionTranslator(): Translator? {
+        val id = extensionRoutes.translation.extensionId ?: return null
+        val manifest = extensions.find(id)?.manifest ?: return null
+        val adapter = extensionAdapters.translator(id) ?: extensionPackages.serviceClient(manifest)
+        return adapter?.let(::ExtensionTranslatorAdapter)
+    }
     private fun extensionReady(task: ExtensionTask): Boolean {
         val id = extensionRoutes.route(task).extensionId ?: return true
         if (!extensions.supports(id, task)) return false
@@ -550,6 +565,7 @@ internal class PocketSession internal constructor(
     internal fun close() {
         stopAll()
         discovery.stop()
+        extensionPackages.close()
         scope.cancel()
         if (current === this) current = null
     }

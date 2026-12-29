@@ -1,14 +1,43 @@
 package io.pocketosc.extensions
 
 import android.content.SharedPreferences
+import androidx.core.content.edit
 
 internal class SharedPreferencesExtensionRouteStore(
     private val preferences: SharedPreferences,
 ) : ExtensionRouteStore {
     override fun get(key: String): String? = preferences.getString(key, null)
     override fun put(key: String, value: String?) {
-        preferences.edit().apply {
+        preferences.edit {
             if (value == null) remove(key) else putString(key, value)
-        }.apply()
+        }
     }
+}
+
+internal class SharedPreferencesExtensionRecordStore(
+    private val preferences: SharedPreferences,
+) : ExtensionRecordStore {
+    override fun read(): List<ExtensionRecord> = runCatching {
+        val array = org.json.JSONArray(preferences.getString(KEY, "[]"))
+        buildList {
+            for (index in 0 until array.length()) {
+                val json = array.getJSONObject(index)
+                val manifest = ExtensionManifestJson.parse(json.getJSONObject("manifest"))
+                val status = runCatching { ExtensionStatus.valueOf(json.optString("status")) }
+                    .getOrDefault(ExtensionStatus.UNAVAILABLE)
+                add(ExtensionRecord(manifest, status))
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    override fun write(records: List<ExtensionRecord>) {
+        val array = org.json.JSONArray()
+        records.forEach { record ->
+            array.put(org.json.JSONObject().put("manifest", org.json.JSONObject(ExtensionManifestJson.encode(record.manifest)))
+                .put("status", record.status.name))
+        }
+        preferences.edit { putString(KEY, array.toString()) }
+    }
+
+    private companion object { const val KEY = "installedExtensions" }
 }

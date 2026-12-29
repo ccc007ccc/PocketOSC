@@ -9,12 +9,24 @@
     <string name="extensions_speech_help">支持流式 partial 和 final 结果的识别引擎</string>
     <string name="extensions_translation_help">支持独立文本请求的翻译引擎</string>
     <string name="extensions_import">导入扩展包</string>
-    <string name="extensions_import_help">第一阶段先完成接口和路由，扩展包导入随后加入</string>
+    <string name="extensions_import_help">选择 .pocketoscx 文件，校验后交给系统安装器</string>
     <string name="extensions_empty">还没有安装扩展</string>
     <string name="extensions_empty_help">官方模型和服务仍在模型中心管理。这里将用于导入和管理其他来源的扩展引擎。</string>
-    <string name="extensions_phase_one">当前版本已建立扩展 API、独立路由和注册表。云端、本机、局域网适配器将在后续阶段接入。</string>
+    <string name="extensions_phase_one">已接入扩展包校验、系统安装器、独立进程服务接口和扩展路由。实际引擎由独立扩展 APK 提供。</string>
     <string name="extensions_status_installed">已安装</string>
     <string name="extensions_status_disabled">已停用</string>
     <string name="extensions_status_unavailable">不可用</string>
     <string name="extensions_status_error">异常</string>
+    <string name="extensions_installing">正在校验并准备安装…</string>
+    <string name="extensions_install_success">扩展已交给系统安装器</string>
+    <string name="extensions_install_cancelled">安装已取消</string>
+    <string name="extensions_install_failed">扩展包安装准备失败</string>
+    <string name="extensions_use_speech">用于语音识别</string>
+    <string name="extensions_use_translation">用于文字翻译</string>
+    <string name="extensions_selected">当前使用</string>
+    <string name="extensions_not_selected">未选择</string>
+    <string name="extensions_remove">卸载扩展</string>
+    <string name="extensions_removed">扩展已移除</string>
+    <string name="extensions_permission_needed">需要允许 PocketOSC 安装扩展后再试</string>
+    <string name="extensions_use_app_route">跟随模型与服务设置</string>
 </resources>
