@@ -51,6 +51,7 @@ python3 tools/verify-apk.py --release app/build/outputs/apk/release/app-release.
 | `app/src/main/assets/web` | 可离线使用的网页控制端 |
 | `app/src/test`、`app/src/androidTest` | JVM 测试、Android 隔离包实机检查 |
 | `tools`、`docs` | 依赖准备和复验脚本、架构与使用说明 |
+| `examples` | 独立扩展 APK 与局域网 TCP 服务端的联调示例 |
 | `.local` | 本地依赖缓存、临时回放和验收输出，Git 忽略 |
 
 签名信息通过环境变量传入。`local.properties`、签名文件、真实设备数据、回放和下载缓存留在版本库外。

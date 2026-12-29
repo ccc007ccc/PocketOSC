@@ -249,7 +249,7 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 ### 阶段四，局域网扩展
 
-状态，PocketOSC 端的 DNS-SD 搜索、能力显示、显式选择、流式音频客户端和翻译客户端已接入。外部服务端参考实现和实机网络测试仍待完成。
+状态，PocketOSC 端的 DNS-SD 搜索、能力显示、显式选择、流式音频客户端和翻译客户端已接入。新增了[独立 TCP 服务端参考实现](../examples/lan-extension-server/README.zh-CN.md)，通过 loopback 回环测试握手和翻译响应。它是词典联调服务，不是正式引擎。Android DNS-SD 发布与 Quest/Pico 实机网络测试仍待完成。
 
 - 增加独立扩展服务发现类型
 - 支持局域网识别和翻译扩展
@@ -260,7 +260,7 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 局域网扩展使用独立 DNS-SD 类型 `_pocketosc-ext._tcp.`。服务名以 `PocketOSC-EXT-` 开头，TXT 字段为 `id`、`name`、`version`、`api`、`caps`、`runtime` 和可选的 `langs`。枚举值与扩展清单一致。设备必须由用户在扩展中心明确选择，选择后才会发送内容。
 
-Android 扩展提供方可以调用 `LanExtensionAnnouncement.serviceInfo(manifest, port, network)` 构造 DNS-SD 记录，再用 `NsdManager.registerService` 发布。提供方需要自行启动对应 TCP 服务并实现下方协议。
+Android 扩展提供方可以调用 `LanExtensionAnnouncement.serviceInfo(manifest, port, network)` 构造 DNS-SD 记录，再用 `NsdManager.registerService` 发布。提供方需要自行启动对应 TCP 服务并实现下方协议。非 Android 服务可参考独立的 [JDK TCP 服务端示例](../examples/lan-extension-server/README.zh-CN.md)，该示例不会自动发布 DNS-SD 记录。
 
 连接使用明文 TCP。每个识别或翻译请求单独建立一条连接，连接握手依次为大端序 32 位 `POXE` 魔数、协议版本 1、扩展 API 版本、长度前缀 UTF-8 扩展 ID。后续每个 packet 为大端序 32 位长度（包含 1 字节消息类型），再跟消息类型和 payload。单个 packet 最大 128 KiB。
 

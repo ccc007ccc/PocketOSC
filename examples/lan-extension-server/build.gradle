@@ -1,0 +1,15 @@
+plugins {
+    id 'application'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+application {
+    mainClass = 'org.pocketosc.extension.demo.LanDictionaryTcpServer'
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
