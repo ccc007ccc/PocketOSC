@@ -8,7 +8,7 @@
 
 ## 当前实现状态
 
-第一阶段和第二阶段的接口骨架已经进入代码。第三阶段的本地 APK 导入链路也已接入，状态如下。
+**截至 `304525b`，扩展中心尚不能发布。** [逐提交审查与手机复验](extension-audit.zh-CN.md)记录了会话启动崩溃、错误调用官方翻译、网页授权判断遗漏和索引首次收录失败。以下是已经存在的代码。其余章节描述目标和验收要求。
 
 - `extensions` 包内提供扩展清单、能力、运行方式、状态和独立路由领域模型
 - 语音识别接口使用 16 kHz、单声道、PCM16LE 音频帧，并区分 partial、final 和错误事件
@@ -16,17 +16,16 @@
 - `ExtensionRegistry` 负责已安装扩展的注册、状态变更和能力查询
 - `ExtensionRouting` 使用独立的 `extensionSpeechRoute` 与 `extensionTranslationRoute` 偏好键
 - 设置页已提供独立扩展中心，显示已安装服务、索引目录、手动导入、路由选择和局域网发现入口，与官方模型页分开
-- 官方 `ModelRouting`、离线模型和局域网模型共享逻辑没有被扩展路由覆盖
-- 第二阶段已有适配器注册表、统一 PCM 桥接和 partial/final 预览分离。已接入真实云端识别与翻译适配器，以及基于已安装模型文件独立创建的本机离线适配器。云端使用现有加密账号和服务配置，扩展路由仍独立；离线扩展不读取或修改官方模型选择
+- 第二阶段将原有云端账号和本机模型封装为主程序内置适配器，验证了分段音频与扩展接口的桥接。目前没有可以单独获取的新增云端或本机离线引擎
 - 第三阶段已接入 `.pocketoscx` 选择、ZIP 路径和大小限制、完整文件 SHA-256、APK ZIP 结构与 ARM64 原生库检查
 - 导入包会检查 APK 包名、版本名和导出服务声明，再由 Android 系统安装器完成安装。Android 的“允许安装未知应用”授权由用户在系统页面确认
-- 已安装扩展清单会持久化。扩展可分别设为识别或翻译引擎，卸载时清除对应路由、服务连接和扩展暂存文件
+- 已安装扩展清单会持久化。识别和翻译可分别选择，卸载清理和跨进程恢复仍需修复与实测
 - 外部服务通过显式组件绑定和 Messenger IPC 独立进程通信，协议支持识别会话、音频帧、partial、final、错误、取消和翻译结果
 - 局域网发现、选择、TCP 客户端和独立 JDK/JmDNS 服务端示例已接入，双方已经有 loopback 协议测试
 - 根工程的 `extension-protocol` 纯 JVM 模块统一维护 LAN 握手、长度前缀 packet、UTF-8 字段和 API 常量，Android 客户端直接依赖该模块
 - 第五阶段已有索引模板、Schema、本地校验器、应用读取和缓存。公开索引仓库 `ccc007ccc/PocketOSC-extension-index` 已创建，PR 结构校验和每周下载健康检查工作流已推送
 
-仍待完成的重点是 Android 实机上的扩展安装、升级、卸载恢复和进程异常恢复验收。当前应用内云端和离线适配器已完成 JVM 测试与静态检查后，还需验证真实账号和模型组合。Quest 和 Pico 尚未用扩展包实机验证。
+优先修复启动和请求分派，确保用户选择的渠道、界面提示、网页授权和实际调用一致。独立扩展的安装、启动、升级、停用、卸载、重装以及进程恢复都需要设备验收。Quest 和 Pico 尚未用扩展包实机验证。
 
 ## 用户界面
 
@@ -112,7 +111,7 @@ PocketOSC 发往服务的 `Message.what` 值如下。所有请求都带 `io.pock
 
 服务用请求中的 `replyTo` Messenger 回发事件。101 表示 partial，102 表示 final，103 表示错误，104 表示翻译结果。结果文本放在 `text`。识别结果可附 `confidence` 浮点数，错误附 `code` 和 `message`，翻译结果可回传 `sourceLanguage` 和 `targetLanguage`。final 或 error 结束识别会话。音频以 16 kHz 单声道 PCM16LE 发送，每帧最多 20 ms。
 
-PocketOSC 会把识别 partial 显示为临时预览。只有 final 会成为稳定识别文本并进入后续翻译或发送流程。取消、超时和错误不会把 partial 当成完成结果。
+验收要求是 partial 仅用于临时预览，只有 final 可以进入后续翻译或发送流程。取消、超时和错误不得把 partial 当成完成结果。按住说话的实时公开发送路径仍需修正与复验。
 
 ## 扩展包格式
 
@@ -134,6 +133,7 @@ checksums.json
   "packageName": "org.example.extension",
   "serviceClass": "org.example.extension.ExtensionService",
   "name": "示例扩展",
+  "version": "1.0.0",
   "apiVersion": 1,
   "capabilities": ["speech_recognition", "translation"],
   "runtime": ["cloud", "offline", "lan"],
@@ -175,20 +175,20 @@ PocketOSC-extension-index/
 
 正式索引根地址为 `https://raw.githubusercontent.com/ccc007ccc/PocketOSC-extension-index/main/index.json`。目前保留用户手动添加索引地址的流程，避免未经用户选择就启用新目录。正式仓库初始频道为空，后续扩展通过 Pull Request 加入。
 
-索引分为 stable、experimental 和 archived。定时检查发现失效地址时只创建 Issue 或标记待复核，不自动删除或替换条目。
+索引分为 stable、experimental 和 archived。当前定时检查失败只报告工作流失败，由维护者复核。连续失败后创建 Issue 或标记待复核仍是计划项。
 
 ## 路由和持久化
 
-官方路由和扩展路由使用不同的偏好键。
+官方在线账号通过 `AndroidOnlineStorage.kt` 中的 `Preferences` 记录选择，扩展通过 `ExtensionRouting` 记录选择。实际偏好键依次为以下四项。
 
 ```text
-officialSpeechRoute
-officialTranslationRoute
+selectedSpeech
+selectedText
 extensionSpeechRoute
 extensionTranslationRoute
 ```
 
-识别和翻译可以分别选择扩展。扩展不可用时保留选择并显示不可用状态，等待用户明确切换。扩展不会自动降级到付费在线服务。
+识别和翻译可以分别选择扩展。请求必须遵循用户当前的选择。扩展不可用时应保留选择、显示不可用并等待用户明确切换，禁止自动改用付费在线服务。
 
 ## GitHub Actions 目标设计
 
@@ -222,7 +222,7 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 ### 阶段一，基础接口和路由
 
-状态，已完成代码基础和单元测试。
+基础代码和单元测试已有，路由切换、实际分派和网页控制仍需联调。
 
 - 新增扩展领域模型和 API 版本
 - 新增独立扩展路由状态
@@ -232,7 +232,7 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 ### 阶段二，内置适配器验证
 
-状态，真实云端和本机离线适配器已接入扩展路由。统一接口保留 20 ms PCM 帧格式；目前使用批量识别接口的云端和离线后端在 `finish` 后发出 final，不会伪造 partial。取消会清除暂存 PCM，错误不会触发官方服务或模型回退。
+现有内置适配器使用主程序的账号和模型。统一接口按 20 ms 处理 PCM 帧，批量识别后端在 `finish` 后发出 final。仍需按下列目标复验调用边界。
 
 - 云端适配器按已保存的服务商、任务、模型和加密账号分别登记，只在用户显式选择扩展路由并执行任务时发送请求
 - 离线适配器按可用的 Qwen、QNN、SenseVoice 与 Hy-MT3 模型分别登记，扩展引擎独立实例管理资源，但复用已验证的模型组件文件
@@ -263,17 +263,17 @@ GitHub Actions 只能验证索引、包结构和下载完整性。Quest、Pico�
 
 局域网扩展使用独立 DNS-SD 类型 `_pocketosc-ext._tcp.`。服务名以 `PocketOSC-EXT-` 开头，TXT 字段为 `id`、`name`、`version`、`api`、`caps`、`runtime` 和可选的 `langs`。枚举值与扩展清单一致。设备必须由用户在扩展中心明确选择，选择后才会发送内容。
 
-Android 扩展提供方可以调用 `LanExtensionAnnouncement.serviceInfo(manifest, port, network)` 构造 DNS-SD 记录，再用 `NsdManager.registerService` 发布。提供方需要自行启动对应 TCP 服务并实现下方协议。非 Android 服务可参考独立的 [JDK TCP 服务端示例](../examples/lan-extension-server/README.zh-CN.md)，该示例不会自动发布 DNS-SD 记录。
+Android 扩展提供方可以参考 `LanExtensionAnnouncement.serviceInfo(manifest, port, network)` 构造 DNS-SD 记录，再用 `NsdManager.registerService` 发布。提供方需要自行启动对应 TCP 服务并实现下方协议。独立的 [JDK TCP 服务端示例](../examples/lan-extension-server/README.zh-CN.md)默认绑定回环地址，指定非回环地址时通过 JmDNS 发布记录。
 
 连接使用明文 TCP。每个识别或翻译请求单独建立一条连接，连接握手依次为大端序 32 位 `POXE` 魔数、协议版本 1、扩展 API 版本、长度前缀 UTF-8 扩展 ID。后续每个 packet 为大端序 32 位长度（包含 1 字节消息类型），再跟消息类型和 payload。单个 packet 最大 128 KiB。
 
 识别请求用类型 1 开始，payload 是可空语言字符串和最多 64 个提示字符串。音频类型 2 直接携带一帧 PCM16LE。类型 3 结束，类型 4 取消。翻译类型 5 带文本、可空源语言和目标语言。响应类型 101 和 102 带识别文本及可选 confidence，103 带错误代码和消息，104 带翻译文本、可空源语言和目标语言。字符串使用大端序 32 位 UTF-8 字节数前缀。一个 TCP 连接只处理一个请求，因此无需额外请求 ID。
 
-音频和待译文字不会自动切换到官方服务。当前 LAN 扩展传输没有加密或身份认证，扩展中心会明确提示明文传输，只应连接可信网络中的设备。
+选择 LAN 扩展后，音频和待译文字不得自动切换到官方服务。当前 LAN 扩展传输没有加密或身份认证，扩展中心会明确提示明文传输，只应连接可信网络中的设备。
 
 ### 阶段五，索引仓库和发布
 
-状态，Schema、本地索引模型、独立仓库模板、本地验证器、应用侧读取缓存和目录安装流程已完成。独立托管仓库与 Actions 工作流尚未建立，也没有默认目录地址。
+独立索引仓库已托管，PR 结构检查及每周下载检查已启用。应用支持手动添加目录、缓存和发起安装。三个频道尚无条目，首条目测试、正式包检查和设备验证记录仍待完成。
 
 - 建立 `PocketOSC-extension-index`
 - 发布 Schema 和提交流程
