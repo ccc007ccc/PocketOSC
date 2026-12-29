@@ -1,0 +1,148 @@
+package io.pocketosc.extensions
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LanExtensionProtocolTest {
+    @Test fun handshakeAndLengthPrefixedPacketsUseStableWireValues() {
+        val output = ByteArrayOutputStream()
+        DataOutputStream(output).use { wire ->
+            LanExtensionWire.writeHandshake(wire, "org.example.engine", EXTENSION_API_VERSION)
+            LanExtensionWire.write(wire, ExtensionServiceProtocol.PUSH_AUDIO, byteArrayOf(1, 2, 3))
+        }
+        DataInputStream(ByteArrayInputStream(output.toByteArray())).use { input ->
+            assertEquals(LanExtensionWire.MAGIC, input.readInt())
+            assertEquals(LanExtensionWire.PROTOCOL_VERSION, input.readInt())
+            assertEquals(EXTENSION_API_VERSION, input.readInt())
+            val name = ByteArray(input.readInt()).also(input::readFully).decodeToString()
+            assertEquals("org.example.engine", name)
+            val (type, payload) = LanExtensionWire.read(input)
+            assertEquals(ExtensionServiceProtocol.PUSH_AUDIO, type)
+            assertArrayEquals(byteArrayOf(1, 2, 3), payload)
+        }
+    }
+
+    @Test fun advertisementRejectsTooLargeFieldsBeforeSending() {
+        val manifest = ExtensionManifest("org.example.longname", "x".repeat(128), version = "1.0.0",
+            capabilities = setOf(ExtensionCapability.TRANSLATION), runtimes = setOf(ExtensionRuntime.LAN))
+        val error = runCatching { LanExtensionAdvertisement.attributes(manifest) }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+    }
+
+    @Test fun wireRejectsPacketThatExceedsTheDocumentedLimit() {
+        val error = runCatching {
+            LanExtensionWire.write(DataOutputStream(ByteArrayOutputStream()), 1,
+                ByteArray(LanExtensionWire.MAX_PACKET_BYTES))
+        }.exceptionOrNull()
+        assertTrue(error is IOException)
+    }
+
+    @Test fun tcpTranslationUsesTheAdvertisedExtensionAndReturnsOnlyItsReply() {
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val serverFailure = AtomicReference<Throwable?>()
+        val serverThread = thread {
+            try {
+                server.accept().use { socket ->
+                    val input = DataInputStream(socket.getInputStream())
+                    assertEquals(LanExtensionWire.MAGIC, input.readInt())
+                    assertEquals(LanExtensionWire.PROTOCOL_VERSION, input.readInt())
+                    assertEquals(EXTENSION_API_VERSION, input.readInt())
+                    val idLength = input.readInt()
+                    assertEquals("org.example.translate", ByteArray(idLength).also(input::readFully).decodeToString())
+                    val (type, payload) = LanExtensionWire.read(input)
+                    assertEquals(ExtensionServiceProtocol.TRANSLATE, type)
+                    val request = DataInputStream(ByteArrayInputStream(payload))
+                    assertEquals("hello", readString(request))
+                    assertNull(if (request.readBoolean()) readString(request) else null)
+                    assertEquals("zh-CN", readString(request))
+
+                    val response = ByteArrayOutputStream()
+                    DataOutputStream(response).use { out ->
+                        writeString(out, "你好")
+                        out.writeBoolean(false)
+                        writeString(out, "zh-CN")
+                    }
+                    LanExtensionWire.write(DataOutputStream(socket.getOutputStream()),
+                        ExtensionServiceProtocol.EVENT_TRANSLATION_RESULT, response.toByteArray())
+                }
+            } catch (error: Throwable) {
+                serverFailure.set(error)
+            }
+        }
+        try {
+            val manifest = ExtensionManifest("org.example.translate", "Translate", version = "1.0.0",
+                capabilities = setOf(ExtensionCapability.TRANSLATION), runtimes = setOf(ExtensionRuntime.LAN))
+            val host = LanExtensionHost("lan:org.example.translate@127.0.0.1:${server.localPort}", manifest,
+                InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort), null, "Translate")
+            val result = kotlinx.coroutines.runBlocking {
+                LanExtensionClient(host).translate(TranslationRequest("hello", targetLanguage = "zh-CN"))
+            }
+            assertEquals("你好", result.text)
+            assertEquals("zh-CN", result.targetLanguage)
+            serverThread.join(2_000)
+            assertNull(serverFailure.get())
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test fun closingLanClientClosesAnActiveRecognitionSocket() {
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val accepted = CountDownLatch(1)
+        val peerClosed = CountDownLatch(1)
+        val serverThread = thread {
+            try {
+                server.accept().use { socket ->
+                    val input = DataInputStream(socket.getInputStream())
+                    assertEquals(LanExtensionWire.MAGIC, input.readInt())
+                    input.readInt()
+                    input.readInt()
+                    val idLength = input.readInt()
+                    ByteArray(idLength).also(input::readFully)
+                    assertEquals(ExtensionServiceProtocol.OPEN_RECOGNITION, LanExtensionWire.read(input).first)
+                    accepted.countDown()
+                    runCatching { input.readInt() }
+                    peerClosed.countDown()
+                }
+            } finally {
+                server.close()
+            }
+        }
+        val manifest = ExtensionManifest("org.example.recognize", "Recognizer", version = "1.0.0",
+            capabilities = setOf(ExtensionCapability.SPEECH_RECOGNITION), runtimes = setOf(ExtensionRuntime.LAN))
+        val host = LanExtensionHost("lan:org.example.recognize@127.0.0.1:${server.localPort}", manifest,
+            InetSocketAddress(InetAddress.getLoopbackAddress(), server.localPort), null, "Recognizer")
+        val client = LanExtensionClient(host)
+        kotlinx.coroutines.runBlocking {
+            client.open(RecognitionRequest(language = "en-US"))
+        }
+        assertTrue(accepted.await(2, TimeUnit.SECONDS))
+        client.close()
+        assertTrue(peerClosed.await(2, TimeUnit.SECONDS))
+        serverThread.join(2_000)
+    }
+
+    private fun readString(input: DataInputStream): String =
+        ByteArray(input.readInt()).also(input::readFully).decodeToString()
+
+    private fun writeString(output: DataOutputStream, value: String) {
+        val bytes = value.encodeToByteArray()
+        output.writeInt(bytes.size)
+        output.write(bytes)
+    }
+}

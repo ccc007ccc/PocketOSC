@@ -25,7 +25,9 @@ internal class SharedPreferencesExtensionRecordStore(
                 val manifest = ExtensionManifestJson.parse(json.getJSONObject("manifest"))
                 val status = runCatching { ExtensionStatus.valueOf(json.optString("status")) }
                     .getOrDefault(ExtensionStatus.UNAVAILABLE)
-                add(ExtensionRecord(manifest, status))
+                add(ExtensionRecord(manifest, status,
+                    routeId = json.optString("routeId", manifest.id).ifBlank { manifest.id },
+                    endpoint = json.optString("endpoint").takeIf(String::isNotBlank)))
             }
         }
     }.getOrDefault(emptyList())
@@ -34,7 +36,8 @@ internal class SharedPreferencesExtensionRecordStore(
         val array = org.json.JSONArray()
         records.forEach { record ->
             array.put(org.json.JSONObject().put("manifest", org.json.JSONObject(ExtensionManifestJson.encode(record.manifest)))
-                .put("status", record.status.name))
+                .put("status", record.status.name).put("routeId", record.routeId)
+                .put("endpoint", record.endpoint))
         }
         preferences.edit { putString(KEY, array.toString()) }
     }

@@ -2,7 +2,6 @@
 <resources>
     <string name="extensions_center">扩展中心</string>
     <string name="extensions_center_subtitle">管理来自不同来源的识别和翻译扩展</string>
-    <string name="extensions_installed">已安装扩展</string>
     <string name="extensions_capabilities">扩展能力</string>
     <string name="extensions_speech">语音识别</string>
     <string name="extensions_translation">文字翻译</string>
@@ -29,4 +28,10 @@
     <string name="extensions_removed">扩展已移除</string>
     <string name="extensions_permission_needed">需要允许 PocketOSC 安装扩展后再试</string>
     <string name="extensions_use_app_route">跟随模型与服务设置</string>
+    <string name="extensions_available">可用扩展</string>
+    <string name="extensions_status_available">局域网可用</string>
+    <string name="extensions_discover_lan">查找局域网扩展</string>
+    <string name="extensions_stop_using">停止使用此设备</string>
+    <string name="extensions_lan_plaintext">局域网语音和文字以明文发送。只连接你信任的设备和网络。</string>
+    <string name="extensions_lan_permission">查找扩展前需要允许 PocketOSC 访问局域网。</string>
 </resources>

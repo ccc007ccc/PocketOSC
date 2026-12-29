@@ -22,6 +22,7 @@ internal class ExtensionRouting(
     val speech: ExtensionRoute get() = speechRoute
     val translation: ExtensionRoute get() = translationRoute
     val hasSelection: Boolean get() = speech.extensionId != null || translation.extensionId != null
+    val editingAllowed: Boolean get() = !busy()
 
     fun route(task: ExtensionTask): ExtensionRoute = when (task) {
         ExtensionTask.SPEECH -> speechRoute

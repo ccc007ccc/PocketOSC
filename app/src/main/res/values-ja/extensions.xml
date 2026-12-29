@@ -2,7 +2,6 @@
 <resources>
     <string name="extensions_center">拡張センター</string>
     <string name="extensions_center_subtitle">さまざまな提供元の音声認識と翻訳拡張を管理します</string>
-    <string name="extensions_installed">インストール済み拡張</string>
     <string name="extensions_capabilities">拡張の機能</string>
     <string name="extensions_speech">音声認識</string>
     <string name="extensions_translation">テキスト翻訳</string>
@@ -29,4 +28,10 @@
     <string name="extensions_removed">拡張を削除しました</string>
     <string name="extensions_permission_needed">PocketOSC に拡張のインストールを許可してから再試行してください</string>
     <string name="extensions_use_app_route">モデルとサービスの設定に従う</string>
+    <string name="extensions_available">利用可能な拡張</string>
+    <string name="extensions_status_available">LAN で利用可能</string>
+    <string name="extensions_discover_lan">LAN 拡張を検索</string>
+    <string name="extensions_stop_using">この端末の使用を停止</string>
+    <string name="extensions_lan_plaintext">LAN 上の音声とテキストは暗号化されずに送信されます。信頼できる端末とネットワークのみを使用してください。</string>
+    <string name="extensions_lan_permission">検索する前に PocketOSC のローカルネットワークアクセスを許可してください。</string>
 </resources>

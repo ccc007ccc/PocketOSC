@@ -18,6 +18,12 @@ import io.pocketosc.components.ModelLibrary
 import io.pocketosc.extensions.ExtensionRegistry
 import io.pocketosc.extensions.ExtensionAdapterRegistry
 import io.pocketosc.extensions.ExtensionPackageManager
+import io.pocketosc.extensions.ExtensionSource
+import io.pocketosc.extensions.LanExtensionClient
+import io.pocketosc.extensions.LanExtensionDiscovery
+import io.pocketosc.extensions.LanExtensionHost
+import io.pocketosc.extensions.ExtensionRecord
+import io.pocketosc.extensions.ExtensionStatus
 import io.pocketosc.extensions.SharedPreferencesExtensionRecordStore
 import io.pocketosc.extensions.ExtensionTask
 import io.pocketosc.extensions.ExtensionUnavailableException
@@ -112,7 +118,6 @@ internal class PocketSession internal constructor(
     /** External engines are registered and routed independently from official models. */
     val extensions = ExtensionRegistry(SharedPreferencesExtensionRecordStore(prefs))
     val extensionPackages = ExtensionPackageManager(app)
-    init { extensionPackages.reconcile(extensions) }
     val extensionRoutes = ExtensionRouting(SharedPreferencesExtensionRouteStore(prefs), extensions) {
         voice != null || dictation?.busy == true || chat.live || chat.locked || chat.composing ||
             ui.active || sharing.active || offline.switching || benchmarkRunning
@@ -133,16 +138,55 @@ internal class PocketSession internal constructor(
     }
     /** Runtime bindings are optional. A selected extension with no binding stays unavailable. */
     val extensionAdapters = ExtensionAdapterRegistry()
+    private val lanExtensionClients = mutableMapOf<String, Pair<LanExtensionHost, LanExtensionClient>>()
+    private val lanExtensionRouteIds = mutableSetOf<String>()
+    val lanExtensionDiscovery = LanExtensionDiscovery(app, scope, ::syncLanExtensions)
+
+    init {
+        extensionPackages.reconcile(extensions)
+        if (lanGranted && (extensionRoutes.speech.extensionId?.startsWith("lan:") == true ||
+            extensionRoutes.translation.extensionId?.startsWith("lan:") == true)) {
+            lanExtensionDiscovery.start()
+        }
+    }
+
+    fun startExtensionDiscovery() {
+        if (lanGranted) lanExtensionDiscovery.start()
+    }
+
+    private fun syncLanExtensions() {
+        val hosts = lanExtensionDiscovery.devices
+        val nextIds = hosts.mapTo(linkedSetOf()) { it.routeId }
+        (lanExtensionRouteIds - nextIds).forEach { id ->
+            lanExtensionClients.remove(id)
+            extensionAdapters.remove(id)
+            extensions.updateStatus(id, ExtensionStatus.UNAVAILABLE)
+        }
+        hosts.forEach { host ->
+            extensions.put(ExtensionRecord(host.manifest, ExtensionStatus.INSTALLED, host.routeId,
+                ExtensionSource.LAN, "${host.endpoint.address.hostAddress}:${host.endpoint.port}"))
+            val old = lanExtensionClients[host.routeId]
+            if (old?.first != host) {
+                val client = LanExtensionClient(host)
+                lanExtensionClients[host.routeId] = host to client
+                extensionAdapters.register(host.routeId, client, client)
+            }
+        }
+        lanExtensionRouteIds.clear()
+        lanExtensionRouteIds.addAll(nextIds)
+    }
     private fun extensionRecognizer(): Recognizer? {
         val id = extensionRoutes.speech.extensionId ?: return null
-        val manifest = extensions.find(id)?.manifest ?: return null
-        val adapter = extensionAdapters.recognizer(id) ?: extensionPackages.serviceClient(manifest)
+        val record = extensions.find(id) ?: return null
+        val adapter = extensionAdapters.recognizer(id) ?:
+            if (record.source == ExtensionSource.PACKAGE) extensionPackages.serviceClient(record.manifest) else null
         return adapter?.let(::ExtensionRecognizerAdapter)
     }
     private fun extensionTranslator(): Translator? {
         val id = extensionRoutes.translation.extensionId ?: return null
-        val manifest = extensions.find(id)?.manifest ?: return null
-        val adapter = extensionAdapters.translator(id) ?: extensionPackages.serviceClient(manifest)
+        val record = extensions.find(id) ?: return null
+        val adapter = extensionAdapters.translator(id) ?:
+            if (record.source == ExtensionSource.PACKAGE) extensionPackages.serviceClient(record.manifest) else null
         return adapter?.let(::ExtensionTranslatorAdapter)
     }
     private fun extensionReady(task: ExtensionTask): Boolean {
@@ -565,6 +609,8 @@ internal class PocketSession internal constructor(
     internal fun close() {
         stopAll()
         discovery.stop()
+        lanExtensionDiscovery.stop()
+        extensionAdapters.closeAll()
         extensionPackages.close()
         scope.cancel()
         if (current === this) current = null

@@ -2,7 +2,6 @@
 <resources>
     <string name="extensions_center">Extension center</string>
     <string name="extensions_center_subtitle">Manage speech and translation extensions from different sources</string>
-    <string name="extensions_installed">Installed extensions</string>
     <string name="extensions_capabilities">Capabilities</string>
     <string name="extensions_speech">Speech recognition</string>
     <string name="extensions_translation">Text translation</string>
@@ -29,4 +28,10 @@
     <string name="extensions_removed">Extension removed</string>
     <string name="extensions_permission_needed">Allow PocketOSC to install extensions, then try again</string>
     <string name="extensions_use_app_route">Follow model and service settings</string>
+    <string name="extensions_available">Available extensions</string>
+    <string name="extensions_status_available">Available on LAN</string>
+    <string name="extensions_discover_lan">Find LAN extensions</string>
+    <string name="extensions_stop_using">Stop using this device</string>
+    <string name="extensions_lan_plaintext">LAN audio and text are sent in plaintext. Connect only to devices and networks you trust.</string>
+    <string name="extensions_lan_permission">Allow PocketOSC to access the local network before searching.</string>
 </resources>

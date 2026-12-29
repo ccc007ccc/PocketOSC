@@ -9,13 +9,25 @@ internal class ExtensionAdapterRegistry {
     private val translators = ConcurrentHashMap<String, ExtensionTranslator>()
 
     fun register(id: String, recognizer: ExtensionRecognizer? = null, translator: ExtensionTranslator? = null) {
-        if (recognizer == null) recognizers.remove(id) else recognizers[id] = recognizer
-        if (translator == null) translators.remove(id) else translators[id] = translator
+        val oldRecognizer = if (recognizer == null) recognizers.remove(id) else recognizers.put(id, recognizer)
+        val oldTranslator = if (translator == null) translators.remove(id) else translators.put(id, translator)
+        listOfNotNull(oldRecognizer, oldTranslator).distinct().forEach { old ->
+            if (old !== recognizer && old !== translator && old is AutoCloseable) runCatching { old.close() }
+        }
     }
 
     fun remove(id: String) {
-        recognizers.remove(id)
-        translators.remove(id)
+        listOfNotNull(recognizers.remove(id), translators.remove(id)).distinct().forEach { old ->
+            if (old is AutoCloseable) runCatching { old.close() }
+        }
+    }
+
+    fun closeAll() {
+        (recognizers.values + translators.values).distinct().forEach { engine ->
+            if (engine is AutoCloseable) runCatching { engine.close() }
+        }
+        recognizers.clear()
+        translators.clear()
     }
 
     fun recognizer(id: String?): ExtensionRecognizer? = id?.let(recognizers::get)

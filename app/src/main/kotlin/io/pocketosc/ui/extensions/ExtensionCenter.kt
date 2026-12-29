@@ -3,6 +3,7 @@ package io.pocketosc.ui.extensions
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.LocalActivity
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.foundation.*
@@ -18,16 +19,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import io.pocketosc.PocketSession
+import io.pocketosc.MainActivity
 import io.pocketosc.R
 import io.pocketosc.extensions.ExtensionCapability
 import io.pocketosc.extensions.ExtensionRecord
+import io.pocketosc.extensions.ExtensionSource
 import io.pocketosc.extensions.ExtensionStatus
 import io.pocketosc.extensions.PreparedExtension
 import io.pocketosc.ui.*
+import io.pocketosc.ui.networkAction
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
+    val activity = LocalActivity.current as MainActivity
+    val network = networkAction(activity)
     val context = LocalContext.current
     val installSuccess = stringResource(R.string.extensions_install_success)
     val installCancelled = stringResource(R.string.extensions_install_cancelled)
@@ -115,17 +121,25 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
             if (records.isEmpty()) {
                 EmptyExtensions()
             } else {
-                SectionTitle(stringResource(R.string.extensions_installed))
+                SectionTitle(stringResource(R.string.extensions_available))
                 Group {
                     records.forEachIndexed { index, record ->
                         ExtensionRow(record,
-                            selectedSpeech = tools.extensionRoutes.speech.extensionId == record.manifest.id,
-                            selectedTranslation = tools.extensionRoutes.translation.extensionId == record.manifest.id,
-                            selectSpeech = { tools.extensionRoutes.select(io.pocketosc.extensions.ExtensionTask.SPEECH, record.manifest.id) },
-                            selectTranslation = { tools.extensionRoutes.select(io.pocketosc.extensions.ExtensionTask.TRANSLATION, record.manifest.id) },
+                            selectedSpeech = tools.extensionRoutes.speech.extensionId == record.routeId,
+                            selectedTranslation = tools.extensionRoutes.translation.extensionId == record.routeId,
+                            routesEnabled = tools.extensionRoutes.editingAllowed,
+                            selectSpeech = { tools.extensionRoutes.select(io.pocketosc.extensions.ExtensionTask.SPEECH, record.routeId) },
+                            selectTranslation = { tools.extensionRoutes.select(io.pocketosc.extensions.ExtensionTask.TRANSLATION, record.routeId) },
                             uninstall = {
-                                pendingRemoval = record
-                                uninstall.launch(tools.extensionPackages.uninstallIntent(record.manifest))
+                                if (record.source == ExtensionSource.PACKAGE) {
+                                    pendingRemoval = record
+                                    uninstall.launch(tools.extensionPackages.uninstallIntent(record.manifest))
+                                } else {
+                                    if (tools.extensionRoutes.speech.extensionId == record.routeId)
+                                        tools.extensionRoutes.clear(io.pocketosc.extensions.ExtensionTask.SPEECH)
+                                    if (tools.extensionRoutes.translation.extensionId == record.routeId)
+                                        tools.extensionRoutes.clear(io.pocketosc.extensions.ExtensionTask.TRANSLATION)
+                                }
                             })
                         if (index != records.lastIndex) RowDivider(true)
                     }
@@ -133,12 +147,22 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
             }
             SectionTitle(stringResource(R.string.extensions_capabilities))
             Group {
+                ActionRow(stringResource(R.string.extensions_discover_lan), icon = Glyph.Web,
+                    value = stringResource(when {
+                        tools.lanExtensionDiscovery.searching -> R.string.status_checking
+                        tools.lanExtensionDiscovery.failed -> R.string.extensions_status_unavailable
+                        else -> R.string.status_ready
+                    }), onClick = {
+                        network.request(notifications = false) { tools.startExtensionDiscovery() }
+                    })
+                RowDivider(true)
                 ActionRow(stringResource(R.string.extensions_speech), icon = Glyph.Voice,
                     tint = Color(0xff3375cb), subtitle = stringResource(R.string.extensions_speech_help))
                 if (tools.extensionRoutes.speech.extensionId != null) {
                     RowDivider(true)
                     ActionRow(stringResource(R.string.extensions_use_app_route), icon = Glyph.Voice,
                         value = stringResource(R.string.extensions_selected),
+                        enabled = tools.extensionRoutes.editingAllowed,
                         onClick = { tools.extensionRoutes.clear(io.pocketosc.extensions.ExtensionTask.SPEECH) })
                 }
                 RowDivider(true)
@@ -148,6 +172,7 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
                     RowDivider(true)
                     ActionRow(stringResource(R.string.extensions_use_app_route), icon = Glyph.Translate,
                         value = stringResource(R.string.extensions_selected),
+                        enabled = tools.extensionRoutes.editingAllowed,
                         onClick = { tools.extensionRoutes.clear(io.pocketosc.extensions.ExtensionTask.TRANSLATION) })
                 }
                 RowDivider(true)
@@ -155,6 +180,8 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
                     tint = Color(0xffc56a20), subtitle = stringResource(R.string.extensions_import_help),
                     enabled = !busy, onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) })
             }
+            if (!tools.lanGranted) Note(stringResource(R.string.extensions_lan_permission))
+            Note(stringResource(R.string.extensions_lan_plaintext))
             if (busy) Note(stringResource(R.string.extensions_installing))
             if (message.isNotBlank()) Note(message)
             Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -183,9 +210,11 @@ private fun EmptyExtensions() {
 
 @Composable
 private fun ExtensionRow(record: ExtensionRecord, selectedSpeech: Boolean, selectedTranslation: Boolean,
-                         selectSpeech: () -> Unit, selectTranslation: () -> Unit, uninstall: () -> Unit) {
+                         routesEnabled: Boolean, selectSpeech: () -> Unit, selectTranslation: () -> Unit,
+                         uninstall: () -> Unit) {
     val status = when (record.status) {
-        ExtensionStatus.INSTALLED -> stringResource(R.string.extensions_status_installed)
+        ExtensionStatus.INSTALLED -> stringResource(if (record.source == ExtensionSource.LAN)
+            R.string.extensions_status_available else R.string.extensions_status_installed)
         ExtensionStatus.DISABLED -> stringResource(R.string.extensions_status_disabled)
         ExtensionStatus.UNAVAILABLE -> stringResource(R.string.extensions_status_unavailable)
         ExtensionStatus.ERROR -> stringResource(R.string.extensions_status_error)
@@ -194,15 +223,20 @@ private fun ExtensionRow(record: ExtensionRecord, selectedSpeech: Boolean, selec
         stringResource(R.string.extensions_speech) else null
     val translation = if (ExtensionCapability.TRANSLATION in record.manifest.capabilities)
         stringResource(R.string.extensions_translation) else null
-    val capability = listOfNotNull(speech, translation).joinToString()
+    val capability = listOfNotNull(speech, translation, record.endpoint).joinToString(" · ")
     ActionRow(record.manifest.name, subtitle = capability, value = status, icon = Glyph.Link,
         tint = if (record.status == ExtensionStatus.INSTALLED) Color(0xff00856e) else MaterialTheme.colorScheme.outline)
     if (speech != null) ActionRow(stringResource(R.string.extensions_use_speech), value =
         stringResource(if (selectedSpeech) R.string.extensions_selected else R.string.extensions_not_selected),
-        icon = Glyph.Voice, onClick = selectSpeech)
+        icon = Glyph.Voice, enabled = routesEnabled, onClick = selectSpeech)
     if (translation != null) ActionRow(stringResource(R.string.extensions_use_translation), value =
         stringResource(if (selectedTranslation) R.string.extensions_selected else R.string.extensions_not_selected),
-        icon = Glyph.Translate, onClick = selectTranslation)
-    ActionRow(stringResource(R.string.extensions_remove), icon = Glyph.Close, tint = MaterialTheme.colorScheme.error,
-        onClick = uninstall)
+        icon = Glyph.Translate, enabled = routesEnabled, onClick = selectTranslation)
+    if (record.source == ExtensionSource.PACKAGE) {
+        ActionRow(stringResource(R.string.extensions_remove), icon = Glyph.Close, tint = MaterialTheme.colorScheme.error,
+            enabled = routesEnabled, onClick = uninstall)
+    } else if (selectedSpeech || selectedTranslation) {
+        ActionRow(stringResource(R.string.extensions_stop_using), icon = Glyph.Close,
+            enabled = routesEnabled, onClick = uninstall)
+    }
 }

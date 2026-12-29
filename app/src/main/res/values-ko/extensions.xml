@@ -2,7 +2,6 @@
 <resources>
     <string name="extensions_center">확장 센터</string>
     <string name="extensions_center_subtitle">여러 출처의 음성 인식 및 번역 확장 관리</string>
-    <string name="extensions_installed">설치된 확장</string>
     <string name="extensions_capabilities">확장 기능</string>
     <string name="extensions_speech">음성 인식</string>
     <string name="extensions_translation">텍스트 번역</string>
@@ -29,4 +28,10 @@
     <string name="extensions_removed">확장을 제거했습니다</string>
     <string name="extensions_permission_needed">PocketOSC의 확장 설치를 허용한 뒤 다시 시도하세요</string>
     <string name="extensions_use_app_route">모델 및 서비스 설정 따르기</string>
+    <string name="extensions_available">사용 가능한 확장</string>
+    <string name="extensions_status_available">LAN에서 사용 가능</string>
+    <string name="extensions_discover_lan">LAN 확장 찾기</string>
+    <string name="extensions_stop_using">이 기기 사용 중지</string>
+    <string name="extensions_lan_plaintext">LAN 오디오와 텍스트는 암호화 없이 전송됩니다. 신뢰하는 기기와 네트워크에만 연결하세요.</string>
+    <string name="extensions_lan_permission">검색하기 전에 PocketOSC의 로컬 네트워크 접근을 허용하세요.</string>
 </resources>

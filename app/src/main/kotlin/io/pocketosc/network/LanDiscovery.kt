@@ -60,7 +60,7 @@ internal abstract class LanDiscovery<S : Any, D : Any>(
     var running = false
         private set
 
-    fun start() {
+    open fun start() {
         if (running) return
         val manager = nsd ?: run { failed = true; return }
         running = true
@@ -79,7 +79,7 @@ internal abstract class LanDiscovery<S : Any, D : Any>(
         if (browsers.isEmpty()) browsingFailed() else publish(true)
     }
 
-    fun stop() {
+    open fun stop() {
         failed = false
         if (!running) return
         running = false

@@ -23,33 +23,33 @@ internal class ExtensionRegistry(private val store: ExtensionRecordStore = Empty
 
     fun register(record: ExtensionRecord): Boolean {
         if (record.manifest.apiVersion > EXTENSION_API_VERSION) return false
-        if (records.any { it.manifest.id == record.manifest.id }) return false
+        if (records.any { it.routeId == record.routeId }) return false
         publish(records + record)
         return true
     }
 
     fun put(record: ExtensionRecord): Boolean {
         if (record.manifest.apiVersion > EXTENSION_API_VERSION) return false
-        val index = records.indexOfFirst { it.manifest.id == record.manifest.id }
+        val index = records.indexOfFirst { it.routeId == record.routeId }
         publish(if (index < 0) records + record else records.toMutableList().also { it[index] = record })
         return true
     }
 
     fun updateStatus(id: String, status: ExtensionStatus): Boolean {
-        val index = records.indexOfFirst { it.manifest.id == id }
+        val index = records.indexOfFirst { it.routeId == id }
         if (index < 0) return false
         publish(records.toMutableList().also { it[index] = it[index].copy(status = status) })
         return true
     }
 
     fun remove(id: String): Boolean {
-        val next = records.filterNot { it.manifest.id == id }
+        val next = records.filterNot { it.routeId == id }
         if (next.size == records.size) return false
         publish(next)
         return true
     }
 
-    fun find(id: String?): ExtensionRecord? = id?.let { value -> records.firstOrNull { it.manifest.id == value } }
+    fun find(id: String?): ExtensionRecord? = id?.let { value -> records.firstOrNull { it.routeId == value } }
 
     fun supports(id: String, task: ExtensionTask): Boolean {
         val record = find(id) ?: return false
@@ -61,7 +61,7 @@ internal class ExtensionRegistry(private val store: ExtensionRecordStore = Empty
     }
 
     private fun publish(next: List<ExtensionRecord>) {
-        store.write(next)
+        store.write(next.filter { it.source == ExtensionSource.PACKAGE })
         records = next
     }
 }

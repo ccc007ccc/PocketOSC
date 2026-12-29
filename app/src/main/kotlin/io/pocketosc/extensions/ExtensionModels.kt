@@ -7,6 +7,11 @@ import org.json.JSONObject
 /** Public API version used by extension manifests and service adapters. */
 const val EXTENSION_API_VERSION = 1
 
+private fun defaultExtensionPackageName(id: String): String = id.split('.').joinToString(".") { segment ->
+    val normalized = segment.replace('-', '_')
+    if (normalized.firstOrNull()?.isDigit() == true) "x_$normalized" else normalized
+}
+
 /** Capabilities are intentionally independent so speech and translation can be routed separately. */
 enum class ExtensionCapability {
     SPEECH_RECOGNITION,
@@ -31,7 +36,7 @@ data class ExtensionManifest(
     val name: String,
     val description: String = "",
     val version: String,
-    val packageName: String = id,
+    val packageName: String = defaultExtensionPackageName(id),
     val serviceClass: String = "",
     val apiVersion: Int = EXTENSION_API_VERSION,
     val capabilities: Set<ExtensionCapability>,
@@ -110,12 +115,13 @@ object ExtensionManifestJson {
                 else -> error("Unknown extension runtime: $name")
             }
         }.toSet()
+        val id = json.getString("id")
         return ExtensionManifest(
-            id = json.getString("id"),
+            id = id,
             name = json.getString("name"),
             description = json.optString("description"),
             version = json.getString("version"),
-            packageName = json.optString("packageName", json.getString("id")),
+            packageName = json.optString("packageName").takeIf(String::isNotBlank) ?: defaultExtensionPackageName(id),
             serviceClass = json.optString("serviceClass"),
             apiVersion = json.optInt("apiVersion", EXTENSION_API_VERSION),
             capabilities = capabilities,
@@ -140,10 +146,78 @@ object ExtensionManifestJson {
     }
 }
 
+/** Small TXT-record representation used by the LAN extension DNS-SD discovery. */
+object LanExtensionAdvertisement {
+    fun attributes(manifest: ExtensionManifest): Map<String, ByteArray> {
+        val values = linkedMapOf(
+            "id" to (manifest.id to 96),
+            "name" to (manifest.name to 96),
+            "version" to (manifest.version to 48),
+            "api" to (manifest.apiVersion.toString() to 8),
+            "caps" to (manifest.capabilities.joinToString(",") {
+                if (it == ExtensionCapability.SPEECH_RECOGNITION) "speech_recognition" else "translation"
+            } to 64),
+            "runtime" to (manifest.runtimes.joinToString(",") { it.name.lowercase() } to 32),
+            "langs" to (manifest.languages.joinToString(",") to 120),
+        )
+        return values.filterValues { it.first.isNotEmpty() }.mapValues { (_, pair) ->
+            val bytes = pair.first.toByteArray(Charsets.UTF_8)
+            require(bytes.size <= pair.second) { "LAN advertisement field is too large" }
+            bytes
+        }
+    }
+
+    fun parse(attributes: Map<String, ByteArray?>): ExtensionManifest? = runCatching {
+        fun field(key: String, maxBytes: Int): String {
+            val bytes = attributes[key] ?: error("Missing $key")
+            require(bytes.isNotEmpty() && bytes.size <= maxBytes)
+            require(bytes.all { (it.toInt() and 0xff) >= 0x20 && (it.toInt() and 0xff) != 0x7f })
+            val value = bytes.decodeToString(throwOnInvalidSequence = true)
+            require(value.none(Char::isISOControl))
+            return value
+        }
+        val capabilityNames = field("caps", 64).split(',')
+        val capabilities = capabilityNames.map {
+            when (it) {
+                "speech_recognition" -> ExtensionCapability.SPEECH_RECOGNITION
+                "translation" -> ExtensionCapability.TRANSLATION
+                else -> error("Unknown capability")
+            }
+        }.toSet()
+        require(capabilities.size == capabilityNames.size)
+        val runtimeNames = field("runtime", 32).split(',')
+        val runtimes = runtimeNames.map {
+            when (it) {
+                "cloud" -> ExtensionRuntime.CLOUD
+                "offline" -> ExtensionRuntime.OFFLINE
+                "lan" -> ExtensionRuntime.LAN
+                else -> error("Unknown runtime")
+            }
+        }.toSet()
+        require(runtimes.size == runtimeNames.size && ExtensionRuntime.LAN in runtimes)
+        val languageBytes = attributes["langs"]
+        if (languageBytes != null) require(languageBytes.size <= 120)
+        val languageField = languageBytes?.decodeToString(throwOnInvalidSequence = true).orEmpty()
+        require(languageField.none(Char::isISOControl))
+        val languages = languageField.split(',').filter(String::isNotBlank)
+        val id = field("id", 96)
+        ExtensionManifest(
+            id = id, name = field("name", 96), version = field("version", 48),
+            packageName = "io.pocketosc.lan.provider", apiVersion = field("api", 8).toInt(),
+            capabilities = capabilities, runtimes = runtimes, languages = languages,
+        ).also { require(it.apiVersion <= EXTENSION_API_VERSION) }
+    }.getOrNull()
+}
+
 data class ExtensionRecord(
     val manifest: ExtensionManifest,
     val status: ExtensionStatus = ExtensionStatus.INSTALLED,
+    val routeId: String = manifest.id,
+    val source: ExtensionSource = ExtensionSource.PACKAGE,
+    val endpoint: String? = null,
 )
+
+enum class ExtensionSource { PACKAGE, LAN }
 
 enum class ExtensionTask {
     SPEECH,

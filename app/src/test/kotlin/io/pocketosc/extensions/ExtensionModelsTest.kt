@@ -49,6 +49,22 @@ class ExtensionModelsTest {
         assertTrue(reopened.remove(first.id))
         assertTrue(ExtensionRegistry(store).installed.isEmpty())
     }
+
+    @Test fun lanRecordsStayTransientAndUseTheirOwnRouteIdentifiers() {
+        val store = Store()
+        val registry = ExtensionRegistry(store)
+        val manifest = ExtensionManifest("org.example.shared", "LAN", version = "1.0.0",
+            capabilities = setOf(ExtensionCapability.SPEECH_RECOGNITION), runtimes = setOf(ExtensionRuntime.LAN))
+        val installed = ExtensionRecord(manifest.copy(name = "Installed"))
+        assertTrue(registry.register(installed))
+        val peer = ExtensionRecord(manifest, routeId = "lan:org.example.shared@192.168.1.7:4321",
+            source = ExtensionSource.LAN, endpoint = "192.168.1.7:4321")
+        assertTrue(registry.put(peer))
+        assertTrue(registry.supports(peer.routeId, ExtensionTask.SPEECH))
+        assertEquals(installed, registry.find(manifest.id))
+        assertEquals(peer, registry.find(peer.routeId))
+        assertEquals(listOf(installed), store.records)
+    }
     @Test fun manifestJsonParsesTheStableWireNames() {
         val manifest = ExtensionManifestJson.parse(JSONObject("""
             {
@@ -83,6 +99,22 @@ class ExtensionModelsTest {
         ExtensionManifest("org.example.bad", "Bad", version = "1.0.0", packageName = "org.example.bad-name",
             serviceClass = "org.example.bad.Service", capabilities = setOf(ExtensionCapability.TRANSLATION),
             runtimes = setOf(ExtensionRuntime.CLOUD))
+    }
+
+    @Test fun lanAdvertisementRoundTripsUtf8AndRejectsUnsupportedContracts() {
+        val manifest = ExtensionManifest("org.example.voice-cloud", "语音识别", version = "2.1.0",
+            packageName = "org.example.voice_cloud",
+            capabilities = setOf(ExtensionCapability.SPEECH_RECOGNITION),
+            runtimes = setOf(ExtensionRuntime.CLOUD, ExtensionRuntime.LAN), languages = listOf("zh-CN", "en-US"))
+        val fields = LanExtensionAdvertisement.attributes(manifest)
+        assertEquals(manifest.id, LanExtensionAdvertisement.parse(fields)?.id)
+        assertEquals(manifest.name, LanExtensionAdvertisement.parse(fields)?.name)
+        assertEquals(manifest.languages, LanExtensionAdvertisement.parse(fields)?.languages)
+        assertNull(LanExtensionAdvertisement.parse(fields + ("api" to "99".toByteArray())))
+        assertNull(LanExtensionAdvertisement.parse(fields - "caps"))
+        val implicitPackage = ExtensionManifest("org.example.name-with-dash", "Dash", version = "1.0.0",
+            capabilities = setOf(ExtensionCapability.TRANSLATION), runtimes = setOf(ExtensionRuntime.CLOUD))
+        assertEquals("org.example.name_with_dash", implicitPackage.packageName)
     }
 }
 
