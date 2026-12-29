@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dictionary_ready">离线词典已就绪，点此返回。</string>
+</resources>

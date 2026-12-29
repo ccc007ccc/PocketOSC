@@ -2,12 +2,15 @@
   "id": "org.pocketosc.extension.dictionary-demo",
   "name": "PocketOSC 离线词典示例",
   "description": "仅用于验证扩展 APK 安装和翻译 IPC 的小词典，不是正式翻译引擎。",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "packageName": "org.pocketosc.extension.demo",
   "serviceClass": "org.pocketosc.extension.demo.DictionaryExtensionService",
   "apiVersion": 1,
   "capabilities": ["translation"],
   "runtime": ["offline"],
   "languages": ["en-US", "zh-CN"],
+  "author": "PocketOSC",
+  "minAppVersion": "0.6.7",
+  "sourceUrl": "https://github.com/ccc007ccc/PocketOSC/tree/main/examples/extension-demo",
   "license": "MIT"
 }

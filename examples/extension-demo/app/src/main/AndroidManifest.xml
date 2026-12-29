@@ -5,6 +5,13 @@
         android:label="PocketOSC Dictionary Extension Demo"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules">
+        <activity android:name=".DictionaryActivity" android:exported="true" android:process=":engine"
+            android:theme="@android:style/Theme.Material.Light.Dialog.Alert">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".DictionaryExtensionService"
             android:exported="true"
