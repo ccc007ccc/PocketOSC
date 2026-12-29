@@ -2,6 +2,7 @@ package io.pocketosc.extensions
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
 import kotlinx.coroutines.CoroutineScope
 
 internal interface ExtensionEngine : ExtensionRecognizer, ExtensionTranslator, AutoCloseable
@@ -21,6 +22,7 @@ internal class ExtensionHost(
     val indexes = ExtensionIndexRepository(HttpsExtensionIndexTransport(),
         FileExtensionIndexCache(context.cacheDir), SharedPreferencesExtensionIndexSourceStore(prefs))
     val discovery = LanExtensionDiscovery(context, scope, ::syncDevices)
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val clients = mutableMapOf<String, Pair<LanExtensionHost, LanExtensionClient>>()
     private var selected = emptySet<String>()
     private var browsing = false
@@ -53,7 +55,7 @@ internal class ExtensionHost(
         for ((id, host) in hosts) {
             if (clients[id]?.first != host) {
                 clients.remove(id)?.second?.close()
-                clients[id] = host to LanExtensionClient(host)
+                clients[id] = host to LanExtensionClient(host, connectivity)
             }
             registry.put(ExtensionRecord(host.manifest, ExtensionStatus.INSTALLED, id, ExtensionSource.LAN,
                 "${host.endpoint.address.hostAddress}:${host.endpoint.port}"))

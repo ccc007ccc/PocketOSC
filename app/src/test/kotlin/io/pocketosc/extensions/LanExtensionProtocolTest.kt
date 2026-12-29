@@ -20,6 +20,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LanExtensionProtocolTest {
+    @Test fun optionalInstanceKeepsTheRouteAfterMovingAndMalformedIdsAreIgnored() {
+        val id = "org.example.vosk"
+        val instance = "6e51aafb-cd0e-4879-86e3-e9512b144b5a"
+        val attributes = mapOf("device" to instance.toByteArray())
+        assertEquals("lan:$id@$instance", lanExtensionRoute(id, "192.168.0.3", 2001, attributes))
+        assertEquals("lan:$id@$instance", lanExtensionRoute(id, "192.168.0.6", 9001, attributes))
+        assertEquals("lan:$id@192.168.0.3:2001", lanExtensionRoute(id, "192.168.0.3", 2001, emptyMap()))
+        assertNull(lanExtensionRoute(id, "192.168.0.3", 2001, mapOf("device" to null)))
+        assertNull(lanExtensionRoute(id, "192.168.0.3", 2001, mapOf("device" to "x".repeat(36).toByteArray())))
+    }
+
     @Test fun handshakeAndLengthPrefixedPacketsUseStableWireValues() {
         val output = ByteArrayOutputStream()
         DataOutputStream(output).use { wire ->

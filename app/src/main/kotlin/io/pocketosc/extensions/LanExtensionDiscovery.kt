@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.wifi.WifiManager
 import android.os.Build
 import io.pocketosc.network.LanDiscovery
+import io.pocketosc.network.lanLinks
 import io.pocketosc.network.selectLink
 import java.net.Inet4Address
 import java.net.InetSocketAddress
@@ -21,6 +22,18 @@ internal data class LanExtensionHost(
     val network: Network?,
     val displayName: String,
 )
+
+/** A stable per-installation ID follows an explicitly selected provider across DHCP or port changes.
+ * Legacy providers have no device field and retain their original address-based route. */
+internal fun lanExtensionRoute(id: String, host: String, port: Int, attributes: Map<String, ByteArray?>): String? {
+    if ("device" !in attributes) return "lan:$id@$host:$port"
+    val bytes = attributes["device"] ?: return null
+    if (bytes.size != 36) return null
+    val instance = bytes.decodeToString()
+    return if (LAN_INSTANCE.matches(instance)) "lan:$id@$instance" else null
+}
+
+private val LAN_INSTANCE = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 /** Discovers extension providers without mixing them into official model discovery. */
 internal class LanExtensionDiscovery(
@@ -73,11 +86,13 @@ internal class LanExtensionDiscovery(
         if (port !in 1..65535) return null
         val manifest = LanExtensionAdvertisement.parse(attributes) ?: return null
         val displayName = manifest.name
-        val link = connectivity.selectLink(address, network) ?: return null
+        val link = connectivity.lanLinks(network).singleOrNull { it.address == address }
+            ?: connectivity.selectLink(address, network) ?: return null
         val host = address.hostAddress ?: return null
-        val routeId = "lan:${manifest.id}@$host:$port"
+        val routeId = lanExtensionRoute(manifest.id, host, port, attributes) ?: return null
         return LanExtensionHost(routeId, manifest, InetSocketAddress(address, port), link.network, displayName)
     }
 
-    override fun merge(devices: List<LanExtensionHost>) = devices.distinctBy { it.routeId }.sortedBy { it.displayName }
+    override fun merge(devices: List<LanExtensionHost>) = devices.groupBy { it.routeId }
+        .values.mapNotNull { candidates -> candidates.distinct().singleOrNull() }.sortedBy { it.displayName }
 }

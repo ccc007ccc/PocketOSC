@@ -93,6 +93,11 @@ internal object ExtensionPackageChecks {
                 check(requested)
             }
             "removed" -> check(ui { session.extensions.installed.isEmpty() && packages.pending == null })
+            "vosk", "baidu", "deepl" -> {
+                val current = record()
+                val client = checkNotNull(ui { packages.serviceClient(current) })
+                ProviderChecks.run(test, activity, current.manifest, client, phase, results)
+            }
             "translate", "launch", "launcher" -> {
                 val current = record()
                 if (phase == "launcher") {
@@ -127,7 +132,11 @@ internal object ExtensionPackageChecks {
                 }
                 check(output.text == "你好" && output.targetLanguage == "zh")
             }
-            else -> error("Unknown extension fixture phase")
+            else -> {
+                require(phase.startsWith("vosk-port-"))
+                val port = phase.removePrefix("vosk-port-").toInt()
+                ProviderChecks.loopback(test, activity, port, results)
+            }
         }
     }
 }

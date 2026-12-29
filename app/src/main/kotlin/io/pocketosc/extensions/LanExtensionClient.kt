@@ -1,10 +1,13 @@
 package io.pocketosc.extensions
 
+import android.net.ConnectivityManager
+import io.pocketosc.network.bindLan
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.net.Inet4Address
 import java.net.Socket
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -24,6 +27,7 @@ import kotlinx.coroutines.withContext
 /** Plain TCP extension transport for a peer explicitly selected from the LAN discovery list. */
 internal class LanExtensionClient(
     private val host: LanExtensionHost,
+    private val connectivity: ConnectivityManager? = null,
 ) : ExtensionEngine {
     private val socketLock = Any()
     private val sockets = mutableSetOf<Socket>()
@@ -104,7 +108,7 @@ internal class LanExtensionClient(
         }
         socket.tcpNoDelay = true
         socket.keepAlive = true
-        host.network?.bindSocket(socket)
+        connectivity.bindLan(host.network, host.endpoint.address as Inet4Address) { it.bindSocket(socket) }
         socket.connect(host.endpoint, CONNECT_TIMEOUT_MS)
         socket.soTimeout = RESPONSE_TIMEOUT_MS
         return Streams(socket, host.manifest.apiVersion).also { it.handshake(host.manifest.id) }
@@ -177,7 +181,7 @@ internal class LanExtensionClient(
         private fun readRecognition(payload: ByteArray, final: Boolean): RecognitionEvent {
             val input = DataInputStream(ByteArrayInputStream(payload))
             val text = LanExtensionWire.readString(input, MAX_TEXT_CHARS)
-            val confidence = if (input.readBoolean()) input.readFloat().takeIf(Float::isFinite) else null
+            val confidence = if (input.readBoolean()) input.readFloat().takeIf { it.isFinite() && it in 0f..1f } else null
             if (input.available() != 0) throw IOException("Trailing recognition payload")
             return if (final) RecognitionEvent.Final(text, confidence) else RecognitionEvent.Partial(text, confidence)
         }
