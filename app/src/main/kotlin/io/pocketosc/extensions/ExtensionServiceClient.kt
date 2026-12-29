@@ -94,7 +94,7 @@ internal class ExtensionServiceClient(
         }
 
         override suspend fun cancel() {
-            if (!closed && !finishSent) runCatching { connection.send(requestId, ExtensionServiceProtocol.CANCEL_RECOGNITION, Bundle()) }
+            if (!closed && !finishSent) connection.cancel(requestId)
             close()
         }
 
@@ -120,16 +120,25 @@ internal class ExtensionServiceClient(
 
         suspend fun send(requestId: Long, type: Int, payload: Bundle) {
             val messenger = connect()
-            val message = Message.obtain(null, type).apply {
-                replyTo = incoming
-                data = Bundle(payload).apply {
-                    putString(ExtensionServiceProtocol.EXTRA_EXTENSION_ID, descriptor.extensionId)
-                    putInt(ExtensionServiceProtocol.EXTRA_API_VERSION, descriptor.apiVersion)
-                    putLong(ExtensionServiceProtocol.EXTRA_REQUEST_ID, requestId)
-                }
-            }
+            val message = requestMessage(requestId, type, payload)
             try { messenger.send(message) }
             catch (error: RemoteException) { throw IllegalStateException("Extension service disconnected", error) }
+        }
+
+        /** Cancellation is best effort. It must never wait for a dead service to reconnect. */
+        fun cancel(requestId: Long) {
+            val messenger = synchronized(this) { remote } ?: return
+            try { messenger.send(requestMessage(requestId, ExtensionServiceProtocol.CANCEL_RECOGNITION, Bundle())) }
+            catch (_: RemoteException) { }
+        }
+
+        private fun requestMessage(requestId: Long, type: Int, payload: Bundle) = Message.obtain(null, type).apply {
+            replyTo = incoming
+            data = Bundle(payload).apply {
+                putString(ExtensionServiceProtocol.EXTRA_EXTENSION_ID, descriptor.extensionId)
+                putInt(ExtensionServiceProtocol.EXTRA_API_VERSION, descriptor.apiVersion)
+                putLong(ExtensionServiceProtocol.EXTRA_REQUEST_ID, requestId)
+            }
         }
 
         private suspend fun connect(): Messenger {
@@ -188,8 +197,40 @@ internal class ExtensionServiceClient(
                 if (!ready.isCompleted) ready.completeExceptionally(IllegalStateException("Extension service disconnected"))
                 ready = CompletableDeferred()
             }
-            sessions.values.forEach { it.trySend(RecognitionEvent.Error("disconnected", "Extension service disconnected")) }
-            translationWaiters.values.forEach { it.completeExceptionally(IllegalStateException("Extension service disconnected")) }
+            failRequests("Extension service disconnected")
+        }
+
+        override fun onBindingDied(name: ComponentName) {
+            remote = null
+            val error = IllegalStateException("Extension service binding died")
+            synchronized(this) {
+                if (!ready.isCompleted) ready.completeExceptionally(error)
+                ready = CompletableDeferred()
+                if (bound) {
+                    bound = false
+                    runCatching { context.unbindService(this) }
+                }
+            }
+            failRequests(error.message.orEmpty())
+        }
+
+        override fun onNullBinding(name: ComponentName) {
+            remote = null
+            val error = IllegalStateException("Extension service returned an empty binder")
+            synchronized(this) {
+                if (!ready.isCompleted) ready.completeExceptionally(error)
+                ready = CompletableDeferred()
+                if (bound) {
+                    bound = false
+                    runCatching { context.unbindService(this) }
+                }
+            }
+            failRequests(error.message.orEmpty())
+        }
+
+        private fun failRequests(message: String) {
+            sessions.values.forEach { it.trySend(RecognitionEvent.Error("disconnected", message)) }
+            translationWaiters.values.forEach { it.completeExceptionally(IllegalStateException(message)) }
         }
 
         fun close() {
