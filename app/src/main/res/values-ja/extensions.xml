@@ -5,6 +5,8 @@
     <string name="extensions_capabilities">拡張の機能</string>
     <string name="extensions_speech">音声認識</string>
     <string name="extensions_translation">テキスト翻訳</string>
+    <string name="extensions_runtime_cloud">クラウド</string>
+    <string name="extensions_runtime_offline">オフライン</string>
     <string name="extensions_speech_help">partial と final を返すストリーミング認識</string>
     <string name="extensions_translation_help">独立したテキスト翻訳エンジン</string>
     <string name="extensions_import">拡張パッケージをインポート</string>

@@ -5,6 +5,8 @@
     <string name="extensions_capabilities">확장 기능</string>
     <string name="extensions_speech">음성 인식</string>
     <string name="extensions_translation">텍스트 번역</string>
+    <string name="extensions_runtime_cloud">클라우드</string>
+    <string name="extensions_runtime_offline">오프라인</string>
     <string name="extensions_speech_help">partial 및 final 결과를 지원하는 스트리밍 인식</string>
     <string name="extensions_translation_help">독립 텍스트 번역 엔진</string>
     <string name="extensions_import">확장 패키지 가져오기</string>

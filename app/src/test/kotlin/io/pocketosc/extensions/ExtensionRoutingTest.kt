@@ -57,4 +57,18 @@ class ExtensionRoutingTest {
         assertEquals("org.example.speech", routes.speech.extensionId)
         assertFalse(routes.isAvailable(ExtensionTask.SPEECH))
     }
+
+    @Test fun acceptedRouteChangesNotifyTheRuntimeOwner() {
+        val registry = ExtensionRegistry()
+        assertTrue(registry.register(ExtensionRecord(manifest())))
+        var changes = 0
+        val routes = ExtensionRouting(Store(), registry, changed = { changes++ })
+
+        assertFalse(routes.select(ExtensionTask.SPEECH, "missing.extension"))
+        assertEquals(0, changes)
+        assertTrue(routes.select(ExtensionTask.SPEECH, "org.example.speech"))
+        assertEquals(1, changes)
+        assertTrue(routes.clearAll())
+        assertEquals(2, changes)
+    }
 }

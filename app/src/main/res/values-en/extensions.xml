@@ -5,6 +5,8 @@
     <string name="extensions_capabilities">Capabilities</string>
     <string name="extensions_speech">Speech recognition</string>
     <string name="extensions_translation">Text translation</string>
+    <string name="extensions_runtime_cloud">Cloud</string>
+    <string name="extensions_runtime_offline">Offline</string>
     <string name="extensions_speech_help">Streaming recognition with partial and final results</string>
     <string name="extensions_translation_help">Independent text translation engines</string>
     <string name="extensions_import">Import extension package</string>

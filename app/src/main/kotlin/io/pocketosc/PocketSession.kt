@@ -182,6 +182,11 @@ internal class PocketSession internal constructor(
 
     private fun syncBuiltInExtensions() {
         val desired = linkedMapOf<String, ExtensionRecord>()
+        val resources = LocalePreferences.localized(app).resources
+        val cloudLabel = resources.getString(R.string.extensions_runtime_cloud)
+        val offlineLabel = resources.getString(R.string.extensions_runtime_offline)
+        val speechLabel = resources.getString(R.string.extensions_speech)
+        val translationLabel = resources.getString(R.string.extensions_translation)
         fun add(id: String, name: String, capability: ExtensionCapability, runtime: ExtensionRuntime,
                 available: Boolean = true) {
             val manifest = ExtensionManifest(id = id, name = name, version = "1.0.0",
@@ -195,14 +200,14 @@ internal class PocketSession internal constructor(
             val suffix = provider.name.lowercase()
             if (accounts.extensionAvailable(provider, speech = true)) {
                 val id = "builtin.cloud.$suffix.speech"
-                add(id, "${provider.title} · Cloud speech recognition", ExtensionCapability.SPEECH_RECOGNITION,
+                add(id, "${provider.title} · $cloudLabel $speechLabel", ExtensionCapability.SPEECH_RECOGNITION,
                     ExtensionRuntime.CLOUD)
                 if (extensionAdapters.recognizer(id) == null) extensionAdapters.register(id,
                     recognizer = accounts.extensionRecognizer(provider))
             }
             if (accounts.extensionAvailable(provider, speech = false)) {
                 val id = "builtin.cloud.$suffix.translation"
-                add(id, "${provider.title} · Cloud translation", ExtensionCapability.TRANSLATION,
+                add(id, "${provider.title} · $cloudLabel $translationLabel", ExtensionCapability.TRANSLATION,
                     ExtensionRuntime.CLOUD)
                 if (extensionAdapters.translator(id) == null) extensionAdapters.register(id,
                     translator = accounts.extensionTranslator(provider))
@@ -211,7 +216,7 @@ internal class PocketSession internal constructor(
         SpeechBackend.entries.forEach { backend ->
             val id = "builtin.offline.${backend.name.lowercase()}.speech"
             val ready = offline.backendReady(backend)
-            add(id, "${backend.title} · Offline speech recognition", ExtensionCapability.SPEECH_RECOGNITION,
+            add(id, "${backend.title} · $offlineLabel $speechLabel", ExtensionCapability.SPEECH_RECOGNITION,
                 ExtensionRuntime.OFFLINE, ready)
             if (ready && extensionAdapters.recognizer(id) == null) {
                 offline.extensionRecognizer(backend)?.let { extensionAdapters.register(id, recognizer = it) }
@@ -220,7 +225,7 @@ internal class PocketSession internal constructor(
         TextModel.entries.forEach { model ->
             val id = "builtin.offline.${model.name.lowercase()}.translation"
             val ready = offline.textReady(model)
-            add(id, "Hy-MT3 ${model.title} · Offline translation", ExtensionCapability.TRANSLATION,
+            add(id, "Hy-MT3 ${model.title} · $offlineLabel $translationLabel", ExtensionCapability.TRANSLATION,
                 ExtensionRuntime.OFFLINE, ready)
             if (ready && extensionAdapters.translator(id) == null) {
                 offline.extensionTranslator(model)?.let { extensionAdapters.register(id, translator = it) }

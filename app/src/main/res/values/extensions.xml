@@ -5,6 +5,8 @@
     <string name="extensions_capabilities">扩展能力</string>
     <string name="extensions_speech">语音识别</string>
     <string name="extensions_translation">文字翻译</string>
+    <string name="extensions_runtime_cloud">云端</string>
+    <string name="extensions_runtime_offline">本机离线</string>
     <string name="extensions_speech_help">支持流式 partial 和 final 结果的识别引擎</string>
     <string name="extensions_translation_help">支持独立文本请求的翻译引擎</string>
     <string name="extensions_import">导入扩展包</string>
