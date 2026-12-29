@@ -2,8 +2,10 @@ package io.pocketosc.online
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.core.content.edit
 import org.json.JSONObject
 import java.security.KeyStore
 import java.util.UUID
@@ -20,6 +22,27 @@ internal fun androidOnlineVault(context: Context, checkId: UUID? = null): Online
 /** Replace a single per-provider record, so an address update cannot retain another address's key. */
 private class Preferences(context: Context, name: String) : OnlineRecords {
     private val prefs = context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE)
+
+    private fun provider(key: String): OnlineProvider? {
+        val value = try { prefs.getString(key, null) } catch (_: ClassCastException) { null }
+        return OnlineProvider.entries.firstOrNull { it.name == value }
+    }
+
+    private fun SharedPreferences.Editor.routes(value: SelectedProviders) =
+        putString("selectedSpeech", value.speech?.name).putString("selectedText", value.text?.name)
+
+    @set:SuppressLint("UseKtx") // Need the commit result before enabling a newly selected service.
+    override var selected: SelectedProviders
+        get() = SelectedProviders(provider("selectedSpeech"), provider("selectedText"))
+        // A one-off choice can be followed immediately by a process kill. Complete the
+        // small two-ID write before reporting it as selected, including a switch to local.
+        set(value) {
+            if (!prefs.edit().routes(value).commit()) {
+                // A failed commit still mutates the process cache. Never activate that choice.
+                prefs.edit { routes(SelectedProviders()) }
+                failOnline(OnlineError.STORAGE)
+            }
+        }
 
     override fun read(provider: OnlineProvider): OnlineRecord? {
         return try {
@@ -38,7 +61,7 @@ private class Preferences(context: Context, name: String) : OnlineRecords {
     // The KTX editor discards commit()'s boolean. Report a failed write before
     // allowing the UI to treat a key change or deletion as durable.
     @SuppressLint("UseKtx")
-    override fun write(record: OnlineRecord) {
+    override fun write(record: OnlineRecord, selected: SelectedProviders) {
         val profile = record.profile
         val json = JSONObject()
             .put("baseUrl", profile.baseUrl)
@@ -46,7 +69,7 @@ private class Preferences(context: Context, name: String) : OnlineRecords {
             .put("speechModel", profile.speechModel)
             .put("speechApi", profile.speechApi.name)
             .put("sealed", record.sealed)
-        check(prefs.edit().putString(profile.provider.name, json.toString()).commit())
+        check(prefs.edit().routes(selected).putString(profile.provider.name, json.toString()).commit())
     }
 }
 

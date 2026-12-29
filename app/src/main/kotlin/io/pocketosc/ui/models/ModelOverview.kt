@@ -145,8 +145,7 @@ internal fun ModelPresets(tools: PocketSession, request: (ModelRequest) -> Unit,
                     }),
                         enabled = if (ready) tools.routes.editable else missing.isNotEmpty()) {
                         if (ready) {
-                            if (tools.routes.editable && models.selectPair(pair)) {
-                                tools.routes.clear()
+                            if (tools.routes.editable && models.selectPair(pair, tools.routes::clear)) {
                                 close()
                             } else Toast.makeText(context, R.string.models_changed, Toast.LENGTH_SHORT).show()
                         } else if (missing.isNotEmpty()) {

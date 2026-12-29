@@ -66,7 +66,9 @@
     <string name="models_local">端末内</string>
     <string name="models_remote">オンライン</string>
     <string name="models_online_service">端末内・オンライン</string>
-    <string name="models_route_help">認識と翻訳は個別に設定できます。アプリを再起動すると両方とも端末内処理に戻ります。</string>
+    <string name="models_route_help">認識と翻訳の設定は個別に保存されます。アカウントを編集した場合は再度選択してください。</string>
+    <string name="models_remember">再起動後もこの選択を保持します。内容は機能の使用時にのみ送信されます。</string>
+    <string name="models_save_failed">処理方法を保存できませんでした。今回は両方を端末内処理に戻しました。次回使用する前に設定をご確認ください。</string>
     <string name="models_account_help">Alibaba Cloud、SiliconFlow、OpenAI などのアカウントを保存してから、ここで選択できます。</string>
     <string name="models_send_speech">長押し入力と字幕では、ボタンを離す前から音声が分割されて %1$s に送信されます。料金がかかる場合があります。</string>
     <string name="models_send_text">チャット翻訳と字幕はテキストを %1$s に送信します。ライブ表示では入力中にも送信され、翻訳先ごとに料金がかかる場合があります。</string>

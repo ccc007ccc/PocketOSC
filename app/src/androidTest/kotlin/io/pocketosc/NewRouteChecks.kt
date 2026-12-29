@@ -47,7 +47,11 @@ internal object NewRouteChecks {
         })
 
         override fun read(provider: OnlineProvider) = record?.takeIf { it.profile.provider == provider }
-        override fun write(record: OnlineRecord) { this.record = record }
+        override var selected = SelectedProviders()
+        override fun write(record: OnlineRecord, selected: SelectedProviders) {
+            this.record = record
+            this.selected = selected
+        }
         override fun key(provider: OnlineProvider, create: Boolean): SecretKey {
             check(provider == profile.provider)
             if (create) secret = KeyGenerator.getInstance("AES").generateKey() else attempts.incrementAndGet()

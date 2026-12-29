@@ -15,9 +15,17 @@ import kotlin.coroutines.cancellation.CancellationException
 
 internal class OnlineRecord(val profile: OnlineProfile, val sealed: String?)
 
+/** Keep only provider IDs alongside the encrypted accounts. Replacing an account also
+ * removes both references to that provider, even when the model IDs stay the same. */
+internal data class SelectedProviders(val speech: OnlineProvider? = null, val text: OnlineProvider? = null) {
+    fun without(provider: OnlineProvider) = SelectedProviders(speech?.takeUnless { it == provider },
+        text?.takeUnless { it == provider })
+}
+
 internal interface OnlineRecords {
+    var selected: SelectedProviders
     fun read(provider: OnlineProvider): OnlineRecord?
-    fun write(record: OnlineRecord)
+    fun write(record: OnlineRecord, selected: SelectedProviders)
 }
 
 internal interface OnlineKeys {
@@ -52,6 +60,8 @@ internal class OnlineVault(private val records: OnlineRecords, private val keys:
 
     fun version(provider: OnlineProvider) = versions.get(provider.ordinal)
 
+    var selected: SelectedProviders by records::selected
+
     fun profile(provider: OnlineProvider) = records.read(provider)?.profile ?: OnlineProfile(provider)
 
     fun hasKey(profile: OnlineProfile): Boolean {
@@ -83,13 +93,13 @@ internal class OnlineVault(private val records: OnlineRecords, private val keys:
         // A failed commit can still have changed SharedPreferences in memory. Invalidate
         // previous adapters before committing, including same-address key replacement.
         versions.incrementAndGet(profile.provider.ordinal)
-        records.write(OnlineRecord(profile, sealed))
+        records.write(OnlineRecord(profile, sealed), selected.without(profile.provider))
     }
 
     suspend fun deleteKey(provider: OnlineProvider) = access {
         versions.incrementAndGet(provider.ordinal)
         try {
-            records.write(OnlineRecord(profile(provider), null))
+            records.write(OnlineRecord(profile(provider), null), selected.without(provider))
         } finally {
             keys.delete(provider)
         }

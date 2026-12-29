@@ -126,6 +126,10 @@ private fun ToolboxWindow(activity: MainActivity) {
                     else -> Unit
                 }
                 ModelActionHost(activity, modelDialogs)
+                if (tools.routes.storageFailure) PocketAlert(onDismissRequest = { tools.routes.storageFailure = false },
+                    text = { Text(stringResource(R.string.models_save_failed)) }, confirmButton = {
+                        TextButton(onClick = { tools.routes.storageFailure = false }) { Text(stringResource(R.string.action_ok)) }
+                    })
                 if (tools.serviceError.isNotEmpty()) PocketAlert(onDismissRequest = { tools.serviceError = "" },
                     text = { Text(notice(tools.serviceError)) }, confirmButton = {
                         TextButton(onClick = { tools.serviceError = "" }) { Text(stringResource(R.string.action_ok)) }

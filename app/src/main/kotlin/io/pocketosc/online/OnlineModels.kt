@@ -26,6 +26,7 @@ internal class OnlineModels(
 
     fun profile(provider: OnlineProvider): OnlineProfile = vault.profile(provider)
     fun hasKey(profile: OnlineProfile): Boolean = vault.hasKey(profile)
+    var selected: SelectedProviders by vault::selected
 
     private val mutations = Mutex()
     var editing by mutableStateOf(false)

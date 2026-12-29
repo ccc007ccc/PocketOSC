@@ -224,6 +224,7 @@ internal class PocketSession internal constructor(
         scope.launch {
             snapshotFlow { targetLocked }.collect { if (!it) applyDiscoveredTarget() }
         }
+        if (routes.online) offline.localTasks(routes.speech == null, routes.translation == null)
         offline.observe()
     }
 
@@ -470,7 +471,6 @@ internal class PocketSession internal constructor(
     fun stopAll() {
         stopping = true
         offline.stop()
-        routes.clear()
         cancelDictation()
         stopVoice()
         components.pauseAll()

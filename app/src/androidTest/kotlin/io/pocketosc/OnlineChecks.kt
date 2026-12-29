@@ -39,6 +39,54 @@ import javax.net.ssl.HttpsURLConnection
 
 /** Isolated account UI and actual Android Keystore. No socket, microphone, screen capture or clipboard. */
 internal object OnlineChecks {
+    /** Run in two separate instrumentation processes with a force-stop between them. */
+    @JvmStatic fun routeRestart(test: Instrumentation, phase: String) = runBlocking {
+        val app = test.targetContext.applicationContext as android.app.Application
+        check(app.packageName == "io.pocketosc.check" && phase in listOf("save", "verify"))
+        val id = UUID.nameUUIDFromBytes("PocketOSC route restart fixture".toByteArray())
+        val name = "route-restart-$id"
+        val accounts = OnlineModels(androidOnlineVault(app, id), OnlineHttp { error("Unexpected online request") })
+        val speech = OnlineProfile(OnlineProvider.DASHSCOPE)
+        val text = OnlineProfile(OnlineProvider.CUSTOM, "https://restart.example/v1", "fixture-mt")
+        var keep = false
+        try {
+            if (phase == "save") {
+                accounts.save(speech, TEST_SECOND)
+                accounts.save(text, TEST_CUSTOM)
+            }
+            withContext(Dispatchers.Main) {
+                val session = PocketSession(app, name, accounts)
+                try {
+                    val routes = session.routes
+                    if (phase == "save") {
+                        check(!routes.online && routes.select(true, speech) && routes.select(false, text))
+                        session.stopAll()
+                        keep = true
+                    } else {
+                        check(routes.speech == speech && routes.translation == text)
+                        check(session.speechReady && session.captionPack().isEmpty())
+                        check(!session.canWarm(true) && !session.canWarm(false))
+                        check(session.voice == null && session.dictation == null && !session.ongoing)
+                        check(!session.chat.translate && !session.chat.live && !session.webModelControl)
+                        accounts.save(text.copy(translationModel = "updated"), invalidate = routes::accountChanged)
+                        check(routes.speech == speech && routes.translation == null)
+                        check(OnlineModels(androidOnlineVault(app, id)).selected == SelectedProviders(speech.provider))
+                        routes.clear()
+                        check(OnlineModels(androidOnlineVault(app, id)).selected == SelectedProviders())
+                    }
+                } finally { session.close() }
+            }
+        } finally {
+            if (!keep) {
+                accounts.deleteKey(speech.provider)
+                accounts.deleteKey(text.provider)
+                app.deleteSharedPreferences("online-models.instrumentation.$id")
+                app.deleteSharedPreferences(name)
+            }
+        }
+        Unit
+    }
+
     @JvmStatic fun run(test: Instrumentation) {
         val context = test.targetContext
         check(context.packageName == "io.pocketosc.check")

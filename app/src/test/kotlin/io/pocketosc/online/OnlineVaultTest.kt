@@ -10,8 +10,18 @@ import javax.crypto.SecretKey
 class OnlineVaultTest {
     private class Records : OnlineRecords {
         val rows = mutableMapOf<OnlineProvider, OnlineRecord>()
+        var failSelection = false
+        override var selected = SelectedProviders()
+            set(value) {
+                if (failSelection) failOnline(OnlineError.STORAGE)
+                field = value
+            }
         override fun read(provider: OnlineProvider) = rows[provider]
-        override fun write(record: OnlineRecord) { rows[record.profile.provider] = record }
+        override fun write(record: OnlineRecord, selected: SelectedProviders) {
+            rows[record.profile.provider] = record
+            this.selected = selected
+        }
+        fun write(record: OnlineRecord) = write(record, selected)
     }
     private class Keys : OnlineKeys {
         val aliases = mutableMapOf<OnlineProvider, SecretKey>()
@@ -31,6 +41,23 @@ class OnlineVaultTest {
     private val vault = OnlineVault(records, keys)
     private val first = OnlineProfile(OnlineProvider.CUSTOM, "https://office.example/api/v1", "model")
     private val other = OnlineProfile(OnlineProvider.OPENAI)
+
+    @Test fun failedRouteWriteDoesNotEnableAnOnlineTask() = runBlocking {
+        val accounts = OnlineModels(vault)
+        accounts.save(other, "synthetic-credential")
+        var local = true to true
+        val routing = ModelRouting(accounts, { false }) { speech, text -> local = speech to text }
+        records.failSelection = true
+        assertFalse(routing.select(false, other))
+        assertTrue(routing.storageFailure)
+        assertFalse(routing.online)
+        assertEquals(true to true, local)
+        assertEquals(SelectedProviders(), accounts.selected)
+        records.failSelection = false
+        assertTrue(routing.select(false, other))
+        assertFalse(routing.storageFailure)
+        assertEquals(true to false, local)
+    }
 
     private suspend fun expect(reason: OnlineError, block: suspend () -> Unit) {
         try {

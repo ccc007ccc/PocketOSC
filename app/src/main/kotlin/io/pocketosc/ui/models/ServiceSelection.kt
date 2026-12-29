@@ -26,7 +26,9 @@ internal fun ServiceSelection(tools: PocketSession, request: (ModelRequest) -> U
     var accounts by remember { mutableStateOf(false) }
     var pending by remember(routes.accountsRevision) { mutableStateOf<Pair<Boolean, OnlineProfile>?>(null) }
     fun choose(speech: Boolean, profile: OnlineProfile?) {
-        if (!routes.select(speech, profile)) Toast.makeText(context, R.string.models_changed, Toast.LENGTH_SHORT).show()
+        if (!routes.select(speech, profile) && !routes.storageFailure) {
+            Toast.makeText(context, R.string.models_changed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     val speechProfiles = remember(routes, routes.accountsRevision) { routes.available(true) }
@@ -81,6 +83,7 @@ internal fun ServiceSelection(tools: PocketSession, request: (ModelRequest) -> U
                     Text(stringResource(if (speech) R.string.models_send_speech else R.string.models_send_text,
                         providerTitle(profile.provider)), style = MaterialTheme.typography.bodyMedium)
                     Note(stringResource(R.string.models_retry_cost))
+                    Note(stringResource(R.string.models_remember))
                 }
             }, confirmButton = {
                 TextButton(enabled = routes.editable, onClick = { choose(speech, profile); dismiss() }) {

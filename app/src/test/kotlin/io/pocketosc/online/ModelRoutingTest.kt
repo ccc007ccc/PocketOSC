@@ -6,7 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelRoutingTest {
-    @Test fun accountConsentIsPerTaskAndCannotFollowAnAccountEditOrRestart() = runBlocking {
+    @Test fun confirmedChoicesSurviveRestartButNeverFollowAnAccountEdit() = runBlocking {
         val accounts = OnlineModels(OnlineVaultTest.ephemeralVault())
         val speech = OnlineProfile(OnlineProvider.DASHSCOPE)
         val text = OnlineProfile(OnlineProvider.CUSTOM, "https://translation.example/v1", "custom-text")
@@ -29,16 +29,59 @@ class ModelRoutingTest {
         busy = false
         assertTrue(routing.select(true, speech))
         assertEquals(false to false, local.last())
-        assertFalse(session().online)
+        val reopened = session()
+        assertEquals(speech, reopened.speech)
+        assertEquals(text, reopened.translation)
         accounts.save(text.copy(translationModel = "new-id"), invalidate = routing::accountChanged)
         assertEquals(speech, routing.speech)
         assertNull(routing.translation)
+        assertNull(session().translation)
+        assertEquals(speech, session().speech)
         assertFalse(routing.select(false, text))
         assertEquals(false to true, local.last())
         accounts.deleteKey(speech.provider, routing::accountChanged)
         assertFalse(routing.online)
         assertEquals(true to true, local.last())
         assertFalse(routing.select(true, speech))
+        assertFalse(session().online)
+    }
+
+    @Test fun aLocalChoiceAndClearingBothAlsoPersist() = runBlocking {
+        val accounts = OnlineModels(OnlineVaultTest.ephemeralVault())
+        val provider = OnlineProfile(OnlineProvider.GROQ)
+        accounts.save(provider, "synthetic-account-key")
+        fun open() = ModelRouting(accounts, { false }) { _, _ -> }
+        assertFalse(open().online)
+        assertTrue(open().select(true, provider))
+        assertTrue(open().select(false, provider))
+        open().returnToLocal(true)
+        assertNull(open().speech)
+        assertEquals(provider, open().translation)
+        assertTrue(open().select(false, null))
+        assertFalse(open().online)
+        assertTrue(open().select(true, provider))
+        assertTrue(open().select(false, provider))
+        open().clear()
+        assertFalse(open().online)
+        assertTrue(accounts.hasKey(provider))
+    }
+
+    @Test fun missingOrIncompatibleAccountsAndReplacedKeysCannotReactivate() = runBlocking {
+        val accounts = OnlineModels(OnlineVaultTest.ephemeralVault())
+        val text = OnlineProfile(OnlineProvider.MOONSHOT)
+        fun open() = ModelRouting(accounts, { false }) { _, _ -> }
+        accounts.save(text, "synthetic-1")
+        accounts.selected = SelectedProviders(text.provider, OnlineProvider.CUSTOM)
+        assertFalse(open().online)
+        assertEquals(SelectedProviders(), accounts.selected)
+        assertTrue(open().select(false, text))
+        accounts.save(text, "synthetic-2")
+        assertFalse(open().online)
+        assertTrue(open().select(false, text))
+        accounts.deleteKey(text.provider)
+        assertFalse(open().online)
+        accounts.save(text, "synthetic-3")
+        assertFalse(open().online)
     }
 
     @Test fun cancelledAccountChangeRequiresFreshConsentWithoutOverwritingExistingSettings() = runBlocking {
@@ -61,6 +104,7 @@ class ModelRoutingTest {
         } catch (_: CancellationException) { }
         assertTrue(routing.editable)
         assertFalse(routing.online)
+        assertEquals(SelectedProviders(), accounts.selected)
         assertTrue(routing.accountsRevision > initialRevision)
         assertEquals(first, accounts.profile(first.provider))
         assertTrue(routing.select(false, first))

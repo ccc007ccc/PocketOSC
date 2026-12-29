@@ -66,7 +66,9 @@
     <string name="models_local">On device</string>
     <string name="models_remote">Online</string>
     <string name="models_online_service">On device or online</string>
-    <string name="models_route_help">Choose where to run each task. Both return to your device when the app restarts.</string>
+    <string name="models_route_help">Choose speech and translation separately. The app remembers each choice until you change it or edit the account.</string>
+    <string name="models_remember">This choice survives a restart. Content is sent only when you use the feature.</string>
+    <string name="models_save_failed">Could not save the processing mode. Both tasks are local for now. Check your settings before using them again.</string>
     <string name="models_account_help">Add Alibaba Cloud, SiliconFlow, OpenAI or another provider, then select it here.</string>
     <string name="models_send_speech">Hold-to-talk and live captions send audio segments to %1$s, including while you hold the button. Usage fees may apply.</string>
     <string name="models_send_text">Chat translation and captions send text to %1$s. Live display sends updates as you type or speak. Each target language uses a separate request. Fees may apply.</string>

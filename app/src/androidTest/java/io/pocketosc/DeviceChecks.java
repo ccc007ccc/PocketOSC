@@ -31,7 +31,7 @@ import io.pocketosc.components.Phase;
 public final class DeviceChecks extends Instrumentation {
     private boolean camera, replay, stability, partial, foreground, controller, screenOff, layout, notifications, components;
     private int screenSeconds;
-    private String review, quest, downloads, acceleration, engineSetup, benchmark, gameMic;
+    private String review, quest, downloads, acceleration, engineSetup, benchmark, gameMic, routeRestart;
     private String hostedSettings;
     private int stance = -1;
     private int stride = 1;
@@ -69,6 +69,7 @@ public final class DeviceChecks extends Instrumentation {
         dictation = arguments != null && "yes".equals(arguments.getString("dictation"));
         webRoutes = arguments != null && "yes".equals(arguments.getString("webRoutes"));
         online = arguments != null && "yes".equals(arguments.getString("online"));
+        routeRestart = arguments == null ? null : arguments.getString("routeRestart");
         cpuAsr = arguments != null && "yes".equals(arguments.getString("cpuAsr"));
         senseVoice = arguments != null && "yes".equals(arguments.getString("senseVoice"));
         acceleration = arguments == null ? null : arguments.getString("acceleration");
@@ -118,6 +119,11 @@ public final class DeviceChecks extends Instrumentation {
             }
             if (webRoutes) {
                 NewRouteChecks.run(this);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (routeRestart != null) {
+                OnlineChecks.routeRestart(this, routeRestart);
                 results.putString("result", "PASS");
                 return;
             }

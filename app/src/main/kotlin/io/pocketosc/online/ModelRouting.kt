@@ -4,7 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** A saved account is not a route. Explicit consents exist only in the current phone session. */
+/** Remember confirmed choices separately. Restoring a selection never opens a microphone,
+ * enables chat translation, resumes a live session or contacts a provider. */
 internal class ModelRouting(
     val accounts: OnlineModels,
     private val busy: () -> Boolean,
@@ -17,6 +18,44 @@ internal class ModelRouting(
     val accountsRevision get() = accounts.revision
     val online get() = speech != null || translation != null
     val editable get() = !accounts.editing && !busy()
+    var storageFailure by mutableStateOf(false)
+
+    init {
+        val saved = accounts.selected
+        fun restore(provider: OnlineProvider?, recognition: Boolean) = provider?.let(accounts::profile)?.takeIf {
+            it.configuredFor(recognition) && accounts.hasKey(it)
+        }
+        speech = restore(saved.speech, true)
+        translation = restore(saved.text, false)
+        if (saved != SelectedProviders(speech?.provider, translation?.provider)) {
+            persist(speech, translation)
+        }
+    }
+
+    // All paths (consent, local model changes and account invalidation) commit the
+    // pair together. A storage error must never turn a local task into a paid one.
+    private fun persist(asr: OnlineProfile?, text: OnlineProfile?): Boolean {
+        try {
+            accounts.selected = SelectedProviders(asr?.provider, text?.provider)
+        } catch (failure: OnlineException) {
+            if (failure.reason != OnlineError.STORAGE) throw failure
+            speech = null
+            translation = null
+            storageFailure = true
+            return false
+        }
+        speech = asr
+        translation = text
+        storageFailure = false
+        return true
+    }
+
+    private fun update(asr: OnlineProfile?, text: OnlineProfile?): Boolean {
+        if (asr == speech && text == translation) return true
+        val saved = persist(asr, text)
+        changed(speech == null, translation == null)
+        return saved
+    }
 
     fun forTask(recognition: Boolean) = if (recognition) speech else translation
 
@@ -27,31 +66,20 @@ internal class ModelRouting(
     /** Re-check the exact displayed host, protocol and model after the user confirms. */
     fun select(recognition: Boolean, profile: OnlineProfile?): Boolean {
         if (!editable || profile != null && profile !in available(recognition)) return false
-        if (forTask(recognition) == profile) return true
-        if (recognition) speech = profile else translation = profile
-        changed(speech == null, translation == null)
-        return true
+        return if (recognition) update(profile, translation) else update(speech, profile)
     }
 
     /** After the paired offline selection succeeds it may still be unloading the old engine. */
     fun returnToLocal(recognition: Boolean) {
-        if (forTask(recognition) == null) return
-        if (recognition) speech = null else translation = null
-        changed(speech == null, translation == null)
+        if (recognition) update(null, translation) else update(speech, null)
     }
 
     fun accountChanged(provider: OnlineProvider) {
-        if (speech?.provider != provider && translation?.provider != provider) return
-        if (speech?.provider == provider) speech = null
-        if (translation?.provider == provider) translation = null
-        changed(speech == null, translation == null)
+        update(speech?.takeUnless { it.provider == provider }, translation?.takeUnless { it.provider == provider })
     }
 
     fun clear() {
-        if (!online) return
-        speech = null
-        translation = null
-        changed(true, true)
+        update(null, null)
     }
 }
 

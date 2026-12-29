@@ -275,9 +275,9 @@ internal class OfflineModels(
     fun selectTextModel(model: TextModel, device: GgufDevice = GgufDevice.CPU,
                         onSelected: () -> Unit = {}) = select(asr, Text(model, device), onSelected)
 
-    fun selectPair(pair: ModelPair): Boolean {
+    fun selectPair(pair: ModelPair, onSelected: () -> Unit = {}): Boolean {
         if (!backendReady(pair.speech) || !textReady(pair.text)) return false
-        return select(Speech(pair.speech, preferredDevice(pair.speech)), Text(pair.text, preferredDevice(pair.text))) {}
+        return select(Speech(pair.speech, preferredDevice(pair.speech)), Text(pair.text, preferredDevice(pair.text)), onSelected)
     }
 
     /** Release the previous handles before trying a different backend. A failed or
