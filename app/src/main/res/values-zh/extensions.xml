@@ -63,6 +63,7 @@
     <string name="extensions_verified">实测 %1$s · %2$s</string>
     <string name="extensions_minimum">需要 PocketOSC %1$s 或更高版本</string>
     <string name="extensions_signer">签名证书 SHA-256</string>
+    <string name="extensions_filter">筛选扩展</string>
     <string name="extensions_all">全部</string>
     <string name="extensions_both">识别与翻译</string>
     <string name="extensions_reset_speech">识别改用模型中心的选择</string>

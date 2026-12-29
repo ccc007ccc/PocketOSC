@@ -63,6 +63,7 @@
     <string name="extensions_verified">Tested %1$s · %2$s</string>
     <string name="extensions_minimum">Requires PocketOSC %1$s or later</string>
     <string name="extensions_signer">Signing certificate SHA-256</string>
+    <string name="extensions_filter">Filter extensions</string>
     <string name="extensions_all">All</string>
     <string name="extensions_both">Both</string>
     <string name="extensions_reset_speech">Use Models selection for speech</string>

@@ -67,7 +67,7 @@ import kotlinx.coroutines.cancel
 internal object LayoutChecks {
     @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean, motion: Boolean,
                        glass: Boolean, landscapeOnly: Boolean, modelDevices: Boolean, engineSetup: String?, releaseCheck: Boolean,
-                       benchmark: String?) {
+                       benchmark: String?, extensionLayout: Boolean) {
         check(Build.VERSION.SDK_INT >= 29 && test.targetContext.packageName == "io.pocketosc.check")
         val context = test.targetContext
         val prefs = context.getSharedPreferences(settings, Context.MODE_PRIVATE)
@@ -1076,6 +1076,54 @@ internal object LayoutChecks {
                         LocalActivityResultRegistryOwner provides (picker ?: activity)) {
                         Box(if (narrow.value) Modifier.widthIn(max = 320.dp) else Modifier) { ToolboxContent(activity) }
                     }
+                }
+            }
+            if (extensionLayout) {
+                val sheet = ExtensionLayoutFixture(activity)
+                try {
+                    await("Extension inventory", 15_000) { root.hasWindowFocus() && !activity.tools.extensionPackages.busy }
+                    sheet.install()
+                    await("Extension update badge") { sheet.updateVisible() }
+                    fun expect(title: Int) = await("Missing " + activity.getString(title)) {
+                        find(activity.getString(title)) != null
+                    }
+                    val title = activity.getString(R.string.extensions_center)
+                    for (theme in listOf("light", "dark")) {
+                        test.runOnMainSync {
+                            dark.value = theme == "dark"
+                            activity.ui.page = Page.SETTINGS
+                            activity.tools.setAppearance(mode = theme, reduce = theme == "dark")
+                        }
+                        settle()
+                        repeat(6) { if (button(title) == null) scrollContent(true) }
+                        click(title)
+                        expect(R.string.extensions_filter)
+                        settle()
+                        capture("extensions-$theme-catalog", true).recycle()
+                        val filter = activity.getString(R.string.extensions_filter)
+                        click(filter, true)
+                        expect(R.string.extensions_speech)
+                        settle()
+                        capture("extensions-$theme-filter", true).recycle()
+                        // The runtime filter also has a LAN button. Close it before selecting the tab.
+                        click(filter, true)
+                        await("Close extension filters") { find(activity.getString(R.string.extensions_speech)) == null }
+                        click(activity.getString(R.string.extensions_lan), true)
+                        expect(R.string.extensions_discover_lan)
+                        settle()
+                        capture("extensions-$theme-lan", true).recycle()
+                        click(activity.getString(R.string.extensions_manage), true)
+                        expect(R.string.extensions_import)
+                        settle()
+                        capture("extensions-$theme-installed", true).recycle()
+                        closeSheet()
+                        check(!activity.tools.lanExtensionDiscovery.running)
+                    }
+                    sheet.remove()
+                    await("Extension badge did not clear") { !sheet.updateVisible() }
+                    return
+                } finally {
+                    sheet.close()
                 }
             }
             if (benchmark == "localized") {

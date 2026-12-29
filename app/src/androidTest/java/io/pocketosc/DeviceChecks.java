@@ -38,6 +38,7 @@ public final class DeviceChecks extends Instrumentation {
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, captionRoute, questWindow, qnnAsr;
+    private boolean extensionLayout;
     private boolean releaseCheck, modelDevices, screenProtection, gallery, motion, glass, landscape, shallow, cpuAsr, senseVoice, online, webRoutes, dictation, fixtureWindow;
     private final Bundle results = new Bundle();
     private MainActivity screen;
@@ -49,6 +50,7 @@ public final class DeviceChecks extends Instrumentation {
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        extensionLayout = arguments != null && "yes".equals(arguments.getString("extensionLayout"));
         extensionPackage = arguments == null ? null : arguments.getString("extensionPackage");
         releaseCheck = arguments != null && "yes".equals(arguments.getString("releaseCheck"));
         engineSetup = arguments == null ? null : arguments.getString("engineSetup");
@@ -105,10 +107,11 @@ public final class DeviceChecks extends Instrumentation {
         int code = Activity.RESULT_OK;
         Activity preview = null;
         try {
+            require(!extensionLayout || fixtureWindow, "Extension layout requires fixtureWindow");
             require(!shallow || fixtureWindow, "Shallow layout requires fixtureWindow");
             if (fixtureWindow) {
                 require(!camera && !screenOff && !notifications, "Only in-app fixture windows");
-                display = new FixtureDisplay(this, landscape, shallow, "localized".equals(benchmark) || modelSharing != null);
+                display = new FixtureDisplay(this, landscape, shallow, "localized".equals(benchmark) || modelSharing != null || extensionLayout && !landscape);
             }
             if ("hosted".equals(engineSetup) || "htp".equals(engineSetup)) {
                 require(fixtureWindow, "Hosted runtime checks require the isolated fixture window");
@@ -226,13 +229,13 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
-            if (benchmark != null || releaseCheck || engineSetup != null || modelDevices || gallery || layout || translationOnly || motion || glass) {
+            if (extensionLayout || benchmark != null || releaseCheck || engineSetup != null || modelDevices || gallery || layout || translationOnly || motion || glass) {
                 require(engineSetup == null || fixtureWindow && ("empty".equals(engineSetup) ||
                         "install".equals(engineSetup) || "online".equals(engineSetup) || "qnn".equals(engineSetup)),
                         "Engine setup uses the isolated fixture window only");
                 require(benchmark == null || fixtureWindow, "Benchmark UI uses the isolated fixture window only");
                 LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion, glass, landscape,
-                        modelDevices, engineSetup, releaseCheck, benchmark);
+                        modelDevices, engineSetup, releaseCheck, benchmark, extensionLayout);
                 results.putString("result", "PASS");
                 return;
             }

@@ -114,7 +114,8 @@ internal fun SettingsPage(tools: PocketSession, wide: Boolean, openTarget: () ->
                 onClick = { models(ModelSection.VOICE) })
             RowDivider(true)
             ActionRow(stringResource(R.string.extensions_center), icon = Glyph.Link,
-                subtitle = stringResource(R.string.extensions_center_subtitle), onClick = extensions)
+                subtitle = stringResource(R.string.extensions_center_subtitle), onClick = extensions,
+                notice = tools.settingsNotices.contains(EXTENSION_UPDATE_NOTICE))
             RowDivider(true)
             ActionRow(stringResource(R.string.models_processing), icon = Glyph.Web, tint = blue,
                 value = stringResource(when {

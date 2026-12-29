@@ -6,6 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -178,7 +181,26 @@ internal class ExtensionIndexRepository(
     private val sourcesStore: ExtensionIndexSourceStore,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
+    private val revision = MutableStateFlow(0L)
+    val changes = revision.asStateFlow()
+
     fun sources(): List<String> = sourcesStore.readAll()
+
+    /** Cache-only. An archived, incompatible or differently signed entry cannot earn an update badge. */
+    suspend fun hasUpdate(records: List<ExtensionRecord>, hostVersion: String): Boolean {
+        val installed = records.filter { it.source == ExtensionSource.PACKAGE && it.identity != null }
+        if (installed.isEmpty()) return false
+        val ids = installed.mapTo(hashSetOf()) { it.routeId }
+        return withContext(Dispatchers.IO) {
+            sources().any { source ->
+                currentCoroutineContext().ensureActive()
+                cached(source)?.entries?.any { entry ->
+                    entry.manifest.id in ids && entry.channel != ExtensionIndexChannel.ARCHIVED &&
+                        entry.manifest.offer(installed, hostVersion, entry.signerSha256) == ExtensionOffer.UPDATE
+                } == true
+            }
+        }
+    }
 
     fun addSource(sourceUrl: String): Boolean {
         validateSourceUrl(sourceUrl)
@@ -186,12 +208,14 @@ internal class ExtensionIndexRepository(
         if (sourceUrl in existing) return false
         require(existing.size < MAX_SOURCES) { "Too many extension catalogs" }
         sourcesStore.writeAll(existing + sourceUrl)
+        revision.update { it + 1 }
         return true
     }
 
     fun removeSource(sourceUrl: String) {
         sourcesStore.writeAll(sourcesStore.readAll().filterNot { it == sourceUrl })
         cache.remove(sourceUrl)
+        revision.update { it + 1 }
     }
 
     suspend fun refresh(sourceUrl: String): ExtensionIndexSnapshot = withContext(Dispatchers.IO) {
@@ -217,6 +241,7 @@ internal class ExtensionIndexRepository(
         val snapshot = ExtensionIndexSnapshot(sourceUrl, entries, nowMillis(), revisions)
         currentCoroutineContext().ensureActive()
         cache.write(snapshot)
+        revision.update { it + 1 }
         snapshot
     }
 

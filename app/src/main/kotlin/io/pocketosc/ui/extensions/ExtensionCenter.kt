@@ -16,7 +16,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.pocketosc.MainActivity
@@ -24,6 +30,7 @@ import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.extensions.*
 import io.pocketosc.ui.*
+import io.pocketosc.ui.settings.EXTENSION_UPDATE_NOTICE
 
 @Composable
 internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
@@ -32,7 +39,8 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
     val packages = tools.extensionPackages
     val routes = tools.extensionRoutes
     val editable = routes.editingAllowed && !packages.busy
-    var section by rememberSaveable { mutableIntStateOf(0) }
+    val hasUpdates = tools.settingsNotices.contains(EXTENSION_UPDATE_NOTICE)
+    var section by rememberSaveable { mutableIntStateOf(if (hasUpdates && packages.pending == null) 1 else 0) }
     val list = rememberLazyListState()
     val install = rememberLauncherForActivityResult(StartActivityForResult()) {
         packages.refresh(installerReturned = true)
@@ -51,29 +59,24 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
     LaunchedEffect(packages.notice) {
         if (packages.notice == InstallationNotice.INSTALLED) section = 0
     }
-    LaunchedEffect(section, packages.pending, packages.notice, packages.busy) { list.scrollToItem(0) }
+    val catalog = rememberExtensionCatalog(tools.extensionIndexes)
+    val catalogReady = section == 1 && catalog.loading == null
+    // A cached catalog is inserted above the add form. Do not retain the form's position as the first item.
+    LaunchedEffect(section, packages.pending, packages.notice, packages.busy, catalogReady) {
+        if (section != 1 || catalogReady || packages.pending != null) list.scrollToItem(0)
+    }
 
-    PocketModal(close, ModalSize.CONTENT) { dismiss ->
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 9.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            GlyphTile(Glyph.Link, Color(0xff7963ce))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.extensions_center), style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold)
-                Note(stringResource(R.string.extensions_center_subtitle))
-            }
-            RoundButton(Glyph.Close, stringResource(R.string.action_close), onClick = dismiss)
-        }
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            Segments(listOf(stringResource(R.string.extensions_manage), stringResource(R.string.extensions_browse),
-                stringResource(R.string.extensions_lan)), section) { section = it }
-        }
+    PocketModal(close, ModalSize.LIBRARY) { dismiss ->
+        ExtensionHeader(section, { section = it }, dismiss)
         val records = tools.extensions.installed
-        val catalog = rememberExtensionCatalog(tools.extensionIndexes)
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
-            item("installation") {
-                InstallationState(packages, editable) {
-                    packages.confirm({ permission.launch(it) }, { install.launch(it) })
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (packages.notice != null || packages.pending != null || packages.cancellable) {
+                item("installation") {
+                    InstallationState(packages, editable) {
+                        packages.confirm({ permission.launch(it) }, { install.launch(it) })
+                    }
                 }
             }
             if (section == 1) {
@@ -109,11 +112,13 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
                         }
                     }
                     if (lan) {
-                        if (!tools.lanGranted) Note(stringResource(R.string.extensions_lan_permission))
-                        Note(stringResource(R.string.extensions_lan_plaintext))
+                        ExtensionNotes {
+                            if (!tools.lanGranted) Note(stringResource(R.string.extensions_lan_permission))
+                            Note(stringResource(R.string.extensions_lan_plaintext))
+                        }
                     } else if (shown.isEmpty()) {
-                        SectionTitle(stringResource(R.string.extensions_empty))
-                        Note(stringResource(R.string.extensions_empty_help))
+                        SectionTitle(stringResource(R.string.extensions_empty), Modifier.padding(top = 8.dp))
+                        ExtensionNotes { Note(stringResource(R.string.extensions_empty_help)) }
                     }
                 }
                 items(shown, key = { "record:" + it.routeId }) { record ->
@@ -123,6 +128,42 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun ExtensionHeader(section: Int, select: (Int) -> Unit, dismiss: () -> Unit) {
+    val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val title = stringResource(R.string.extensions_center)
+    val labels = listOf(stringResource(R.string.extensions_manage), stringResource(R.string.extensions_browse),
+        stringResource(R.string.extensions_lan))
+    val header = Modifier.fillMaxWidth().zIndex(1f).semantics { paneTitle = title }
+    if (height < 280.dp) {
+        Row(header.padding(start = 13.dp, end = 10.dp, top = 5.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) { Segments(labels, section, choose = select) }
+            RoundButton(Glyph.Close, stringResource(R.string.action_close), onClick = dismiss)
+        }
+    } else {
+        Column(header) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 7.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                GlyphTile(Glyph.Link, Color(0xff7963ce))
+                Column(Modifier.weight(1f)) {
+                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold)
+                    if (height >= 440.dp) Note(stringResource(R.string.extensions_center_subtitle))
+                }
+                RoundButton(Glyph.Close, stringResource(R.string.action_close), onClick = dismiss)
+            }
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Segments(labels, section, choose = select) }
+        }
+    }
+}
+
+@Composable
+internal fun ExtensionNotes(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp), content = content)
 }
 
 @Composable
@@ -137,7 +178,9 @@ private fun InstallationState(packages: ExtensionInstallations, editable: Boolea
             InstallationNotice.PERMISSION -> R.string.extensions_permission_needed
             InstallationNotice.NO_HANDLER -> R.string.extensions_no_handler
         }
-        Note(stringResource(label), error = notice == InstallationNotice.FAILED || notice == InstallationNotice.NO_HANDLER)
+        ExtensionNotes {
+            Note(stringResource(label), error = notice == InstallationNotice.FAILED || notice == InstallationNotice.NO_HANDLER)
+        }
     }
     if (packages.busy && packages.cancellable) {
         Group {
@@ -147,8 +190,10 @@ private fun InstallationState(packages: ExtensionInstallations, editable: Boolea
     }
     val candidate = packages.pending ?: return
     Group {
-        ExtensionDetails(candidate.manifest, candidate.record.identity?.signerSha256)
-        Note(stringResource(R.string.extensions_catalog_warning))
+        ExtensionNotes {
+            ExtensionDetails(candidate.manifest, candidate.record.identity?.signerSha256)
+            Note(stringResource(R.string.extensions_catalog_warning))
+        }
         ActionRow(stringResource(R.string.extensions_confirm), icon = Glyph.Download, enabled = editable, onClick = confirm)
         ActionRow(stringResource(R.string.action_cancel), enabled = !packages.busy, onClick = packages::discard)
     }
@@ -172,8 +217,10 @@ private fun ExtensionRow(record: ExtensionRecord, tools: PocketSession, editable
     Group {
         ActionRow(record.manifest.name, subtitle = extensionSummary(record.manifest), value = stringResource(status),
             icon = Glyph.Link, onClick = { details = !details })
-        if (details) ExtensionDetails(record.manifest, record.identity?.signerSha256)
-        record.endpoint?.let { Note(it) }
+        if (details || record.endpoint != null) ExtensionNotes {
+            if (details) ExtensionDetails(record.manifest, record.identity?.signerSha256)
+            record.endpoint?.let { Note(it) }
+        }
         for (task in ExtensionTask.entries) {
             val speech = task == ExtensionTask.SPEECH
             val capability = if (speech) ExtensionCapability.SPEECH_RECOGNITION else ExtensionCapability.TRANSLATION
@@ -218,7 +265,7 @@ internal fun extensionSummary(manifest: ExtensionManifest): String {
 @Composable
 internal fun ExtensionDetails(manifest: ExtensionManifest, signer: String?) {
     val metadata = listOf(manifest.author, manifest.license, manifest.sourceUrl).filter(String::isNotBlank)
-    SectionTitle(manifest.name)
+    Text(manifest.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
     Note(extensionSummary(manifest))
     if (manifest.description.isNotBlank()) Note(manifest.description)
     if (metadata.isNotEmpty()) Note(metadata.joinToString(" · "))

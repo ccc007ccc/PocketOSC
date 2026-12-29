@@ -63,6 +63,7 @@
     <string name="extensions_verified">動作確認 %1$s · %2$s</string>
     <string name="extensions_minimum">PocketOSC %1$s 以降が必要</string>
     <string name="extensions_signer">署名証明書 SHA-256</string>
+    <string name="extensions_filter">拡張機能を絞り込む</string>
     <string name="extensions_all">すべて</string>
     <string name="extensions_both">両方</string>
     <string name="extensions_reset_speech">音声認識をモデルの設定に戻す</string>

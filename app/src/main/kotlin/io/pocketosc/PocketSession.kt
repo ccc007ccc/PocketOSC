@@ -41,6 +41,9 @@ import io.pocketosc.solve.PoseSolver.Smoothing
 import io.pocketosc.translation.*
 import io.pocketosc.ui.settings.SettingsNotices
 import io.pocketosc.ui.settings.UPDATE_NOTICE
+import io.pocketosc.ui.settings.EXTENSION_UPDATE_NOTICE
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import io.pocketosc.updates.ReleaseWatcher
 import io.pocketosc.web.RemotePanel
 import io.pocketosc.web.WebQuest
@@ -314,6 +317,12 @@ internal class PocketSession internal constructor(
     init {
         scope.launch {
             snapshotFlow { targetLocked }.collect { if (!it) applyDiscoveredTarget() }
+        }
+        scope.launch {
+            snapshotFlow { extensions.packages }.combine(extensionIndexes.changes) { packages, _ -> packages }
+                .collectLatest { records ->
+                    settingsNotices.set(EXTENSION_UPDATE_NOTICE, extensionIndexes.hasUpdate(records, BuildConfig.VERSION_NAME))
+                }
         }
         extensionPackages.refresh()
         routesChanged()

@@ -1,11 +1,9 @@
 package io.pocketosc.ui.extensions
 
 import android.text.format.Formatter
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -109,55 +107,90 @@ internal fun rememberExtensionCatalog(repository: ExtensionIndexRepository): Ext
 
 internal fun LazyListScope.extensionCatalog(state: ExtensionCatalogState, tools: PocketSession, editable: Boolean) {
     val idle = state.loading == null
-    item("catalog") {
+    if (state.failed || !idle) {
+        item("catalog-status") {
+            ExtensionNotes {
+                if (state.failed) Note(stringResource(R.string.extensions_catalog_failure), error = true)
+                if (!idle) Note(stringResource(R.string.extensions_catalog_loading))
+            }
+        }
+    }
+    if (state.loading == "") return
+    if (state.snapshots.values.any { it.entries.isNotEmpty() }) {
+        item("catalog-filters") { CatalogFilters(state) }
+    }
+    val records = tools.extensions.packages
+    val catalogs = state.sources.map { source ->
+        val entries = state.snapshots[source]?.entries.orEmpty().filter(state::matches).map { entry ->
+            val previous = records.find { it.manifest.id == entry.manifest.id }
+            val offer = if (entry.channel == ExtensionIndexChannel.ARCHIVED) ExtensionOffer.ARCHIVED else
+                entry.manifest.offer(records, BuildConfig.VERSION_NAME, entry.signerSha256,
+                    available = previous != null && tools.extensionPackages.available(previous))
+            entry to offer
+        }.sortedByDescending { it.second == ExtensionOffer.UPDATE }
+        source to entries
+    }.sortedByDescending { it.second.firstOrNull()?.second == ExtensionOffer.UPDATE }
+    for ((source, entries) in catalogs) {
+        val snapshot = state.snapshots[source]
+        item(source) {
+            Group {
+                ActionRow(source, icon = Glyph.Link, enabled = idle,
+                    value = stringResource(if (state.loading == source) R.string.extensions_catalog_loading
+                        else R.string.extensions_catalog_refresh), onClick = { state.refresh(source) })
+                if (entries.isEmpty()) ExtensionNotes {
+                    Note(stringResource(when {
+                        snapshot == null -> R.string.extensions_catalog_not_loaded
+                        snapshot.entries.isEmpty() -> R.string.extensions_catalog_empty
+                        else -> R.string.extensions_no_matches
+                    }))
+                }
+                ActionRow(stringResource(R.string.extensions_catalog_remove), icon = Glyph.Close,
+                    enabled = idle, onClick = { state.remove(source) })
+            }
+        }
+        items(entries, key = { source + "#" + it.first.manifest.id }) { (entry, offer) ->
+            CatalogEntry(entry, offer, tools, editable && idle)
+        }
+    }
+    item("catalog-add") {
         Group {
             if (POCKETOSC_CATALOG !in state.sources) {
                 ActionRow(stringResource(R.string.extensions_catalog_default), icon = Glyph.Add, enabled = idle,
                     onClick = { state.refresh(POCKETOSC_CATALOG) })
             }
             OutlinedTextField(state.url, { state.url = it.take(2048) },
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 6.dp),
                 label = { Text(stringResource(R.string.extensions_catalog_url)) }, singleLine = true)
             ActionRow(stringResource(R.string.extensions_catalog_add), icon = Glyph.Add,
                 enabled = state.url.isNotBlank() && idle, onClick = { state.refresh(state.url.trim()) })
-            Note(stringResource(R.string.extensions_catalog_warning))
-            if (state.failed) Note(stringResource(R.string.extensions_catalog_failure), error = true)
-            if (!idle) Note(stringResource(R.string.extensions_catalog_loading))
-        }
-        if (state.snapshots.values.any { it.entries.isNotEmpty() }) {
-            FilterOptions(listOf(R.string.extensions_all, R.string.extensions_speech, R.string.extensions_translation,
-                R.string.extensions_both), state.filter) { state.filter = it }
-            FilterOptions(listOf(R.string.extensions_all, R.string.extensions_runtime_cloud,
-                R.string.extensions_runtime_offline, R.string.extensions_lan), state.runtime) { state.runtime = it }
+            ExtensionNotes { Note(stringResource(R.string.extensions_catalog_warning)) }
         }
     }
-    for (source in state.sources) {
-        val snapshot = state.snapshots[source]
-        val entries = snapshot?.entries?.filter(state::matches).orEmpty()
-        item(source) {
-            Group {
-                ActionRow(source, icon = Glyph.Link, enabled = idle,
-                    value = stringResource(if (state.loading == source) R.string.extensions_catalog_loading
-                        else R.string.extensions_catalog_refresh), onClick = { state.refresh(source) })
-                if (entries.isEmpty()) Note(stringResource(when {
-                    snapshot == null -> R.string.extensions_catalog_not_loaded
-                    snapshot.entries.isEmpty() -> R.string.extensions_catalog_empty
-                    else -> R.string.extensions_no_matches
-                }))
-                ActionRow(stringResource(R.string.extensions_catalog_remove), icon = Glyph.Close,
-                    enabled = idle, onClick = { state.remove(source) })
-            }
-        }
-        items(entries, key = { source + "#" + it.manifest.id }) { entry ->
-            CatalogEntry(entry, tools, editable && idle)
+}
+
+@Composable
+private fun CatalogFilters(state: ExtensionCatalogState) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val capabilities = listOf(R.string.extensions_all, R.string.extensions_speech, R.string.extensions_translation,
+        R.string.extensions_both)
+    val runtimes = listOf(R.string.extensions_all, R.string.extensions_runtime_cloud,
+        R.string.extensions_runtime_offline, R.string.extensions_lan)
+    val active = listOf(capabilities[state.filter], runtimes[state.runtime])
+        .filterNot { it == R.string.extensions_all }.ifEmpty { listOf(R.string.extensions_all) }
+    Group {
+        ActionRow(stringResource(R.string.extensions_filter), value = active.map { stringResource(it) }.joinToString(" · "),
+            onClick = { expanded = !expanded })
+        if (expanded) ExtensionNotes {
+            FilterOptions(capabilities, state.filter) { state.filter = it }
+            RowDivider()
+            FilterOptions(runtimes, state.runtime) { state.runtime = it }
         }
     }
 }
 
 @Composable
 private fun FilterOptions(labels: List<Int>, value: Int, update: (Int) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { index, label ->
             FilterChip(selected = value == index, onClick = { update(index) }, label = { Text(stringResource(label)) })
         }
@@ -165,12 +198,8 @@ private fun FilterOptions(labels: List<Int>, value: Int, update: (Int) -> Unit) 
 }
 
 @Composable
-private fun CatalogEntry(entry: ExtensionIndexEntry, tools: PocketSession, editable: Boolean) {
+private fun CatalogEntry(entry: ExtensionIndexEntry, offer: ExtensionOffer, tools: PocketSession, editable: Boolean) {
     val manifest = entry.manifest
-    val previous = tools.extensions.find(manifest.id)
-    val offer = if (entry.channel == ExtensionIndexChannel.ARCHIVED) ExtensionOffer.ARCHIVED else
-        manifest.offer(tools.extensions.installed, BuildConfig.VERSION_NAME, entry.signerSha256,
-            available = previous != null && tools.extensionPackages.available(previous))
     val label = when (offer) {
         ExtensionOffer.INSTALL -> R.string.extensions_catalog_install
         ExtensionOffer.UPDATE -> R.string.extensions_catalog_update
@@ -190,7 +219,7 @@ private fun CatalogEntry(entry: ExtensionIndexEntry, tools: PocketSession, edita
     Group {
         ActionRow(manifest.name, subtitle = extensionSummary(manifest) + " · " + channel,
             value = stringResource(R.string.extensions_details), icon = Glyph.Link, onClick = { expanded = !expanded })
-        if (expanded) {
+        if (expanded) ExtensionNotes {
             ExtensionDetails(manifest, entry.signerSha256)
             Note(stringResource(R.string.extensions_verified, entry.verifiedAt, entry.verifiedDevices.joinToString()))
             Note(entry.downloadUrl + "\nSHA-256 · " + entry.sha256)
@@ -198,6 +227,7 @@ private fun CatalogEntry(entry: ExtensionIndexEntry, tools: PocketSession, edita
         val actionable = offer == ExtensionOffer.INSTALL || offer == ExtensionOffer.UPDATE || offer == ExtensionOffer.REINSTALL
         ActionRow(stringResource(label), icon = Glyph.Download,
             value = Formatter.formatFileSize(LocalContext.current, entry.sizeBytes), enabled = editable && actionable,
+            notice = offer == ExtensionOffer.UPDATE,
             onClick = { tools.extensionPackages.prepare(entry = entry) })
     }
 }

@@ -63,6 +63,7 @@
     <string name="extensions_verified">확인 %1$s · %2$s</string>
     <string name="extensions_minimum">PocketOSC %1$s 이상 필요</string>
     <string name="extensions_signer">서명 인증서 SHA-256</string>
+    <string name="extensions_filter">확장 필터</string>
     <string name="extensions_all">전체</string>
     <string name="extensions_both">둘 다</string>
     <string name="extensions_reset_speech">인식을 모델 설정으로 전환</string>

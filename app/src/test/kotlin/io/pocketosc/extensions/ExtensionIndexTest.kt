@@ -140,6 +140,32 @@ class ExtensionIndexTest {
         assertTrue(runCatching { repo.refresh("https://example.org/index.json") }.isFailure)
     }
 
+    @Test fun cachedUpdatesRequireAnInstalledIdentityAndAnActionableOffer() = runBlocking {
+        val source = "https://example.org/index.json"
+        val cache = MemoryIndexCache()
+        val repo = ExtensionIndexRepository({ _, _, _ -> error("Badges must not access the network") },
+            cache, MemoryIndexSources())
+        repo.addSource(source)
+        val entry = ExtensionIndexJson.parse(sampleEntry())
+        val record = ExtensionRecord(entry.manifest.copy(version = "0.9.0"),
+            identity = ExtensionIdentity(entry.signerSha256, 1, "f".repeat(64)))
+        suspend fun offered(candidate: ExtensionIndexEntry, installed: ExtensionRecord = record): Boolean {
+            cache.write(ExtensionIndexSnapshot(source, listOf(candidate), 1))
+            return repo.hasUpdate(listOf(installed), "0.6.7")
+        }
+        assertTrue(offered(entry))
+        assertFalse(offered(entry.copy(channel = ExtensionIndexChannel.ARCHIVED)))
+        assertFalse(offered(entry.copy(signerSha256 = "c".repeat(64))))
+        assertFalse(offered(entry.copy(manifest = entry.manifest.copy(minAppVersion = "0.7.0"))))
+        assertFalse(offered(entry, record.copy(identity = null)))
+        assertFalse(offered(entry, record.copy(manifest = entry.manifest)))
+        assertFalse(offered(entry, record.copy(source = ExtensionSource.LAN)))
+        val before = repo.changes.value
+        repo.removeSource(source)
+        assertTrue(repo.changes.value > before)
+        assertFalse(repo.hasUpdate(listOf(record), "0.6.7"))
+    }
+
     @Test fun indexSnapshotJsonRoundTripsEntriesAndSource() {
         val entry = ExtensionIndexJson.parse(sampleEntry())
         val snapshot = ExtensionIndexSnapshot("https://example.org/catalog/index.json", listOf(entry), 123456L)
