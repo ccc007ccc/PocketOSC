@@ -125,6 +125,25 @@ class VoiceTranslationTest {
         finally { session.close() }
     }
 
+    @Test fun failedExtensionStopsCaptionsBeforeAnotherTargetCanBeCharged() = recording {
+        val failures = mutableListOf<String>()
+        var calls = 0
+        val engine = object : io.pocketosc.extensions.ExtensionTranslator {
+            override suspend fun translate(request: io.pocketosc.extensions.TranslationRequest): Nothing {
+                calls++
+                throw java.io.IOException("provider details must not escape")
+            }
+        }
+        start(translator = ExtensionTranslatorAdapter(engine), onlineText = true,
+            options = TranslationOptions(listOf("en", "ja")), onFailure = { failures += it })
+        source.feed(1200, 10)
+        source.feed(0, 46)
+        eventually { failures.isNotEmpty() }
+        assertEquals(listOf(EXTENSION_FAILED), failures)
+        assertTrue(captions.isEmpty())
+        assertEquals(1, calls)
+    }
+
     @Test fun liveExtensionStartsBeforeSilenceAndOnlyFinalTextCanReachCaptions() = recording {
         val engine = LiveSpeechFixture()
         val translations = mutableListOf<String>()

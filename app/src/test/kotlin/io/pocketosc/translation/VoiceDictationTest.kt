@@ -71,6 +71,26 @@ class VoiceDictationTest {
         } finally { run.cancel(); owner.cancel() }
     }
 
+    @Test fun failedExtensionDoesNotReportMicrophoneFailureOrPublishPreview() = runBlocking {
+        val source = Source()
+        val engine = object : io.pocketosc.extensions.ExtensionRecognizer {
+            override suspend fun open(request: io.pocketosc.extensions.RecognitionRequest): Nothing {
+                throw java.io.IOException("provider details must not escape")
+            }
+        }
+        val run = VoiceDictation(source, ExtensionRecognizerAdapter(engine))
+        try {
+            run.start(this)
+            source.recordTen(1200)
+            run.finish()
+            source.give(0)
+            waitUntil { !run.busy }
+            assertEquals(VoiceDictation.Stage.FAILED, run.stage)
+            assertEquals(EXTENSION_FAILED, run.notice)
+            assertTrue(run.original.isEmpty() && run.stable.isEmpty())
+        } finally { run.cancel(); source.give(0) }
+    }
+
     @Test fun extensionReceivesAudioDuringThePressWithoutMakingPreviewPublic() = runBlocking {
         val source = Source()
         val engine = LiveSpeechFixture()

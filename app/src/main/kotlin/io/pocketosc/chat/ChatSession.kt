@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import android.os.SystemClock
 import androidx.compose.runtime.*
 import androidx.core.content.edit
+import io.pocketosc.extensions.ExtensionUnavailableException
 import io.pocketosc.network.OscSettings
 import io.pocketosc.quest.QuestMonitor
 import io.pocketosc.online.OnlineException
@@ -33,7 +34,7 @@ internal class ChatSession(
     private val inferenceReserved: () -> Boolean = { false },
     private val voiceActive: () -> Boolean = { false },
     private val dictationActive: () -> Boolean = { false },
-    private val online: () -> Boolean = { false },
+    private val translationPath: () -> TranslationPath = { TranslationPath.LOCAL },
     private val manualPriority: (Long) -> Unit = {},
     private val changed: () -> Unit
 ) {
@@ -116,7 +117,7 @@ internal class ChatSession(
         livePreview = text
         if (!locked) output = status
     }, mayPublishLive = { live && (!liveWeb || SystemClock.elapsedRealtime() < webLiveUntil) },
-        online = online, stopLive = { setLive(false) })
+        path = translationPath, stopLive = { setLive(false) })
     val locked get() = publishing || sending
     /** A sent first page can be superseded while the target, options and models remain locked. */
     var pageTicket by mutableStateOf("")
@@ -136,7 +137,7 @@ internal class ChatSession(
     fun problemFor(value: ChatText) = when {
         value.telemetry && !monitor.ready -> "连接 Quest 后即可发送监控数据。"
         value.telemetry && !monitor.fresh -> "等待新的头显数据。"
-        !value.telemetry && translate && !translationReady -> "离线翻译不可用，请检查模型。"
+        !value.telemetry && translate && !translationReady -> translationPath().unavailable
         !value.telemetry && (split || translate) && value.plain.isNotBlank() && !malformedText(value.plain) -> ""
         else -> textProblem(value.render(monitor.reading))
     }
@@ -226,7 +227,7 @@ internal class ChatSession(
 
     /** Owns provisional publication for one press, including its final-send handoff. */
     private inner class SpeechPublication(active: () -> Boolean, update: (String, String) -> Unit) :
-        LiveSpeech(scope, translator, online(), active, ::maySendSpeech, update) {
+        LiveSpeech(scope, translator, translationPath(), active, ::maySendSpeech, update) {
         // Written at the socket boundary even if cancellation precedes the resume on main.
         @Volatile private var last: ProvisionalPage? = null
 
@@ -425,8 +426,7 @@ internal class ChatSession(
         pendingLive = false
         output = when {
             frozen.language == null -> "正在发送…"
-            online() -> ONLINE_TRANSLATING
-            else -> "正在本机翻译…"
+            else -> translationPath().progress
         }
         var at = 0
         var total = 0
@@ -469,6 +469,11 @@ internal class ChatSession(
                     else -> "已发送一次，请在游戏里查看。"
                 }
             } catch (e: CancellationException) { throw e }
+            catch (_: ExtensionUnavailableException) {
+                if (job !== coroutineContext.job) return@launch
+                if (live) setLive(false)
+                output = EXTENSION_FAILED + if (onFailure?.invoke() == true) " 已保留语音草稿。" else ""
+            }
             catch (e: OnlineException) {
                 if (job !== coroutineContext.job) return@launch
                 if (live && !e.temporary) setLive(false)
@@ -483,7 +488,7 @@ internal class ChatSession(
                 val saved = if (onFailure?.invoke() == true) " 已保留语音草稿。" else ""
                 output = when {
                     at > 0 -> "第 $at/$total 页发送失败，已停止，不会自动重发。"
-                    frozen.language != null && online() -> "在线翻译或排版失败，未发送。"
+                    frozen.language != null && translationPath() != TranslationPath.LOCAL -> translationPath().unavailable
                     else -> "离线翻译或排版失败，未发送。"
                 } + saved
             } finally {

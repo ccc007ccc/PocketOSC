@@ -3,6 +3,7 @@ package io.pocketosc.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.pocketosc.extensions.ExtensionUnavailableException
 import io.pocketosc.online.OnlineException
 import io.pocketosc.online.notice
 import io.pocketosc.online.temporary
@@ -12,6 +13,14 @@ import io.pocketosc.sharing.SHARED_FAILED
 import java.net.InetSocketAddress
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+
+/** The path controls debounce and whether a final send may claim a request in flight. */
+internal enum class TranslationPath(val progress: String, val unavailable: String) {
+    LOCAL("正在本机翻译…", "离线翻译不可用，请检查模型。"),
+    CLOUD(ONLINE_TRANSLATING, "在线翻译或排版失败，未发送。"),
+    LAN("局域网翻译中…", SHARED_FAILED),
+    EXTENSION(EXTENSION_TRANSLATING, EXTENSION_FAILED),
+}
 
 internal val splitIntervals = listOf(3, 5, 7, 10, 15)
 internal val splitCycleRange = 1..5
@@ -94,7 +103,7 @@ internal class SpeechPreview(private val translator: Translator?) {
 internal abstract class LiveSpeech(
     scope: CoroutineScope,
     translator: Translator?,
-    private val online: Boolean,
+    private val path: TranslationPath,
     private val active: () -> Boolean,
     private val maySend: (ManualDraft) -> Boolean,
     private val update: (String, String) -> Unit,
@@ -122,6 +131,7 @@ internal abstract class LiveSpeech(
     private fun failed(error: Exception) {
         if (failure != null) return
         failure = when (error) {
+            is ExtensionUnavailableException -> EXTENSION_FAILED
             is OnlineException -> error.notice()
             is ManualProblem -> error.reason
             else -> "实时翻译或发送失败。"
@@ -135,7 +145,7 @@ internal abstract class LiveSpeech(
             if (!current(draft) || missed?.first == draft) continue
             missed = null
             try {
-                if (online && draft.language != null) update("", ONLINE_TRANSLATING)
+                if (path != TranslationPath.LOCAL && draft.language != null) update("", path.progress)
                 val (page, rolled) = preview.render(draft)
                 ensureActive()
                 if (!current(draft)) continue
@@ -172,7 +182,7 @@ internal abstract class LiveSpeech(
         pending?.cancel()
         if (failure == null) failure = missed?.second
         missed = null
-        if (!online) worker.cancel()
+        if (path == TranslationPath.LOCAL) worker.cancel()
         update("", failure.orEmpty())
     }
 
@@ -208,7 +218,7 @@ internal class ManualDelivery(
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val pause: suspend (Long) -> Unit = { delay(it) },
     private val mayPublishLive: () -> Boolean = { true },
-    private val online: () -> Boolean = { false },
+    private val path: () -> TranslationPath = { TranslationPath.LOCAL },
     private val stopLive: () -> Unit = {},
 ) {
     private data class Candidate(val draft: ManualDraft, val result: Deferred<PlannedMessage>)
@@ -232,10 +242,10 @@ internal class ManualDelivery(
             return
         }
         refresh = scope.launch {
-            val cloud = draft.language != null && online()
-            pause(if (draft.language == null) 300L else if (cloud) 1_200L else 500L)
+            val selected = path()
+            pause(if (draft.language == null) 300L else if (selected != TranslationPath.LOCAL) 1_200L else 500L)
             ensureActive()
-            if (draft.language != null) preview("", if (cloud) ONLINE_TRANSLATING else "正在本机翻译…")
+            if (draft.language != null) preview("", selected.progress)
             val task = scope.async(start = CoroutineStart.LAZY) { prepare(draft) }
             candidate = Candidate(draft, task)
             try {
@@ -256,7 +266,10 @@ internal class ManualDelivery(
             catch (e: Exception) {
                 if (candidate?.result === task) {
                     candidate = null
-                    if (e is OnlineException) {
+                    if (e is ExtensionUnavailableException) {
+                        stopLive()
+                        preview("", EXTENSION_FAILED)
+                    } else if (e is OnlineException) {
                         if (!e.temporary) stopLive()
                         preview("", e.notice())
                     } else preview("", (e as? ManualProblem)?.reason ?: "实时翻译或发送失败，未改发原文。")

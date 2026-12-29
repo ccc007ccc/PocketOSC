@@ -1,5 +1,6 @@
 package io.pocketosc.translation
 
+import io.pocketosc.extensions.ExtensionUnavailableException
 import io.pocketosc.sharing.SharedModelFailure
 import io.pocketosc.sharing.SHARED_FAILED
 import io.pocketosc.online.OnlineError
@@ -80,6 +81,7 @@ internal class VoiceDictation(
                     when {
                         duration < MIN_MS -> fail("说话时间太短。请长按按钮说完一句，再松开。")
                         result.isBlank() && !sawSegment -> fail("没有听清声音。请靠近麦克风再试一次。")
+                        result.isBlank() && recognizer is ExtensionRecognizerAdapter -> fail("未识别出语音，或识别超时。")
                         result.isBlank() && online -> fail(interruption.ifBlank { OnlineException(OnlineError.NO_SPEECH).notice() })
                         result.isBlank() -> fail("未能识别清楚，或离线识别超时。试一段较短、清晰的话。")
                         else -> {
@@ -90,6 +92,8 @@ internal class VoiceDictation(
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
+            } catch (_: ExtensionUnavailableException) {
+                interrupted(EXTENSION_FAILED)
             } catch (_: SharedModelFailure) {
                 interrupted(SHARED_FAILED)
             } catch (failure: OnlineException) {
@@ -232,6 +236,8 @@ internal class VoiceDictation(
             }
             if (result == null && !provisional) warnGap()
             result?.takeIf { it.hasSpeech() }?.let(PagePlanner::normalize)?.takeIf { it.hasSpeech() }
+        } catch (failure: ExtensionUnavailableException) {
+            throw failure
         } catch (failure: SharedModelFailure) {
             if (!failure.requestOnly) throw failure
             if (!provisional) warnGap()

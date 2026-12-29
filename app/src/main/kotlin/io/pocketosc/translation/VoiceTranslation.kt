@@ -1,5 +1,6 @@
 package io.pocketosc.translation
 
+import io.pocketosc.extensions.ExtensionUnavailableException
 import io.pocketosc.sharing.SharedModelFailure
 import io.pocketosc.sharing.SHARED_FAILED
 import io.pocketosc.online.OnlineError
@@ -316,7 +317,11 @@ internal class VoiceTranslation(
                             showWork(generation, SKIPPED)
                             continue
                         }
-                        if (translationWork == null) showWork(generation, if (onlineSpeech) "云端语音识别中…" else "正在离线识别…")
+                        if (translationWork == null) showWork(generation, when {
+                            recognizer is ExtensionRecognizerAdapter -> "扩展识别中…"
+                            onlineSpeech -> "云端语音识别中…"
+                            else -> "正在离线识别…"
+                        })
                         val onPartial: (TranslationLine) -> Unit = { candidate ->
                             if (current(generation) && fresh(audio.endMs)) {
                                 cleanTranscript(candidate.text).takeIf { it.isNotBlank() && it.hasSpeech() }?.let {
@@ -423,8 +428,8 @@ internal class VoiceTranslation(
             activeUpdate = update
             try {
                 val source = block.source.drop(skip)
-                // A cloud request may be billable. Never resubmit the whole paragraph for refinement.
-                if (!onlineText && block.closed && source.size > 1) {
+                // Only a known local refinement can safely submit the whole paragraph again.
+                if (!onlineText && translator !is ExtensionTranslatorAdapter && block.closed && source.size > 1) {
                     showWork(generation, "正在按上下文复译…")
                     if (published?.generation == generation && published?.block == block.id) {
                         stream = stream.copy(phase = VoiceStreamPhase.REFINING)
@@ -439,7 +444,11 @@ internal class VoiceTranslation(
                 for (line in source.drop(parts.size)) {
                     if (!current(generation) || skip < update.skip() || update.outpaced() ||
                         pending[block.id]?.block?.closed == true) break
-                    showWork(generation, if (onlineText) ONLINE_TRANSLATING else "正在离线翻译…")
+                    showWork(generation, when {
+                        translator is ExtensionTranslatorAdapter -> EXTENSION_TRANSLATING
+                        onlineText -> ONLINE_TRANSLATING
+                        else -> "正在离线翻译…"
+                    })
                     val result = translateLine(generation, line, block.captureEnds[skip + parts.size]) ?: break
                     parts += result
                     if (!block.closed) publish(update, skip, parts, VoiceStreamPhase.PARTIAL)
@@ -473,6 +482,7 @@ internal class VoiceTranslation(
                     if (lines.isEmpty()) showWork(generation, ONLINE_SKIPPED)
                     break
                 }
+                catch (failure: ExtensionUnavailableException) { throw failure }
                 catch (failure: SharedModelFailure) { if (failure.requestOnly) null else throw failure }
                 catch (_: Exception) { null }
                 if (!text.isNullOrBlank()) lines += TranslationLine(target, text)
@@ -529,6 +539,9 @@ internal class VoiceTranslation(
             // A cancelled child must not terminate the long-lived worker. Session
             // cancellation, on the other hand, always propagates out of the worker.
             ensureActive()
+            null
+        } catch (_: ExtensionUnavailableException) {
+            if (current(generation)) { stop(); onFailure(EXTENSION_FAILED) }
             null
         } catch (failure: SharedModelFailure) {
             if (!failure.requestOnly && current(generation)) { stop(); onFailure(SHARED_FAILED) }

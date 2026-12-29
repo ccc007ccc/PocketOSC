@@ -13,6 +13,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.selects.select
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal const val EXTENSION_FAILED = "扩展请求失败。请检查扩展配置、后台权限或局域网连接。"
+internal const val EXTENSION_TRANSLATING = "扩展翻译中…"
+
+private suspend inline fun <T> extensionCall(block: () -> T): T = try {
+    block()
+} catch (cancel: CancellationException) {
+    throw cancel
+} catch (_: Exception) {
+    currentCoroutineContext().ensureActive()
+    throw ExtensionUnavailableException()
+}
+
 /** Only final events can leave the recognition boundary. Frame encoding and IPC never run on UI. */
 internal class ExtensionRecognizerAdapter(
     private val engine: ExtensionRecognizer,
@@ -50,46 +62,48 @@ internal class ExtensionRecognizerAdapter(
 
     private suspend fun recognizeFrames(onPartial: (TranslationLine) -> Unit, live: Boolean = false,
                                         send: suspend (RecognitionSession) -> Unit): TranslationLine =
-        withTimeoutOrNull(timeoutMs) {
-            val session = engine.open(RecognitionRequest(language = language))
-            try {
-                coroutineScope {
-                    val sent = AtomicBoolean(false)
-                    val reader = async(start = CoroutineStart.UNDISPATCHED) {
-                        session.events.first { event ->
-                            if (event !is RecognitionEvent.Partial) true
-                            else {
-                                onPartial(TranslationLine(sourceTag(event.language), event.text))
-                                false
+        extensionCall {
+            withTimeoutOrNull(timeoutMs) {
+                val session = engine.open(RecognitionRequest(language = language))
+                try {
+                    coroutineScope {
+                        val sent = AtomicBoolean(false)
+                        val reader = async(start = CoroutineStart.UNDISPATCHED) {
+                            session.events.first { event ->
+                                if (event !is RecognitionEvent.Partial) true
+                                else {
+                                    onPartial(TranslationLine(sourceTag(event.language), event.text))
+                                    false
+                                }
                             }
                         }
-                    }
-                    val writer = async(Dispatchers.IO) {
-                        send(session)
-                        sent.set(true)
-                        session.finish()
-                    }
-                    val event = try {
-                        select {
-                            reader.onAwait { it }
-                            writer.onAwait { reader.await() }
+                        val writer = async(Dispatchers.IO) {
+                            send(session)
+                            sent.set(true)
+                            session.finish()
                         }
-                    } finally {
-                        writer.cancel()
-                        reader.cancel()
+                        val event = try {
+                            select {
+                                reader.onAwait { it }
+                                writer.onAwait { reader.await() }
+                            }
+                        } finally {
+                            writer.cancel()
+                            reader.cancel()
+                        }
+                        // A live provider may not publish a guessed final before the actual cut.
+                        if (live && !sent.get()) throw ExtensionUnavailableException()
+                        when (event) {
+                            is RecognitionEvent.Final -> TranslationLine(sourceTag(event.language), event.text)
+                            is RecognitionEvent.Error -> throw ExtensionUnavailableException()
+                            is RecognitionEvent.Partial -> error("Expected final recognition result")
+                        }
                     }
-                    // A live provider may not publish a guessed final before the actual cut.
-                    if (live && !sent.get()) throw ExtensionUnavailableException()
-                    when (event) {
-                        is RecognitionEvent.Final -> TranslationLine(sourceTag(event.language), event.text)
-                        is RecognitionEvent.Error -> throw ExtensionUnavailableException()
-                        is RecognitionEvent.Partial -> error("Expected final recognition result")
-                    }
+                } finally {
+                    withContext(NonCancellable) { withTimeoutOrNull(1_000L) { session.cancel() } }
                 }
-            } finally {
-                withContext(NonCancellable) { withTimeoutOrNull(1_000L) { session.cancel() } }
-            }
-        } ?: throw ExtensionUnavailableException()
+            } ?: throw ExtensionUnavailableException()
+        }
 
     // Match the host's translation target codes so speaking the target language
     // doesn't silently trigger a paid translation of the same text.
@@ -110,8 +124,9 @@ internal class ExtensionTranslatorAdapter(
 ) : Translator {
     override suspend fun translate(source: TranslationLine, target: String): String {
         val request = TranslationRequest(source.text, sourceLanguage ?: source.language, target)
-        val result = withTimeoutOrNull(timeoutMs) { engine.translate(request) }
-            ?: throw ExtensionUnavailableException()
+        val result = extensionCall {
+            withTimeoutOrNull(timeoutMs) { engine.translate(request) } ?: throw ExtensionUnavailableException()
+        }
         if (!result.targetLanguage.equals(target, ignoreCase = true) || result.text.isBlank()) {
             throw ExtensionUnavailableException()
         }

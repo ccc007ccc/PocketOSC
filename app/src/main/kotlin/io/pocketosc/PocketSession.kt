@@ -12,6 +12,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import io.pocketosc.chat.ChatSession
+import io.pocketosc.chat.TranslationPath
 import io.pocketosc.chat.PhraseStore
 import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.components.ModelLibrary
@@ -231,7 +232,15 @@ internal class PocketSession internal constructor(
                 adapter.translate(source, target)
             } else adapter.translate(source, target)
         },
-        installed = { translationModelReady }, allowed = { lanGranted }, online = { !routes.local(false) },
+        installed = { translationModelReady }, allowed = { lanGranted },
+        translationPath = {
+            when (routes.current(false)) {
+                ModelRoute.Local -> TranslationPath.LOCAL
+                is ModelRoute.Cloud -> TranslationPath.CLOUD
+                is ModelRoute.Shared -> TranslationPath.LAN
+                is ModelRoute.Extension -> TranslationPath.EXTENSION
+            }
+        },
         inferenceReserved = { benchmarkRunning || offline.switching }, voiceActive = { voice != null }, dictationActive = { dictation?.busy == true },
         manualPriority = { holdMs ->
             voice?.manualPriority()

@@ -17,7 +17,7 @@ class SpeechPreviewTest {
         translator: Translator,
         update: (String, String) -> Unit = { _, _ -> },
         private val send: (String) -> Unit = { error("Unexpected provisional packet") },
-    ) : LiveSpeech(scope, translator, true, { true }, { true }, update) {
+    ) : LiveSpeech(scope, translator, TranslationPath.CLOUD, { true }, { true }, update) {
         override suspend fun publish(draft: ManualDraft, page: String) { send(page) }
         override suspend fun needsFinal(message: PlannedMessage, sound: Boolean) = true
     }

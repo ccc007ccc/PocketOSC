@@ -1,6 +1,11 @@
 package io.pocketosc.i18n
 
 internal fun StatusMessages.voiceMessages() {
+    text("扩展请求失败。请检查扩展配置、后台权限或局域网连接。", "Extension request failed. Check the extension settings, background access or LAN connection.",
+        "拡張機能の処理に失敗しました。設定、バックグラウンド実行の権限、LAN 接続を確認してください。", "확장 요청에 실패했습니다. 확장 설정, 백그라운드 권한 또는 LAN 연결을 확인하세요.")
+    text("扩展识别中…", "Transcribing with the extension…", "拡張機能で音声認識中…", "확장에서 음성 인식 중…")
+    text("扩展翻译中…", "Translating with the extension…", "拡張機能で翻訳中…", "확장에서 번역 중…")
+    text("局域网翻译中…", "Translating on the LAN device…", "LAN 端末で翻訳中…", "LAN 기기에서 번역 중…")
     text("请在应用内管理局域网模型和相关任务。", "Manage LAN models and their tasks in the app.",
         "LAN モデルとその処理はアプリで管理してください。", "LAN 모델과 관련 작업은 앱에서 관리하세요.")
     text("局域网模型已断开，请重新连接或选择其他模型。", "LAN model disconnected. Reconnect or choose another model.",

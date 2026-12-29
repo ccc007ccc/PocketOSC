@@ -12,6 +12,22 @@ import org.junit.Test
 class ManualDeliveryTest {
     private val source = ManualDraft(1, InetSocketAddress("127.0.0.1", 9000), "等我。", true, false, "en", false)
 
+    @Test fun failedExtensionStopsLiveTypingWithoutSendingAnOriginal() = runBlocking {
+        val owner = CoroutineScope(coroutineContext + SupervisorJob())
+        val states = mutableListOf<String>()
+        var stops = 0
+        val manual = ManualDelivery(owner, { throw io.pocketosc.extensions.ExtensionUnavailableException() },
+            { _, _, _, _ -> fail("No text should be sent") }, { _, message -> states += message },
+            pause = {}, path = { TranslationPath.EXTENSION }, stopLive = { stops++ })
+        try {
+            manual.update(source)
+            withTimeout(1_000) { while (stops == 0) delay(1) }
+            assertEquals(listOf("", io.pocketosc.translation.EXTENSION_TRANSLATING,
+                io.pocketosc.translation.EXTENSION_FAILED), states)
+            assertEquals(1, stops)
+        } finally { owner.cancel() }
+    }
+
     @Test fun liveTypingSurvivesTemporaryErrorsAndOnlyPublishesTheNextEdit() = runBlocking {
         val owner = CoroutineScope(coroutineContext + SupervisorJob())
         val sent = mutableListOf<String>()
@@ -23,7 +39,7 @@ class ManualDeliveryTest {
             PlannedMessage("Next.", listOf("Next."))
         }, { _, text, _, _ -> sent += text }, { _, notice ->
             if (notice == failure.notice()) warned.complete(Unit)
-        }, pause = {}, online = { true }, stopLive = { stops++ })
+        }, pause = {}, path = { TranslationPath.CLOUD }, stopLive = { stops++ })
         try {
             manual.update(source)
             withTimeout(1_000) { warned.await() }
