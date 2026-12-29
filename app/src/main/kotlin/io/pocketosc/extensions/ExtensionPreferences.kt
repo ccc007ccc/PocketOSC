@@ -44,3 +44,23 @@ internal class SharedPreferencesExtensionRecordStore(
 
     private companion object { const val KEY = "installedExtensions" }
 }
+
+internal class SharedPreferencesExtensionIndexCacheStore(
+    private val preferences: SharedPreferences,
+) : ExtensionIndexCacheStore {
+    override fun read(sourceUrl: String): ExtensionIndexSnapshot? = runCatching {
+        preferences.getString(KEY_PREFIX + sourceUrl.sha256Key(), null)?.let(ExtensionIndexSnapshotJson::parse)
+            ?.takeIf { it.sourceUrl == sourceUrl }
+    }.getOrNull()
+
+    override fun write(snapshot: ExtensionIndexSnapshot) {
+        val value = ExtensionIndexSnapshotJson.encode(snapshot)
+        require(value.length <= MAX_CACHE_CHARS) { "Extension index cache is too large" }
+        preferences.edit { putString(KEY_PREFIX + snapshot.sourceUrl.sha256Key(), value) }
+    }
+
+    private companion object {
+        const val KEY_PREFIX = "extensionIndexCache."
+        const val MAX_CACHE_CHARS = 2 * 1024 * 1024
+    }
+}

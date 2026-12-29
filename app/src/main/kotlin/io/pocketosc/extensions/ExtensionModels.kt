@@ -100,13 +100,17 @@ object ExtensionManifestJson {
     }.toString()
 
     fun parse(json: JSONObject): ExtensionManifest {
+        val allowed = setOf("id", "name", "description", "version", "packageName", "serviceClass", "apiVersion",
+            "capabilities", "runtime", "runtimes", "languages", "minAppVersion", "license", "sourceUrl")
+        require(json.keys().asSequence().all { it in allowed }) { "Unknown extension manifest field" }
         val capabilities = json.requiredArray("capabilities").map { name ->
             when (name) {
                 "speech_recognition" -> ExtensionCapability.SPEECH_RECOGNITION
                 "translation" -> ExtensionCapability.TRANSLATION
                 else -> error("Unknown extension capability: $name")
             }
-        }.toSet()
+        }
+        require(capabilities.distinct().size == capabilities.size) { "Duplicate extension capability" }
         val runtimes = json.requiredArray("runtime", "runtimes").map { name ->
             when (name) {
                 "cloud" -> ExtensionRuntime.CLOUD
@@ -114,7 +118,8 @@ object ExtensionManifestJson {
                 "lan" -> ExtensionRuntime.LAN
                 else -> error("Unknown extension runtime: $name")
             }
-        }.toSet()
+        }
+        require(runtimes.distinct().size == runtimes.size) { "Duplicate extension runtime" }
         val id = json.getString("id")
         return ExtensionManifest(
             id = id,
@@ -124,8 +129,8 @@ object ExtensionManifestJson {
             packageName = json.optString("packageName").takeIf(String::isNotBlank) ?: defaultExtensionPackageName(id),
             serviceClass = json.optString("serviceClass"),
             apiVersion = json.optInt("apiVersion", EXTENSION_API_VERSION),
-            capabilities = capabilities,
-            runtimes = runtimes,
+            capabilities = capabilities.toSet(),
+            runtimes = runtimes.toSet(),
             languages = json.optionalArray("languages"),
             minAppVersion = json.optString("minAppVersion"),
             license = json.optString("license"),
