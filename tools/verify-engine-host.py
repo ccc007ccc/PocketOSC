@@ -26,9 +26,18 @@ class ReleaseRedirects(HTTPRedirectHandler):
 
 
 def get(url, total, offset=None, end=None):
+    first, last = (0, total - 1) if offset is None else (offset, end)
+    data = bytearray()
     for attempt in range(3):
         try:
-            return request_bytes(url, total, offset, end)
+            # Bounded reads may return a short body without raising. Resume only
+            # bytes from a validated response, and verify each new Content-Range.
+            start = first + len(data) if data else offset
+            data.extend(request_bytes(url, total, start, last if start is not None else None))
+            missing = last - first + 1 - len(data)
+            if not missing:
+                return bytes(data)
+            raise IncompleteRead(bytes(data), missing)
         except (OSError, IncompleteRead) as error:
             if attempt == 2 or (isinstance(error, HTTPError) and error.code not in (408, 429) and error.code < 500):
                 raise
@@ -47,9 +56,11 @@ def request_bytes(url, total, offset, end):
             raise ValueError(f'Unexpected response for {offset}-{end} (HTTP {r.status})')
         if offset is not None and r.headers.get('Content-Range') != f'bytes {offset}-{end}/{total}':
             raise ValueError(f'Bad Content-Range for {offset}-{end}')
+        if int(r.headers.get('Content-Length', length)) != length:
+            raise ValueError('Unexpected Content-Length')
         data = r.read(length + 1)
-        if len(data) != length or int(r.headers.get('Content-Length', length)) != length:
-            raise ValueError('Unexpected response length')
+        if len(data) > length:
+            raise ValueError('Oversized response')
         return data
 
 

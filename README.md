@@ -35,7 +35,7 @@ PocketOSC runs on ARM64 devices with Android 9 or later. The app and web control
 ## Models and updates
 
 - **On-device processing** shows the download size and free space required before installation. On phones with less memory, try SenseVoiceSmall and Hy-MT3 1.8B Q3. Compatible devices can run GGUF models on a Vulkan GPU or Snapdragon Hexagon NPU. See [model selection](docs/guide.md#models).
-- **[LAN models](docs/guide.md#lan-models)** (preview) lets a phone run recognition and translation in the background. Install a compatible build on both devices and open **Settings → LAN models**. The headset can skip those model downloads. The feature is unavailable in 0.6.4.
+- **[LAN models](docs/guide.md#lan-models)** lets a phone run recognition and translation in the background. Install 0.6.5 or later on both devices and open **Settings → LAN models**. The headset can skip those model downloads.
 - **Online services** let you choose speech recognition and translation providers separately. Providers receive the audio clips or text for their task and may charge for usage. See [providers and privacy](docs/guide.md#online-services).
 - **Settings → Check for updates** checks the latest stable release on GitHub and shows a summary. You choose when to install it. The app downloads optional runtimes separately.
 

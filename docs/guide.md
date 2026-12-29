@@ -124,7 +124,7 @@ Further reading in Chinese includes [components and compatibility](components.zh
 
 ## LAN models
 
-**Install a preview build with model sharing on both devices.** Version 0.6.4 lacks this feature. Connect both devices to the same trusted IPv4 subnet over Wi-Fi or Ethernet. Allow local network access and notifications when prompted.
+**Install PocketOSC 0.6.5 or later on both devices.** Connect both devices to the same trusted IPv4 subnet over Wi-Fi or Ethernet. Allow local network access and notifications when prompted.
 
 1. **On the phone**, install and select the offline models you want to share. Go to **Settings → Models & services → LAN models → Share on this device**. Check the list and tap **Start sharing**. The phone offers one ready local model per task. Stop sharing before changing models.
 2. **On the headset**, open **Settings → LAN models → Find a device** and select the phone. You can also open **LAN models** from **Captions** when models are missing. If discovery fails, enter the phone’s displayed `IP:port`. Guest Wi-Fi may block connections between devices.
