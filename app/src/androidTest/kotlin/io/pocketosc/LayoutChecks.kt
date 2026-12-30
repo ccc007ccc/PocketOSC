@@ -279,6 +279,20 @@ internal object LayoutChecks {
             SystemClock.sleep(280)
         }
         fun settle() = SystemClock.sleep(580)
+        fun scroll(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null || node.packageName != context.packageName) return false
+            if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+            return (0 until node.childCount).any { scroll(node.getChild(it)) }
+        }
+        fun openExtensionCenter() {
+            val title = activity.getString(R.string.extensions_center)
+            // A fixed number of swipes covers much less content on a shallow headset window.
+            repeat(14) {
+                if (button(title) != null) return click(title)
+                if (scroll(activeWindow())) settle() else scrollContent(up = true)
+            }
+            click(title)
+        }
         fun closeSheet() {
             click("关闭", true)
             await("Sheet did not release focus") { root.hasWindowFocus() }
@@ -1088,19 +1102,12 @@ internal object LayoutChecks {
                 io.pocketosc.extensions.FileExtensionIndexCache(activity.cacheDir).remove(source)
                 test.runOnMainSync { activity.ui.page = Page.SETTINGS }
                 settle()
-                val title = activity.getString(R.string.extensions_center)
-                repeat(6) { if (button(title) == null) scrollContent(true) }
-                click(title)
+                openExtensionCenter()
                 click(activity.getString(R.string.extensions_browse), true)
                 await("Catalog not loaded", 60_000) { find(activity.getString(R.string.extensions_filter)) != null }
                 settle()
                 fun action(resource: Int) {
                     val label = activity.getString(resource)
-                    fun scroll(node: AccessibilityNodeInfo?): Boolean {
-                        if (node == null) return false
-                        if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
-                        return (0 until node.childCount).any { scroll(node.getChild(it)) }
-                    }
                     repeat(6) {
                         if (button(label, true)?.isEnabled == true) return click(label, true)
                         if (scroll(activeWindow())) settle() else SystemClock.sleep(100)
@@ -1137,7 +1144,6 @@ internal object LayoutChecks {
                     fun expect(title: Int) = await("Missing " + activity.getString(title)) {
                         find(activity.getString(title)) != null
                     }
-                    val title = activity.getString(R.string.extensions_center)
                     for (theme in listOf("light", "dark")) {
                         test.runOnMainSync {
                             dark.value = theme == "dark"
@@ -1145,8 +1151,7 @@ internal object LayoutChecks {
                             activity.tools.setAppearance(mode = theme, reduce = theme == "dark")
                         }
                         settle()
-                        repeat(6) { if (button(title) == null) scrollContent(true) }
-                        click(title)
+                        openExtensionCenter()
                         expect(R.string.extensions_filter)
                         settle()
                         capture("extensions-$theme-catalog", true).recycle()
@@ -1294,11 +1299,6 @@ internal object LayoutChecks {
                 fun revealButton(label: String) {
                     settle()
                     if (button(label, true) != null) return
-                    fun scroll(node: AccessibilityNodeInfo?): Boolean {
-                        if (node == null) return false
-                        if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
-                        return (0 until node.childCount).any { scroll(node.getChild(it)) }
-                    }
                     check(scroll(activeWindow()))
                     settle()
                 }
