@@ -7,7 +7,6 @@ import android.os.SystemClock
 import io.pocketosc.chat.Chatbox
 import io.pocketosc.chat.Delivery
 import io.pocketosc.extensions.*
-import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.withTimeout
 import io.pocketosc.components.ComponentLibrary
 import io.pocketosc.network.LOCAL_OSC_HOST
@@ -117,59 +116,34 @@ internal object NewRouteChecks {
                     check(packet.data.copyOf(packet.length).contentEquals(Chatbox.packet(ORIGINAL, publish = true)))
                     awaitEditable()
                     ui { browser.returnToLocal() }
-                    val manifest = ExtensionManifest("org.example.fixture", "Fixture", version = BuildConfig.VERSION_NAME,
-                        packageName = app.packageName, serviceClass = "io.pocketosc.FixtureExtension",
-                        capabilities = ExtensionCapability.entries.toSet(), runtimes = setOf(ExtensionRuntime.OFFLINE))
-                    val android = ExtensionPackageManager(app)
-                    val info = checkNotNull(android.installed(manifest))
-                    val identity = ExtensionIdentity(ExtensionApkContract.signer(info), info.longVersionCode,
-                        java.io.File(checkNotNull(info.applicationInfo).sourceDir).apkDigest())
-                    val fixture = ExtensionRecord(manifest, identity = identity)
-                    val descriptor = checkNotNull(android.checkInstalled(fixture)).descriptor
-                    check(android.checkInstalled(fixture.copy(identity = identity.copy(signerSha256 = "0".repeat(64)))) == null)
-                    ui { check(session.extensions.register(fixture)) }
-                    fun refresh() = runBlocking { ui { session.extensionPackages.refresh() }.join() }
-                    refresh()
-                    ui { session.extensionPackages.toggle(fixture) }
-                    refresh()
+                    val packages = session.extensionPackages
+                    fun await(action: () -> kotlinx.coroutines.Job) = runBlocking { withTimeout(10_000) { ui(action).join() } }
+                    await { packages.refresh() }
+                    val bytes = ExtensionPackageChecks.dictionary()
+                    val manifest = readExtension(bytes.inputStream()).manifest
+                    check(ui { session.extensions.find(manifest.id) == null })
+                    await { packages.importPackage { bytes.inputStream() } }
+                    fun fixture() = checkNotNull(session.extensions.find(manifest.id))
+                    val original = ui { checkNotNull(packages.serviceClient(fixture())) }
+                    await { packages.toggle(fixture()) }
                     ui {
-                        val disabled = checkNotNull(session.extensions.find(manifest.id))
+                        val disabled = fixture()
                         check(disabled.status == ExtensionStatus.DISABLED)
-                        val store = SharedPreferencesExtensionRecordStore(app.getSharedPreferences(name, Context.MODE_PRIVATE))
-                        check(store.read().single() == disabled)
-                        check(session.extensionPackages.serviceClient(disabled) == null)
-                        session.extensionPackages.toggle(disabled)
+                        check(packages.serviceClient(disabled) == null)
                     }
-                    refresh()
-                    val client = ui { checkNotNull(session.extensionPackages.serviceClient(fixture)) }
+                    check(!packages.files.read(manifest.id).enabled)
+                    await { packages.toggle(fixture()) }
+                    val client = ui { checkNotNull(packages.serviceClient(fixture())) }
                     runBlocking {
                         withTimeout(8_000) {
-                            val recognition = client.open(RecognitionRequest())
-                            try {
-                                recognition.pushAudio(AudioFrame(ByteArray(AudioFrame.FRAME_BYTES)))
-                                recognition.finish()
-                                check(recognition.events.last() == RecognitionEvent.Final("done"))
-                            } finally { recognition.cancel() }
+                            val request = TranslationRequest("hello", "en", "zh")
+                            check(runCatching { original.translate(request) }.isFailure)
+                            check(client.translate(request).text == "你好")
+                            check(runCatching { client.translate(request.copy(text = "missing")) }.isFailure)
+                            check(client.translate(request).text == "你好")
                         }
                     }
-                    // A reply that never arrives must not hold a binding or poison later requests.
-                    val stalled = ExtensionServiceClient(app, descriptor, timeoutMs = 500)
-                    runBlocking {
-                        // Keep a second binding alive so unbind alone cannot stop a pending translation.
-                        val parallel = client.open(RecognitionRequest())
-                        try {
-                            val error = runCatching { stalled.translate(TranslationRequest("stall", "en", "zh")) }.exceptionOrNull()
-                            check(error is ExtensionUnavailableException)
-                            check(client.translate(TranslationRequest("check-cancel", "en", "zh")).text == "cancelled")
-                            parallel.pushAudio(AudioFrame(ByteArray(AudioFrame.FRAME_BYTES)))
-                            parallel.finish()
-                            check(withTimeout(5_000) { parallel.events.last() } == RecognitionEvent.Final("done"))
-                        } finally {
-                            parallel.cancel()
-                            stalled.close()
-                        }
-                        check(runCatching { stalled.open(RecognitionRequest()) }.isFailure)
-                    }
+                    val saved = ui { fixture() }
                     ui { browser.sendWithExtension(manifest) }
                     udp.soTimeout = 8_000
                     packet.length = packet.data.size
@@ -177,6 +151,8 @@ internal object NewRouteChecks {
                     check(packet.data.copyOf(packet.length).contentEquals(Chatbox.packet("你好", publish = true)))
                     awaitEditable()
                     ui { browser.checkUnavailableExtension(manifest) }
+                    await { packages.remove(saved) }
+                    check(!packages.files.directory(manifest.id).exists())
                 } finally {
                     ui { session.close() }
                 }

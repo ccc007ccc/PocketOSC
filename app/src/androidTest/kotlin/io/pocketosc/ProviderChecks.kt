@@ -1,32 +1,55 @@
 package io.pocketosc
 
-import android.app.Instrumentation
 import android.os.Bundle
-import android.os.ParcelFileDescriptor
 import io.pocketosc.extensions.*
 import io.pocketosc.translation.*
 import java.net.InetSocketAddress
+import java.net.Inet4Address
+import java.net.InetAddress
+import io.pocketosc.extension.lan.SpeechServer
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
 /** Invoked only from the isolated package driver with fresh .check applications and no account. */
 internal object ProviderChecks {
-    fun run(test: Instrumentation, activity: MainActivity, manifest: ExtensionManifest, client: ExtensionEngine,
+    private data class Sample(val pcm: ShortArray, val language: String, val words: List<String>) {
+        val source = language.substringBefore('-')
+        val target = if (source == "en") "zh" else "en"
+    }
+
+    private suspend fun sample(activity: MainActivity, provider: String): Sample = when (provider) {
+        "vosk" -> Sample(loadOfflineBenchmarkAudio(activity), "en-US", listOf("blue", "wait"))
+        "wetype" -> withContext(Dispatchers.IO) {
+            val file = activity.cacheDir.resolve("mandarin.pcm")
+            require(file.length() in 32_000L..320_000L && file.length() % 2 == 0L)
+            val bytes = file.readBytes()
+            try {
+                val pcm = ShortArray(bytes.size / 2)
+                ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
+                Sample(pcm, "zh-CN", listOf("你好", "语音识别"))
+            } finally { bytes.fill(0) }
+        }
+        else -> error("Unknown offline extension")
+    }
+
+    fun run(activity: MainActivity, manifest: ExtensionManifest, client: ExtensionEngine,
             provider: String, results: Bundle) {
-        check(provider in setOf("vosk", "baidu", "deepl"))
+        check(provider in setOf("vosk", "wetype", "baidu", "deepl"))
         val id = "io.pocketosc.extension.$provider"
-        check(manifest.packageName == "$id.check" && manifest.id == id)
-        launch(test, activity, id)
+        check(manifest.id == id)
         runBlocking {
-            withTimeout(40_000L) {
-                if (provider == "vosk") {
-                    val audio = loadOfflineBenchmarkAudio(activity)
+            withTimeout(70_000L) {
+                if (provider == "vosk" || provider == "wetype") {
+                    val audio = sample(activity, provider)
                     try {
                         client.open(RecognitionRequest()).cancel()
                         recognize(client, audio, results)
                         checkCapture(client, audio, results)
+                        loopback(manifest, client, audio, results)
                     } finally {
-                        audio.fill(0)
+                        audio.pcm.fill(0)
                     }
                 } else {
                     // An unconfigured provider must fail promptly and never return placeholder output.
@@ -50,41 +73,30 @@ internal object ProviderChecks {
         }
     }
 
-    private fun launch(test: Instrumentation, activity: MainActivity, id: String) {
-        check(id in setOf("io.pocketosc.extension.vosk", "io.pocketosc.extension.baidu", "io.pocketosc.extension.deepl"))
-        val display = checkNotNull(activity.window.decorView.display).displayId
-        check(display != 0)
-        val launch = "am start -W --display $display -a android.intent.action.MAIN " +
-            "-c android.intent.category.LAUNCHER -n $id.check/$id.SettingsActivity"
-        val response = ParcelFileDescriptor.AutoCloseInputStream(
-            test.uiAutomation.executeShellCommand(launch)
-        ).bufferedReader().use { it.readText() }
-        check("Status: ok" in response) { response.take(240) }
-    }
-
-    fun loopback(test: Instrumentation, activity: MainActivity, port: Int, results: Bundle) {
-        require(port in 1024..65535)
-        launch(test, activity, "io.pocketosc.extension.vosk")
-        val manifest = ExtensionManifest(
-            id = "io.pocketosc.extension.vosk", name = "Vosk", version = "1.0.0",
-            capabilities = setOf(ExtensionCapability.SPEECH_RECOGNITION), runtimes = setOf(ExtensionRuntime.LAN),
-            languages = listOf("en-US"),
-        )
-        val endpoint = InetSocketAddress("127.0.0.1", port)
-        val host = LanExtensionHost("lan:vosk-check", manifest, endpoint, null, manifest.name)
-        LanExtensionClient(host).use { client ->
-            runBlocking {
+    private suspend fun loopback(manifest: ExtensionManifest, client: ExtensionEngine, audio: Sample, results: Bundle) {
+        val address = InetAddress.getByName("127.0.0.1") as Inet4Address
+        val server = SpeechServer(manifest.id, ExtensionSpeechRelay(client, audio.language), address, 8)
+        server.use {
+            it.start { server.close() }
+            val peer = LanExtensionHost("lan:loopback", manifest.copy(languages = listOf(audio.language)),
+                InetSocketAddress(address, server.port), null, manifest.name)
+            LanExtensionClient(peer).use { guest ->
                 withTimeout(20_000) {
-                    client.open(RecognitionRequest()).cancel()
-                    recognize(client, loadOfflineBenchmarkAudio(activity), results)
+                    guest.open(RecognitionRequest()).cancel()
+                    val local = results.getString("transcript")
+                    val remote = Bundle()
+                    recognize(guest, audio, remote)
+                    check(local == remote.getString("transcript"))
+                    results.putInt("lanPreviews", remote.getInt("previews"))
                 }
             }
         }
     }
 
     /** Real VAD and both capture workers, with no hardware microphone, OSC target or provider account. */
-    private suspend fun checkCapture(client: ExtensionEngine, pcm: ShortArray, results: Bundle) =
+    private suspend fun checkCapture(client: ExtensionEngine, sample: Sample, results: Bundle) =
         withContext(Dispatchers.Main) {
+            val pcm = sample.pcm
             val source = VoiceDeviceCheck.FixtureSource(pcm)
             val recognizer = ExtensionRecognizerAdapter(client)
             val dictation = VoiceDictation(source, recognizer, live = false)
@@ -103,7 +115,9 @@ internal object ProviderChecks {
                     while (source.position.get() < pcm.size) delay(15)
                     dictation.finish()
                     while (dictation.busy) delay(15)
-                    check(!dictation.incomplete && "blue" in dictation.original && source.closes.get() == 1)
+                    check(!dictation.incomplete && sample.words.all { it in dictation.original } && source.closes.get() == 1) {
+                        "Unexpected segmented dictation: ${dictation.original}"
+                    }
                     results.putString("dictation", dictation.original)
                 }
             } finally {
@@ -117,7 +131,7 @@ internal object ProviderChecks {
             val run = VoiceTranslation(this, feed, recognizer, Translator { line, target ->
                 requests += line to target
                 "已处理"
-            }, TranslationOptions(listOf("en", "zh")), onlineText = true,
+            }, TranslationOptions(listOf(sample.source, sample.target)), onlineText = true,
                 onCaption = { _, _, pages -> captions.addAll(pages) }, onFailure = { failure = it })
             try {
                 run.start()
@@ -127,8 +141,8 @@ internal object ProviderChecks {
                     feed.play()
                     while (run.stream.phase != VoiceStreamPhase.FINAL && failure == null) delay(20)
                     check(failure == null && captions.any { "已处理" in it })
-                    check(requests.isNotEmpty() && requests.all { it.first.language == "en" && it.second == "zh" })
-                    check(requests.any { "blue" in it.first.text })
+                    check(requests.isNotEmpty() && requests.all { it.first.language == sample.source && it.second == sample.target })
+                    check(requests.any { request -> sample.words.all { it in request.first.text } })
                     check(requests.distinct().size == requests.size)
                     results.putInt("translatedFinals", requests.size)
                 }
@@ -138,7 +152,8 @@ internal object ProviderChecks {
             withTimeout(2_000) { while (feed.closes.get() != 1) delay(20) }
         }
 
-    private suspend fun recognize(client: ExtensionEngine, audio: ShortArray, results: Bundle) = coroutineScope {
+    private suspend fun recognize(client: ExtensionEngine, sample: Sample, results: Bundle) = coroutineScope {
+        val audio = sample.pcm
         val stream = SpeechStream(1, 0, 0)
         var previews = 0
         val recognition = async {
@@ -154,11 +169,11 @@ internal object ProviderChecks {
             }
             stream.finish(AudioSegment.End.SILENCE)
             val line = recognition.await()
-            check(line.language == "en") { "Unexpected source language ${line.language}" }
+            check(line.language == sample.source) { "Unexpected source language ${line.language}" }
             val text = line.text
             results.putString("transcript", text)
             results.putInt("previews", previews)
-            check("blue" in text && "wait" in text && previews > 0) { "Transcript=$text previews=$previews" }
+            check(sample.words.all { it in text } && previews > 0) { "Transcript=$text previews=$previews" }
         } finally {
             stream.release()
         }
