@@ -16,10 +16,13 @@ internal class ExtensionHost(
     prefs: SharedPreferences,
     scope: CoroutineScope,
     clearSelection: (String) -> Boolean,
+    onSharingChanged: () -> Unit,
     private val allowed: () -> Boolean,
 ) : AutoCloseable {
     val registry = ExtensionRegistry()
-    val packages = ExtensionInstallations(context, registry, scope, clearSelection = clearSelection)
+    val sharing = ExtensionSharing(context, scope, allowed, onSharingChanged)
+    val packages = ExtensionInstallations(context, registry, scope, clearSelection = clearSelection,
+        shared = { it == sharing.hosting })
     val indexes = ExtensionIndexRepository(HttpsExtensionIndexTransport(),
         FileExtensionIndexCache(context.cacheDir), SharedPreferencesExtensionIndexSourceStore(prefs))
     val discovery = LanExtensionDiscovery(context, scope, ::syncDevices)
@@ -41,12 +44,16 @@ internal class ExtensionHost(
         selected = if (active) listOfNotNull(routes.speech.extensionId, routes.translation.extensionId)
             .filter { it.startsWith("lan:") }.toSet() else emptySet()
         if (!active || !allowed()) browsing = false
+        if (!allowed()) sharing.stop(lost = true)
         refreshDiscovery()
         syncDevices()
     }
 
     private fun syncDevices() {
-        val hosts = discovery.devices.associateBy { it.routeId }
+        val hosts = discovery.devices.filterNot { host ->
+            val instance = packages.state(host.manifest.id)?.installed?.instance
+            instance != null && host.routeId.endsWith("@$instance")
+        }.associateBy { it.routeId }
         for (id in clients.keys - hosts.keys) clients.remove(id)?.second?.close()
         for (record in registry.installed) {
             if (record.source != ExtensionSource.LAN || record.routeId in hosts) continue
@@ -87,6 +94,7 @@ internal class ExtensionHost(
         discovery.stop()
         clients.values.forEach { it.second.close() }
         clients.clear()
+        sharing.stop()
         packages.closeClients()
     }
 }

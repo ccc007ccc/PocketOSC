@@ -111,9 +111,11 @@ internal class PocketSession internal constructor(
     val components = ComponentLibrary.get(app)
     val models = ModelLibrary(components)
     /** External engines are registered and routed independently from official models. */
-    val extensionHost: ExtensionHost = ExtensionHost(app, prefs, scope, { extensionRoutes.removed(it) }) { lanGranted }
+    val extensionHost: ExtensionHost = ExtensionHost(app, prefs, scope,
+        { extensionRoutes.removed(it) }, ::updateService) { lanGranted }
     val extensions get() = extensionHost.registry
     val extensionPackages get() = extensionHost.packages
+    val extensionSharing get() = extensionHost.sharing
     val extensionIndexes get() = extensionHost.indexes
     val lanExtensionDiscovery get() = extensionHost.discovery
     val extensionRoutes = ExtensionRouting(SharedPreferencesExtensionRouteStore(prefs), extensions,
@@ -309,7 +311,7 @@ internal class PocketSession internal constructor(
     }
     val webQuest = WebQuest(app, scope, monitor)
     val remote = RemotePanel(app, ::onWebChanged, ::request)
-    val ongoing get() = monitor.running || remote.enabled() || chat.publishing || sharing.active
+    val ongoing get() = monitor.running || remote.enabled() || chat.publishing || sharing.active || extensionSharing.active
     private var lastStatus = 0
     private var stopping = false
 
@@ -552,7 +554,8 @@ internal class PocketSession internal constructor(
         // SessionService can only promote and stop the process-wide owner.
         if (stopping || current !== this) return
         val state = (if (monitor.running) 1 else 0) + (if (remote.enabled()) 2 else 0) +
-            (if (chat.publishing) 4 else 0) + (if (sharing.active) 8 else 0) + (monitor.retry shl 4)
+            (if (chat.publishing) 4 else 0) + (if (sharing.active) 8 else 0) +
+            (if (extensionSharing.active) 16 else 0) + (monitor.retry shl 5)
         if (state == lastStatus) return
         lastStatus = state
         val intent = Intent(app, SessionService::class.java)
@@ -582,6 +585,7 @@ internal class PocketSession internal constructor(
         cancelDictation()
         stopVoice()
         extensionHost.close()
+        extensionPackages.discard()
         components.pauseAll()
         chat.stop()
         monitor.stop()

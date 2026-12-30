@@ -73,6 +73,55 @@ internal object ProviderChecks {
         }
     }
 
+    fun share(activity: MainActivity, record: ExtensionRecord, provider: String, results: Bundle) = runBlocking {
+        withContext(Dispatchers.Main) {
+            val session = activity.tools
+            val packages = session.extensionPackages
+            val sharing = session.extensionSharing
+            val discovery = LanExtensionDiscovery(activity, this) {}
+            val instance = checkNotNull(packages.state(record.routeId)).installed.instance
+            val audio = sample(activity, provider)
+            try {
+                sharing.start(packages, record)
+                withTimeout(15_000) {
+                    while (sharing.address.isBlank()) {
+                        check(sharing.active) { "Unable to register sharing service" }
+                        delay(50)
+                    }
+                }
+                check(session.ongoing)
+                packages.remove(record).join()
+                check(packages.notice == InstallationNotice.FAILED && packages.available(record))
+                discovery.start()
+                val device = withTimeout(15_000) {
+                    androidx.compose.runtime.snapshotFlow { discovery.devices.firstOrNull { peer ->
+                        peer.routeId == "lan:${record.routeId}@$instance" &&
+                            "${peer.endpoint.address.hostAddress}:${peer.endpoint.port}" == sharing.address
+                    } }.first { it != null }!!
+                }
+                results.putBoolean("discovered", true)
+                check(device.manifest.languages == listOf(audio.language))
+                val notifications = activity.getSystemService(android.app.NotificationManager::class.java)
+                check(notifications.activeNotifications.any { it.id == 41 })
+                val network = activity.getSystemService(android.net.ConnectivityManager::class.java)
+                LanExtensionClient(device, network).use { guest ->
+                    withTimeout(20_000) { recognize(guest, audio, results) }
+                    val pending = guest.open(RecognitionRequest())
+                    try {
+                        pending.pushAudio(AudioFrame(ByteArray(640)))
+                        sharing.stop()
+                        check(withTimeout(5_000) { pending.events.first() } is RecognitionEvent.Error)
+                    } finally { pending.cancel() }
+                }
+                check(!sharing.active)
+            } finally {
+                discovery.stop()
+                sharing.stop()
+                audio.pcm.fill(0)
+            }
+        }
+    }
+
     private suspend fun loopback(manifest: ExtensionManifest, client: ExtensionEngine, audio: Sample, results: Bundle) {
         val address = InetAddress.getByName("127.0.0.1") as Inet4Address
         val server = SpeechServer(manifest.id, ExtensionSpeechRelay(client, audio.language), address, 8)

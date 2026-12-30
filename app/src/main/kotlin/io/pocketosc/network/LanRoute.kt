@@ -2,6 +2,9 @@ package io.pocketosc.network
 
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.LinkProperties
+import android.os.Handler
+import android.os.Looper
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.system.ErrnoException
@@ -80,4 +83,23 @@ internal fun sameSubnet(a: Inet4Address, b: Inet4Address, prefix: Int): Boolean 
         if (((first[i].toInt() xor second[i].toInt()) and mask) != 0) return false
     }
     return true
+}
+
+/** Tie a sharing session to its original local address, even when the default route changes. */
+internal fun ConnectivityManager.watchLan(link: LanLink, lost: () -> Unit): AutoCloseable {
+    val listener = object : ConnectivityManager.NetworkCallback() {
+        override fun onLost(network: Network) {
+            if (network == link.network) lost()
+        }
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+            if (network == link.network && link !in lanLinks(network)) lost()
+        }
+    }
+    registerNetworkCallback(lanRequest(), listener, Handler(Looper.getMainLooper()))
+    val watch = AutoCloseable { runCatching { unregisterNetworkCallback(listener) } }
+    if (link !in lanLinks(link.network)) {
+        watch.close()
+        error("LAN address changed")
+    }
+    return watch
 }

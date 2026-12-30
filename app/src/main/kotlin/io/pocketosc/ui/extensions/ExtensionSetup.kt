@@ -1,6 +1,7 @@
 package io.pocketosc.ui.extensions
 
 import android.text.format.Formatter
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import io.pocketosc.MainActivity
 import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.extension.cloud.Account
@@ -45,6 +47,9 @@ internal fun ExtensionSetup(tools: PocketSession, state: ExtensionState, editabl
     when (installed.info.config) {
         is ProviderConfig.Dictionary -> Unit
         is ProviderConfig.Offline -> {
+            val sharing = tools.extensionSharing
+            val hosting = sharing.hosting == record.routeId
+            val mutable = editable && !hosting
             var expanded by rememberSaveable(installed.id) { mutableStateOf(false) }
             val model = state.selected
             ActionRow(stringResource(R.string.extensions_models), value = model?.language.orEmpty(),
@@ -57,7 +62,7 @@ internal fun ExtensionSetup(tools: PocketSession, state: ExtensionState, editabl
                     val size = Formatter.formatFileSize(LocalContext.current, pack.size)
                     val present = pack in state.models
                     val selected = model == pack && state.ready
-                    ActionRow(pack.language, subtitle = pack.folder, enabled = editable && !selected,
+                    ActionRow(pack.language, subtitle = pack.folder, enabled = mutable && !selected,
                         value = stringResource(when {
                             selected -> R.string.extensions_selected
                             present && state.runtime -> R.string.extensions_select_model
@@ -65,12 +70,26 @@ internal fun ExtensionSetup(tools: PocketSession, state: ExtensionState, editabl
                         }), onClick = { packages.installModel(record, pack) })
                     if (present) DeleteAction(
                         stringResource(R.string.extensions_delete_model, pack.language),
-                        stringResource(R.string.models_remove_confirm, pack.folder), editable
+                        stringResource(R.string.models_remove_confirm, pack.folder), mutable
                     ) { packages.deleteModel(record, pack) }
                     else ActionRow(stringResource(R.string.extensions_import_model), value = size,
-                        enabled = editable, onClick = { packages.launchSystem { picker.launch(arrayOf("*/*")) } })
+                        enabled = mutable, onClick = { packages.launchSystem { picker.launch(arrayOf("*/*")) } })
                 }
                 ExtensionNotes { Note(stringResource(R.string.extensions_model_help)) }
+            }
+            if (hosting) {
+                ActionRow(stringResource(R.string.sharing_stop), icon = Glyph.Web,
+                    subtitle = sharing.address.ifEmpty { stringResource(R.string.sharing_starting) },
+                    onClick = { sharing.stop() })
+                ExtensionNotes { Note(stringResource(R.string.extensions_share_open)) }
+            } else if (packages.available(record)) {
+                val access = networkAction(LocalActivity.current as MainActivity)
+                ActionRow(stringResource(R.string.extensions_share), icon = Glyph.Web,
+                    subtitle = stringResource(R.string.extensions_share_help), enabled = editable && !sharing.active,
+                    onClick = { access.request(notifications = true) { sharing.start(packages, record) } })
+            }
+            if (sharing.failed == record.routeId) ExtensionNotes {
+                Note(stringResource(R.string.sharing_network), error = true)
             }
         }
         else -> AccountForm(packages, state, editable)

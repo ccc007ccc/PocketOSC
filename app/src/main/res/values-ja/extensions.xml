@@ -72,4 +72,8 @@
     <string name="extensions_model_help">元のモデルファイルを選択してください。初回はランタイムをダウンロードします。</string>
     <string name="extensions_includes_model">%1$s モデル（%2$s）とランタイムもダウンロードします。</string>
     <string name="extensions_account">拡張機能のアカウント</string>
+    <string name="extensions_share">このモデルを LAN で共有</string>
+    <string name="extensions_sharing">オフライン拡張機能を共有中</string>
+    <string name="extensions_share_help">同じサブネット上の端末がペアリングなしで利用できます。音声は平文で送られます。信頼できるネットワークでのみ有効にしてください。</string>
+    <string name="extensions_share_open">バックグラウンドでも共有を続けます。他の端末で拡張機能センター → LAN を開き、この拡張機能を検索して選択してください。</string>
 </resources>

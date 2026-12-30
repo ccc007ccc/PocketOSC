@@ -2,10 +2,6 @@ package io.pocketosc.sharing
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.LinkProperties
-import android.net.Network
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,8 +25,8 @@ internal class ModelSharing(
 ) {
     val discovery = ModelDiscovery(app, scope)
     private val manager = app.getSystemService(ConnectivityManager::class.java)
-    private var callback: ConnectivityManager.NetworkCallback? = null
-    private var advertisement: ModelAdvertisement? = null
+    private var callback: AutoCloseable? = null
+    private var advertisement: LanAdvertisement? = null
     private var session: Job? = null
     var hosting by mutableStateOf<ModelOffer?>(null)
         private set
@@ -60,8 +56,8 @@ internal class ModelSharing(
                 withContext(Dispatchers.Main.immediate) {
                     check(session === owner)
                     address = link.address.hostAddress.orEmpty() + ":" + server.localPort
-                    advertisement = ModelAdvertisement(app) { advertised = it }.also {
-                        it.register(link, server.localPort, identity.fingerprint)
+                    advertisement = LanAdvertisement(app) { advertised = it }.also {
+                        it.register(modelServiceInfo(link, server.localPort, identity.fingerprint))
                     }
                 }
                 // Count handshakes and active clients against the same limit.
@@ -155,7 +151,7 @@ internal class ModelSharing(
         val owner = scope.launch(start = CoroutineStart.LAZY) {
             val ticket = coroutineContext.job
             try {
-                watch(ticket, link)
+                callback = checkNotNull(manager).watchLan(link) { if (session === ticket) stop(ShareProblem.LOST) }
                 run(ticket)
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) {
@@ -169,21 +165,6 @@ internal class ModelSharing(
         owner.start()
     }
 
-    private fun watch(owner: Job, link: LanLink) {
-        val listener = object : ConnectivityManager.NetworkCallback() {
-            override fun onLost(network: Network) {
-                if (session === owner && network == link.network) stop(ShareProblem.LOST)
-            }
-            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
-                if (session === owner && network == link.network && link !in manager.lanLinks(network))
-                    stop(ShareProblem.LOST)
-            }
-        }
-        callback = listener
-        checkNotNull(manager).registerNetworkCallback(lanRequest(), listener, Handler(Looper.getMainLooper()))
-        check(link in manager.lanLinks(link.network))
-    }
-
     fun stop(reason: ShareProblem? = null) {
         val previous = client
         val job = session
@@ -191,7 +172,7 @@ internal class ModelSharing(
         discovery.stop()
         advertisement?.stop()
         advertisement = null
-        callback?.let { try { manager?.unregisterNetworkCallback(it) } catch (_: RuntimeException) { } }
+        callback?.close()
         callback = null
         job?.cancel()
         hosting = null

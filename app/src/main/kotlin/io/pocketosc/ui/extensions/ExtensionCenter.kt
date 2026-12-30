@@ -219,10 +219,11 @@ private fun ExtensionRow(record: ExtensionRecord, tools: PocketSession, editable
                 onClick = { routes.select(task, record.routeId) })
         }
         if (state != null) {
+            val mutable = editable && tools.extensionSharing.hosting != record.routeId
             ActionRow(stringResource(if (record.status == ExtensionStatus.DISABLED) R.string.extensions_enable
-                else R.string.extensions_disable), enabled = editable, onClick = { packages.toggle(record) })
+                else R.string.extensions_disable), enabled = mutable, onClick = { packages.toggle(record) })
             DeleteAction(stringResource(R.string.extensions_remove), stringResource(R.string.extensions_remove_detail,
-                record.manifest.name), editable) { packages.remove(record) }
+                record.manifest.name), mutable) { packages.remove(record) }
         }
     }
 }

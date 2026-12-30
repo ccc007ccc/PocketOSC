@@ -122,6 +122,10 @@ internal object ExtensionPackageChecks {
                 val provider = phase.substringAfter('-')
                 require(provider in setOf("wetype", "vosk", "baidu", "deepl"))
                 val id = "io.pocketosc.extension.$provider"
+                if (phase.startsWith("share-")) {
+                    ProviderChecks.share(activity, record(id), provider, results)
+                    return
+                }
                 if (phase.startsWith("remove-")) {
                     remove(id)
                     return

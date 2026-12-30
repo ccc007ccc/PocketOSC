@@ -39,6 +39,7 @@ internal class ExtensionInstallations(
     private val scope: CoroutineScope,
     private val download: ExtensionDownload = ExtensionDownload(),
     private val clearSelection: (String) -> Boolean,
+    private val shared: (String) -> Boolean,
 ) {
     internal val files = ExtensionFiles(context.noBackupFilesDir.resolve("extensions"))
     private val runtimes = ExtensionRuntimes(context)
@@ -128,6 +129,7 @@ internal class ExtensionInstallations(
         return scope.launch(start = CoroutineStart.LAZY) {
             try {
                 restore()
+                check(id == null || !shared(id))
                 action()
             } catch (cancel: CancellationException) {
                 notice = InstallationNotice.CANCELLED
@@ -182,6 +184,7 @@ internal class ExtensionInstallations(
             val job = currentCoroutineContext()
             useDocument(open) { readExtension(it, checkActive = job::ensureActive) }
         }
+        check(!shared(info.manifest.id))
         changing = info.manifest.id
         activate(info, null)
     }

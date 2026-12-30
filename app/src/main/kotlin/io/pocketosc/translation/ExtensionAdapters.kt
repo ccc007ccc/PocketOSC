@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.selects.select
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal const val EXTENSION_FAILED = "扩展请求失败。请检查扩展配置、后台权限或局域网连接。"
+internal const val EXTENSION_FAILED = "扩展请求失败。请检查扩展账号、模型或局域网连接。"
 internal const val EXTENSION_TRANSLATING = "扩展翻译中…"
 
 private suspend inline fun <T> extensionCall(block: () -> T): T = try {

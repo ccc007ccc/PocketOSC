@@ -72,4 +72,8 @@
     <string name="extensions_model_help">Choose the original model archive. The runtime downloads on first setup.</string>
     <string name="extensions_includes_model">Includes the %1$s model (%2$s) and runtime.</string>
     <string name="extensions_account">Extension account</string>
+    <string name="extensions_share">Share this model on the LAN</string>
+    <string name="extensions_sharing">Sharing an offline extension</string>
+    <string name="extensions_share_help">Devices on this subnet can connect without pairing. Audio is unencrypted. Use only on trusted networks.</string>
+    <string name="extensions_share_open">Sharing continues in the background. On the other device, open Extension Center → LAN to find and select this extension.</string>
 </resources>

@@ -12,8 +12,6 @@ import java.net.Inet4Address
 import java.net.InetSocketAddress
 import kotlinx.coroutines.CoroutineScope
 
-private const val EXTENSION_SERVICE_TYPE = "_pocketosc-ext._tcp."
-private const val EXTENSION_SERVICE_PREFIX = "PocketOSC-EXT-"
 
 internal data class LanExtensionHost(
     val routeId: String,
@@ -40,7 +38,7 @@ internal class LanExtensionDiscovery(
     context: Context,
     scope: CoroutineScope,
     changed: () -> Unit,
-) : LanDiscovery<Unit, LanExtensionHost>(context, scope, mapOf(Unit to EXTENSION_SERVICE_TYPE), changed) {
+) : LanDiscovery<Unit, LanExtensionHost>(context, scope, mapOf(Unit to LanExtensionAnnouncement.SERVICE_TYPE), changed) {
     private val connectivity by lazy(LazyThreadSafetyMode.NONE) {
         context.getSystemService(ConnectivityManager::class.java)
     }
@@ -72,7 +70,7 @@ internal class LanExtensionDiscovery(
         runCatching { if (lock.isHeld) lock.release() }
     }
 
-    override fun accept(type: Unit, name: String) = name.startsWith(EXTENSION_SERVICE_PREFIX) &&
+    override fun accept(type: Unit, name: String) = name.startsWith(LanExtensionAnnouncement.NAME_PREFIX) &&
         name.length <= 63 && name.all { it in ' '..'~' }
 
     override suspend fun resolve(

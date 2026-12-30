@@ -65,6 +65,7 @@ class SessionService : LocalizedService(CHANNEL, R.string.session_channel, ID) {
         },
             if (session.chat.publishing) messages.getString(R.string.session_repeat, session.chat.input.seconds) else null,
             if (session.remote.enabled()) messages.getString(R.string.session_web) else null,
+            if (session.extensionSharing.active) messages.getString(R.string.extensions_sharing) else null,
             if (session.sharing.active) messages.getString(if (session.sharing.hosting != null)
                 R.string.sharing_host_notification else R.string.sharing_guest_notification) else null)
         return Notification.Builder(messages, CHANNEL).setSmallIcon(R.drawable.ic_status)

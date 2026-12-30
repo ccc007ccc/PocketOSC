@@ -153,7 +153,7 @@ internal fun LazyListScope.extensionCatalog(state: ExtensionCatalogState, tools:
             }
         }
         items(entries, key = { source + "#" + it.first.manifest.id }) { (entry, offer) ->
-            CatalogEntry(entry, source, offer, tools, editable && idle)
+            CatalogEntry(entry, source, offer, tools, editable && idle && tools.extensionSharing.hosting != entry.manifest.id)
         }
     }
     item("catalog-add") {
