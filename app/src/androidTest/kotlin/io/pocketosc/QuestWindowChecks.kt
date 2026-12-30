@@ -60,6 +60,10 @@ internal object QuestWindowChecks {
             }
         })
         check(selected == AppSettings.destinations(DeviceProfile.QUEST, true))
+        check(AppSettings.open(context, DeviceProfile.QUEST, packageName = "org.example.voice") {
+            check(it.`package` == "com.android.settings")
+            check(it.action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS && it.dataString == "package:org.example.voice")
+        })
         check(!AppSettings.open(context, DeviceProfile.QUEST) { throw ActivityNotFoundException() })
         check(AppSettings.open(context, DeviceProfile.STANDARD) {
             check(it.`package` == null && it.dataString == "package:" + context.packageName)

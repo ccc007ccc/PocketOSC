@@ -25,10 +25,10 @@ internal object AppSettings {
     }
 
     fun open(context: Context, device: DeviceProfile, notifications: Boolean = false,
-             launch: (Intent) -> Unit = { context.startActivity(it) }): Boolean {
+             packageName: String = context.packageName, launch: (Intent) -> Unit = { context.startActivity(it) }): Boolean {
         for (action in destinations(device, notifications)) {
             try {
-                launch(intent(device, context.packageName, action))
+                launch(intent(device, packageName, action))
                 return true
             } catch (_: ActivityNotFoundException) {
                 // Some firmware omits the per-app screen but exposes the app list.

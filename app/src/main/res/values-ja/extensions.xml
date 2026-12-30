@@ -50,7 +50,9 @@
     <string name="extensions_enable">有効にする</string>
     <string name="extensions_disable">無効にする</string>
     <string name="extensions_open">拡張機能を開く</string>
-    <string name="extensions_open_help">初回は設定を行ってください。起動できない場合はアプリ一覧から開き、バックグラウンド権限を確認してください。</string>
+    <string name="extensions_open_help">初回は拡張機能を開き、モデルのダウンロードまたはアカウントの設定を行ってください。</string>
+    <string name="extensions_android_settings">拡張機能のシステム設定</string>
+    <string name="extensions_background_help">処理に失敗した場合は、アプリ一覧から拡張機能を一度開いてください。両方のアプリでバックグラウンド実行または自動起動を許可し、電池の使用を制限なしに設定します。</string>
     <string name="extensions_forget">利用できない登録を削除</string>
     <string name="extensions_catalog_default">PocketOSC カタログを追加</string>
     <string name="extensions_catalog_failure">カタログの確認に失敗しました。前回取得した内容を維持します。</string>

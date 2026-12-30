@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.pocketosc.AppSettings
 import io.pocketosc.MainActivity
 import io.pocketosc.PocketSession
 import io.pocketosc.R
@@ -204,6 +205,7 @@ private fun ExtensionRow(record: ExtensionRecord, tools: PocketSession, editable
                          open: (Intent) -> Unit, remove: (Intent) -> Unit) {
     val packages = tools.extensionPackages
     val routes = tools.extensionRoutes
+    val activity = LocalActivity.current as MainActivity
     val lan = record.source == ExtensionSource.LAN
     val present = lan || packages.available(record)
     val status = when {
@@ -236,6 +238,13 @@ private fun ExtensionRow(record: ExtensionRecord, tools: PocketSession, editable
             if (present) {
                 ActionRow(stringResource(R.string.extensions_open), subtitle = stringResource(R.string.extensions_open_help),
                     enabled = editable, onClick = { packages.open(record, open) })
+                var settingsMissing by remember(record.routeId) { mutableStateOf(false) }
+                ActionRow(stringResource(R.string.extensions_android_settings), icon = Glyph.Settings,
+                    subtitle = stringResource(R.string.extensions_background_help), onClick = {
+                        settingsMissing = !AppSettings.open(activity, activity.deviceProfile,
+                            packageName = record.manifest.packageName)
+                    })
+                if (settingsMissing) ExtensionNotes { Note(stringResource(R.string.extensions_no_handler), error = true) }
                 ActionRow(stringResource(if (record.status == ExtensionStatus.DISABLED) R.string.extensions_enable
                     else R.string.extensions_disable), enabled = editable, onClick = { packages.toggle(record) })
             }

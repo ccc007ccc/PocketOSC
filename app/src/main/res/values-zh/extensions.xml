@@ -50,7 +50,9 @@
     <string name="extensions_enable">启用</string>
     <string name="extensions_disable">停用</string>
     <string name="extensions_open">打开扩展</string>
-    <string name="extensions_open_help">首次使用请完成配置。若无法启动，请从系统应用列表打开扩展，并检查后台运行权限。</string>
+    <string name="extensions_open_help">首次使用前请打开扩展，下载模型或配置账号。</string>
+    <string name="extensions_android_settings">扩展的系统设置</string>
+    <string name="extensions_background_help">若请求失败，请从应用列表打开一次扩展。允许扩展和 PocketOSC 后台运行或自启动，并将两者的电池用量设为不受限制。</string>
     <string name="extensions_forget">移除不可用的记录</string>
     <string name="extensions_catalog_default">添加 PocketOSC 扩展目录</string>
     <string name="extensions_catalog_failure">目录检查失败。已保留上次成功读取的内容。</string>

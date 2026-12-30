@@ -50,7 +50,9 @@
     <string name="extensions_enable">Enable</string>
     <string name="extensions_disable">Disable</string>
     <string name="extensions_open">Open extension</string>
-    <string name="extensions_open_help">Finish setup before first use. If launch fails, open the extension from your app list and check background permissions.</string>
+    <string name="extensions_open_help">Open the extension to download a model or set up your account before first use.</string>
+    <string name="extensions_android_settings">Extension app settings</string>
+    <string name="extensions_background_help">If requests fail, open the extension once from your app list. Allow background activity or auto-start and unrestricted battery use for both apps.</string>
     <string name="extensions_forget">Forget unavailable extension</string>
     <string name="extensions_catalog_default">Add PocketOSC catalog</string>
     <string name="extensions_catalog_failure">Catalog check failed. Previously loaded entries are unchanged.</string>
