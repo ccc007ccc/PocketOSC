@@ -6,6 +6,9 @@
 
 2026 年 12 月 30 日，版本码 23。使用 OnePlus PJZ110（Android 16）和 Quest 3（Android 14）的 `io.pocketosc.check` 隔离应用与私有测试窗口。扩展现在都在同一应用内管理，最初的[独立 APK 审查](extension-audit.zh-CN.md)仅作历史记录。当前范围见[开发计划](extensions.zh-CN.md#android-交付状态)。
 
+- [v0.6.8 直装包](https://github.com/ccc007ccc/PocketOSC/releases/download/v0.6.8/PocketOSC.apk) 为 5,494,121 字节，SHA-256 为 `783c21fad43eaa85cae0148716e0c3bab65ea6aa4b6f8fe440768cc30b8c7a12`。签名证书与 0.6.5、0.6.7 一致，SHA-256 为 `525eb334c04870ec80c93edde1781cf6e56f79688fb38d1dd667d74a4e8fd814`。重压缩前后 436 项解压内容和存储方式一致。APK 清单、四语资源、原生接口和 16 KiB 对齐检查通过。公开运行库整包、两段 HTTP 206 下载和续传内容的摘要均匹配。
+- 使用直装包覆盖升级手机上的 0.6.7 和 Quest 3 上的 0.6.5，两端读回的安装包摘要均与发布文件一致。应用 ID、首次安装时间和原有权限记录不变。新增的普通权限 `CHANGE_WIFI_MULTICAST_STATE` 由系统授予，供 Android 12L 及以下设备在发现局域网扩展期间接收 Wi-Fi 组播。手机上的 4 个偏好文件摘要、`no_backup` 下 45 个文件的标识、大小和修改时间均保持一致。Quest 正式版冷启动成功，未启动共享或收音。
+- Chromium 与隔离应用通过 14 组网页回环检查，含四语窄屏、操作授权、撤销、分页与真实 Hy-MT3 Q4 中译英。与签名构建同时运行时，浏览器曾在 22 秒内未收到中译英结果。未改动超时限制，单独复跑本机翻译和完整网页流程均通过。
 - 核心库 33 项、协议 3 项、应用 486 项 JVM 测试通过。独立扩展工程的引擎 5 项、协议 3 项、Android 提供方 24 项测试通过。主程序和提供方的 Debug、Release Lint 均无问题。主程序锁定[扩展引擎源码](https://github.com/ccc007ccc/PocketOSC-extensions/tree/74f0f337edfa8e2a704dc1524bed5444a75cbbfb)中的 15 个文件。构建工具仍提示本机 ARM64 AAPT2 覆盖为实验选项，以及 Android Gradle 插件调用的 `Configuration.setVisible` 将在 Gradle 11 移除。
 - [正式索引](https://github.com/ccc007ccc/PocketOSC-extension-index/blob/ee442c944deff3de68dd3ae8308f9a409e9972fd/channels/stable.json)与模板各通过 12 项测试，覆盖提交说明中可直接导入的词典。[GitHub Actions](https://github.com/ccc007ccc/PocketOSC-extension-index/actions/runs/52678052487)联网校验通过。手机实际读到微信输入法和 Vosk 两个 1.0.0 正式包，第二次刷新根文件和三个频道发出 4 个条件请求。本机代理将 GitHub 域名解析到保留地址，本地索引脚本按规则拒绝访问。另用固定 HTTPS 地址验证包内容和摘要，未放宽公开地址检查。
 - 私有窗口从目录点击安装、选用和删除通过。确认安装不会改写原有任务选择，删除清理模型、文件和关联选择。常规与浅窗口覆盖明暗主题、筛选、局域网标签、已安装页和更新红点。词典导入检查覆盖取消、拒绝旧 APK、升级保留停用状态、拒绝降级和旧会话、并发翻译、重启恢复与删除。网页无权调用扩展。
