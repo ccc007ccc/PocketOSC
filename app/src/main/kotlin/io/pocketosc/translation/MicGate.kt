@@ -26,6 +26,7 @@ internal class MicGate(
     private val onSilence: (Long) -> Unit,
     private val onCancel: (Long) -> Unit,
     private val onStream: ((SpeechStream) -> Unit)? = null,
+    private val preferPauses: Boolean = false,
 ) {
     private var generation = 0L
     private var segmenter: Segmenter? = null
@@ -46,7 +47,7 @@ internal class MicGate(
         earliestMs = nowMs()
         if (generation > 1) pendingBoundary = earliestMs
         segmenter = Segmenter(generation, generation, streaming = true,
-            onSilence = { boundary = true }, onStream = onStream, vad = vad)
+            onSilence = { boundary = true }, onStream = onStream, preferPauses = preferPauses, vad = vad)
     }
 
     /** Drop all unfinished audio, including a pending read and frames buffered by the device. */

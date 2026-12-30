@@ -19,8 +19,8 @@ internal class SpeechStream(
     override val generation: Long,
     override val startMs: Long,
     override val overlapMs: Int,
+    capacity: Int = Segmenter.STREAM_SEGMENT_MS / Segmenter.FRAME_MS,
 ) : SpeechInput {
-    private val capacity = Segmenter.STREAM_SEGMENT_MS / Segmenter.FRAME_MS
     override val reservedSamples = capacity * Segmenter.FRAME_SAMPLES
     @Volatile override var endMs = startMs
         private set

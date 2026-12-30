@@ -27,10 +27,16 @@ internal class Segmenter(
     private val onSilence: () -> Unit = {},
     private val onStream: ((SpeechStream) -> Unit)? = null,
     private val earliestStreamMs: Long = Long.MIN_VALUE,
+    preferPauses: Boolean = false,
     private val vad: (ShortArray) -> Vad,
 ) {
     private class Frame(val startMs: Long, val pcm: ShortArray, val voice: Vad)
 
+    // Offline frame engines can preview before the cut. Allow a phrase to finish naturally,
+    // keeping the previous short deadline for batch engines and billable cloud requests.
+    private val waitForPause = onStream != null && preferPauses
+    private val limitFrames = (if (waitForPause) OFFLINE_STREAM_MS else STREAM_SEGMENT_MS) / FRAME_MS
+    private val earliestHardCut = limitFrames - QUIET_WINDOW + 1
     private val frames = ArrayDeque<Frame>()
     private var speechStart = -1
     private var silentFrames = 0
@@ -61,7 +67,8 @@ internal class Segmenter(
         val silenceMs = silentFrames * FRAME_MS
         val reason = when {
             streaming && silenceMs >= 320 -> AudioSegment.End.SILENCE
-            streaming && frames.size * FRAME_MS >= STREAM_SEGMENT_MS -> AudioSegment.End.HARD_LIMIT
+            waitForPause && speechMs >= STREAM_SEGMENT_MS && silenceMs >= 240 -> AudioSegment.End.SILENCE
+            streaming && frames.size >= limitFrames -> AudioSegment.End.HARD_LIMIT
             streaming -> null
             speechMs >= 4_000 && silenceMs >= 250 -> AudioSegment.End.PAUSE
             silenceMs >= 550 -> AudioSegment.End.SILENCE
@@ -72,7 +79,7 @@ internal class Segmenter(
         if (onStream != null && startMs + FRAME_MS >= earliestStreamMs) {
             // A quiet hard cut can move back by 24 frames. Silence beyond the allowed
             // tail also stays private until a later voiced frame makes it internal.
-            val safeEnd = minOf(EARLIEST_HARD_CUT, frames.size - maxOf(0, silentFrames - TAIL))
+            val safeEnd = minOf(earliestHardCut, frames.size - maxOf(0, silentFrames - TAIL))
             if (active != null || hasVoice(safeEnd)) streamThrough(safeEnd)?.let(onStream)
         }
         return null
@@ -147,7 +154,7 @@ internal class Segmenter(
      * downstream queue can safely reset the gate from the callback. */
     private fun streamThrough(end: Int): SpeechStream? {
         check(end >= sent)
-        val created = if (active == null) SpeechStream(generation, frames.first().startMs, overlap * FRAME_MS) else null
+        val created = if (active == null) SpeechStream(generation, frames.first().startMs, overlap * FRAME_MS, limitFrames) else null
         if (created != null) active = created
         val destination = checkNotNull(active)
         while (sent < end) {
@@ -201,7 +208,7 @@ internal class Segmenter(
         const val STREAM_SEGMENT_MS = 3_000
         const val STREAM_SILENCE_MS = 900
         private const val QUIET_WINDOW = 500 / FRAME_MS
-        private const val EARLIEST_HARD_CUT = STREAM_SEGMENT_MS / FRAME_MS - QUIET_WINDOW + 1
+        private const val OFFLINE_STREAM_MS = 6_000
         private const val PRE_ROLL = 200 / FRAME_MS
         private const val TAIL = 120 / FRAME_MS
         private const val OVERLAP = 200 / FRAME_MS

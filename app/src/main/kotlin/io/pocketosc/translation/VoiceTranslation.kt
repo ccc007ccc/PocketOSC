@@ -105,7 +105,7 @@ internal class VoiceTranslation(
 
     private val gate: MicGate = MicGate(source, nowMs, vad = meter::accept, onSegment = ::onAudio,
         onSilence = { enqueue(Event.Boundary(it)) }, onCancel = ::invalidate,
-        onStream = if (recognizer is FrameRecognizer) ::onAudio else null)
+        onStream = if (recognizer is FrameRecognizer) ::onAudio else null, preferPauses = !onlineSpeech)
     private var recognitionGeneration = 0L
     private var transcriptGeneration = 0L
     private var statusGeneration = 0L

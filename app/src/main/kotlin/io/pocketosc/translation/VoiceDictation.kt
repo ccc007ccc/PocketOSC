@@ -271,7 +271,7 @@ internal class VoiceDictation(
             if (!isHeld) return@withLock 0L
             val meter = SpeechMeter()
             val segmenter = Segmenter(0, 0, streaming = true, vad = meter::accept,
-                earliestStreamMs = MIN_MS.toLong(),
+                earliestStreamMs = MIN_MS.toLong(), preferPauses = !online,
                 onStream = if (recognizer is FrameRecognizer) { stream -> offer(owner, stream) } else null)
             var ms = 0L
             var previewed = false

@@ -38,6 +38,44 @@ internal class LiveSpeechFixture(private val early: Boolean = false) : Extension
 }
 
 class SpeechStreamTest {
+    @Test fun offlineStreamKeepsWordsAcrossThreeSecondsAndSettlesAtTheNextPause() = runBlocking {
+        val streams = mutableListOf<SpeechStream>()
+        val live = Segmenter(1, 1, streaming = true, onStream = streams::add, preferPauses = true,
+            vad = { if (it[0].toInt() == 0) Vad.SILENCE else Vad.SPEECH })
+        repeat(177) { live.push(ShortArray(320) { 500 }, it * 20L) }
+        val speech = streams.single()
+        assertNull(speech.reason)
+        assertEquals(6 * 16_000, speech.reservedSamples)
+        repeat(12) { live.push(ShortArray(320), (177 + it) * 20L) }
+        assertEquals(AudioSegment.End.SILENCE, speech.reason)
+        val frames = mutableListOf<Int>()
+        speech.consume { frames.add(it[0].toInt()) }
+        assertEquals(List(177) { 500 } + List(6) { 0 }, frames)
+        assertNull(live.finish())
+        assertEquals(1, streams.size)
+        speech.release()
+    }
+
+    @Test fun extendedStreamStillCutsAtSixSecondsWithoutLosingItsQuietWindow() = runBlocking {
+        val streams = mutableListOf<SpeechStream>()
+        val live = Segmenter(1, 1, streaming = true, onStream = streams::add, preferPauses = true,
+            vad = { Vad.SPEECH })
+        val input = List(349) { if (it == 275) 1 else it + 100 }
+        for ((i, value) in input.withIndex()) live.push(ShortArray(320) { value.toShort() }, i * 20L)
+        live.finish()
+        assertEquals(2, streams.size)
+        assertEquals(AudioSegment.End.HARD_LIMIT, streams.first().reason)
+        assertEquals(276 * 20L, streams.first().endMs)
+        assertEquals(200, streams.last().overlapMs)
+        val output = mutableListOf<Int>()
+        for (stream in streams) {
+            var skip = stream.overlapMs / Segmenter.FRAME_MS
+            stream.consume { if (skip-- <= 0) output += it.first().toInt() }
+            stream.release()
+        }
+        assertEquals(input, output)
+    }
+
     @Test fun streamedCutsMatchBatchIncludingPrerollSilenceOverlapAndHardLimits() = runBlocking {
         val streams = mutableListOf<SpeechStream>()
         val segments = mutableListOf<AudioSegment>()
