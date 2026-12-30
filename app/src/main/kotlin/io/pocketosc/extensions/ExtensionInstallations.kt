@@ -49,6 +49,11 @@ internal class ExtensionInstallations(
     private val clients = mutableMapOf<String, ExtensionServiceClient>()
     private var items by mutableStateOf(emptyMap<String, ExtensionState>())
     private var operation: Job? = null
+    private var preparation: Job? = null
+    var preparing by mutableStateOf<String?>(null)
+        private set
+    var preparationFailed by mutableStateOf<String?>(null)
+        private set
     private var restored = false
     private var failureNotice = InstallationNotice.FAILED
     var busy by mutableStateOf(false)
@@ -73,7 +78,45 @@ internal class ExtensionInstallations(
         return clients.getOrPut(item.id) { ExtensionServiceClient(context, item.id, item.revision.toString()) }
     }
 
+    /** Best effort. Capturing can start immediately, and the worker shares the same model lock. */
+    fun prepareSpeech(id: String): Job? {
+        val item = items[id]?.installed ?: return null
+        if (item.info.config !is ProviderConfig.Offline) return null
+        val client = serviceClient(item.record) ?: return null
+        if (preparing == id) return preparation
+        cancelPreparation()
+        preparing = id
+        return scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                client.prepareSpeech()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                if (preparation === coroutineContext.job) preparationFailed = id
+            } finally {
+                if (preparation === coroutineContext.job) {
+                    preparing = null
+                    preparation = null
+                }
+            }
+        }.also { preparation = it; it.start() }
+    }
+
+    fun cancelPreparation(unless: String? = null) {
+        if (unless != null && (preparing == unless || preparationFailed == unless)) return
+        preparation?.cancel()
+        preparation = null
+        preparing = null
+        preparationFailed = null
+    }
+
+    private fun invalidate(id: String) {
+        if (preparing == id || preparationFailed == id) cancelPreparation()
+        clients.remove(id)?.close()
+    }
+
     fun closeClients() {
+        cancelPreparation()
         clients.values.forEach(ExtensionServiceClient::close)
         clients.clear()
     }
@@ -97,7 +140,7 @@ internal class ExtensionInstallations(
     }
 
     private suspend fun publish(item: InstalledExtension) {
-        clients.remove(item.id)?.close()
+        invalidate(item.id)
         val state = try { inspect(item) } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -313,7 +356,7 @@ internal class ExtensionInstallations(
     fun remove(record: ExtensionRecord) = submit(record.routeId) {
         val current = item(record)
         val trash = withContext(Dispatchers.IO) { files.unpublish(current) }
-        clients.remove(current.id)?.close()
+        invalidate(current.id)
         items = items - current.id
         registry.remove(current.id)
         restored = false

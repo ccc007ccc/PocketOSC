@@ -138,7 +138,20 @@ internal class PocketSession internal constructor(
     private fun routesChanged() {
         chatRetry = OnlineRetry(onlineChime::play)
         offline.localTasks(routes.local(true), routes.local(false))
+        if (!extensionSharing.active) extensionPackages.cancelPreparation(unless = extensionRoutes.speech.extensionId)
         refreshExtensionDiscovery()
+    }
+
+    /** Explicit selection can load a local recognizer. Restoring preferences never does. */
+    fun selectExtension(task: ExtensionTask, id: String): Boolean {
+        if (!extensionRoutes.select(task, id)) return false
+        if (task == ExtensionTask.SPEECH) prepareExtensionSpeech()
+        return true
+    }
+
+    private fun prepareExtensionSpeech() {
+        val id = extensionRoutes.speech.extensionId ?: return
+        if (!extensionSharing.active || extensionSharing.hosting == id) extensionPackages.prepareSpeech(id)
     }
 
     private fun refreshExtensionDiscovery() {
@@ -381,6 +394,7 @@ internal class PocketSession internal constructor(
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         if (!chat.takeEditor(false)) return false
         dictation?.cancel()
+        prepareExtensionSpeech()
         dictation = VoiceDictation(source, currentRecognizer(),
             live = routes.local(true),
             online = routes.cloud(true),
@@ -416,6 +430,7 @@ internal class PocketSession internal constructor(
             voiceNotice = "目标与手机不在同一可用的 Wi-Fi 或以太网子网。"
             return
         }
+        prepareExtensionSpeech()
         val ticket = voiceTickets.incrementAndGet()
         val run = VoiceTranslation(scope, source, currentRecognizer(), currentTranslator(), choices,
             onlineSpeech = routes.cloud(true), onlineText = routes.cloud(false),

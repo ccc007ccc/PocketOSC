@@ -23,6 +23,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+// Private to the two processes in this APK. A LAN client cannot request preparation.
+internal const val PREPARE_LOCAL_SPEECH = 1001
+internal const val LOCAL_SPEECH_READY = 1101
 internal const val EXTENSION_REVISION = "io.pocketosc.extension.REVISION"
 
 /** Messenger callbacks own only the request table. Model and network calls run on IO workers. */
@@ -100,7 +103,8 @@ internal class ExtensionWorker : Service() {
             }
             return
         }
-        if (message.what != OPEN_RECOGNITION && message.what != TRANSLATE) return
+        val prepare = message.what == PREPARE_LOCAL_SPEECH
+        if (!prepare && message.what != OPEN_RECOGNITION && message.what != TRANSLATE) return
         val revision = data.getString(EXTENSION_REVISION) ?: return
         val audio = if (message.what == OPEN_RECOGNITION) AudioPipe() else null
         val call = Call(key, target, audio)
@@ -116,7 +120,12 @@ internal class ExtensionWorker : Service() {
                 withTimeout(30_000L) {
                     withContext(Dispatchers.IO) {
                         val provider = provider(key.extensionId, revision)
-                        if (audio != null) {
+                        if (prepare) {
+                            val models = provider.speech as? LocalModels ?: throw ExtensionUnavailableException()
+                            models.prepare()
+                            ensureActive()
+                            call.send(LOCAL_SPEECH_READY)
+                        } else if (audio != null) {
                             val recognizer = checkNotNull(provider.speech)
                             val requested = data.getString("language")?.also { require(it.length <= 64) }
                             val language = recognizer.resolveLanguage(requested)

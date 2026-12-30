@@ -1,6 +1,7 @@
 package io.pocketosc
 
 import android.os.Bundle
+import android.os.SystemClock
 import io.pocketosc.extensions.*
 import io.pocketosc.translation.*
 import java.net.InetSocketAddress
@@ -142,6 +143,7 @@ internal object ProviderChecks {
                     recognize(guest, audio, remote)
                     check(local == remote.getString("transcript"))
                     results.putInt("lanPreviews", remote.getInt("previews"))
+                    results.putLong("lanFirstDraftMs", remote.getLong("firstDraftMs"))
                 }
             }
         }
@@ -209,10 +211,16 @@ internal object ProviderChecks {
     private suspend fun recognize(client: ExtensionEngine, sample: Sample, results: Bundle) = coroutineScope {
         val audio = sample.pcm
         val stream = SpeechStream(1, 0, 0)
+        val started = SystemClock.elapsedRealtime()
+        fun elapsed() = SystemClock.elapsedRealtime() - started
+        var firstDraft: Long? = null
         var previews = 0
         val recognition = async {
             ExtensionRecognizerAdapter(client).recognize(stream) {
-                if (it.text.isNotBlank() && stream.reason == null) previews++
+                if (it.text.isNotBlank()) {
+                    if (firstDraft == null) firstDraft = elapsed()
+                    if (stream.reason == null) previews++
+                }
             }
         }
         try {
@@ -221,8 +229,11 @@ internal object ProviderChecks {
                 stream.append(frame, index / 16L)
                 delay(20)
             }
+            results.putLong("captureMs", elapsed())
             stream.finish(AudioSegment.End.SILENCE)
             val line = recognition.await()
+            results.putLong("finalMs", elapsed())
+            results.putLong("firstDraftMs", firstDraft ?: -1L)
             check(line.language == sample.source) { "Unexpected source language ${line.language}" }
             val text = line.text
             results.putString("transcript", text)

@@ -39,22 +39,16 @@ internal class ExtensionServiceClient(
         active.values.toList().forEach { it.disconnect() }
     }
 
+    /** Only the private, on-device speech worker can acknowledge this message. */
+    suspend fun prepareSpeech() = Preparation().execute(PREPARE_LOCAL_SPEECH, Bundle())
+
     override suspend fun translate(request: TranslationRequest): TranslationResult {
         require(request.text.length in 1..MAX_TEXT && request.targetLanguage.length in 1..64)
-        val call = Translation(request.targetLanguage)
-        return try {
-            withTimeoutOrNull(timeoutMs) {
-                call.start()
-                call.send(TRANSLATE, Bundle().apply {
-                    putString("text", request.text)
-                    putString("sourceLanguage", request.sourceLanguage)
-                    putString("targetLanguage", request.targetLanguage)
-                })
-                call.result.await()
-            } ?: throw ExtensionUnavailableException()
-        } finally {
-            if (call.result.isCompleted) call.disconnect() else call.abort()
-        }
+        return Translation(request.targetLanguage).execute(TRANSLATE, Bundle().apply {
+            putString("text", request.text)
+            putString("sourceLanguage", request.sourceLanguage)
+            putString("targetLanguage", request.targetLanguage)
+        })
     }
 
     override suspend fun open(request: RecognitionRequest): RecognitionSession {
@@ -169,9 +163,30 @@ internal class ExtensionServiceClient(
         }
     }
 
-    private inner class Translation(private val target: String) : Request() {
-        val result = CompletableDeferred<TranslationResult>()
+    private abstract inner class Response<T : Any> : Request() {
+        protected val result = CompletableDeferred<T>()
 
+        suspend fun execute(type: Int, data: Bundle): T = try {
+            withTimeoutOrNull(timeoutMs) {
+                start()
+                send(type, data)
+                result.await()
+            } ?: throw ExtensionUnavailableException()
+        } finally {
+            if (result.isCompleted) disconnect() else abort()
+        }
+
+        final override fun end() { result.completeExceptionally(ExtensionUnavailableException()) }
+    }
+
+    private inner class Preparation : Response<Unit>() {
+        override fun receive(type: Int, data: Bundle) {
+            if (type == LOCAL_SPEECH_READY) result.complete(Unit)
+            disconnect()
+        }
+    }
+
+    private inner class Translation(private val target: String) : Response<TranslationResult>() {
         override fun receive(type: Int, data: Bundle) {
             val text = data.getString("text").orEmpty()
             if (type == EVENT_TRANSLATION_RESULT && target.equals(data.getString("targetLanguage"), true) &&
@@ -180,8 +195,6 @@ internal class ExtensionServiceClient(
             }
             disconnect()
         }
-
-        override fun end() { result.completeExceptionally(ExtensionUnavailableException()) }
     }
 
     private inner class Speech : Request(), RecognitionSession {

@@ -108,6 +108,7 @@ internal object ExtensionPackageChecks {
                         check(calls.awaitAll().all { it.text == "你好" })
                     }
                 }
+                check(ui { packages.prepareSpeech(fixture) == null })
                 check(ui { session.extensionRoutes.translation.extensionId == fixture })
             }
             "restart" -> {
@@ -166,7 +167,7 @@ internal object ExtensionPackageChecks {
                     await { packages.install(entry, POCKETOSC_CATALOG, if (provider == "vosk") "en-US" else null) }
                     expect(InstallationNotice.INSTALLED)
                     check(record(id).identity?.origin == POCKETOSC_CATALOG)
-                } else if (!phase.startsWith("resume-")) {
+                } else if (!phase.startsWith("resume-") && !phase.startsWith("cold-")) {
                     val bytes = activity.cacheDir.resolve("$provider.pocketoscx").readBytes()
                     check(readExtension(bytes.inputStream()).manifest.id == id)
                     add(bytes)
@@ -175,14 +176,29 @@ internal object ExtensionPackageChecks {
                 val installed = state(id).installed
                 if (installed.info.packs.isNotEmpty()) {
                     if (!state(id).ready) {
+                        // Only the standalone import fixture supplies a model archive in a second step.
+                        check(phase == provider) { "$phase did not retain a ready model" }
                         val pack = installed.info.packs.single { it.language == if (provider == "vosk") "en-US" else "zh-CN" }
                         await { packages.installModel(item, pack) { activity.cacheDir.resolve("$provider.zip").inputStream() } }
                         expect(InstallationNotice.MODEL_READY)
                     }
                     check(ui { packages.available(item) })
+                    check(ui { packages.preparing == null })
+                    if (!phase.startsWith("cold-")) {
+                        val start = android.os.SystemClock.elapsedRealtime()
+                        val prepare = ui {
+                            check(session.selectExtension(ExtensionTask.SPEECH, id))
+                            check(packages.preparing == id)
+                            val job = checkNotNull(packages.prepareSpeech(id))
+                            check(packages.prepareSpeech(id) === job)
+                            job
+                        }
+                        runBlocking { withTimeout(30_000) { prepare.join() } }
+                        check(ui { !prepare.isCancelled && packages.preparing == null && packages.preparationFailed == null })
+                        results.putLong("prepareMs", android.os.SystemClock.elapsedRealtime() - start)
+                    }
                     val client = ui { checkNotNull(packages.serviceClient(item)) }
                     ProviderChecks.run(activity, item.manifest, client, provider, results)
-                    check(ui { session.extensionRoutes.select(ExtensionTask.SPEECH, id) })
                 } else {
                     check(!state(id).ready)
                     ExtensionServiceClient(activity, id, installed.revision.toString()).use {
@@ -194,6 +210,7 @@ internal object ExtensionPackageChecks {
                         await { packages.account(item, fake) }
                         expect(InstallationNotice.SAVED)
                         check(state(id).ready && runBlocking { credentials.current()?.key } == fake.key)
+                        check(ui { packages.prepareSpeech(id) == null })
                     }
                     await { packages.account(item, null) }
                     check(!state(id).ready && runBlocking { credentials.current() } == null)

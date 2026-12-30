@@ -68,6 +68,7 @@ internal class ExtensionSharing(
         hosting = record.routeId
         session = owner
         changed()
+        packages.prepareSpeech(record.routeId)
         owner.start()
     }
 

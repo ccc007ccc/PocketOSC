@@ -198,6 +198,7 @@ private fun ExtensionRow(record: ExtensionRecord, tools: PocketSession, editable
         record.status == ExtensionStatus.UNAVAILABLE -> R.string.extensions_status_unavailable
         record.status == ExtensionStatus.ERROR -> R.string.extensions_status_error
         record.status == ExtensionStatus.DISABLED -> R.string.extensions_status_disabled
+        packages.preparing == record.routeId -> R.string.status_loading
         lan -> R.string.extensions_status_available
         state?.ready != true -> R.string.extensions_setup
         else -> R.string.extensions_status_installed
@@ -210,6 +211,9 @@ private fun ExtensionRow(record: ExtensionRecord, tools: PocketSession, editable
             if (details) ExtensionDetails(record.manifest, record.identity?.sha256)
             record.endpoint?.let { Note(it) }
         }
+        if (packages.preparationFailed == record.routeId) ExtensionNotes {
+            Note(stringResource(R.string.warm_failed), error = true)
+        }
         if (state != null) ExtensionSetup(tools, state, editable)
         for (task in ExtensionTask.entries) {
             val speech = task == ExtensionTask.SPEECH
@@ -220,7 +224,7 @@ private fun ExtensionRow(record: ExtensionRecord, tools: PocketSession, editable
                 value = stringResource(if (selected) R.string.extensions_selected else R.string.extensions_not_selected),
                 icon = if (speech) Glyph.Voice else Glyph.Translate,
                 enabled = editable && tools.extensionHost.ready(record.routeId, task),
-                onClick = { routes.select(task, record.routeId) })
+                onClick = { tools.selectExtension(task, record.routeId) })
         }
         if (state != null) {
             val mutable = editable && tools.extensionSharing.hosting != record.routeId
