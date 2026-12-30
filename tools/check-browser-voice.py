@@ -35,6 +35,43 @@ def sample_file(path):
         out.writeframes(bytes(19200) + pcm + bytes(160000))
 
 
+def check_resampling(page):
+    # 1.28 s is an integer number of both 128-sample render quanta and 80 ms
+    # batches at all three rates. The sign change splits a quantum at 44.1 kHz.
+    for rate in (16000, 44100, 48000):
+        result = page.evaluate("""async rate => {
+            const frames = rate * 128 / 100;
+            const context = new OfflineAudioContext(1, frames, rate);
+            await context.audioWorklet.addModule('/controller-pcm.js');
+            const source = context.createBufferSource();
+            source.buffer = context.createBuffer(1, frames, rate);
+            const samples = source.buffer.getChannelData(0);
+            samples.fill(-1, 0, frames / 2);
+            samples.fill(.5, frames / 2);
+            const node = new AudioWorkletNode(context, 'pocket-pcm',
+                {channelCount:1, channelCountMode:'explicit', outputChannelCount:[1]});
+            const batches = [];
+            const delivered = new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(Error('Missing PCM batch at ' + rate)), 5000);
+                node.port.onmessage = ({data}) => {
+                    const view = new DataView(data.data);
+                    const expected = batches.length < 8 ? -32768 : 16384;
+                    for (let i = 0; i < view.byteLength; i += 2)
+                        if (view.getInt16(i, true) !== expected) return reject(Error('PCM mismatch at ' + rate));
+                    batches.push(view.byteLength);
+                    if (batches.length === 16) { clearTimeout(timer); resolve() }
+                };
+            });
+            source.connect(node).connect(context.destination);
+            source.start();
+            const [output] = await Promise.all([context.startRendering(), delivered]);
+            node.port.close();
+            return {batches, silent:output.getChannelData(0).every(value => value === 0)};
+        }""", rate)
+        assert result == {'batches': [2560] * 16, 'silent': True}, (rate, result)
+    print('PASS AudioWorklet 16/44.1/48 kHz, frame alignment, PCM16LE and silent output', flush=True)
+
+
 def check(page, url, receiver, images):
     errors = []
     page.set_default_timeout(8000)
@@ -79,6 +116,7 @@ def check(page, url, receiver, images):
     assert 'error' in command({'action':'microphone', 'mode':'dictation'})
     assert page.evaluate('() => window.fixtureTracks.length') == 0
     print('PASS HTTPS identity, offline models and idle browser', flush=True)
+    check_resampling(page)
     page.evaluate('() => window.rejectInput = true')
     click('#dictate')
     expect(item('#micHelp')).to_contain_text('没有麦克风权限')
