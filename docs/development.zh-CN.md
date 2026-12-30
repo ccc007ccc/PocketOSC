@@ -73,6 +73,8 @@ flowchart TD
     A[手机与头显二维窗口] --> S[PocketSession]
     B[浏览器] --> R[RemotePanel / WebControls]
     R --> S
+    B -->|HTTPS| BC[WebMicrophone / BrowserAudio]
+    BC -->|仅本机离线任务| V
     R --> W[WebModels]
     W --> L
     R --> J[WebQuest]
@@ -94,7 +96,10 @@ flowchart TD
     S --> D[ComponentLibrary / ComponentQueue]
     D --> F
     S --> Q[QuestMonitor]
-    Q --> A[AdbSetup / AdbStream]
+    Q --> ADB[AdbSetup / AdbStream]
+    S --> HR[HeartMonitor]
+    HR --> BLE[BluetoothHeartRadio]
+    HR --> C
     Q --> C
     V --> C
     C --> G[VRChat OSC]
@@ -107,12 +112,12 @@ flowchart TD
 
 | 场景 | 状态归属与职责 | 复验入口 |
 | --- | --- | --- |
-| 手机、网页和通知栏 | [PocketSession](../app/src/main/kotlin/io/pocketosc/PocketSession.kt) 在主线程协调目标、资源占用和授权。[Toolbox](../app/src/main/kotlin/io/pocketosc/ui/Toolbox.kt) 负责页面和弹窗，[WebControls](../app/src/main/kotlin/io/pocketosc/web/WebControls.kt) 分发浏览器请求。[WebModels](../app/src/main/kotlin/io/pocketosc/web/WebModels.kt) 核对模型授权、依赖和选择，[WebQuest](../app/src/main/kotlin/io/pocketosc/web/WebQuest.kt) 管理网页查找与连接。网页只获得允许公开的状态 | [网页回环](validation.zh-CN.md#网页) |
+| 手机、网页和通知栏 | [PocketSession](../app/src/main/kotlin/io/pocketosc/PocketSession.kt) 在主线程协调目标、资源占用和授权。[Toolbox](../app/src/main/kotlin/io/pocketosc/ui/Toolbox.kt) 负责页面和弹窗，[WebControls](../app/src/main/kotlin/io/pocketosc/web/WebControls.kt) 分发浏览器请求。[WebModels](../app/src/main/kotlin/io/pocketosc/web/WebModels.kt) 核对模型授权、依赖和选择，[WebQuest](../app/src/main/kotlin/io/pocketosc/web/WebQuest.kt) 管理网页查找与连接。常规状态接口不含未发送的语音识别结果 | [网页回环](validation.zh-CN.md#网页) |
 | 聊天与字幕 | [ChatSession](../app/src/main/kotlin/io/pocketosc/chat/ChatSession.kt) 串行发送并协调阅读时间。[VoiceTranslation](../app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) 处理持续收音和分句。按住说话走独立的 [VoiceDictation](../app/src/main/kotlin/io/pocketosc/translation/VoiceDictation.kt) | [聊天、布局和识别](validation.zh-CN.md#聊天布局和识别) |
 | 扩展中心 | [ExtensionHost](../app/src/main/kotlin/io/pocketosc/extensions/ExtensionHost.kt) 管理已验证的数据包、按需发现和请求客户端。[ExtensionInstallations](../app/src/main/kotlin/io/pocketosc/extensions/ExtensionInstallations.kt) 串行恢复与提交安装状态，[ExtensionWorker](../app/src/main/kotlin/io/pocketosc/extensions/ExtensionWorker.kt) 在应用私有进程执行推理。[ExtensionIndexRepository](../app/src/main/kotlin/io/pocketosc/extensions/ExtensionIndex.kt) 管理独立目录和条件缓存。引擎实现在[独立扩展工程](https://github.com/ccc007ccc/PocketOSC-extensions) | [扩展中心](validation.zh-CN.md#扩展中心) |
 | 局域网模型 | [ModelSharing](../app/src/main/kotlin/io/pocketosc/sharing/ModelSharing.kt) 管理发现、直连和前台服务状态。[ModelChannel](../app/src/main/kotlin/io/pocketosc/sharing/ModelChannel.kt) 负责收发结果、取消和保活。共享期间，同一子网内的客户端可访问指定的本机适配器 | [局域网模型复验](validation.zh-CN.md#局域网模型复验) |
 | 模型与下载 | [ModelRouting](../app/src/main/kotlin/io/pocketosc/online/ModelRouting.kt) 分开选择识别和翻译。[OfflineModels](../app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) 管理设备、预热和释放。下载前端共享清单，[ComponentQueue](../app/src/main/kotlin/io/pocketosc/components/ComponentQueue.kt) 串行更新状态，存储和校验在 IO 线程执行 | [轻量安装](validation.zh-CN.md#轻量安装和检查更新) |
-| 监控与追踪 | [QuestMonitor](../app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) 提供广播模板读数。[MainActivity](../app/src/main/java/io/pocketosc/MainActivity.java) 管理相机权限与生命周期。[PoseEngine](../app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt) 输出关键点，由 [PoseSolver](../core/src/main/java/io/pocketosc/solve/PoseSolver.java) 解算，[TrackerOutput](../core/src/main/java/io/pocketosc/osc/TrackerOutput.java) 编码 | [公开回放](validation.zh-CN.md#公开样片) |
+| 监控与追踪 | [QuestMonitor](../app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) 采集 Android 设备负载。[HeartMonitor](../app/src/main/kotlin/io/pocketosc/heart/HeartMonitor.kt) 独立管理标准蓝牙心率服务。两者按模板字段分别决定是否可以发送。[MainActivity](../app/src/main/java/io/pocketosc/MainActivity.java) 管理相机权限与生命周期。[PoseEngine](../app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt) 输出关键点，由 [PoseSolver](../core/src/main/java/io/pocketosc/solve/PoseSolver.java) 解算，[TrackerOutput](../core/src/main/java/io/pocketosc/osc/TrackerOutput.java) 编码 | [公开回放](validation.zh-CN.md#公开样片) |
 | 版本检查 | [ReleaseWatcher](../app/src/main/kotlin/io/pocketosc/updates/ReleaseWatcher.kt) 在会话中共享一次自动检查结果，设置页也可手动重试。[ReleaseCheck](../app/src/main/kotlin/io/pocketosc/updates/ReleaseCheck.kt) 和在线推理共用[有长度限制的 JSON 读取器](../app/src/main/kotlin/io/pocketosc/network/JsonResponse.kt)，各自处理响应字段和错误。GitHub 请求不带账号或凭据 | [版本比较与限流](../app/src/test/kotlin/io/pocketosc/updates/ReleaseCheckTest.kt) |
 
 ## 代码边界
@@ -120,6 +125,8 @@ flowchart TD
 - 包名、命名空间用 `io.pocketosc`，包路径与源码目录一致。应用私有 JNI 库以 `libpocketosc_` 开头。改动 JNI 接口时同步核对 Kotlin 声明、C++ 导出、R8 规则和打包检查。
 - `core` 只放 JVM 可独立测试的位姿数据、解算与 OSC 编码。Android 权限、相机和服务由 `app` 接入。按功能放置业务代码和对应测试。`PocketSession` 协调手机、通知与网页，发送和推理共用会话规则。
 - 视图放在 `ui` 的对应功能目录。页面横滑让标题与选中块跟随同一分页进度，直接拖动导航才触发镜片形变。玻璃控件的采样层应独立于控件自身。保留低版本系统、减少透明效果和[头显窗口](headsets.zh-CN.md)路径。
+- [网页收音](../app/src/main/kotlin/io/pocketosc/web/WebMicrophone.kt)要求应用端单独授权和浏览器用户操作。控制与语音共用首个连接地址，局域网语音只走 HTTPS，另允许同机回环。浏览器通过 [AudioWorklet](../app/src/main/assets/web/controller-pcm.js) 生成 16 kHz 单声道 PCM16LE。每帧 20 毫秒，按帧序号依次确认。队列溢出、缺帧或超时即停止，绝不重传。服务端只接受本机离线模型或安装在本机的离线扩展。语音输入和字幕共用原有识别、翻译、发送和资源锁。未确认文字仅返回听写标签页。公开字幕必须确认模型、目标和语言配置，关闭会话后清空授权。
+- [蓝牙心率](../app/src/main/kotlin/io/pocketosc/heart/BluetoothHeartRadio.kt)只在点击查找后按服务 UUID 180D 扫描，点选后订阅 2A37 通知。旧连接回调、无接触和过期读数都不能触发广播。不持久化心率历史、蓝牙地址或自动重连。网页不提供扫描、选设备或访问蓝牙标识的接口。
 - 网页资源集中于 `app/src/main/assets/web`。增减资源时同步 `RemotePanel` 和 APK 清单。手机与网页的语言选项保持一致，文案和格式参数覆盖所有语言。
 - OSC、ADB 与局域网模型共用[局域网地址检查](../app/src/main/kotlin/io/pocketosc/network/LocalEndpoint.kt)、[网络选择](../app/src/main/kotlin/io/pocketosc/network/LanRoute.kt)和[服务发现](../app/src/main/kotlin/io/pocketosc/network/LanDiscovery.kt)，分别保存目标。[AdbSetup](../app/src/main/kotlin/io/pocketosc/quest/AdbSetup.kt)仅在本机弹窗内配对，临时端口和六位码不落盘。[AdbStream](../app/src/main/kotlin/io/pocketosc/quest/AdbStream.kt)只打开固定的只读采样流，已确认的加密端点拒绝降级。断线时清除读数并停止监控广播。
 - Android 无线调试在配对和连接时分别生成临时自签名证书。[AdbTls](../app/src/main/kotlin/io/pocketosc/quest/AdbTls.kt)只在单个 ADB 套接字上校验单张证书的有效期、签发者和自签名。若证书限制用途，必须允许数字签名和 TLS 服务端认证。遇到不支持的关键扩展时拒绝握手。[AOSP 的 ADB 证书](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/crypto/x509_generator.cpp)没有共用的受信任 CA，因此只给私有的 `DeviceCertificate` 标注 `CustomX509TrustManager` Lint 例外。配对码验证本次配对，后续由目标设备核准客户端公钥。服务名、地址和临时证书本身都不能证明目标身份，只在可信网络使用。不要将该证书策略用于 HTTPS、在线服务或组件下载。
@@ -127,7 +134,7 @@ flowchart TD
 - [模型协议](../app/src/main/kotlin/io/pocketosc/sharing/ModelProtocol.kt)限定 16 kHz 单声道 PCM16LE、UTF-8 文本、目标语言和请求编号。最多四条连接，每条最多两项在途任务。只向对应的本地引擎提交请求。连接绑定到所选网络和会话，断开后停止相关录音和发送，旧选择保持不可用，禁止跨连接复用或自动切换到付费服务。网页只显示任务状态，不能发起模型连接或代调。
 - [扩展中心](extensions.zh-CN.md)的任务选择经 `ModelRouting.current` 解析。识别和翻译分别使用唯一的生效渠道，扩展中断时保留选择。聊天、字幕、预热和网页授权均按这一结果判断。只有最终识别结果可交给翻译或公开发送。主程序锁定引擎实现，扩展包按引擎声明配置，`extension-protocol` 只保存公共协议。修改消息或编解码时同步核对示例与扩展仓库中的协议快照。
 - 独立局域网扩展使用 `_pocketosc-ext._tcp.` 和明文 TCP，按用户选择的服务及实例 ID 匹配。它和上面的模型共享服务分别发现、连接、取消和停止。索引只收录验证后的正式包，校验工具、Schema 和模板变更需要与[正式索引](https://github.com/ccc007ccc/PocketOSC-extension-index)一起复验。
-- [在线账号](online.zh-CN.md)由手机管理，分别保存用户确认的语音和文字服务选择。重启时核对账号和任务是否可用，只恢复选择。录音、聊天翻译和实时发送仍需在本次会话中由用户开启。控制网页不能改账号、读取密钥、启动录音或代为调用在线推理。网络适配测试应使用合成请求及模拟服务，检查异常信息、日志和网页状态不含凭据或服务商返回的原始错误。
+- [在线账号](online.zh-CN.md)由手机管理，分别保存用户确认的语音和文字服务选择。重启时核对账号和任务是否可用，只恢复选择。录音、聊天翻译和实时发送仍需在本次会话中由用户开启。控制网页不能改账号、读取密钥、启动应用端麦克风或代为调用在线推理。网络适配测试应使用合成请求及模拟服务，检查异常信息、日志和网页状态不含凭据或服务商返回的原始错误。
 - 模型与可选运行库由组件中心按需获取、验证、租用和释放。变更版本时核对来源、许可证、摘要和依赖，更新签名清单与测试。合成测速样音的内容固定，设备录音、照片、视频、模型文件、外部 SDK 和构建产物不得入库。
 - [公开回放](validation.zh-CN.md#公开样片)只放在 `.local` 和隔离包的私有目录。不得将个人素材、截帧、原始转写或可识别个人的测试输出放入 Git、APK 或运行库 ZIP。文档中的两张界面预览使用隔离包的模拟数据，更新前逐张检查内容。
 - Git 忽略规则不影响 Android 的资源收集。工程检查、`:app:checkMediaInputs` 和 [APK 校验](../tools/verify-apk.py)共用[媒体扩展名清单](../tools/media-extensions.txt)。增补格式时同步更新 `.gitignore`。构建前检查应用和核心库的资源目录，唯一允许的样音按长度和摘要核对。正式包校验还会用 AAPT2 将压缩后的图片文件名映射回资源名，核对仅保留 AppCompat 控件图片。

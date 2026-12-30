@@ -2,6 +2,17 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
+## 监控、心率与网页语音（开发中，2026-12-31）
+
+本轮使用 OnePlus PJZ110（Android 16）上的隔离应用和私有测试窗口。手机正式版仍为 v0.6.8。下列结果针对开发代码。
+
+- 核心库 33 项、扩展协议 3 项、应用 494 项 JVM 测试全部通过，无跳过。Debug 和 Release 的 Android Lint 均无报告。工程结构、运行库清单、网页脚本语法、未签名 Release APK 内容校验通过。构建工具仍提示 ARM64 AAPT2 覆盖为实验选项，以及 Android Gradle 插件调用的 `Configuration.setVisible` 将在 Gradle 11 移除。
+- 手机通过布局、模拟头显紧凑窗口、网页授权与模型选择、字幕网络路由测试。检查了未连接状态、心率模板、网页麦克风开关、证书指纹显示和关闭服务后清空授权。网络路由测试使用手机本机地址收包，手填和自动发现路径均通过。
+- [心率检查](../app/src/androidTest/kotlin/io/pocketosc/HeartChecks.kt)用模拟传感器读数驱动实际广播会话，UDP 回环收到 76、80、98 bpm。仅心率模板无需连接 ADB 设备。验证了无接触、断线、旧连接回调、6 秒无新读数时停止相关广播，以及普通文字广播独立运行。
+- Chromium 通过 14 组网页控制回环检查，覆盖四语、明暗主题、320 像素窄窗、模板、目标选择、实时显示、分页和离线中译英。[浏览器语音](#浏览器语音)另通过 9 组检查。16、44.1 和 48 kHz 输入均生成预期的 16 kHz 单声道 PCM16LE 帧，浏览器输出保持静音。
+- 隔离应用未获录音权限。临时 Chromium 核对 HTTPS 证书后用固定英文样音模拟麦克风。Vosk 英语听写插入网页选区，未同步草稿或发出 OSC。开启公开字幕后经 Vosk 识别、Hy-MT3 Q4 英译中，UDP 回环收到包含原文和译文的 `/chatbox/input`。测试还覆盖拒绝权限、授权时取消、其他标签页无法取得听写、断音超时、目标变化后重新确认、切后台的两种选择及快速停止。
+- 未用实体心率设备、头显浏览器、真人录音或 VRChat 实测。回环检查不能确认其他浏览器对本机自签名证书的支持，也不能保证切入游戏后浏览器仍能取得麦克风和持续在后台运行。
+
 ## v0.6.8 发布验收
 
 2026 年 12 月 30 日，版本码 23。使用 OnePlus PJZ110（Android 16）和 Quest 3（Android 14）的 `io.pocketosc.check` 隔离应用与私有测试窗口。扩展现在都在同一应用内管理，最初的[独立 APK 审查](extension-audit.zh-CN.md)仅作历史记录。当前范围见[开发计划](extensions.zh-CN.md#android-交付状态)。
@@ -564,6 +575,24 @@ su -c 'am instrument -w -e controller yes io.pocketosc.check.test/io.pocketosc.D
 ```
 
 保持上面的仪器测试运行。在同一部手机的 Ubuntu chroot 中，使用已经准备好 Playwright 和 Chromium 的 Python 环境，运行 `.local/osc/web/venv/bin/python tools/check-controller.py http://127.0.0.1:<端口>`，将 `<端口>` 替换为此轮控制服务输出的端口。在新会话中需要重新设置 `PLAYWRIGHT_BROWSERS_PATH`。可加 `--screenshots .local/review/web-render` 留存测试画面。首次连接限时 120 秒，连接后另有 240 秒运行浏览器检查。请同时核对浏览器脚本与手机仪器测试的结果。
+
+### 浏览器语音
+
+此项在私有显示屏启动回环服务，不申请手机录音权限。先在隔离包准备 Hy-MT3 和英文 Vosk。以下第一条命令使用正式目录，按需安装 Vosk。第二条命令在测试进程中允许浏览器收音，只接受回环地址。
+
+```sh
+su -c 'am instrument -w -e fixtureWindow yes -e extensionPackage online-vosk io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am instrument -w -e fixtureWindow yes -e controller yes -e browserVoice yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
+保持第二条命令运行。在 Ubuntu 中把仪器输出的 `secureController` 地址和 `certificate` 指纹作为参数传给[浏览器语音检查](../tools/check-browser-voice.py)。脚本核对证书，仅在临时 Chromium 中信任该公钥。音频来自应用内的固定英文样音，字幕只发往脚本绑定的 UDP 回环端口。
+
+```sh
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.local/osc/web/browsers"
+.local/osc/web/venv/bin/python tools/check-browser-voice.py 'https://127.0.0.1:<端口>' '<SHA-256 指纹>'
+```
+
+检查拒绝权限、授权途中取消、会话所有权和超时、私有听写、目标变化时撤销公开确认、字幕中英输出、切换可见性及停止后的资源释放。系统是否允许接受自签名证书、后台标签页和游戏共享麦克风的实际表现，仍须用对应系统和浏览器验收。
 
 ### 公开样片
 

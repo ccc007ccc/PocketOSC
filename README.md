@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Send messages to VRChat from an Android phone. Translate speech into captions, track your body with the camera or check device performance and heart rate. Once you put on your headset, you can control the phone from its browser.
+Send messages to VRChat from an Android phone. Translate speech into captions, track your body with the camera or check device performance and heart rate. With the app on one device, a headset, PC or phone browser can use its own microphone for dictation and translated captions.
 
 **[Download PocketOSC.apk](https://github.com/ccc007ccc/PocketOSC/releases/latest/download/PocketOSC.apk)** · [Release notes and checksum](https://github.com/ccc007ccc/PocketOSC/releases/latest) · [User guide](docs/guide.md)
 
@@ -26,11 +26,11 @@ PocketOSC runs on ARM64 devices with Android 9 or later. The app and web control
 | [Dictate a draft](docs/guide.md#hold-to-talk) | Chat → Microphone | Mic access and speech recognition. Release to edit your text |
 | [Translate text](docs/guide.md#models) | Chat → Translate | A translator. You can include the original |
 | [Show captions](docs/guide.md#continuous-captions-from-the-phone-mic) | Captions → Start captions | Mic access, speech recognition and translation. Pick one or more languages |
-| [Control the phone from a headset](docs/guide.md#web-control) | Web control on the phone | Open the displayed address on the same Wi-Fi. No ADB required |
+| [Browser dictation and captions](docs/guide.md#web-control) | Web control → Allow browser microphone | Open the displayed HTTPS address on the same Wi-Fi. Models run on the app device. No ADB required |
 | [Monitor performance and heart rate](docs/guide.md#monitoring-and-broadcasts) | Monitor → Device | Connect Android devices via ADB or use a Bluetooth heart rate sensor independently. Choose which readings to share |
 | [Track your body](docs/guide.md#body-tracking) | Body → Open camera | Mount your phone with your head and feet in view. Try MediaPipe Full first |
 
-**The phone keeps listening while captions are on. By default, it posts publicly even when you mute yourself in VRChat.** Before starting captions, you can enable **Only transcribe when unmuted in VRChat** in **Captions** on the phone or connected browser. Detection can lag, and the last phrase may post after muting. Stop captions on the phone, in the notification or from the browser before a private conversation. Web control and OSC use unencrypted connections. Use a trusted network and turn off web control when you finish.
+**Captions are public. By default, they appear even when muted in VRChat.** For the app microphone, you can enable **Only transcribe when unmuted in VRChat** before starting. Detection can lag, and the last phrase may post after muting. Browser microphones cannot follow the game mic. Stop captions before a private conversation. Plain HTTP control and OSC are unencrypted. Use a trusted network and turn off web control when done.
 
 ## Models and updates
 
