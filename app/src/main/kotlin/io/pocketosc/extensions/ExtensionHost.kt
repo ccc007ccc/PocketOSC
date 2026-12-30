@@ -17,6 +17,7 @@ internal class ExtensionHost(
     scope: CoroutineScope,
     clearSelection: (String) -> Boolean,
     onSharingChanged: () -> Unit,
+    private val onClientLost: (String) -> Unit,
     private val allowed: () -> Boolean,
 ) : AutoCloseable {
     val registry = ExtensionRegistry()
@@ -54,20 +55,22 @@ internal class ExtensionHost(
             val instance = packages.state(host.manifest.id)?.installed?.instance
             instance != null && host.routeId.endsWith("@$instance")
         }.associateBy { it.routeId }
-        for (id in clients.keys - hosts.keys) clients.remove(id)?.second?.close()
+        // An active recognizer retains its client even between utterances. A changed
+        // endpoint must end the old session just like a withdrawn service.
+        val lost = clients.filter { (id, client) -> client.first != hosts[id] }.keys
+        for (id in lost) clients.remove(id)?.second?.close()
         for (record in registry.installed) {
             if (record.source != ExtensionSource.LAN || record.routeId in hosts) continue
             if (record.routeId in selected) registry.updateStatus(record.routeId, ExtensionStatus.UNAVAILABLE)
             else registry.remove(record.routeId)
         }
         for ((id, host) in hosts) {
-            if (clients[id]?.first != host) {
-                clients.remove(id)?.second?.close()
-                clients[id] = host to LanExtensionClient(host, connectivity)
-            }
+            clients.getOrPut(id) { host to LanExtensionClient(host, connectivity) }
             registry.put(ExtensionRecord(host.manifest, ExtensionStatus.INSTALLED, id, ExtensionSource.LAN,
                 "${host.endpoint.address.hostAddress}:${host.endpoint.port}"))
         }
+        // The callback can stop discovery. Notify only after the registry is consistent.
+        for (id in lost) if (id in selected) onClientLost(id)
     }
 
     fun ready(id: String, task: ExtensionTask): Boolean {

@@ -15,12 +15,12 @@ import kotlinx.coroutines.flow.first
 
 /** Invoked only from the isolated package driver with fresh .check applications and no account. */
 internal object ProviderChecks {
-    private data class Sample(val pcm: ShortArray, val language: String, val words: List<String>) {
+    data class Sample(val pcm: ShortArray, val language: String, val words: List<String>) {
         val source = language.substringBefore('-')
         val target = if (source == "en") "zh" else "en"
     }
 
-    private suspend fun sample(activity: MainActivity, provider: String): Sample = when (provider) {
+    suspend fun sample(activity: MainActivity, provider: String): Sample = when (provider) {
         "vosk" -> Sample(loadOfflineBenchmarkAudio(activity), "en-US", listOf("blue", "wait"))
         "wetype", "vosk-cn" -> withContext(Dispatchers.IO) {
             val file = activity.cacheDir.resolve("mandarin.pcm")
@@ -208,7 +208,7 @@ internal object ProviderChecks {
             withTimeout(2_000) { while (feed.closes.get() != 1) delay(20) }
         }
 
-    private suspend fun recognize(client: ExtensionEngine, sample: Sample, results: Bundle) = coroutineScope {
+    suspend fun recognize(client: ExtensionEngine, sample: Sample, results: Bundle) = coroutineScope {
         val audio = sample.pcm
         val stream = SpeechStream(1, 0, 0)
         val started = SystemClock.elapsedRealtime()

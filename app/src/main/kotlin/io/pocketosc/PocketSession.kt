@@ -112,7 +112,7 @@ internal class PocketSession internal constructor(
     val models = ModelLibrary(components)
     /** External engines are registered and routed independently from official models. */
     val extensionHost: ExtensionHost = ExtensionHost(app, prefs, scope,
-        { extensionRoutes.removed(it) }, ::updateService) { lanGranted }
+        { extensionRoutes.removed(it) }, ::updateService, ::lostExtension) { lanGranted }
     val extensions get() = extensionHost.registry
     val extensionPackages get() = extensionHost.packages
     val extensionSharing get() = extensionHost.sharing
@@ -203,10 +203,14 @@ internal class PocketSession internal constructor(
     fun useSharedModels(peer: ModelPeer, speech: Boolean, text: Boolean) =
         lanGranted && sharing.client?.peer === peer && routes.selectPeer(peer, speech, text)
 
-    private fun lostModels(peer: ModelPeer) {
-        val speech = routes.peer(true) === peer
-        val text = routes.peer(false) === peer
-        if (speech || text) stopVoice(SHARED_LOST)
+    private fun lostModels(peer: ModelPeer) =
+        stopModelTasks(routes.peer(true) === peer, routes.peer(false) === peer, SHARED_LOST)
+
+    private fun lostExtension(id: String) =
+        stopModelTasks(routes.extension(true)?.id == id, routes.extension(false)?.id == id, EXTENSION_FAILED)
+
+    private fun stopModelTasks(speech: Boolean, text: Boolean, reason: String) {
+        if (speech || text) stopVoice(reason)
         if (speech && dictation?.busy == true) cancelDictation()
         if (text && chat.translate) chat.stop()
     }
@@ -500,7 +504,10 @@ internal class PocketSession internal constructor(
         voiceStartup?.cancel()
         voiceStartup = null
         if (stopService) app.stopService(Intent(app, VoiceTranslationService::class.java))
-        if (screen == null && !remote.enabled()) discovery.stop()
+        if (screen == null) {
+            refreshExtensionDiscovery()
+            if (!remote.enabled()) discovery.stop()
+        }
     }
 
     private fun applyDiscoveredTarget() {

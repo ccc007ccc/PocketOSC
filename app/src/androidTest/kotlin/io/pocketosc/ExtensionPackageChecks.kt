@@ -17,7 +17,8 @@ internal object ExtensionPackageChecks {
         "id":"org.example.fixture","name":"Dictionary","version":"$version","engine":"dictionary",
         "apiVersion":1,"author":"Example","license":"MIT","minAppVersion":"0.6.8",
         "sourceUrl":"https://example.org/dictionary","capabilities":["translation"],
-        "runtime":["offline"],"languages":["zh"]},"config":{"translations":{"zh":{"hello":"你好"}}}}
+        "runtime":["offline"],"languages":["zh"]},"config":{"translations":{"zh":{"hello":"你好",
+        "please wait for me next to the blue portal":"请在蓝色传送门旁等我。"}}}}
     """.trimIndent().toByteArray()
 
     @JvmStatic fun run(test: Instrumentation, activity: MainActivity, phase: String, results: Bundle) {
@@ -145,7 +146,11 @@ internal object ExtensionPackageChecks {
             }
             "removed" -> check(ui { session.extensions.packages.isEmpty() && !session.extensionRoutes.hasSelection })
             else -> {
-                val provider = phase.substringAfter('-')
+                val provider = phase.substringAfter('-').substringBefore(':')
+                if (phase.startsWith("host-") || phase.startsWith("guest-")) {
+                    ExtensionLanChecks.run(activity, provider, phase.substringAfter(':', ""), phase.startsWith("host-"), results)
+                    return
+                }
                 require(provider in setOf("wetype", "vosk", "baidu", "deepl"))
                 val id = "io.pocketosc.extension.$provider"
                 if (phase.startsWith("share-")) {
