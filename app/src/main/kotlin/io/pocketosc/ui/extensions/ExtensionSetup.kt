@@ -52,7 +52,7 @@ internal fun ExtensionSetup(tools: PocketSession, state: ExtensionState, editabl
             val mutable = editable && !hosting
             var expanded by rememberSaveable(installed.id) { mutableStateOf(false) }
             val model = state.selected
-            ActionRow(stringResource(R.string.extensions_models), value = model?.language.orEmpty(),
+            ActionRow(stringResource(R.string.extensions_models), value = model?.let { modelLanguage(it.language) }.orEmpty(),
                 icon = Glyph.Settings, onClick = { expanded = !expanded })
             if (expanded || !state.ready) {
                 for (pack in installed.info.packs) key(pack.folder) {
@@ -62,14 +62,14 @@ internal fun ExtensionSetup(tools: PocketSession, state: ExtensionState, editabl
                     val size = Formatter.formatFileSize(LocalContext.current, pack.size)
                     val present = pack in state.models
                     val selected = model == pack && state.ready
-                    ActionRow(pack.language, subtitle = pack.folder, enabled = mutable && !selected,
+                    ActionRow(modelLanguage(pack.language), subtitle = pack.folder, enabled = mutable && !selected,
                         value = stringResource(when {
                             selected -> R.string.extensions_selected
                             present && state.runtime -> R.string.extensions_select_model
                             else -> R.string.models_download
                         }), onClick = { packages.installModel(record, pack) })
                     if (present) DeleteAction(
-                        stringResource(R.string.extensions_delete_model, pack.language),
+                        stringResource(R.string.extensions_delete_model, modelLanguage(pack.language)),
                         stringResource(R.string.models_remove_confirm, pack.folder), mutable
                     ) { packages.deleteModel(record, pack) }
                     else ActionRow(stringResource(R.string.extensions_import_model), value = size,

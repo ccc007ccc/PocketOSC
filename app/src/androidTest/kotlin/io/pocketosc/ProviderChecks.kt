@@ -21,7 +21,7 @@ internal object ProviderChecks {
 
     private suspend fun sample(activity: MainActivity, provider: String): Sample = when (provider) {
         "vosk" -> Sample(loadOfflineBenchmarkAudio(activity), "en-US", listOf("blue", "wait"))
-        "wetype" -> withContext(Dispatchers.IO) {
+        "wetype", "vosk-cn" -> withContext(Dispatchers.IO) {
             val file = activity.cacheDir.resolve("mandarin.pcm")
             require(file.length() in 32_000L..320_000L && file.length() % 2 == 0L)
             val bytes = file.readBytes()
@@ -71,6 +71,11 @@ internal object ProviderChecks {
                 }
             }
         }
+    }
+
+    fun checkChinese(activity: MainActivity, client: ExtensionEngine, results: Bundle) = runBlocking {
+        val audio = sample(activity, "vosk-cn")
+        try { withTimeout(20_000) { recognize(client, audio, results) } } finally { audio.pcm.fill(0) }
     }
 
     fun share(activity: MainActivity, record: ExtensionRecord, provider: String, results: Bundle) = runBlocking {

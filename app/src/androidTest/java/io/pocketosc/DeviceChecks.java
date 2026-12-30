@@ -38,7 +38,7 @@ public final class DeviceChecks extends Instrumentation {
     private int stance = -1;
     private int stride = 1;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, captionRoute, questWindow, qnnAsr;
-    private boolean extensionLayout;
+    private boolean extensionLayout, extensionInstall;
     private boolean releaseCheck, modelDevices, screenProtection, gallery, motion, glass, landscape, shallow, cpuAsr, senseVoice, online, webRoutes, dictation, fixtureWindow;
     private final Bundle results = new Bundle();
     private MainActivity screen;
@@ -50,7 +50,8 @@ public final class DeviceChecks extends Instrumentation {
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
-        extensionLayout = arguments != null && "yes".equals(arguments.getString("extensionLayout"));
+        extensionInstall = arguments != null && "install".equals(arguments.getString("extensionLayout"));
+        extensionLayout = extensionInstall || arguments != null && "yes".equals(arguments.getString("extensionLayout"));
         extensionPackage = arguments == null ? null : arguments.getString("extensionPackage");
         releaseCheck = arguments != null && "yes".equals(arguments.getString("releaseCheck"));
         engineSetup = arguments == null ? null : arguments.getString("engineSetup");
@@ -235,7 +236,7 @@ public final class DeviceChecks extends Instrumentation {
                         "Engine setup uses the isolated fixture window only");
                 require(benchmark == null || fixtureWindow, "Benchmark UI uses the isolated fixture window only");
                 LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion, glass, landscape,
-                        modelDevices, engineSetup, releaseCheck, benchmark, extensionLayout);
+                        modelDevices, engineSetup, releaseCheck, benchmark, extensionLayout, extensionInstall);
                 results.putString("result", "PASS");
                 return;
             }

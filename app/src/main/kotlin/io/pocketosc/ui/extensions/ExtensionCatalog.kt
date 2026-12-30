@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.pocketosc.BuildConfig
@@ -138,7 +140,7 @@ internal fun LazyListScope.extensionCatalog(state: ExtensionCatalogState, tools:
         val snapshot = state.snapshots[source]
         item(source) {
             Group {
-                ActionRow(source, icon = Glyph.Link, enabled = idle,
+                ActionRow(if (source == POCKETOSC_CATALOG) "PocketOSC" else source, icon = Glyph.Link, enabled = idle,
                     value = stringResource(if (state.loading == source) R.string.extensions_catalog_loading
                         else R.string.extensions_catalog_refresh), onClick = { state.refresh(source) })
                 if (entries.isEmpty()) ExtensionNotes {
@@ -148,8 +150,6 @@ internal fun LazyListScope.extensionCatalog(state: ExtensionCatalogState, tools:
                         else -> R.string.extensions_no_matches
                     }))
                 }
-                ActionRow(stringResource(R.string.extensions_catalog_remove), icon = Glyph.Close,
-                    enabled = idle, onClick = { state.remove(source) })
             }
         }
         items(entries, key = { source + "#" + it.first.manifest.id }) { (entry, offer) ->
@@ -157,7 +157,15 @@ internal fun LazyListScope.extensionCatalog(state: ExtensionCatalogState, tools:
         }
     }
     item("catalog-add") {
+        var expand by rememberSaveable { mutableStateOf(false) }
         Group {
+            ActionRow(stringResource(R.string.extensions_catalog_manage), icon = Glyph.Settings,
+                onClick = { expand = !expand })
+            if (!expand && state.sources.isNotEmpty()) return@Group
+            for (source in state.sources) {
+                ActionRow(stringResource(R.string.extensions_catalog_remove), subtitle = source, icon = Glyph.Close,
+                    enabled = idle, onClick = { state.remove(source) })
+            }
             if (POCKETOSC_CATALOG !in state.sources) {
                 ActionRow(stringResource(R.string.extensions_catalog_default), icon = Glyph.Add, enabled = idle,
                     onClick = { state.refresh(POCKETOSC_CATALOG) })
@@ -202,6 +210,12 @@ private fun FilterOptions(labels: List<Int>, value: Int, update: (Int) -> Unit) 
 }
 
 @Composable
+internal fun modelLanguage(tag: String): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(tag, locale) { Locale.forLanguageTag(tag).getDisplayLanguage(locale).ifBlank { tag } }
+}
+
+@Composable
 private fun CatalogEntry(entry: ExtensionIndexEntry, source: String, offer: ExtensionOffer, tools: PocketSession, editable: Boolean) {
     val manifest = entry.manifest
     val label = when (offer) {
@@ -234,9 +248,9 @@ private fun CatalogEntry(entry: ExtensionIndexEntry, source: String, offer: Exte
         if (pack != null) ExtensionNotes {
             if (packs.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (model in packs) FilterChip(selected = language == model.language,
-                    onClick = { language = model.language }, enabled = editable, label = { Text(model.language) })
+                    onClick = { language = model.language }, enabled = editable, label = { Text(modelLanguage(model.language)) })
             }
-            Note(stringResource(R.string.extensions_includes_model, pack.language,
+            Note(stringResource(R.string.extensions_includes_model, modelLanguage(pack.language),
                 Formatter.formatFileSize(LocalContext.current, pack.size)))
         }
         ActionRow(stringResource(label), icon = Glyph.Download,

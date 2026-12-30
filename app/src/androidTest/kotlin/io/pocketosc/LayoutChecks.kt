@@ -67,7 +67,7 @@ import kotlinx.coroutines.cancel
 internal object LayoutChecks {
     @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean, motion: Boolean,
                        glass: Boolean, landscapeOnly: Boolean, modelDevices: Boolean, engineSetup: String?, releaseCheck: Boolean,
-                       benchmark: String?, extensionLayout: Boolean) {
+                       benchmark: String?, extensionLayout: Boolean, extensionInstall: Boolean) {
         check(Build.VERSION.SDK_INT >= 29 && test.targetContext.packageName == "io.pocketosc.check")
         val context = test.targetContext
         val prefs = context.getSharedPreferences(settings, Context.MODE_PRIVATE)
@@ -1077,6 +1077,56 @@ internal object LayoutChecks {
                         Box(if (narrow.value) Modifier.widthIn(max = 320.dp) else Modifier) { ToolboxContent(activity) }
                     }
                 }
+            }
+            if (extensionInstall) {
+                val tools = activity.tools
+                val packages = tools.extensionPackages
+                await("Extension inventory", 15_000) { root.hasWindowFocus() && !packages.busy }
+                check(tools.extensions.packages.isEmpty())
+                val source = io.pocketosc.extensions.POCKETOSC_CATALOG
+                check(tools.extensionIndexes.sources() == listOf(source))
+                io.pocketosc.extensions.FileExtensionIndexCache(activity.cacheDir).remove(source)
+                test.runOnMainSync { activity.ui.page = Page.SETTINGS }
+                settle()
+                val title = activity.getString(R.string.extensions_center)
+                repeat(6) { if (button(title) == null) scrollContent(true) }
+                click(title)
+                click(activity.getString(R.string.extensions_browse), true)
+                await("Catalog not loaded", 60_000) { find(activity.getString(R.string.extensions_filter)) != null }
+                settle()
+                fun action(resource: Int) {
+                    val label = activity.getString(resource)
+                    fun scroll(node: AccessibilityNodeInfo?): Boolean {
+                        if (node == null) return false
+                        if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+                        return (0 until node.childCount).any { scroll(node.getChild(it)) }
+                    }
+                    repeat(6) {
+                        if (button(label, true)?.isEnabled == true) return click(label, true)
+                        if (scroll(activeWindow())) settle() else SystemClock.sleep(100)
+                    }
+                    click(label, true)
+                }
+                capture("extensions-online-catalog", true).recycle()
+                action(R.string.extensions_catalog_install)
+                await("One-click install started") { packages.busy || packages.notice != null }
+                await("One-click install finished", 300_000) { !packages.busy }
+                check(packages.notice == io.pocketosc.extensions.InstallationNotice.INSTALLED) { "${packages.notice}" }
+                val installed = tools.extensions.packages.single()
+                check(packages.available(installed) && installed.identity?.origin == source)
+                check(!tools.extensionRoutes.hasSelection)
+                settle()
+                capture("extensions-online-installed", true).recycle()
+                action(R.string.extensions_use_speech)
+                await("Route selected") { tools.extensionRoutes.speech.extensionId == installed.routeId }
+                settle()
+                action(R.string.extensions_remove)
+                settle()
+                action(R.string.action_delete)
+                await("In-app removal", 15_000) { !packages.busy && tools.extensions.packages.isEmpty() }
+                check(!packages.files.directory(installed.routeId).exists() && !tools.extensionRoutes.hasSelection)
+                closeSheet()
+                return
             }
             if (extensionLayout) {
                 val sheet = ExtensionLayoutFixture(activity)

@@ -76,4 +76,5 @@
     <string name="extensions_sharing">正在共享离线扩展</string>
     <string name="extensions_share_help">同一子网的设备可免配对使用，语音以明文传输。请只在可信网络开启。</string>
     <string name="extensions_share_open">共享会在后台继续。在另一台设备的「扩展中心」→「局域网」点查找，选用此扩展。</string>
+    <string name="extensions_catalog_manage">管理目录</string>
 </resources>

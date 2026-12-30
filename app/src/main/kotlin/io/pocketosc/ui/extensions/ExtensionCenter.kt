@@ -54,7 +54,7 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
     LaunchedEffect(section, packages.notice, packages.busy, catalogReady) {
         if (section != 1 || catalogReady) list.scrollToItem(0)
     }
-    LaunchedEffect(section, catalogReady) {
+    LaunchedEffect(section, catalogReady, catalog.sources) {
         if (catalogReady) catalog.loadDefault()
     }
 

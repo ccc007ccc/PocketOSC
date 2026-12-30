@@ -117,6 +117,31 @@ internal object ExtensionPackageChecks {
                 remove(fixture)
                 check(ui { session.extensionRoutes.translation.extensionId == null })
             }
+            "switch-vosk" -> {
+                val id = "io.pocketosc.extension.vosk"
+                val item = record(id)
+                val packs = state(id).installed.info.packs
+                val chinese = packs.single { it.language == "zh-CN" }
+                val english = packs.single { it.language == "en-US" }
+                check(state(id).selected == english)
+                val before = state(id).installed.revision
+                await { packages.installModel(item, chinese) { byteArrayOf(1, 2).inputStream() } }
+                expect(InstallationNotice.FAILED)
+                check(state(id).selected == english && state(id).installed.revision == before)
+                await { packages.installModel(item, chinese) { activity.cacheDir.resolve("vosk-cn.zip").inputStream() } }
+                expect(InstallationNotice.MODEL_READY)
+                check(state(id).selected == chinese && state(id).models.contains(english))
+                try {
+                    val client = ui { checkNotNull(packages.serviceClient(item)) }
+                    ProviderChecks.checkChinese(activity, client, results)
+                } finally {
+                    await { packages.installModel(item, english) }
+                    check(state(id).selected == english)
+                    await { packages.deleteModel(item, chinese) }
+                    check(state(id).models == setOf(english) && state(id).ready)
+                    check(!packages.files.models(state(id).installed.info).directory(chinese).exists())
+                }
+            }
             "removed" -> check(ui { session.extensions.packages.isEmpty() && !session.extensionRoutes.hasSelection })
             else -> {
                 val provider = phase.substringAfter('-')
@@ -130,9 +155,14 @@ internal object ExtensionPackageChecks {
                     remove(id)
                     return
                 }
-                if (phase.startsWith("online-")) {
-                    val catalog = runBlocking { withTimeout(90_000) { session.extensionIndexes.refresh(POCKETOSC_CATALOG) } }
-                    val entry = catalog.entries.single { it.manifest.id == id }
+                if (phase.startsWith("online-") || phase.startsWith("indexed-")) {
+                    val entry = if (phase.startsWith("indexed-")) {
+                        ExtensionIndexJson.parse(activity.cacheDir.resolve("$provider-entry.json").readText())
+                    } else {
+                        val catalog = runBlocking { withTimeout(90_000) { session.extensionIndexes.refresh(POCKETOSC_CATALOG) } }
+                        catalog.entries.single { it.manifest.id == id }
+                    }
+                    require(entry.manifest.id == id)
                     await { packages.install(entry, POCKETOSC_CATALOG, if (provider == "vosk") "en-US" else null) }
                     expect(InstallationNotice.INSTALLED)
                     check(record(id).identity?.origin == POCKETOSC_CATALOG)

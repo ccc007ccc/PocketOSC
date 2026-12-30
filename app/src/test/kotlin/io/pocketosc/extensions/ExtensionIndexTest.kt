@@ -47,6 +47,24 @@ class ExtensionIndexTest {
         assertThrows(IllegalArgumentException::class.java) { ExtensionIndexCatalogJson.parse(root, docs) }
     }
 
+    @Test fun retryTransientReadsOnceAndNeverRetryInvalidDataOrCancellation() = runBlocking {
+        var calls = 0
+        val result = readCatalogDocument {
+            if (++calls == 1) throw java.net.SocketTimeoutException()
+            "ok"
+        }
+        assertEquals("ok", result)
+        assertEquals(2, calls)
+        for (failure in listOf(IllegalArgumentException(), kotlinx.coroutines.CancellationException(),
+            javax.net.ssl.SSLHandshakeException("tls"), java.net.SocketException())) {
+            calls = 0
+            assertTrue(runCatching {
+                readCatalogDocument<Unit> { calls++; throw failure }
+            }.exceptionOrNull() === failure)
+            assertEquals(if (failure is java.net.SocketException) 2 else 1, calls)
+        }
+    }
+
     @Test fun repositoryFetchesFixedChannelsAndCachesAValidatedSnapshot() = runBlocking {
         val source = "https://example.org/catalog/index.json"
         val root = JSONObject("""

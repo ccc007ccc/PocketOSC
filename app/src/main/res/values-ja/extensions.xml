@@ -76,4 +76,5 @@
     <string name="extensions_sharing">オフライン拡張機能を共有中</string>
     <string name="extensions_share_help">同じサブネット上の端末がペアリングなしで利用できます。音声は平文で送られます。信頼できるネットワークでのみ有効にしてください。</string>
     <string name="extensions_share_open">バックグラウンドでも共有を続けます。他の端末で拡張機能センター → LAN を開き、この拡張機能を検索して選択してください。</string>
+    <string name="extensions_catalog_manage">カタログの管理</string>
 </resources>
