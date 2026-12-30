@@ -62,9 +62,9 @@ PocketSession
 ### 独立引擎
 
 - [Vosk](https://github.com/ccc007ccc/PocketOSC-extensions/tree/main/vosk) 支持普通话和美式英语。通过 Alpha Cephei 下载指定小模型，核对长度与摘要后解压。每个进程最多加载一份模型，IPC 与共享服务串行使用，空闲约 90 秒释放。
-- [百度智能云短语音](https://github.com/ccc007ccc/PocketOSC-extensions/tree/main/baidu) 在用户配置 API Key 与 Secret Key 后，将普通话语音片段发往百度。只在结束分段后发起请求。
-- [DeepL](https://github.com/ccc007ccc/PocketOSC-extensions/tree/main/deepl) 使用独立 API Free 或 Pro 账号，支持中英日韩翻译。两个云端扩展只连接各自固定的 HTTPS 地址，凭据分别由 Android Keystore 保护，均可能产生费用。
-- [VoiceKey](https://github.com/anyshu/voicekey) 是音频帧、独立引擎和工作进程的设计参考。未移植依赖输入法私有接口的客户端或重新分发专有模型。今后引入具体渠道时单独核对接口授权、平台支持、模型许可及数据处理范围。
+- [百度智能云短语音](https://github.com/ccc007ccc/PocketOSC-extensions/tree/main/baidu) 按[百度短语音示例](https://github.com/Baidu-AIP/speech-demo/blob/602bae9f40d2ecd2b1273acc3ba86caf3129d55d/rest-api-asr/python/asr_json.py)构造 16 kHz 单声道请求，使用 HTTPS 和普通话模型 `1537`。在用户配置 API Key 与 Secret Key 后，将普通话语音片段发往百度。只在结束分段后发起请求。
+- [DeepL](https://github.com/ccc007ccc/PocketOSC-extensions/tree/main/deepl) 按[官方 OpenAPI 规范](https://github.com/DeepLcom/openapi/blob/2b5e50f83888960923bf7c842e75ef2dbf309e96/openapi.json)使用独立 API Free 或 Pro 账号，支持中英日韩翻译。两个云端扩展只连接各自固定的 HTTPS 地址，凭据分别由 Android Keystore 保护，均可能产生费用。
+- [VoiceKey](https://github.com/anyshu/voicekey/tree/55a023969d5184af94d31608595e5ff8dc3813df) 是音频帧、独立引擎和工作进程的设计参考。该版本的云端渠道依赖输入法客户端协议。离线微信引擎面向 macOS 和 Windows，离线豆包引擎面向 Apple 芯片 Mac。未移植依赖输入法私有接口的客户端或重新分发专有模型。今后引入具体渠道时单独核对接口授权、平台支持、模型许可及数据处理范围。
 
 ### Android 服务 IPC
 
@@ -97,7 +97,7 @@ PocketOSC 发往服务的 `Message.what` 值如下。所有请求都带 `io.pock
 
 ## 扩展包格式
 
-扩展包是后缀为 `.pocketoscx` 的 ZIP。必需文件为 `manifest.json`、`extension.apk` 和 `checksums.json`，可附 `icon.webp` 和 `licenses/`。每项普通文件都在校验表中登记 SHA-256，校验表自身除外。归档和解压后总量分别限制为 128 MiB，单个 APK 至多 120 MiB，两个 JSON 各至多 64 KiB。模型由扩展另行下载管理。
+扩展包是后缀为 `.pocketoscx` 的 ZIP。必需文件为 `manifest.json`、`extension.apk` 和 `checksums.json`，可附 `icon.webp` 和 `licenses/`。每项普通文件都在校验表中登记 SHA-256，校验表自身除外。归档和解压后总量分别限制为 128 MiB，单个 APK 至多 120 MiB，两个 JSON 各至多 64 KiB。包内使用未加密的存储或 Deflate 压缩。模型由扩展另行下载管理。
 
 示例清单供格式说明。分发时填写真实项目来源、作者、许可、最低版本和能力。
 
@@ -119,7 +119,7 @@ PocketOSC 发往服务的 `Message.what` 值如下。所有请求都带 `io.pock
 }
 ```
 
-宿主用 64 KiB 缓冲流式保存和校验，按固定文件名暂存 APK。下载包先核对索引中的长度、摘要、清单和 APK 证书。导入和下载共用路径、重名、大小、JSON、文件摘要、包名、服务、版本和原生库检查。含原生库时须支持 ARM64，核对 ELF 可加载段 16 KiB 对齐。发行流程还要运行 APK 签名、二进制清单及 ZIP 对齐检查。APK 的 `versionName` 与清单 `version` 完全相同。更新必须保持扩展 ID、包名、签名，且 SemVer 和 Android `versionCode` 均递增。同版本重新关联要求与已记载的 APK 一致。
+宿主用 64 KiB 缓冲流式保存和校验，按固定文件名暂存 APK。下载包只允许 HTTPS，最多跟随五次重定向，支持分发服务器的临时签名链接。下载时核对索引中的长度、摘要、清单和 APK 证书。导入和下载共用路径、重名、大小、JSON、文件摘要、包名、服务、版本和原生库检查。含原生库时须支持 ARM64，核对 ELF 可加载段 16 KiB 对齐。发行流程还要运行 APK 签名、二进制清单及 ZIP 对齐检查。APK 的 `versionName` 与清单 `version` 完全相同。更新必须保持扩展 ID、包名、签名，且 SemVer 和 Android `versionCode` 均递增。同版本重新关联要求与已记载的 APK 一致。
 
 Android 安装器负责最终安装确认。应用声明 `REQUEST_INSTALL_PACKAGES` 和 `REQUEST_DELETE_PACKAGES`，用户自行批准安装来源和系统操作。若通过应用商店发行，需要核实商店的权限要求。宿主在挂起操作恢复或系统页面返回后重新查询包管理器，确认 APK、签名、服务和版本，再提交安装记录。停用状态会保留。对系统外部移除或替换的应用，先显示不可用，允许在扩展中心移除记录或重新导入。
 
