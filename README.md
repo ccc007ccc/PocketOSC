@@ -36,6 +36,7 @@ PocketOSC runs on ARM64 devices with Android 9 or later. The app and web control
 
 - **On-device processing** shows the download size and free space required before installation. On phones with less memory, try SenseVoiceSmall and Hy-MT3 1.8B Q3. Compatible devices can run GGUF models on a Vulkan GPU or Snapdragon Hexagon NPU. See [model selection](docs/guide.md#models).
 - **[LAN models](docs/guide.md#lan-models)** lets a phone run recognition and translation in the background. Use the same version on both devices and open **Settings → LAN models**. The headset can skip those model downloads.
+- **[Extension center](docs/guide.md#extensions)** lets you install, update and remove WeType Mandarin and Vosk English or Mandarin recognition inside PocketOSC. You can share recognition from a phone to a headset. Use a trusted LAN because extension traffic is unencrypted.
 - **Online services** let you choose speech recognition and translation providers separately. Providers receive the audio clips or text for their task and may charge for usage. See [providers and privacy](docs/guide.md#online-services).
 - The app checks for a stable release on startup. When one is available, a dot appears on Settings and Check for updates. Open the update summary when you are ready to install. Optional runtimes download separately.
 

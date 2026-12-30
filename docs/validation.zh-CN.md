@@ -2,18 +2,27 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
-## 0.6.8 开发版扩展复验
+## v0.6.8 发布验收
 
-2026 年 12 月 30 日，版本码 23。使用 OnePlus PJZ110、Android 16、ARM64 的 `io.pocketosc.check` 隔离应用和私有测试窗口。未替换手机上的 0.6.7 正式版。扩展现在都在同一应用内管理，最初的[独立 APK 审查](extension-audit.zh-CN.md)仅作历史记录。当前范围见[开发计划](extensions.zh-CN.md#android-交付状态)。
+2026 年 12 月 30 日，版本码 23。使用 OnePlus PJZ110（Android 16）和 Quest 3（Android 14）的 `io.pocketosc.check` 隔离应用与私有测试窗口。扩展现在都在同一应用内管理，最初的[独立 APK 审查](extension-audit.zh-CN.md)仅作历史记录。当前范围见[开发计划](extensions.zh-CN.md#android-交付状态)。
 
-- 核心库 33 项、协议 3 项、应用 486 项 JVM 测试通过。独立扩展工程的引擎 5 项、协议 3 项、Android 提供方 24 项测试通过。主程序和提供方的 Debug、Release Lint 均无问题。主程序锁定[扩展引擎源码](https://github.com/ccc007ccc/PocketOSC-extensions/tree/74f0f337edfa8e2a704dc1524bed5444a75cbbfb)中的 15 个文件。基于主程序提交 `60f28a8` 的未签名 Release 共 5,678,217 字节，包结构、语言、原生库和运行库清单检查通过。构建工具仍提示本机 ARM64 AAPT2 覆盖为实验选项，以及 Android Gradle 插件调用的 `Configuration.setVisible` 将在 Gradle 11 移除。
+- 核心库 33 项、协议 3 项、应用 486 项 JVM 测试通过。独立扩展工程的引擎 5 项、协议 3 项、Android 提供方 24 项测试通过。主程序和提供方的 Debug、Release Lint 均无问题。主程序锁定[扩展引擎源码](https://github.com/ccc007ccc/PocketOSC-extensions/tree/74f0f337edfa8e2a704dc1524bed5444a75cbbfb)中的 15 个文件。构建工具仍提示本机 ARM64 AAPT2 覆盖为实验选项，以及 Android Gradle 插件调用的 `Configuration.setVisible` 将在 Gradle 11 移除。
 - [正式索引](https://github.com/ccc007ccc/PocketOSC-extension-index/blob/ee442c944deff3de68dd3ae8308f9a409e9972fd/channels/stable.json)与模板各通过 12 项测试，覆盖提交说明中可直接导入的词典。[GitHub Actions](https://github.com/ccc007ccc/PocketOSC-extension-index/actions/runs/52678052487)联网校验通过。手机实际读到微信输入法和 Vosk 两个 1.0.0 正式包，第二次刷新根文件和三个频道发出 4 个条件请求。本机代理将 GitHub 域名解析到保留地址，本地索引脚本按规则拒绝访问。另用固定 HTTPS 地址验证包内容和摘要，未放宽公开地址检查。
 - 私有窗口从目录点击安装、选用和删除通过。确认安装不会改写原有任务选择，删除清理模型、文件和关联选择。常规与浅窗口覆盖明暗主题、筛选、局域网标签、已安装页和更新红点。词典导入检查覆盖取消、拒绝旧 APK、升级保留停用状态、拒绝降级和旧会话、并发翻译、重启恢复与删除。网页无权调用扩展。
 - 两个离线扩展分别从正式目录安装运行库和模型。切换网络期间 Vosk 曾下载失败，重试成功。目录和小文件遇到暂时性读取异常最多重试一次，已进入模型归档接收阶段不自动重新下载，账号与付费请求不因该策略重放。导入损坏的 Vosk 普通话模型时原英语选择和版本不变，随后切到普通话、切回英语并删除普通话模型通过。
-- 微信输入法普通话与 Vosk 英语使用合成语音，分别检查本机私有进程、听写、字幕及同机 TCP 回环。定稿与听写文字一致。临时预览未进入翻译，每段只触发一次模拟翻译。Wi-Fi 可用时，两款均经 DNS-SD 发现并通过同机局域网地址识别，检查前台通知、共享期间禁止删除和停止时断开。添加提前加载后，手机仅剩移动网络，无法重复 Wi-Fi 发现检查。两款扩展在最终构建中均通过本机 TCP 回环。
+- 微信输入法普通话与 Vosk 英语使用合成语音，分别检查本机私有进程、听写、字幕及同机 TCP 回环。定稿与听写文字一致。临时预览未进入翻译，每段只触发一次模拟翻译。Wi-Fi 可用时，两款均经 DNS-SD 发现并通过同机局域网地址识别，检查前台通知、共享期间禁止删除和停止时断开。提前加载合入后，恢复 Wi-Fi 并对两款扩展重新验证了共享。
 - 比较微信离线的权重预处理和 ONNX Runtime 序列化方式后，Android 上没有稳定收益。保留原始模型和无权重计算图。改为明确选用、收音和共享时按需加载。打开应用恢复已有选择时不启动推理。
 - 百度智能云短语音和 DeepL 使用本地文件导入，验证空账号拒绝、测试账号保存和替换、清空及删除时移除 Keystore 别名，接口响应使用模拟数据。未使用付费账号，正式索引不收录这两项。未找到可接入 Android 的同款豆包离线引擎，未交付桌面工作进程。
-- 本轮未验证两台实体设备互连、真实 Quest 或 PICO、长时间后台运行、真人麦克风、游戏接收、付费账号或正式签名覆盖升级。单机回环无法代表头显端到端延迟。结束时确认扩展私有目录为空，两个隔离测试包已卸载。
+- Quest 3 从公开目录一键安装、选用和删除通过。常规横屏与 411 × 190 dp 浅窗口复验了明暗主题、筛选、局域网、已安装页面和更新红点。浅窗口的自动化检查改用滚动容器实际可见范围。词典导入、停用、升级、重启与删除通过。
+- 双机使用同一 Wi-Fi。手机在后台共享，Quest 3 未安装语音模型，通过 DNS-SD 发现服务并自行连接。两端测试窗口均关闭后，Quest 送出合成音频，本机 OSC 回环收到字幕。Vosk 英语用测试词典翻译为中文，微信普通话保留同语种原文。每次收到一条字幕，随后 2.5 秒内没有重复发送。停止共享后，在途请求报断开，头显停止收音和扫描，保留原选择。初次测试发现空闲期间断开未停止收音和扫描，修正后两款均通过。
+- 仅以短时合成语音检查流程，未验证真人麦克风、游戏接收、长时间后台运行、真实付费账号或 PICO 实机。8 kHz 普通话合成源重采样后出现错字，换用直接合成的 16 kHz 样音后手机和头显两条路径均通过原有关键词检查。以下结果不能代表日常识别准确率。
+
+下表为双机测试中单次识别请求的测量值，单位为毫秒。手机预先加载模型，Quest 按实时节奏发送音频。发现时间单独计算，预览和定稿从送音开始计时，未包含后续分句、翻译或 OSC 等待。
+
+| 手机识别器 | Quest 发现 | 首条预览 | 预览条数 | 送音时长 | 定稿 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 微信输入法普通话 | 155 | 827 | 6 | 3,441 | 3,572 |
+| Vosk 英语 | 407 | 992 | 8 | 3,065 | 3,129 |
 
 以下为同一手机的单次样例，单位为毫秒。冷启动直接送入语音。提前加载用例先选用扩展并等待加载完成，再送入同一段语音。各列从对应步骤开始计时，实际等待受设备负载影响。
 
@@ -314,7 +323,7 @@ su -c 'am instrument -w -e fixtureWindow yes -e extensionLayout yes -e shallow y
 su -c 'am instrument -w -e fixtureWindow yes -e extensionLayout install io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 ```
 
-[安装与配置检查](../app/src/androidTest/kotlin/io/pocketosc/ExtensionPackageChecks.kt)使用下列命令，按表中顺序替换最后一个阶段名。每次重新启动隔离应用。局域网检查使用两个独立会话和同机 Wi-Fi 地址。
+[安装与配置检查](../app/src/androidTest/kotlin/io/pocketosc/ExtensionPackageChecks.kt)使用下列命令，按表中顺序替换最后一个阶段名。每次重新启动隔离应用。`share-` 用例使用同机 Wi-Fi 地址，`host-` 和 `guest-` 分别在两台设备运行。
 
 ```sh
 su -c 'am instrument -w -e fixtureWindow yes -e extensionPackage lifecycle io.pocketosc.check.test/io.pocketosc.DeviceChecks'
@@ -332,6 +341,8 @@ su -c 'am instrument -w -e fixtureWindow yes -e extensionPackage lifecycle io.po
 | `resume-vosk`、`resume-wetype` | 重启后主动选用，检查重复操作只准备一次、首个预览时间、定稿及同机 TCP 识别 |
 | `cold-vosk`、`cold-wetype` | 跳过主动选用，从模型未加载状态直接送帧，单独观察首次预览和定稿耗时 |
 | `share-vosk`、`share-wetype` | 启动手机共享、检查通知和 DNS-SD 实际发现，验证使用中阻止删除，通过本机局域网地址传输语音，停止时断开客户端 |
+| `host-vosk`、`host-wetype` | 手机启动已安装的离线识别扩展，确认前台通知和后台共享后把本次安装实例的 UUID 写到隔离包的 `cache/lan-ready`，最长等待 120 秒 |
+| `guest-vosk:<UUID>`、`guest-wetype:<UUID>` | 另一台空白隔离设备使用上行的 UUID，只允许经发现匹配该实例。预先授予隔离包录音和通知权限，使用合成音频和本机 OSC 回环。出现 `cache/lan-caption` 后在手机隔离包创建 `cache/lan-stop`，检查断线、停止收音和扫描、保留选择及测试词典清理 |
 | `remove-vosk`、`remove-wetype`、`removed` | 分别删除两款离线扩展，重启验证没有残留的选择或安装记录 |
 
 正式包从[扩展仓库](https://github.com/ccc007ccc/PocketOSC-extensions)取得。用 `run-as` 写入隔离包缓存，不向仓库提交原始模型、账号或音频。普通话样音为 16 kHz 单声道 PCM16LE，预期文字含「你好」和「语音识别」。Vosk 英语使用[内置合成样音](../app/src/androidTest/kotlin/io/pocketosc/ProviderChecks.kt)。

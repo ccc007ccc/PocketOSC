@@ -20,12 +20,12 @@
 
 ## Android 交付状态
 
-0.6.8 开发版已接通应用内安装和删除。已发布的 0.6.7 没有扩展中心入口。下表只记录在 Android 上可运行的实现。实测条件和未覆盖项见[验收记录](validation.zh-CN.md#068-开发版扩展复验)。
+从 0.6.8 起，扩展可在 PocketOSC 内直接安装和删除。下表只记录在 Android 上可运行的实现。实测条件和未覆盖项见[验收记录](validation.zh-CN.md#v068-发布验收)。
 
 | 扩展 | 来源和安装方式 | 已复验的范围 |
 | --- | --- | --- |
-| 微信输入法 · 离线语音识别 | [正式目录](https://github.com/ccc007ccc/PocketOSC-extension-index/blob/main/channels/stable.json) 1.0.0，可直接安装 | 普通话，本机流式识别、听写、字幕与同机局域网共享 |
-| Vosk · 离线语音识别 | 正式目录 1.0.0，可直接安装 | 英语和普通话模型切换，英语听写、字幕与同机局域网共享 |
+| 微信输入法 · 离线语音识别 | [正式目录](https://github.com/ccc007ccc/PocketOSC-extension-index/blob/main/channels/stable.json) 1.0.0，可直接安装 | 普通话，本机流式识别、听写、字幕与手机共享给 Quest 3 的后台识别 |
+| Vosk · 离线语音识别 | 正式目录 1.0.0，可直接安装 | 英语和普通话模型切换，英语听写、字幕与手机共享给 Quest 3 的后台识别 |
 | [百度 · 普通话短语音识别](https://github.com/ccc007ccc/PocketOSC-extensions/blob/main/baidu/baidu.pocketoscx) | 导入文件后配置自己的百度智能云账号 | 账号管理、无账号拒绝请求、模拟服务。真实账号未验收，暂未上架 |
 | [DeepL · 文字翻译](https://github.com/ccc007ccc/PocketOSC-extensions/blob/main/deepl/deepl.pocketoscx) | 导入文件后配置自己的 Free 或 Pro 账号 | 账号管理、无账号拒绝请求、模拟服务。真实账号未验收，暂未上架 |
 

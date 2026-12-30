@@ -130,7 +130,7 @@ Further reading in Chinese includes [components and compatibility](components.zh
 
 ## Extensions
 
-**Requires PocketOSC 0.6.8 or later.** Release 0.6.7 has no Extension center. Open **Settings → Extension center** or use the shortcut in Models. Installation, configuration and deletion all happen within PocketOSC.
+**Requires PocketOSC 0.6.8 or later.** Open **Settings → Extension center** or use the shortcut in Models. Installation, configuration and deletion all happen within PocketOSC.
 
 1. Open **Catalog** to load the default PocketOSC catalog. Tap a title to inspect its author, source, license, version requirements and tested devices. You can also add a trusted HTTPS catalog.
 2. Choose the language and tap **Download and install** once. WeType Mandarin and Vosk include the selected model and runtime in this step. You can follow or cancel the download on the same page.
@@ -140,11 +140,11 @@ Further reading in Chinese includes [components and compatibility](components.zh
 
 Selecting an installed offline recognizer starts loading it on that device. You can speak while it loads, though the first preview may arrive late. After about 90 seconds of inactivity the worker releases the model. Tap the selected speech option again to load it. This step uses no microphone or cloud account. Restoring a saved selection alone does not load a model.
 
-**Run recognition on a phone.** Choose the offline language on the phone, tap **Share this model on the LAN** and allow PocketOSC to run in the background. In **Extension center → LAN** on the headset, search and select the phone’s engine. The headset captures and sends audio, then receives text. It needs no local copy of the model. Stop sharing on the phone to disconnect clients. Use a trusted subnet because this channel sends unencrypted audio and text without pairing. The built-in LAN models below use a separate device list.
+**Run recognition on a phone.** Choose the offline language on the phone, tap **Share this model on the LAN** and allow PocketOSC to run in the background. In **Extension center → LAN** on the headset, search and select the phone’s engine. The headset captures and sends audio, then receives text. It needs no local copy of the model. Choose a translation service separately before starting captions. When the headset detects that the phone has stopped sharing, it stops the affected captions and audio capture but keeps your selection. Restart captions manually once sharing resumes. Use a trusted subnet because this channel sends unencrypted audio and text without pairing. The built-in LAN models below use a separate device list.
 
 ## LAN models
 
-**Use the same version on both devices.** These direct connection steps apply to 0.6.7. [Version 0.6.5](https://github.com/ccc007ccc/PocketOSC/blob/v0.6.5/docs/guide.md#lan-models) uses a different protocol and cannot connect to this build. Connect both devices to the same trusted IPv4 subnet over Wi-Fi or Ethernet. Allow local network access and notifications when prompted.
+**Use the same version on both devices.** These direct connection steps apply to 0.6.8. [Version 0.6.5](https://github.com/ccc007ccc/PocketOSC/blob/v0.6.5/docs/guide.md#lan-models) uses a different protocol and cannot connect to this build. Connect both devices to the same trusted IPv4 subnet over Wi-Fi or Ethernet. Allow local network access and notifications when prompted.
 
 1. **On the phone**, install and select the offline models you want to share. Go to **Settings → Models & services → LAN models → Share on this device**. Check the list and tap **Start sharing**. The phone offers one ready local model per task. Stop sharing before changing models.
 2. **On the headset**, open **Settings → LAN models → Find a device** and select the phone. You can also open **LAN models** from **Captions** when models are missing. If discovery fails, enter the phone’s displayed `IP:port`. Guest Wi-Fi may block connections between devices.
