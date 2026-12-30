@@ -3,6 +3,7 @@ package io.pocketosc.updates
 import java.math.BigInteger
 
 /** SemVer precedence. Build metadata is deliberately absent from the comparison key. */
+@ConsistentCopyVisibility
 internal data class SemanticVersion private constructor(
     private val major: BigInteger,
     private val minor: BigInteger,
