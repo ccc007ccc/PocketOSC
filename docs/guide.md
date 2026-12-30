@@ -138,6 +138,8 @@ Further reading in Chinese includes [components and compatibility](components.zh
 4. For local files, use **Installed → Import extension package** and choose a `.pocketoscx` file. You can then import or download the original model archive from the extension card. Initial runtime setup needs internet access. To update a local extension, import a newer version.
 5. Refresh the catalog to check for updates. Compatible updates from the original catalog show a dot on Settings and Extension center. Updates preserve accounts, models and disabled status. Removing a catalog only removes its listing and cache. Deleting an extension also removes its models, credentials and task selections after confirmation inside PocketOSC. Disabling it or losing a LAN connection preserves the selection. You can switch back to Models at any time.
 
+Selecting an installed offline recognizer starts loading it on that device. You can speak while it loads, though the first preview may arrive late. After about 90 seconds of inactivity the worker releases the model. Tap the selected speech option again to load it. This step uses no microphone or cloud account. Restoring a saved selection alone does not load a model.
+
 **Run recognition on a phone.** Choose the offline language on the phone, tap **Share this model on the LAN** and allow PocketOSC to run in the background. In **Extension center → LAN** on the headset, search and select the phone’s engine. The headset captures and sends audio, then receives text. It needs no local copy of the model. Stop sharing on the phone to disconnect clients. Use a trusted subnet because this channel sends unencrypted audio and text without pairing. The built-in LAN models below use a separate device list.
 
 ## LAN models
