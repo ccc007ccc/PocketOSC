@@ -1637,7 +1637,7 @@ internal object LayoutChecks {
                 if (theme == "light") checkPairingSheet()
                 click("OSC 目标")
                 settle()
-                check(find("使用头显 IP") != null)
+                check(find("使用监控设备 IP") != null)
                 capture("$theme-target", true).recycle()
                 if (theme == "light" && Build.VERSION.SDK_INT >= 30) {
                     click("192.168.100.125")
@@ -1740,7 +1740,7 @@ internal object LayoutChecks {
 internal val Page.title get() = when (this) {
     Page.TEXT -> "聊天"
     Page.CAPTIONS -> "字幕"
-    Page.QUEST -> "Quest"
+    Page.QUEST -> "监控"
     Page.TRACKING -> "追踪"
     Page.SETTINGS -> "设置"
 }

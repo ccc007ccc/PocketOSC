@@ -29,7 +29,7 @@ internal class WebQuest(context: Context, private val scope: CoroutineScope, pri
     fun request(action: String, q: JSONObject): String? {
         if (monitor.setup.active) return "请先在手机上完成设备选择或配对。"
         if (q.opt("ticket") != monitor.connectionId.toString() || monitor.running != (action == "disconnect"))
-            return "头显连接已变化，请重新确认。"
+            return "设备连接已变化，请重新确认。"
         when (action) {
             "findPaired" -> {
                 close()
@@ -49,7 +49,7 @@ internal class WebQuest(context: Context, private val scope: CoroutineScope, pri
             "connect" -> {
                 val port = q.opt("adbPort") as? Int ?: return "操作或参数无效，请检查设置。"
                 val endpoint = localEndpointOrNull(q.optString("host"), port.toString())
-                    ?: return "请填写 Quest 的局域网 IPv4 和有效的 ADB 端口。"
+                    ?: return "请填写设备的局域网 IPv4 和有效的 ADB 端口。"
                 close()
                 monitor.connect(endpoint.address.hostAddress!!, endpoint.port.toString())
             }
@@ -70,7 +70,7 @@ internal class WebQuest(context: Context, private val scope: CoroutineScope, pri
                 .put("locked", locked).put("encrypted", monitor.encrypted)
                 .put("searching", discovery.searching).put("finding", discovery.running).put("failed", discovery.failed)
                 .put("devices", if (locked) JSONArray() else JSONArray(devices.map { it.address }.distinct())))
-            .put("device", hardware?.model ?: "Meta Quest").put("chips", hardware?.chips.orEmpty())
+            .put("device", hardware?.model.orEmpty()).put("chips", hardware?.chips.orEmpty())
             .put("cores", hardware?.cores ?: JSONObject.NULL).put("android", hardware?.android.orEmpty())
             .put("cpu", sample?.cpu ?: JSONObject.NULL).put("gpu", sample?.gpu ?: JSONObject.NULL)
             .put("ram", sample?.ram ?: JSONObject.NULL).put("memory", sample?.memory.orEmpty())

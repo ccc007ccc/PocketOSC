@@ -2,12 +2,12 @@
 <resources>
     <string name="nav_chat">Chat</string>
     <string name="nav_voice">Captions</string>
-    <string name="nav_monitor">Quest</string>
+    <string name="nav_monitor">Monitor</string>
     <string name="nav_tracking">Body</string>
     <string name="nav_settings">Settings</string>
     <string name="heading_chat">Chat</string>
     <string name="heading_voice">Live captions</string>
-    <string name="heading_monitor">Quest monitor</string>
+    <string name="heading_monitor">Device monitor</string>
     <string name="heading_tracking">Body tracking</string>
     <string name="heading_settings">Settings</string>
     <string name="models_center">Models</string>

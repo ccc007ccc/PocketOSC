@@ -135,8 +135,8 @@ internal class ChatSession(
     val preview get() = input.render(monitor.reading)
     val problem get() = problemFor(input)
     fun problemFor(value: ChatText) = when {
-        value.telemetry && !monitor.ready -> "连接 Quest 后即可发送监控数据。"
-        value.telemetry && !monitor.fresh -> "等待新的头显数据。"
+        value.telemetry && !monitor.ready -> "连接 Android 设备后即可发送性能数据。"
+        value.telemetry && !monitor.fresh -> "等待新的设备数据。"
         !value.telemetry && translate && !translationReady -> translationPath().unavailable
         !value.telemetry && (split || translate) && value.plain.isNotBlank() && !malformedText(value.plain) -> ""
         else -> textProblem(value.render(monitor.reading))
@@ -584,8 +584,8 @@ internal class ChatSession(
         if (!sendingTelemetry || !locked) return
         val repeating = publishing
         stop()
-        output = if (repeating) "头显连接中断，监控广播已停止。恢复连接后请手动开启。"
-            else "头显连接中断，请重新确认发送结果。"
+        output = if (repeating) "数据来源中断，监控广播已停止。恢复连接后请手动开启。"
+            else "数据来源中断，请重新确认发送结果。"
     }
 
     private fun recordReadingTime(reading: Long, manualMessage: Boolean = true) {

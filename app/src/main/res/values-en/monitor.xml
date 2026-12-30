@@ -2,20 +2,20 @@
 <resources>
     <string name="quest_device">Monitor</string>
     <string name="quest_template">Broadcast</string>
-    <string name="quest_idle">Disconnected</string>
+    <string name="quest_idle">Not connected</string>
     <string name="quest_pending">Connecting…</string>
     <string name="quest_retry">Reconnecting…</string>
     <string name="quest_live">Every second</string>
-    <string name="quest_hw">Connect to see hardware and live usage.</string>
+    <string name="quest_hw">Connect an Android phone or headset to see hardware and live usage.</string>
     <string name="quest_cores">Cores · %1$d</string>
     <string name="quest_gpu">GPU usage unavailable</string>
     <string name="quest_adb">Wireless ADB</string>
     <string name="quest_hint">Find a device on the same Wi-Fi or paste IP:port. Chat and captions work without ADB.</string>
-    <string name="quest_start">Connect headset</string>
+    <string name="quest_start">Connect device</string>
     <string name="quest_stop">Disconnect</string>
     <string name="quest_fill">Use OSC device IP</string>
-    <string name="quest_interrupted">Reconnecting (%1$d/3). Restart broadcasting manually after reconnection.</string>
-    <string name="quest_allow">Connecting. Approve debugging on the headset if prompted.</string>
+    <string name="quest_interrupted">Reconnecting (%1$d/3). Restart broadcasts that use this device manually.</string>
+    <string name="quest_allow">Connecting. Approve debugging on the device if prompted.</string>
     <string name="quest_sampling">Measuring CPU usage…</string>
     <string name="quest_background">Monitoring continues in the background. Allow background activity while locked.</string>
     <string name="quest_preview">Chatbox preview</string>
@@ -26,7 +26,7 @@
     <string name="quest_publish">Posts and broadcasts are public. Confirm drafts in the game.</string>
     <string name="quest_busy">Finish live typing, dictation or IME input first.</string>
     <string name="quest_help">Connection and background help</string>
-    <string name="quest_network">Enable developer mode on trusted Wi-Fi. Use a six-digit code if Wireless debugging is available. For network ADB, enter the IP and TCP port (usually 5555) and approve the first connection on the headset. Turn off debugging when done.</string>
+    <string name="quest_network">Enable developer mode on trusted Wi-Fi. Use a six-digit code if Wireless debugging is available. For network ADB, enter the IP and TCP port (usually 5555) and approve the first connection on the device. Turn off debugging when done.</string>
     <string name="adb_find">Find devices</string>
     <string name="adb_pair">Enter pairing code</string>
     <string name="adb_manual">Connect manually</string>
@@ -67,4 +67,5 @@
     <string name="bg_first_title">Background activity settings</string>
     <string name="bg_first_steps">If you want broadcasts, web control, LAN models, or captions to continue after leaving PocketOSC, some systems may restrict background activity. You can open PocketOSC’s system app settings to review battery or background options, and adjust them only if you need background use.</string>
     <string name="bg_later">Later</string>
+    <string name="quest_ip">Device IPv4</string>
 </resources>

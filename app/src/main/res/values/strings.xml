@@ -71,8 +71,8 @@
     <string name="screen_protection_exit">退出防烧屏</string>
     <string name="session_channel">监控、广播与网页控制</string>
     <string name="session_title">PocketOSC · 后台运行中</string>
-    <string name="session_reconnect">Quest 重连中（%1$d/3）</string>
-    <string name="session_quest">Quest 监控</string>
+    <string name="session_reconnect">设备重连中（%1$d/3）</string>
+    <string name="session_quest">设备监控</string>
     <string name="session_repeat">每 %1$d 秒公开广播</string>
     <string name="session_web">网页控制</string>
     <string name="session_mute">停止广播</string>

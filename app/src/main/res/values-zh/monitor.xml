@@ -2,20 +2,20 @@
 <resources>
     <string name="quest_device">设备监控</string>
     <string name="quest_template">广播模板</string>
-    <string name="quest_idle">等待连接</string>
+    <string name="quest_idle">未连接</string>
     <string name="quest_pending">连接中…</string>
     <string name="quest_retry">重连中…</string>
     <string name="quest_live">每秒更新</string>
-    <string name="quest_hw">连接头显后查看硬件和实时负载。</string>
+    <string name="quest_hw">连接 Android 手机或头显，查看硬件和实时负载。</string>
     <string name="quest_cores">%1$d 核</string>
     <string name="quest_gpu">GPU 数据暂不可用</string>
     <string name="quest_adb">无线 ADB</string>
     <string name="quest_hint">查找同一 Wi-Fi 下的设备，或粘贴 IP:端口。聊天和字幕无需 ADB。</string>
-    <string name="quest_start">连接头显</string>
+    <string name="quest_start">连接设备</string>
     <string name="quest_stop">断开连接</string>
     <string name="quest_fill">填入 OSC 设备 IP</string>
-    <string name="quest_interrupted">连接中断，正在重连（%1$d/3）。监控广播已停止，重连后需手动开启。</string>
-    <string name="quest_allow">正在连接。首次使用时，请在头显内允许调试。</string>
+    <string name="quest_interrupted">正在重连（%1$d/3）。依赖此设备的广播需手动重启。</string>
+    <string name="quest_allow">正在连接。首次使用时，请在目标设备上允许调试。</string>
     <string name="quest_sampling">正在计算 CPU 占用…</string>
     <string name="quest_background">切换应用后继续监控。锁屏时请允许后台活动。</string>
     <string name="quest_preview">聊天框预览</string>
@@ -26,7 +26,7 @@
     <string name="quest_publish">发送和广播对其他玩家可见。草稿在游戏内确认。</string>
     <string name="quest_busy">请先结束实时显示、语音输入或组字。</string>
     <string name="quest_help">连接说明和后台设置</string>
-    <string name="quest_network">在可信 Wi-Fi 下开启开发者模式。支持无线调试时可使用六位配对码。仅有网络 ADB 时，填写 IP 和 TCP 端口（通常为 5555），首次在头显内授权。用完请关闭调试。</string>
+    <string name="quest_network">在可信 Wi-Fi 下开启开发者模式。支持无线调试时可使用六位配对码。仅有网络 ADB 时，填写 IP 和 TCP 端口（通常为 5555），首次在目标设备上授权。用完请关闭调试。</string>
     <string name="adb_find">查找设备</string>
     <string name="adb_pair">输入配对码</string>
     <string name="adb_manual">手动连接</string>
@@ -67,4 +67,5 @@
     <string name="bg_first_title">后台运行设置</string>
     <string name="bg_first_steps">如果希望广播、网页控制、局域网模型或字幕在离开 PocketOSC 后继续运行，部分系统可能会限制后台活动。可以打开 PocketOSC 的系统应用设置查看电池或后台选项，仅在需要后台运行时调整。</string>
     <string name="bg_later">稍后</string>
+    <string name="quest_ip">设备 IPv4</string>
 </resources>

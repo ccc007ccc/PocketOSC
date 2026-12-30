@@ -9,7 +9,7 @@
     <string name="target_failure">検索できません。手動で入力してください。</string>
     <string name="target_none">端末が見つかりません。同じネットワークに接続し、ゲームで OSC をオンにしてください。</string>
     <string name="target_permission">ローカルネットワークを許可</string>
-    <string name="target_quest">ヘッドセットの IP</string>
+    <string name="target_quest">監視端末の IP を使用</string>
     <string name="target_local">この端末</string>
     <string name="target_disable">OSC 送信なし</string>
     <string name="target_bad_port">UDP ポートは 1～65535 です。</string>

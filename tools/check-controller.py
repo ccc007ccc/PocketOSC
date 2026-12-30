@@ -631,7 +631,7 @@ def check(page, url, receiver, quest, screenshots):
             slide(y,270,225,140)
             expect(element('nav.swiping .preview')).to_have_attribute('data-page','tracking')
             expect(element('nav')).to_have_attribute('data-current','quest')
-            expect(element('#pageTitle')).to_have_text('Quest')
+            expect(element('#pageTitle')).to_have_text('监控')
             expect(element('.outgoingTitle')).to_have_text('身体追踪')
             expect(element('#tracking')).to_be_hidden()
             cursor = lens()
@@ -803,7 +803,7 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#text')).to_be_visible()
     expect(element('#quest')).to_be_hidden()
     expect(element('nav')).to_have_attribute('data-current', 'text')
-    assert element('nav button').all_text_contents() == ['聊天', '字幕', 'Quest', '追踪', '设置']
+    assert element('nav button').all_text_contents() == ['聊天', '字幕', '监控', '追踪', '设置']
     expect(element('html')).to_have_attribute('lang', 'zh-CN')
     assert element('nav [data-page=captions]').evaluate('''button => {
         button.click();
@@ -876,7 +876,7 @@ def check(page, url, receiver, quest, screenshots):
     assert element('nav').evaluate("el => el.classList.contains('dragging') && parseFloat(el.style.getPropertyValue('--drag')) > 0")
     expect(element('#text')).to_be_visible()
     expect(element('nav .preview')).to_have_attribute('data-page','quest')
-    expect(element('.outgoingTitle')).to_have_text('Quest')
+    expect(element('.outgoingTitle')).to_have_text('监控')
     expect(element('#pageTitle')).to_have_text('聊天')
     page.wait_for_function("""() => {
         const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('nav'),'::before').transform);
@@ -1511,7 +1511,7 @@ def check(page, url, receiver, quest, screenshots):
     click('#connect')
     expect(element('#adbStatus')).to_contain_text('IPv4')
     expect(element('#host')).to_have_attribute('aria-invalid', 'true')
-    expect(element('#sampling')).to_have_text('等待连接')
+    expect(element('#device')).to_have_text('未连接')
     tab('tracking')
     expect(element('#adbStatus')).to_be_hidden()
     expect(element('#error')).to_be_empty()
@@ -1599,7 +1599,7 @@ def check(page, url, receiver, quest, screenshots):
         packet(',sTT', change['plain'])
         tab('quest')
         click('#connect')
-        expect(element('#sampling')).to_have_text('等待连接')
+        expect(element('#device')).to_have_text('未连接')
         expect(element('#quickStop')).to_be_visible()
         packet(',sTT', change['plain'])
         click('#quickStop')
@@ -1607,9 +1607,9 @@ def check(page, url, receiver, quest, screenshots):
         print('PASS manual broadcast independent of Quest disconnect', flush=True)
     # Changing the web language must leave messages, editor text and phone preferences alone.
     tab('settings')
-    for language, labels in [('ja',['チャット','字幕','Quest','追跡','設定']),
-                             ('ko',['채팅','자막','Quest','트래킹','설정']),
-                             ('en',['Chat','Captions','Quest','Body','Settings'])]:
+    for language, labels in [('ja',['チャット','字幕','モニター','追跡','設定']),
+                             ('ko',['채팅','자막','모니터','트래킹','설정']),
+                             ('en',['Chat','Captions','Monitor','Body','Settings'])]:
         choose('interfaceLanguage',language)
         expect(element('html')).to_have_attribute('lang', language)
         page.wait_for_function('code => snapshot.uiLanguage === code', arg=language)

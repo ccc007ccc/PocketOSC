@@ -16,8 +16,7 @@
     <path class="inset" d="M7 11.6h.05m4.95 0h.05m4.95 0h.05" stroke-width="2.7"/>
   </symbol>
   <symbol id="i-quest" viewBox="0 0 24 24">
-    <path d="M6.6 5.3h10.8c2.6 0 3.7 1.3 4.2 3.6l.9 5.4c.6 3.6-2.4 5.6-5.4 4.3l-3.2-1.7a4.4 4.4 0 0 0-3.8 0l-3.2 1.7c-3 1.3-6-.7-5.4-4.3l.9-5.4c.5-2.3 1.6-3.6 4.2-3.6Z"/>
-    <path class="inset" d="M6.4 10.5 6 13m6-2.5V13m5.6-2.5.4 2.5"/>
+    <path d="M3 5H21Q22 5 22 6V17Q22 18 21 18H3Q2 18 2 17V6Q2 5 3 5Z M6 12H9L11 8L14 15L16 12H18 M8 21H16 M12 18V21"/>
   </symbol>
   <symbol id="i-pose" viewBox="0 0 24 24">
     <circle cx="12" cy="4.3" r="2.5"/><path d="m3 8 9 1.8L21 8m-9 2v4.5M6.8 22l5.2-7.5 5.2 7.5"/>
@@ -73,7 +72,7 @@
     <nav aria-label="工具" class="glass" data-current="text">
       <button data-page="text" aria-pressed="true"><svg aria-hidden="true"><use href="#i-chat"/></svg>聊天</button>
       <button data-page="captions" aria-pressed="false"><svg aria-hidden="true"><use href="#i-wave"/></svg>字幕</button>
-      <button data-page="quest" aria-pressed="false"><svg aria-hidden="true"><use href="#i-quest"/></svg>Quest</button>
+      <button data-page="quest" aria-pressed="false"><svg aria-hidden="true"><use href="#i-quest"/></svg>监控</button>
       <button data-page="tracking" aria-pressed="false"><svg aria-hidden="true"><use href="#i-pose"/></svg>追踪</button>
       <button data-page="settings" aria-pressed="false"><svg aria-hidden="true"><use href="#i-settings"/></svg>设置</button>
     </nav>
@@ -81,7 +80,7 @@
     <fieldset id="controls">
       <div class="pageHead">
         <div class="titleStack"><h1 id="pageTitle">聊天</h1></div>
-        <div id="modePicker" class="segments" role="group" aria-label="Quest 工具" data-mode="monitor" hidden>
+        <div id="modePicker" class="segments" role="group" aria-label="监控工具" data-mode="monitor" hidden>
           <button id="monitor" aria-pressed="true">设备监控</button>
           <button id="telemetry" aria-pressed="false">广播模板</button>
         </div>
@@ -89,18 +88,18 @@
       <div class="layout">
         <div class="stack" id="quest" hidden>
           <section class="card" id="deviceCard">
-            <div class="between"><h2 id="device">Meta Quest</h2><span id="sampling" class="pill"></span></div>
+            <div class="between"><h2 id="device">未连接</h2><span id="sampling" class="pill"></span></div>
             <p id="hardware"></p><div class="gauges" id="gauges"></div><p id="memory"></p>
           </section>
           <section class="card" id="adb">
-            <div class="between"><h2>无线 ADB</h2><button class="primary" id="connect">连接头显</button></div>
+            <div class="between"><h2>无线 ADB</h2><button class="primary" id="connect">连接设备</button></div>
             <button id="findPaired">查找已配对设备</button>
             <p id="adbDiscovery" role="status" hidden></p>
             <div id="adbDevices" class="group" hidden></div>
             <div class="pair" id="adbFields">
               <div>
-                <div class="between"><label for="host">Quest IPv4</label><button class="quiet" id="useOscForAdb" hidden>填入 OSC IP</button></div>
-                <input id="host" aria-describedby="adbStatus" maxlength="15" placeholder="头显 IP" inputmode="decimal" autocomplete="off">
+                <div class="between"><label for="host">设备 IPv4</label><button class="quiet" id="useOscForAdb" hidden>填入 OSC IP</button></div>
+                <input id="host" aria-describedby="adbStatus" maxlength="15" placeholder="设备 IP" inputmode="decimal" autocomplete="off">
               </div>
               <label>ADB 端口<input id="adbPort" aria-describedby="adbStatus" maxlength="5" inputmode="numeric" autocomplete="off"></label>
             </div>
@@ -108,9 +107,9 @@
             <div class="row" id="adbConflict" hidden>
               <button id="reloadAdb">载入手机版本</button><button id="keepAdb">保留网页版本</button>
             </div>
-            <details><summary>如何连接头显</summary>
-              <p>支持无线调试时，在手机「Quest → 设备监控」输入六位码配对。然后在这里查找已配对设备，或粘贴无线调试主页上的 IP:端口。</p>
-              <p>传统 ADB 通常使用 5555 端口，首次连接请在头显内授权。用完请关闭调试。聊天和字幕只需 OSC。</p>
+            <details><summary>如何连接设备</summary>
+              <p>支持无线调试时，在应用「监控 → 设备监控」输入六位码配对。然后在这里查找已配对设备，或粘贴无线调试主页上的 IP:端口。</p>
+              <p>传统 ADB 通常使用 5555 端口，首次连接请在目标设备上授权。用完请关闭调试。聊天和字幕只需 OSC。</p>
             </details>
           </section>
         </div>
@@ -447,7 +446,7 @@
       <fieldset id="addressFields">
         <div class="pair"><label>VRChat IPv4<input id="address" inputmode="decimal" maxlength="15" placeholder="局域网 IPv4" aria-describedby="targetTip" autocomplete="off"></label>
           <label>UDP 端口<input id="port" inputmode="numeric" maxlength="5" required aria-describedby="targetTip" autocomplete="off"></label></div>
-        <div class="row"><button type="button" id="useQuest">使用头显 IP</button><button type="button" id="local">仅本机</button>
+        <div class="row"><button type="button" id="useQuest">使用监控设备 IP</button><button type="button" id="local">仅本机</button>
           <button type="button" id="noOsc">不发送 OSC</button></div>
       </fieldset>
       <p id="targetTip" role="status"></p>

@@ -6,16 +6,16 @@
     <string name="quest_pending">接続中…</string>
     <string name="quest_retry">再接続中…</string>
     <string name="quest_live">毎秒更新</string>
-    <string name="quest_hw">接続すると機器情報と使用率が表示されます。</string>
+    <string name="quest_hw">Android スマホやヘッドセットを接続すると仕様と使用率が表示されます。</string>
     <string name="quest_cores">%1$d コア</string>
     <string name="quest_gpu">GPU 使用率を取得できません</string>
     <string name="quest_adb">ワイヤレス ADB</string>
     <string name="quest_hint">同じ Wi-Fi の端末を検索するか、IP:ポートを貼り付けます。チャットや字幕に ADB は不要です。</string>
-    <string name="quest_start">ヘッドセットに接続</string>
+    <string name="quest_start">端末に接続</string>
     <string name="quest_stop">切断</string>
     <string name="quest_fill">OSC 端末の IP を使用</string>
-    <string name="quest_interrupted">再接続中（%1$d/3）。配信は切断時に停止しました。再接続後に手動で再開してください。</string>
-    <string name="quest_allow">接続中です。確認が表示されたらヘッドセットでデバッグを許可してください。</string>
+    <string name="quest_interrupted">再接続中（%1$d/3）。この端末を使う配信は手動で再開してください。</string>
+    <string name="quest_allow">接続中です。確認が表示されたら接続先でデバッグを許可してください。</string>
     <string name="quest_sampling">CPU 使用率を計算中…</string>
     <string name="quest_background">アプリ切り替え後も監視します。画面ロック中のバックグラウンド動作を許可してください。</string>
     <string name="quest_preview">チャット欄のプレビュー</string>
@@ -67,4 +67,5 @@
     <string name="bg_first_title">バックグラウンド動作の設定</string>
     <string name="bg_first_steps">PocketOSC を離れた後も配信、ウェブ操作、LAN モデル、字幕を続ける場合、一部のシステムではバックグラウンド動作が制限されることがあります。PocketOSC のシステムアプリ設定で電池やバックグラウンドの項目を確認し、必要な場合にのみ変更してください。</string>
     <string name="bg_later">後で</string>
+    <string name="quest_ip">端末の IPv4</string>
 </resources>

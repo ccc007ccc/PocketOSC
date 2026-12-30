@@ -82,8 +82,8 @@
     <string name="screen_protection_exit">검은 화면 종료</string>
     <string name="session_channel">모니터링, 반복 전송 및 웹 제어</string>
     <string name="session_title">PocketOSC · 백그라운드 실행 중</string>
-    <string name="session_reconnect">Quest 다시 연결 중 (%1$d/3)</string>
-    <string name="session_quest">Quest 모니터링</string>
+    <string name="session_reconnect">기기에 다시 연결 중 (%1$d/3)</string>
+    <string name="session_quest">기기 모니터링</string>
     <string name="session_repeat">%1$d초마다 공개 전송</string>
     <string name="session_web">웹 제어</string>
     <string name="session_mute">반복 전송 중지</string>

@@ -97,7 +97,7 @@ internal class QuestMonitor(
         if (running || setup.busy) return
         val endpoint = localEndpointOrNull(host, port)
         if (endpoint == null) {
-            error = "请填写 Quest 的局域网 IPv4 和有效的 ADB 端口。"
+            error = "请填写设备的局域网 IPv4 和有效的 ADB 端口。"
             return
         }
         val address = endpoint.address.hostAddress!!
@@ -142,9 +142,9 @@ internal class QuestMonitor(
                         val wireless = encrypted || failure is WirelessAuthorizationFailed
                         stop()
                         error = when {
-                            connected -> "重连失败，请检查头显、Wi-Fi 和手机后台耗电设置。"
+                            connected -> "重连失败，请检查设备、Wi-Fi 和后台耗电设置。"
                             wireless -> "无线调试连接失败。请重新查找设备或核对连接端口。若设备已取消授权，请重新配对。"
-                            else -> "连接失败。请检查 IP、网络 ADB 端口，并在头显内允许调试。"
+                            else -> "连接失败。请检查 IP、网络 ADB 端口，并在目标设备上允许调试。"
                         }
                         break
                     }

@@ -82,8 +82,8 @@
     <string name="screen_protection_exit">Exit black screen</string>
     <string name="session_channel">Monitoring, broadcasts and web control</string>
     <string name="session_title">PocketOSC · Running in background</string>
-    <string name="session_reconnect">Reconnecting to Quest (%1$d/3)</string>
-    <string name="session_quest">Quest monitoring</string>
+    <string name="session_reconnect">Reconnecting to device (%1$d/3)</string>
+    <string name="session_quest">Device monitoring</string>
     <string name="session_repeat">Public broadcast every %1$d s</string>
     <string name="session_web">Web control</string>
     <string name="session_mute">Stop broadcast</string>

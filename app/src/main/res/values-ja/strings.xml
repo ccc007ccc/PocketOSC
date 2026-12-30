@@ -82,8 +82,8 @@
     <string name="screen_protection_exit">黒画面を終了</string>
     <string name="session_channel">モニタリング、定期送信、Web 操作</string>
     <string name="session_title">PocketOSC · バックグラウンドで実行中</string>
-    <string name="session_reconnect">Quest に再接続中（%1$d/3）</string>
-    <string name="session_quest">Quest モニター</string>
+    <string name="session_reconnect">端末に再接続中（%1$d/3）</string>
+    <string name="session_quest">端末モニター</string>
     <string name="session_repeat">%1$d 秒ごとに公開送信</string>
     <string name="session_web">Web 操作</string>
     <string name="session_mute">定期送信を停止</string>

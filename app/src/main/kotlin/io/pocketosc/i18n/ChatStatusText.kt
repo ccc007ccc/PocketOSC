@@ -32,9 +32,9 @@ internal fun StatusMessages.chatMessages() {
     text("没有有效的翻译内容。", "No usable translation.", "有効な訳文がありません。", "사용할 수 있는 번역이 없어요.")
     text("单个字素和必要标记无法放入聊天框。", "A character and its required labels won't fit in the chatbox.",
         "文字と必要なラベルがチャットボックスに収まりません。", "한 글자와 필수 표시가 채팅창에 들어가지 않아요.")
-    text("连接 Quest 后即可发送监控数据。", "Connect to Quest to send performance data.",
-        "Quest に接続すると動作状況を送信できます。", "Quest에 연결하면 성능 정보를 보낼 수 있어요.")
-    text("等待新的头显数据。", "Waiting for fresh headset data.", "ヘッドセットの最新データを待っています。", "헤드셋의 새 데이터를 기다리는 중이에요.")
+    text("连接 Android 设备后即可发送性能数据。", "Connect an Android device to send performance data.",
+        "Android 端末に接続すると動作状況を送信できます。", "Android 기기에 연결하면 성능 정보를 보낼 수 있어요.")
+    text("等待新的设备数据。", "Waiting for fresh device data.", "端末の最新データを待っています。", "기기의 새 데이터를 기다리는 중이에요.")
     text("离线翻译不可用，请检查模型。", "Offline translation is unavailable. Check the model.",
         "オフライン翻訳を利用できません。モデルを確認してください。", "오프라인 번역을 사용할 수 없어요. 모델을 확인해 주세요.")
     text("实时只更新末页 · 其他玩家可见", "Live on the last page only · Visible to others",
@@ -66,11 +66,11 @@ internal fun StatusMessages.chatMessages() {
         "# 秒ごとに配信 · バックグラウンドでも継続", "#초마다 방송 · 백그라운드에서도 계속 전송")
     text("文字处理或发送失败，请检查网络和 OSC 目标。", "Couldn't process or send the text. Check the network and OSC target.",
         "処理または送信に失敗しました。ネットワークと OSC 送信先を確認してください。", "텍스트 처리 또는 전송에 실패했어요. 네트워크와 OSC 대상을 확인해 주세요.")
-    text("头显连接中断，监控广播已停止。恢复连接后请手动开启。", "Headset disconnected. Restart the performance broadcast after reconnecting.",
-        "接続が切れたため配信を停止しました。ヘッドセットに再接続してから配信を再開してください。",
-        "헤드셋 연결이 끊겨 성능 방송을 중지했어요. 다시 연결한 뒤 방송을 시작해 주세요.")
-    text("头显连接中断，请重新确认发送结果。", "Headset disconnected. Check whether the message appeared.",
-        "接続が切れました。ゲーム内で送信結果を確認してください。", "헤드셋 연결이 끊겼어요. 전송 결과를 확인해 주세요.")
+    text("数据来源中断，监控广播已停止。恢复连接后请手动开启。", "Data source disconnected. Restart the performance broadcast after reconnecting.",
+        "接続が切れたため配信を停止しました。端末に再接続してから配信を再開してください。",
+        "기기 연결이 끊겨 성능 방송을 중지했어요. 다시 연결한 뒤 방송을 시작해 주세요.")
+    text("数据来源中断，请重新确认发送结果。", "Data source disconnected. Check whether the message appeared.",
+        "接続が切れました。ゲーム内で送信結果を確認してください。", "기기 연결이 끊겼어요. 전송 결과를 확인해 주세요.")
     text("未得到有效译文，没有发送。", "No usable translation. Nothing was sent.",
         "有効な訳文が得られなかったため送信していません。", "유효한 번역이 없어 보내지 않았어요.")
     text("文字含无效字符或单个字素太长，无法安全拆分。", "An invalid or oversized character prevents safe splitting.",

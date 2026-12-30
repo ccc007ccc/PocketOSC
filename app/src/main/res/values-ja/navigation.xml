@@ -2,12 +2,12 @@
 <resources>
     <string name="nav_chat">チャット</string>
     <string name="nav_voice">字幕</string>
-    <string name="nav_monitor">Quest</string>
+    <string name="nav_monitor">モニター</string>
     <string name="nav_tracking">全身追跡</string>
     <string name="nav_settings">設定</string>
     <string name="heading_chat">チャット</string>
     <string name="heading_voice">音声字幕</string>
-    <string name="heading_monitor">Quest モニター</string>
+    <string name="heading_monitor">端末モニター</string>
     <string name="heading_tracking">ボディ追跡</string>
     <string name="heading_settings">設定</string>
     <string name="models_center">モデル管理</string>

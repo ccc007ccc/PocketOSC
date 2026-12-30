@@ -2,12 +2,12 @@
 <resources>
     <string name="nav_chat">聊天</string>
     <string name="nav_voice">字幕</string>
-    <string name="nav_monitor">Quest</string>
+    <string name="nav_monitor">监控</string>
     <string name="nav_tracking">追踪</string>
     <string name="nav_settings">设置</string>
     <string name="heading_chat">聊天</string>
     <string name="heading_voice">头顶字幕</string>
-    <string name="heading_monitor">Quest 监控</string>
+    <string name="heading_monitor">设备监控</string>
     <string name="heading_tracking">身体追踪</string>
     <string name="heading_settings">设置</string>
     <string name="models_center">模型中心</string>

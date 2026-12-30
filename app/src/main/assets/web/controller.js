@@ -832,9 +832,9 @@ const gauges = ['CPU','GPU',t('内存')].map(name => {
   return gauge;
 });
 function renderMonitor(s) {
-  set('device', s.device);
-  set('hardware', [s.chips, s.cores && t('{0} 核', s.cores), s.android && 'Android '+s.android].filter(Boolean).join('  ·  ') || t('连接头显后显示机型和硬件配置'));
-  set('sampling', s.connected ? t('每秒更新') : s.retry ? t('重连中…') : s.running ? t('采样中…') : t('等待连接'));
+  set('device', s.device || t('未连接'));
+  set('hardware', [s.chips, s.cores && t('{0} 核', s.cores), s.android && 'Android '+s.android].filter(Boolean).join('  ·  ') || t('连接设备后显示机型和硬件配置'));
+  set('sampling', s.connected ? t('每秒更新') : s.retry ? t('重连中…') : s.running ? t('采样中…') : 'ADB');
   [s.cpu,s.gpu,s.ram].forEach((value,i) => {
     const gauge = gauges[i], arc = gauge.querySelector('circle:last-child');
     if (i === 2) gauge.querySelector('span').textContent = t('内存');
@@ -868,21 +868,21 @@ function renderMonitor(s) {
     t('正在查找已配对设备…') : t('未找到已配对设备。请在手机上配对，或手动填写连接地址。'));
   $('connect').disabled = locked || conflict || (!s.running && !s.lanGranted);
   $('useOscForAdb').hidden = hide || !s.address;
-  set('connect', s.connected ? t('断开') : s.running ? t('取消') : t('连接头显'));
+  set('connect', s.connected ? t('断开') : s.running ? t('取消') : t('连接设备'));
   $('connect').className = s.running ? '' : 'primary';
   const badHost = validateAdb && !localAddress($('host').value.trim());
   const badPort = validateAdb && !validPort($('adbPort').value);
   $('host').setAttribute('aria-invalid', String(badHost));
   $('adbPort').setAttribute('aria-invalid', String(badPort));
   const issue = locked ? t('请先在手机上完成设备选择或配对。') :
-    conflict ? t('手机上的头显地址已更改，请选择要使用的版本。') :
-    badHost ? t('请填写 Quest 的局域网 IPv4 地址。') :
+    conflict ? t('手机上的设备地址已更改，请选择要使用的版本。') :
+    badHost ? t('请填写设备的局域网 IPv4 地址。') :
     badPort ? t('ADB 端口应在 1 到 65535 之间。') :
     adbEditTicket === undefined && s.connectionError;
   $('adbStatus').classList.toggle('warn', !!issue);
   set('adbStatus', issue || (s.running ? (encrypted ? 'TLS · ' : '')+s.host+':'+s.adbPort+' · '+
     (s.retry ? t('正在重连（{0}/3），重连后需手动开启监控广播。',s.retry) : s.connected ? t('切换应用后继续监控。请在手机上允许后台活动。') :
-      encrypted ? t('正在建立加密连接…') : t('请在头显内允许调试，等待采样。')) : t('首次配对请在手机上操作。手动连接请填写连接端口。')));
+      encrypted ? t('正在建立加密连接…') : t('请在目标设备上允许调试，等待采样。')) : t('首次配对请在手机上操作。手动连接请填写连接端口。')));
 }
 $('findPaired').onclick = () => request('findPaired',{ticket:snapshot.adb.ticket});
 $('reloadAdb').onclick = () => {
@@ -1067,7 +1067,7 @@ function preview(s) {
     Object.prototype.hasOwnProperty.call(s.values, key) ? s.values[key] : literal);
 }
 function problem(s, input, text, finalPost = false) {
-  if (input.telemetry && !s.connected) return t('连接 Quest 后即可发送监控数据。');
+  if (input.telemetry && !s.connected) return t('连接 Android 设备后即可发送性能数据。');
   if (!text.trim()) return t('请输入要发送的文字。');
   if (text.includes('\0') || /[\ud800-\udfff]/u.test(text)) return t('文字中含无效字符，请重新输入。');
   const manualPost = finalPost && !input.telemetry;

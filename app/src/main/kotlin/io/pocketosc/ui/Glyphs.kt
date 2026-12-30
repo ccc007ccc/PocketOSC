@@ -15,7 +15,7 @@ import io.pocketosc.Page
 internal val Page.glyph: Glyph get() = when (this) {
     Page.TEXT -> Glyph.Chat
     Page.CAPTIONS -> Glyph.Voice
-    Page.QUEST -> Glyph.Quest
+    Page.QUEST -> Glyph.Monitor
     Page.TRACKING -> Glyph.Body
     Page.SETTINGS -> Glyph.Settings
 }
@@ -23,7 +23,8 @@ internal val Page.glyph: Glyph get() = when (this) {
 internal enum class Glyph(private val line: String, private val fill: String = "") {
     Chat("M9 18.5L4.3 21L5.4 16.4C3.6 15 2.5 13 2.5 10.6C2.5 6 6.7 2.8 12 2.8C17.3 2.8 21.5 6 21.5 10.6C21.5 15.2 17.3 18.5 12 18.5Z M8 9H16 M8 13H13"),
     Voice("M3 10V14 M7.5 6.5V17.5 M12 3V21 M16.5 7V17 M21 10V14"),
-    Quest("M3 8Q3.5 5 7 5H17Q20.5 5 21 8L22 15Q22.5 19 18.3 19H16.5Q15 19 14 17L13.4 16Q12 14 10.6 16L10 17Q9 19 7.5 19H5.7Q1.5 19 2 15Z M7 9H9 M15 9H17"),
+    Monitor("M3 5H21Q22 5 22 6V17Q22 18 21 18H3Q2 18 2 17V6Q2 5 3 5Z M6 12H9L11 8L14 15L16 12H18 M8 21H16 M12 18V21"),
+    Heart("M12 21L4 13C-2 6 6 -1 12 6C18 -1 26 6 20 13Z"),
     Body("M3 8L12 10L21 8 M12 10V14 M7 21L12 14L17 21 M14.3 4.5A2.3 2.3 0 1 1 9.7 4.5A2.3 2.3 0 1 1 14.3 4.5"),
     Settings("M10 2.5H14L14.7 5L17 6.3L19.5 5.8L21.5 9.2L19.7 11V13L21.5 14.8L19.5 18.2L17 17.7L14.7 19L14 21.5H10L9.3 19L7 17.7L4.5 18.2L2.5 14.8L4.3 13V11L2.5 9.2L4.5 5.8L7 6.3L9.3 5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"),
     Target("M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12 M12 2V6 M12 18V22 M2 12H6 M18 12H22 M14 12A2 2 0 1 1 10 12A2 2 0 1 1 14 12"),

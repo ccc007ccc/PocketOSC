@@ -90,14 +90,13 @@ private fun DevicePanel(m: QuestMonitor) {
             colors.primaryContainer.copy(alpha = .60f), colors.surface))).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Symbol(Glyph.Quest, size = 28.dp, tint = colors.primary)
-                Text(device?.model ?: "Meta Quest", Modifier.weight(1f), fontSize = 18.sp,
+                Symbol(Glyph.Monitor, size = 28.dp, tint = colors.primary)
+                Text(device?.model ?: stringResource(R.string.quest_idle), Modifier.weight(1f), fontSize = 18.sp,
                     lineHeight = 22.sp, fontWeight = FontWeight.Bold)
-                StatusPill(stringResource(when {
+                if (m.running) StatusPill(stringResource(when {
                     m.retry > 0 -> R.string.quest_retry
                     device != null -> R.string.quest_live
-                    m.running -> R.string.quest_pending
-                    else -> R.string.quest_idle
+                    else -> R.string.quest_pending
                 }), active = device != null)
             }
             val details = listOfNotNull(device?.chips, device?.cores?.let { stringResource(R.string.quest_cores, it) },
@@ -164,7 +163,7 @@ private fun ConnectPanel(m: QuestMonitor, oscHost: String, network: NetworkAcces
                 if (!manual && m.host.isBlank()) CompactAction(stringResource(R.string.adb_manual)) { manual = true }
             }
             if (manual || m.host.isNotBlank()) {
-                EndpointFields("Quest IPv4", m.host, stringResource(R.string.port), m.port,
+                EndpointFields(stringResource(R.string.quest_ip), m.host, stringResource(R.string.port), m.port,
                     changeHost = { manual = true; m.editAddress(host = it) }, changePort = { m.editAddress(port = it) })
                 if (m.port.isEmpty()) Note(stringResource(R.string.adb_port_help))
                 if (oscHost.isNotEmpty() && m.host != oscHost) CompactAction(stringResource(R.string.quest_fill)) {

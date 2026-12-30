@@ -33,7 +33,7 @@ internal class SampleParser {
         val fields = block.lineSequence().map(String::trim).filter { '=' in it }
             .associate { it.substringBefore('=') to it.substringAfter('=').trim() }
         fun label(key: String) = fields[key].orEmpty().filter { it in ' '..'~' }.take(24)
-        val device = hardware ?: Hardware(label("model").ifBlank { "Quest" }, label("soc"), label("renderer"),
+        val device = hardware ?: Hardware(label("model").ifBlank { "Android" }, label("soc"), label("renderer"),
             label("android"), label("cores").toIntOrNull()?.takeIf { it in 1..256 }).also { hardware = it }
         val ticks = fields["cpu"]?.split(Regex("""\s+"""))?.takeIf { it.first() == "cpu" && it.size >= 9 }
             ?.drop(1)?.take(8)?.mapNotNull(String::toLongOrNull)?.takeIf { it.size == 8 && it.all { n -> n >= 0 } }

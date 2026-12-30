@@ -9,7 +9,7 @@
     <string name="target_failure">Discovery unavailable. Enter an address manually.</string>
     <string name="target_none">No devices found. Check that both devices share a network and OSC is on in the game.</string>
     <string name="target_permission">Allow local network access</string>
-    <string name="target_quest">Use headset IP</string>
+    <string name="target_quest">Use monitored IP</string>
     <string name="target_local">This device</string>
     <string name="target_disable">Disable OSC</string>
     <string name="target_bad_port">Use a UDP port from 1 to 65535.</string>

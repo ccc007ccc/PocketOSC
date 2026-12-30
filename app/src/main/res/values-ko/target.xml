@@ -9,7 +9,7 @@
     <string name="target_failure">검색할 수 없어요. 주소를 직접 입력하세요.</string>
     <string name="target_none">기기가 없어요. 두 기기가 같은 네트워크에 연결되어 있고 게임에서 OSC를 켰는지 확인하세요.</string>
     <string name="target_permission">로컬 네트워크 허용</string>
-    <string name="target_quest">헤드셋 IP 사용</string>
+    <string name="target_quest">모니터링 기기 IP 사용</string>
     <string name="target_local">이 기기</string>
     <string name="target_disable">OSC 끄기</string>
     <string name="target_bad_port">UDP 포트는 1~65535 사이여야 해요.</string>

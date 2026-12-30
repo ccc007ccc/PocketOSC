@@ -17,20 +17,20 @@ internal fun StatusMessages.deviceMessages() {
         "送信先を変更するにはトラッキングと配信を停止してください。", "대상을 변경하려면 트래킹과 방송을 중지해 주세요.")
     text("无法启动后台服务，请在手机前台重新开启。", "Couldn't start the service. Open the phone app and try again.",
         "サービスを開始できません。スマートフォンでアプリを開いて再試行してください。", "서비스를 시작할 수 없어요. 휴대폰에서 앱을 열고 다시 시도해 주세요.")
-    text("请填写 Quest 的局域网 IPv4 和有效的 ADB 端口。", "Enter the Quest's local IPv4 address and a valid ADB port.",
-        "Quest の LAN 内の IPv4 アドレスと有効な ADB ポートを入力してください。", "Quest의 로컬 IPv4 주소와 유효한 ADB 포트를 입력해 주세요.")
+    text("请填写设备的局域网 IPv4 和有效的 ADB 端口。", "Enter the device's local IPv4 address and a valid ADB port.",
+        "端末の LAN 内の IPv4 アドレスと有効な ADB ポートを入力してください。", "기기의 로컬 IPv4 주소와 유효한 ADB 포트를 입력해 주세요.")
     text("请先在手机上完成设备选择或配对。", "Finish selecting or pairing the device on the phone first.",
         "先にスマートフォンで端末の選択またはペア設定を完了してください。", "먼저 휴대폰에서 기기 선택이나 페어링을 완료해 주세요.")
-    text("头显连接已变化，请重新确认。", "The headset connection changed. Check it and try again.",
-        "ヘッドセットの接続が変わりました。もう一度確認してください。", "헤드셋 연결이 변경됐어요. 다시 확인해 주세요.")
+    text("设备连接已变化，请重新确认。", "The device connection changed. Check it and try again.",
+        "端末の接続が変わりました。もう一度確認してください。", "기기 연결이 변경됐어요. 다시 확인해 주세요.")
     text("无线调试连接失败。请重新查找设备或核对连接端口。若设备已取消授权，请重新配对。",
         "Wireless debugging failed. Find the device again or check the connection port. Pair again if authorization was revoked.",
         "ワイヤレス デバッグに接続できません。端末を再検索するか接続ポートを確認し、承認が取り消された場合は再ペアリングしてください。",
         "무선 디버깅 연결에 실패했어요. 기기를 다시 찾거나 연결 포트를 확인하세요. 승인이 해제된 경우 다시 페어링하세요.")
-    text("重连失败，请检查头显、Wi-Fi 和手机后台耗电设置。", "Couldn't reconnect. Check the headset, Wi-Fi and background battery settings.",
-        "再接続できません。ヘッドセット、Wi-Fi、端末のバックグラウンド電池設定を確認してください。", "다시 연결할 수 없어요. 헤드셋과 Wi-Fi, 휴대폰의 백그라운드 배터리 설정을 확인해 주세요.")
-    text("连接失败。请检查 IP、网络 ADB 端口，并在头显内允许调试。", "Connection failed. Check the IP and network ADB port, then allow debugging in the headset.",
-        "接続に失敗しました。IP とネットワーク ADB ポートを確認し、ヘッドセットでデバッグを許可してください。", "연결에 실패했어요. IP와 네트워크 ADB 포트를 확인한 뒤 헤드셋에서 디버깅을 허용해 주세요.")
+    text("重连失败，请检查设备、Wi-Fi 和后台耗电设置。", "Couldn't reconnect. Check the device, Wi-Fi and background battery settings.",
+        "再接続できません。端末、Wi-Fi、端末のバックグラウンド電池設定を確認してください。", "다시 연결할 수 없어요. 기기과 Wi-Fi, 휴대폰의 백그라운드 배터리 설정을 확인해 주세요.")
+    text("连接失败。请检查 IP、网络 ADB 端口，并在目标设备上允许调试。", "Connection failed. Check the IP and network ADB port, then allow debugging in the device.",
+        "接続に失敗しました。IP とネットワーク ADB ポートを確認し、端末でデバッグを許可してください。", "연결에 실패했어요. IP와 네트워크 ADB 포트를 확인한 뒤 기기에서 디버깅을 허용해 주세요.")
 
     text("请选择 3、5 或 6 点", "Choose 3, 5 or 6 trackers.", "3、5、6 点から選んでください。", "트래커를 3개, 5개, 6개 중에서 선택해 주세요.")
     text("身高应在 50 到 300 厘米之间", "Enter a height between 50 and 300 cm.",

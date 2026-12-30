@@ -2,12 +2,12 @@
 <resources>
     <string name="nav_chat">채팅</string>
     <string name="nav_voice">자막</string>
-    <string name="nav_monitor">Quest</string>
+    <string name="nav_monitor">모니터</string>
     <string name="nav_tracking">트래킹</string>
     <string name="nav_settings">설정</string>
     <string name="heading_chat">채팅</string>
     <string name="heading_voice">실시간 자막</string>
-    <string name="heading_monitor">Quest 모니터</string>
+    <string name="heading_monitor">기기 모니터</string>
     <string name="heading_tracking">신체 트래킹</string>
     <string name="heading_settings">설정</string>
     <string name="models_center">모델 관리</string>
