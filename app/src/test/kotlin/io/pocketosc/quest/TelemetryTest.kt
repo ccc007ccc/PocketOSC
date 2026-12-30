@@ -53,6 +53,22 @@ class TelemetryTest {
         assertNull(parser.parse("gpu=Permission denied").gpu)
     }
 
+    @Test fun delayedGpuAccessFillsOnlyAnAbsentNameAndNeverCachesUsage() {
+        val parser = SampleParser()
+        val original = parser.parse("model=Phone\nrenderer=\ngpu=")
+        assertNull(original.gpu)
+        val granted = parser.parse("gpuModel=Adreno830v2\ngpu=28")
+        assertEquals(original.hardware.copy(renderer = "Adreno830v2"), granted.hardware)
+        assertEquals(28, granted.gpu)
+        val lost = parser.parse("gpuModel=Other\ngpu=")
+        assertEquals(granted.hardware, lost.hardware)
+        assertNull(lost.gpu)
+        assertTrue(lost.message.contains("GPU —"))
+        val direct = SampleParser().parse("renderer=Direct\ngpuModel=Extra\ngpu=0")
+        assertEquals("Direct", direct.hardware.renderer)
+        assertEquals(0, direct.gpu)
+    }
+
     @Test fun migratingLegacyTargetsNeverMixesHostsAndPorts() {
         val quest = "192.168.1.33"
         val pc = "192.168.1.21"

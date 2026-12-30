@@ -13,22 +13,6 @@ import java.nio.ByteOrder
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-// No user-supplied text reaches the shell. One stream for the lifetime of the session.
-private const val SAMPLE_COMMAND = """
-    echo model=$(getprop ro.product.model)
-    echo soc=$(getprop ro.soc.model)
-    echo renderer=$(cat /sys/class/kgsl/kgsl-3d0/gpu_model 2>/dev/null)
-    echo android=$(getprop ro.build.version.release)
-    echo cores=$(grep -c '^cpu[0-9]' /proc/stat)
-    while true; do
-        echo cpu=$(head -1 /proc/stat)
-        awk '/^Mem(Total|Available):/ {print substr($1,1,length($1)-1) "=" $2}' /proc/meminfo
-        echo gpu=$(cat /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage 2>/dev/null)
-        echo END
-        sleep 1
-    done
-"""
-
 private val adbKeyLock = Any()
 internal fun legacyAdbKey(context: Context): AdbCrypto = synchronized(adbKeyLock) {
     val encode = AdbBase64 { Base64.encodeToString(it, Base64.NO_WRAP) }
@@ -114,7 +98,7 @@ internal class AdbStream(private val tcp: Socket) {
 
     private suspend fun readSamples(sample: suspend (Reading) -> Unit) {
         currentCoroutineContext().ensureActive()
-        send(OPEN, LOCAL, data = ("shell:" + SAMPLE_COMMAND.trimIndent() + "\u0000").toByteArray())
+        send(OPEN, LOCAL, data = ("shell:" + sampleCommand + "\u0000").toByteArray())
         val opened = receive()
         check(opened.command == OKAY && opened.arg1 == LOCAL && opened.arg0 != 0)
         val remote = opened.arg0

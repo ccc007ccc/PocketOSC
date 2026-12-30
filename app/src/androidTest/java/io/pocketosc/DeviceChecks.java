@@ -37,7 +37,7 @@ public final class DeviceChecks extends Instrumentation {
     private String modelSharing, extensionPackage;
     private int stance = -1;
     private int stride = 1;
-    private boolean heart, browserVoice;
+    private boolean heart, browserVoice, gpuSampling;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, captionRoute, questWindow, qnnAsr;
     private boolean extensionLayout, extensionInstall;
     private boolean releaseCheck, modelDevices, screenProtection, gallery, motion, glass, landscape, shallow, cpuAsr, senseVoice, online, webRoutes, dictation, fixtureWindow;
@@ -75,6 +75,7 @@ public final class DeviceChecks extends Instrumentation {
         gameMic = arguments == null ? null : arguments.getString("gameMic");
         dictation = arguments != null && "yes".equals(arguments.getString("dictation"));
         browserVoice = arguments != null && "yes".equals(arguments.getString("browserVoice"));
+        gpuSampling = arguments != null && "yes".equals(arguments.getString("gpuSampling"));
         heart = arguments != null && "yes".equals(arguments.getString("heart"));
         webRoutes = arguments != null && "yes".equals(arguments.getString("webRoutes"));
         online = arguments != null && "yes".equals(arguments.getString("online"));
@@ -143,11 +144,12 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
-            if (heart) {
-                require(fixtureWindow, "Heart checks require the isolated fixture window");
+            if (heart || gpuSampling) {
+                require(fixtureWindow, "Monitor checks require the isolated fixture window");
                 preview = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                HeartChecks.run(this);
+                if (gpuSampling) GpuSamplingChecks.run(this);
+                if (heart) HeartChecks.run(this);
                 results.putString("result", "PASS");
                 return;
             }
