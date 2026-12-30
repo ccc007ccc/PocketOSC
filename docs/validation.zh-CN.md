@@ -6,8 +6,10 @@
 
 本轮使用 OnePlus PJZ110（Android 16）上的隔离应用和私有测试窗口。手机正式版仍为 v0.6.8。下列结果针对开发代码。
 
-- 核心库 33 项、扩展协议 3 项、应用 494 项 JVM 测试全部通过，无跳过。Debug 和 Release 的 Android Lint 均无报告。工程结构、运行库清单、网页脚本语法、未签名 Release APK 内容校验通过。构建工具仍提示 ARM64 AAPT2 覆盖为实验选项，以及 Android Gradle 插件调用的 `Configuration.setVisible` 将在 Gradle 11 移除。
+- 核心库 33 项、扩展协议 3 项、应用 495 项 JVM 测试全部通过，无跳过。Debug 和 Release 的 Android Lint 均无报告。工程结构、运行库清单、网页脚本语法、未签名 Release APK 内容校验通过。构建工具仍提示 ARM64 AAPT2 覆盖为实验选项，以及 Android Gradle 插件调用的 `Configuration.setVisible` 将在 Gradle 11 移除。
 - 手机通过布局、模拟头显紧凑窗口、网页授权与模型选择、字幕网络路由测试。检查了未连接状态、心率模板、网页麦克风开关、证书指纹显示和关闭服务后清空授权。网络路由测试使用手机本机地址收包，手填和自动发现路径均通过。
+- [GPU 采样](#无线-adb)在隔离包内通过 9 种模拟情况，覆盖 0%、100%、忙碌时间比值、无 `su`、拒绝授权、无有效读数、延迟授权并补全型号、中途断开和响应超时。等待授权时其他采样继续。网页验证了 0%、53% 和不可读三种状态，读数失效后不保留旧数值。
+- 在 PJZ110 上直接运行 Android 采样脚本，普通应用身份读取 KGSL 两个占用率节点均被拒绝，已授权的 `su` 会话读到 Adreno830v2 和连续变化的占用率。直接可读时通过替身函数确认未调用 `su`。另用 ADB 回环对端验证应用配对、分段接收、重连和重建会话。本机无线 ADB 未建立连接，未对实体远端设备完成 ADB 到 `su` 的全流程测试。
 - [心率检查](../app/src/androidTest/kotlin/io/pocketosc/HeartChecks.kt)用模拟传感器读数驱动实际广播会话，UDP 回环收到 76、80、98 bpm。仅心率模板无需连接 ADB 设备。验证了无接触、断线、旧连接回调、6 秒无新读数时停止相关广播，以及普通文字广播独立运行。
 - Chromium 通过 14 组网页控制回环检查，覆盖四语、明暗主题、320 像素窄窗、模板、目标选择、实时显示、分页和离线中译英。[浏览器语音](#浏览器语音)另通过 9 组检查。16、44.1 和 48 kHz 输入均生成预期的 16 kHz 单声道 PCM16LE 帧，浏览器输出保持静音。
 - 隔离应用未获录音权限。临时 Chromium 核对 HTTPS 证书后用固定英文样音模拟麦克风。Vosk 英语听写插入网页选区，未同步草稿或发出 OSC。开启公开字幕后经 Vosk 识别、Hy-MT3 Q4 英译中，UDP 回环收到包含原文和译文的 `/chatbox/input`。测试还覆盖拒绝权限、授权时取消、其他标签页无法取得听写、断音超时、目标变化后重新确认、切后台的两种选择及快速停止。
@@ -456,6 +458,12 @@ su -c 'am instrument -w -e fixtureWindow yes -e heart yes io.pocketosc.check.tes
 有实体设备时，另查 Android 11 及以下的位置权限和 Android 12 及以上的附近设备权限，验证查找、订阅、取下传感器、后台运行和断开。保持游戏目标为测试回环，避免公开个人数据。
 
 ### 无线 ADB
+
+在 Android 隔离包上用 [GPU 采样检查](../app/src/androidTest/kotlin/io/pocketosc/GpuSamplingChecks.kt) 验证采样脚本。脚本在 Android mksh 中读取测试目录的模拟节点，使用替身函数模拟授权，不调用真实 `su`。覆盖正常值、计数换算、拒绝、延迟批准、授权后无数据、连接中断和迟到读数。
+
+```sh
+su -c 'am instrument -w -e fixtureWindow yes -e gpuSampling yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
 
 在 Ubuntu 构建环境准备 C++17 编译器、OpenSSL 命令和 Android BoringSSL 开发文件。Debian 系提供 `android-libboringssl-dev`。仅为测试准备头文件时可在临时目录解开对应版本的开发包，用 `BORINGSSL_INCLUDE` 指向其中的 `usr/include/android`。脚本默认从 `/usr/lib/$(gcc -print-multiarch)/android` 加载 `libssl.so.0` 和 `libcrypto.so.0`，可用 `BORINGSSL_LIB` 指定路径。
 
