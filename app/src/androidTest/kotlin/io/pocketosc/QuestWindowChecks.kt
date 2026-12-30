@@ -39,7 +39,7 @@ import io.pocketosc.ui.ToolboxTheme
 import io.pocketosc.ui.chat.ChatPage
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Synthetic window and mouse input on Android. Real Horizon OS and hand tracking are separate checks. */
+/** Private window with synthetic mouse input on Android or Horizon OS. No hand tracking. */
 internal object QuestWindowChecks {
     private fun checkSettingsIntents(context: Context) {
         val selected = mutableListOf<String>()
@@ -133,7 +133,10 @@ internal object QuestWindowChecks {
             }
         }
         try {
-            await("Missing one-time background guidance on the phone") { find("后台运行设置") != null }
+            // A physical Quest already uses the headset guidance on its very first frame.
+            val initialTitle = if (activity.deviceProfile == DeviceProfile.QUEST) R.string.bg_quest_title
+                else R.string.bg_first_title
+            await("Missing one-time background guidance") { find(activity.getString(initialTitle)) != null }
             test.runOnMainSync {
                 check(activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
                     "PocketOSC requests an orientation during startup"
