@@ -18,11 +18,16 @@ internal object ProviderChecks {
         check(manifest.packageName == "$id.check" && manifest.id == id)
         launch(test, activity, id)
         runBlocking {
-            withTimeout(22_000L) {
+            withTimeout(40_000L) {
                 if (provider == "vosk") {
                     val audio = loadOfflineBenchmarkAudio(activity)
-                    client.open(RecognitionRequest()).cancel()
-                    recognize(client, audio, results)
+                    try {
+                        client.open(RecognitionRequest()).cancel()
+                        recognize(client, audio, results)
+                        checkCapture(client, audio, results)
+                    } finally {
+                        audio.fill(0)
+                    }
                 } else {
                     // An unconfigured provider must fail promptly and never return placeholder output.
                     withTimeout(5_000) {
@@ -76,6 +81,62 @@ internal object ProviderChecks {
             }
         }
     }
+
+    /** Real VAD and both capture workers, with no hardware microphone, OSC target or provider account. */
+    private suspend fun checkCapture(client: ExtensionEngine, pcm: ShortArray, results: Bundle) =
+        withContext(Dispatchers.Main) {
+            val source = VoiceDeviceCheck.FixtureSource(pcm)
+            val recognizer = ExtensionRecognizerAdapter(client)
+            val dictation = VoiceDictation(source, recognizer, live = false)
+            try {
+                dictation.start(this)
+                withTimeout(12_000) {
+                    while (dictation.stage == VoiceDictation.Stage.STARTING) delay(15)
+                    check(dictation.stage == VoiceDictation.Stage.RECORDING)
+                    source.play()
+                    var preview = false
+                    while (dictation.stable.isBlank() && dictation.busy) {
+                        if (dictation.partial.isNotBlank()) preview = true
+                        delay(15)
+                    }
+                    check(preview && dictation.stable.isNotEmpty()) { "No live preview before final text" }
+                    while (source.position.get() < pcm.size) delay(15)
+                    dictation.finish()
+                    while (dictation.busy) delay(15)
+                    check(!dictation.incomplete && "blue" in dictation.original && source.closes.get() == 1)
+                    results.putString("dictation", dictation.original)
+                }
+            } finally {
+                dictation.cancel()
+            }
+
+            val feed = VoiceDeviceCheck.FixtureSource(pcm)
+            val requests = mutableListOf<Pair<TranslationLine, String>>()
+            val captions = mutableListOf<String>()
+            var failure: String? = null
+            val run = VoiceTranslation(this, feed, recognizer, Translator { line, target ->
+                requests += line to target
+                "已处理"
+            }, TranslationOptions(listOf("en", "zh")), onlineText = true,
+                onCaption = { _, _, pages -> captions.addAll(pages) }, onFailure = { failure = it })
+            try {
+                run.start()
+                withTimeout(12_000) {
+                    while (!run.captureReady && failure == null) delay(20)
+                    check(failure == null)
+                    feed.play()
+                    while (run.stream.phase != VoiceStreamPhase.FINAL && failure == null) delay(20)
+                    check(failure == null && captions.any { "已处理" in it })
+                    check(requests.isNotEmpty() && requests.all { it.first.language == "en" && it.second == "zh" })
+                    check(requests.any { "blue" in it.first.text })
+                    check(requests.distinct().size == requests.size)
+                    results.putInt("translatedFinals", requests.size)
+                }
+            } finally {
+                run.stop()
+            }
+            withTimeout(2_000) { while (feed.closes.get() != 1) delay(20) }
+        }
 
     private suspend fun recognize(client: ExtensionEngine, audio: ShortArray, results: Bundle) = coroutineScope {
         val stream = SpeechStream(1, 0, 0)
