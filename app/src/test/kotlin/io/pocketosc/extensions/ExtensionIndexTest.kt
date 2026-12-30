@@ -49,17 +49,20 @@ class ExtensionIndexTest {
 
     @Test fun retryTransientReadsOnceAndNeverRetryInvalidDataOrCancellation() = runBlocking {
         var calls = 0
-        val result = readCatalogDocument {
+        val result = retryExtensionGet {
             if (++calls == 1) throw java.net.SocketTimeoutException()
             "ok"
         }
         assertEquals("ok", result)
         assertEquals(2, calls)
-        for (failure in listOf(IllegalArgumentException(), kotlinx.coroutines.CancellationException(),
+        calls = 0
+        runCatching { retryExtensionGet<Unit>(mayRetry = { false }) { calls++; throw java.net.SocketTimeoutException() } }
+        assertEquals(1, calls)
+        for (failure in listOf(IllegalArgumentException(), ExtensionHttpError(404), kotlinx.coroutines.CancellationException(),
             javax.net.ssl.SSLHandshakeException("tls"), java.net.SocketException())) {
             calls = 0
             assertTrue(runCatching {
-                readCatalogDocument<Unit> { calls++; throw failure }
+                retryExtensionGet<Unit> { calls++; throw failure }
             }.exceptionOrNull() === failure)
             assertEquals(if (failure is java.net.SocketException) 2 else 1, calls)
         }

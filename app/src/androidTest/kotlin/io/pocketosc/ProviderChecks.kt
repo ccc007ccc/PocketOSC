@@ -96,7 +96,7 @@ internal object ProviderChecks {
                 }
                 check(session.ongoing)
                 packages.remove(record).join()
-                check(packages.notice == InstallationNotice.FAILED && packages.available(record))
+                check(packages.notice == InstallationNotice.SHARED && packages.available(record))
                 discovery.start()
                 val device = withTimeout(15_000) {
                     androidx.compose.runtime.snapshotFlow { discovery.devices.firstOrNull { peer ->

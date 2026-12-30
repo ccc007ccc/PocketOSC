@@ -77,4 +77,7 @@
     <string name="extensions_share_help">Devices on this subnet can connect without pairing. Audio is unencrypted. Use only on trusted networks.</string>
     <string name="extensions_share_open">Sharing continues in the background. On the other device, open Extension Center → LAN to find and select this extension.</string>
     <string name="extensions_catalog_manage">Manage catalogs</string>
+    <string name="extensions_runtime_error">Could not prepare the runtime. Check the network and free space, then try again.</string>
+    <string name="extensions_model_error">Model download or verification failed. Check the connection, free space and model version.</string>
+    <string name="extensions_account_error">Could not save account changes. Unlock the device and try again.</string>
 </resources>

@@ -77,4 +77,7 @@
     <string name="extensions_share_help">同じサブネット上の端末がペアリングなしで利用できます。音声は平文で送られます。信頼できるネットワークでのみ有効にしてください。</string>
     <string name="extensions_share_open">バックグラウンドでも共有を続けます。他の端末で拡張機能センター → LAN を開き、この拡張機能を検索して選択してください。</string>
     <string name="extensions_catalog_manage">カタログの管理</string>
+    <string name="extensions_runtime_error">ランタイムの準備ができません。接続と空き容量を確認して再試行してください。</string>
+    <string name="extensions_model_error">モデルの取得または検証に失敗しました。接続、空き容量、モデルのバージョンをご確認ください。</string>
+    <string name="extensions_account_error">アカウントの変更を保存できません。端末のロックを解除して再試行してください。</string>
 </resources>

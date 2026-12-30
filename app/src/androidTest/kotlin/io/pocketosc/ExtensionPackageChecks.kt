@@ -126,7 +126,7 @@ internal object ExtensionPackageChecks {
                 check(state(id).selected == english)
                 val before = state(id).installed.revision
                 await { packages.installModel(item, chinese) { byteArrayOf(1, 2).inputStream() } }
-                expect(InstallationNotice.FAILED)
+                expect(InstallationNotice.MODEL_ERROR)
                 check(state(id).selected == english && state(id).installed.revision == before)
                 await { packages.installModel(item, chinese) { activity.cacheDir.resolve("vosk-cn.zip").inputStream() } }
                 expect(InstallationNotice.MODEL_READY)

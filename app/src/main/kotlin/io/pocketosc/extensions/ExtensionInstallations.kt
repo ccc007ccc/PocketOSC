@@ -15,7 +15,10 @@ import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.*
 
-internal enum class InstallationNotice { INSTALLED, REMOVED, CANCELLED, FAILED, NO_HANDLER, SAVED, MODEL_READY }
+internal enum class InstallationNotice(val error: Boolean = false) {
+    INSTALLED, REMOVED, CANCELLED, SAVED, MODEL_READY,
+    FAILED(true), NO_HANDLER(true), RUNTIME_ERROR(true), MODEL_ERROR(true), ACCOUNT_ERROR(true), SHARED(true),
+}
 
 internal data class ExtensionState(
     val installed: InstalledExtension,
@@ -47,6 +50,7 @@ internal class ExtensionInstallations(
     private var items by mutableStateOf(emptyMap<String, ExtensionState>())
     private var operation: Job? = null
     private var restored = false
+    private var failureNotice = InstallationNotice.FAILED
     var busy by mutableStateOf(false)
         private set
     var cancellable by mutableStateOf(false)
@@ -125,18 +129,19 @@ internal class ExtensionInstallations(
         if (busy) return checkNotNull(operation)
         busy = true
         notice = null
+        failureNotice = InstallationNotice.FAILED
         changing = id
         cancellable = canCancel
         return scope.launch(start = CoroutineStart.LAZY) {
             try {
                 restore()
-                check(id == null || !shared(id))
+                if (id != null) requireMutable(id)
                 action()
             } catch (cancel: CancellationException) {
                 notice = InstallationNotice.CANCELLED
                 throw cancel
             } catch (_: Exception) {
-                notice = InstallationNotice.FAILED
+                notice = failureNotice
             } finally {
                 progress = null
                 changing = null
@@ -145,6 +150,13 @@ internal class ExtensionInstallations(
                 operation = null
             }
         }.also { operation = it; it.start() }
+    }
+
+    private fun requireMutable(id: String) {
+        if (shared(id)) {
+            failureNotice = InstallationNotice.SHARED
+            error("Extension is shared")
+        }
     }
 
     fun refresh(): Job = if (restored && !busy) Job().apply { complete() } else submit {}
@@ -161,7 +173,7 @@ internal class ExtensionInstallations(
             require(validHttpsUrl(source) && entry.channel != ExtensionIndexChannel.ARCHIVED)
             val info = withContext(Dispatchers.IO) {
                 val job = currentCoroutineContext()
-                download.read(entry) { input -> readExtension(input, entry, job::ensureActive) }
+                retryExtensionGet { download.read(entry) { input -> readExtension(input, entry, job::ensureActive) } }
             }
             val previous = items[info.manifest.id]
             val offer = info.manifest.offer(registry.packages, BuildConfig.VERSION_NAME, source, info.digest)
@@ -185,7 +197,7 @@ internal class ExtensionInstallations(
             val job = currentCoroutineContext()
             useDocument(open) { readExtension(it, checkActive = job::ensureActive) }
         }
-        check(!shared(info.manifest.id))
+        requireMutable(info.manifest.id)
         changing = info.manifest.id
         activate(info, null)
     }
@@ -224,16 +236,30 @@ internal class ExtensionInstallations(
         withContext(Dispatchers.IO) {
             val dir = files.directory(info.manifest.id)
             val store = files.models(info)
-            runtimes.install(info, dir) { progress = DownloadProgress(label, it / 5, extension = true) }
+            failureNotice = InstallationNotice.RUNTIME_ERROR
+            retryExtensionGet {
+                runtimes.install(info, dir) { progress = DownloadProgress(label, it / 5, extension = true) }
+            }
+            failureNotice = InstallationNotice.MODEL_ERROR
             if (!store.installed(pack)) {
                 fun copy(input: InputStream, size: Long, active: () -> Unit) =
                     store.install(pack, input, size, active) { progress = DownloadProgress(label, 20 + it * 79 / 100, extension = true) }
-                if (open == null) https(pack.url, read = ::copy) else {
+                if (open == null) {
+                    // Do not re-download a large speech archive after receiving a partial response.
+                    var receiving = false
+                    retryExtensionGet(mayRetry = { !receiving }) {
+                        https(pack.url) { input, size, active ->
+                            receiving = true
+                            copy(input, size, active)
+                        }
+                    }
+                } else {
                     val job = currentCoroutineContext()
                     useDocument(open) { copy(it, -1, job::ensureActive) }
                 }
             }
             files.ensureGraph(info, pack)
+            failureNotice = InstallationNotice.FAILED
         }
     }
 
@@ -270,6 +296,7 @@ internal class ExtensionInstallations(
     fun account(record: ExtensionRecord, value: Account?) = submit(record.routeId) {
         val current = item(record)
         require(ExtensionRuntime.CLOUD in current.info.manifest.runtimes)
+        failureNotice = InstallationNotice.ACCOUNT_ERROR
         val accounts = Accounts(files.directory(current.id), current.id)
         if (value == null) accounts.clear() else {
             require((current.info.config is ProviderConfig.Baidu) == value.secret.isNotEmpty())

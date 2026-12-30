@@ -1,13 +1,40 @@
 package io.pocketosc.extensions
 
+import io.pocketosc.components.DownloadError
+import io.pocketosc.network.InvalidJsonResponse
+import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+
+internal class ExtensionHttpError(val status: Int) : IOException("Extension HTTP $status")
+
+/** Re-issue just the failed GET. A malformed document, TLS failure or cancellation is final. */
+internal suspend fun <T> retryExtensionGet(mayRetry: () -> Boolean = { true }, get: suspend () -> T): T {
+    try {
+        return get()
+    } catch (failure: Exception) {
+        val temporary = when (failure) {
+            is SocketTimeoutException, is SocketException, is UnknownHostException, is EOFException -> true
+            is InvalidJsonResponse -> failure.incomplete
+            is DownloadError -> failure.retryable
+            is ExtensionHttpError -> failure.status in setOf(408, 500, 502, 503, 504)
+            else -> false
+        }
+        if (!temporary || !mayRetry()) throw failure
+    }
+    delay(400)
+    return get()
+}
 
 /** Called on the install controller's IO dispatcher. Staging verifies the actual byte count and digest. */
 internal class ExtensionDownload(
@@ -50,7 +77,7 @@ internal class ExtensionDownload(
                                 if (hop == MAX_REDIRECTS) break
                                 target = redirect(target, connection.getHeaderField("Location"))
                             }
-                            else -> throw IOException("Extension package download returned HTTP $status")
+                            else -> throw ExtensionHttpError(status)
                         }
                     } finally {
                         disconnect()
