@@ -1,5 +1,6 @@
 package io.pocketosc.extensions
 
+import io.pocketosc.network.decodeJsonObject
 import io.pocketosc.updates.SemanticVersion
 import java.net.URI
 import kotlinx.coroutines.flow.Flow
@@ -97,7 +98,7 @@ object ExtensionManifestJson {
     private val fields = setOf("id", "name", "description", "version", "packageName", "serviceClass", "apiVersion",
         "capabilities", "runtime", "languages", "minAppVersion", "license", "sourceUrl", "author")
 
-    fun parse(value: String): ExtensionManifest = parse(JSONObject(value))
+    fun parse(value: String): ExtensionManifest = parse(decodeJsonObject(value.toByteArray()))
 
     fun encode(manifest: ExtensionManifest): String = JSONObject().apply {
         put("id", manifest.id)

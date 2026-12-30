@@ -1,5 +1,6 @@
 package io.pocketosc.extensions
 
+import io.pocketosc.network.decodeJsonObject
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -68,7 +69,8 @@ internal class ExtensionStaging(private val directory: File) {
             clear()
             return null
         }
-        val json = JSONObject(metadata.readText())
+        val json = decodeJsonObject(metadata.readBytes())
+        require(json.keys().asSequence().toSet() == setOf("manifest", "identity"))
         val manifest = ExtensionManifestJson.parse(json.getJSONObject("manifest"))
         val identity = ExtensionIdentity.parse(json.getJSONObject("identity"))
         require(apk.apkDigest(checkActive) == identity.apkSha256)
@@ -78,6 +80,10 @@ internal class ExtensionStaging(private val directory: File) {
     fun requestInstall() {
         check(metadata.isFile && apk.isFile)
         check(requested.isFile || requested.createNewFile())
+    }
+
+    fun cancelRequest() {
+        check(!requested.exists() || requested.delete())
     }
 
     fun clear() {

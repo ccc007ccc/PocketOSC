@@ -1,5 +1,6 @@
 package io.pocketosc.extensions
 
+import io.pocketosc.network.decodeJsonObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -107,8 +108,8 @@ internal class ExtensionPackageValidator(
             }
             if (name != "checksums.json") digests[name] = digest
             if (json != null) {
-                val text = json.toByteArray().decodeToString(throwOnInvalidSequence = true)
-                if (name == "manifest.json") manifest = ExtensionManifestJson.parse(text) else checksums = JSONObject(text)
+                val document = decodeJsonObject(json.toByteArray())
+                if (name == "manifest.json") manifest = ExtensionManifestJson.parse(document) else checksums = document
             }
         }
         val checks = requireNotNull(checksums)

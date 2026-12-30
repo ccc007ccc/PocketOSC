@@ -17,7 +17,7 @@ internal class FileExtensionIndexCache(root: File) : ExtensionIndexCacheStore {
     override fun read(sourceUrl: String): ExtensionIndexSnapshot? = runCatching {
         val source = file(sourceUrl)
         if (!source.isFile || source.length() !in 1..MAX_BYTES) return null
-        ExtensionIndexSnapshotJson.parse(source.readText()).takeIf { it.sourceUrl == sourceUrl }
+        ExtensionIndexSnapshotJson.parse(source.readBytes()).takeIf { it.sourceUrl == sourceUrl }
     }.getOrNull()
 
     override fun write(snapshot: ExtensionIndexSnapshot) {

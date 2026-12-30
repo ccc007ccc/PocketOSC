@@ -39,13 +39,50 @@ internal object ExtensionPackageChecks {
         }
         refresh()
         when (phase) {
-            "stage", "cancel" -> {
+            "catalog" -> {
+                val cacheRoot = File(activity.cacheDir, "catalog-check")
+                val transport = HttpsExtensionIndexTransport()
+                val requests = mutableListOf<IndexRevision>()
+                val repository = ExtensionIndexRepository({ url, limit, previous ->
+                    requests += previous
+                    transport.get(url, limit, previous)
+                }, FileExtensionIndexCache(cacheRoot), object : ExtensionIndexSourceStore {
+                    override fun readAll() = listOf(POCKETOSC_CATALOG)
+                    override fun writeAll(sourceUrls: List<String>) = error("No preference changes")
+                })
+                try {
+                    runBlocking {
+                        withTimeout(90_000) {
+                            val first = repository.refresh(POCKETOSC_CATALOG)
+                            check(first == repository.cached(POCKETOSC_CATALOG))
+                            val second = repository.refresh(POCKETOSC_CATALOG)
+                            check(second == repository.cached(POCKETOSC_CATALOG))
+                            check(requests.size == 8 && requests.take(4).none { it.known })
+                            check(requests.drop(4).count { it.known } == first.revisions.size)
+                            results.putInt("conditionalRequests", first.revisions.size)
+                            results.putInt("catalogEntries", second.entries.size)
+                        }
+                    }
+                } finally {
+                    check(cacheRoot.deleteRecursively())
+                }
+            }
+            "stage", "cancel", "no-handler" -> {
                 val prepared = prepare()
                 val intent = manager.installIntent(prepared)
                 check(intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "content")
                 check(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
                 check(manager.stage.recover {} == prepared)
-                if (phase == "cancel") {
+                if (phase == "no-handler") {
+                    check(manager.permissionIntent() == null) { "Installer permission required for this isolated check" }
+                    ui { packages.confirm({ error("Unexpected permission page") }, {
+                        throw android.content.ActivityNotFoundException()
+                    }) }
+                    settle()
+                    check(ui { packages.notice == InstallationNotice.NO_HANDLER && packages.pending == prepared })
+                    check(manager.stage.recover {} == prepared)
+                }
+                if (phase != "stage") {
                     ui { packages.discard() }
                     settle()
                     check(manager.stage.recover {} == null && ui { packages.pending } == null)
@@ -71,6 +108,9 @@ internal object ExtensionPackageChecks {
                     ui { packages.toggle(current) }
                     refresh()
                     check(record().status != current.status)
+                    check(!ui { packages.available(current) })
+                    ui { packages.open(current) { error("Must not open a stale record") } }
+                    settle()
                 } else {
                     check(current.status == if (phase == "installed") ExtensionStatus.INSTALLED else ExtensionStatus.DISABLED)
                 }

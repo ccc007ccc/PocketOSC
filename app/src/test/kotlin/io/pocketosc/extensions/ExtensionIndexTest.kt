@@ -166,6 +166,31 @@ class ExtensionIndexTest {
         assertFalse(repo.hasUpdate(listOf(record), "0.6.7"))
     }
 
+    @Test fun invalidCacheIsIgnoredWithoutAnUpdateBadge() = runBlocking {
+        val source = "https://example.org/index.json"
+        val directory = java.nio.file.Files.createTempDirectory("index").toFile()
+        try {
+            val cache = FileExtensionIndexCache(directory)
+            val repo = ExtensionIndexRepository({ _, _, _ -> error("No network") }, cache, MemoryIndexSources())
+            repo.addSource(source)
+            val entry = ExtensionIndexJson.parse(sampleEntry())
+            val installed = ExtensionRecord(entry.manifest.copy(version = "0.9.0"),
+                identity = ExtensionIdentity(entry.signerSha256, 1, "f".repeat(64)))
+            val snapshot = ExtensionIndexSnapshot(source, listOf(entry), 1)
+            cache.write(snapshot)
+            assertTrue(repo.hasUpdate(listOf(installed), "0.6.8"))
+            val file = directory.walk().single { it.extension == "json" }
+            file.appendText("{}")
+            assertNull(repo.cached(source))
+            assertFalse(repo.hasUpdate(listOf(installed), "0.6.8"))
+            cache.write(snapshot)
+            assertEquals(snapshot, repo.cached(source))
+        } finally {
+            directory.deleteRecursively()
+        }
+        Unit
+    }
+
     @Test fun indexSnapshotJsonRoundTripsEntriesAndSource() {
         val entry = ExtensionIndexJson.parse(sampleEntry())
         val snapshot = ExtensionIndexSnapshot("https://example.org/catalog/index.json", listOf(entry), 123456L)

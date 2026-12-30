@@ -68,9 +68,10 @@ internal class ExtensionInstallations(
         scope.coroutineContext.job.invokeOnCompletion { context.unregisterReceiver(receiver) }
     }
 
-    fun available(record: ExtensionRecord): Boolean = checked[record.routeId]?.let {
-        it.record.manifest == record.manifest && it.record.identity == record.identity
-    } == true
+    fun available(record: ExtensionRecord): Boolean = registry.find(record.routeId) == record &&
+        checked[record.routeId]?.let {
+            it.record.manifest == record.manifest && it.record.identity == record.identity
+        } == true
 
     fun serviceClient(record: ExtensionRecord): ExtensionServiceClient? {
         if (record.status != ExtensionStatus.INSTALLED || !available(record)) return null
@@ -86,21 +87,7 @@ internal class ExtensionInstallations(
     fun refresh(installerReturned: Boolean = false, uninstallerReturned: Boolean = false): Job = scope.launch {
         lock.withLock {
             try {
-                if (!restored) {
-                    withContext(Dispatchers.IO) { store.read() }.forEach(registry::register)
-                    pending = withContext(Dispatchers.IO) {
-                        val job = currentCoroutineContext()
-                        try {
-                            android.stage.recover { job.ensureActive() }
-                        } catch (cancel: CancellationException) {
-                            throw cancel
-                        } catch (_: Exception) {
-                            android.stage.clear()
-                            null
-                        }
-                    }
-                    restored = true
-                }
+                restoreIfNeeded()
                 val candidate = pending
                 if (candidate?.requested == true) {
                     val verified = withContext(Dispatchers.IO) { android.checkInstalled(candidate.record) }
@@ -125,6 +112,26 @@ internal class ExtensionInstallations(
                 notice = InstallationNotice.FAILED
             }
         }
+    }
+
+    /** Load before any queued action, even after an interrupted or failed first scan. */
+    private suspend fun restoreIfNeeded() {
+        if (restored) return
+        val records = withContext(Dispatchers.IO) { store.read() }
+        val recovered = withContext(Dispatchers.IO) {
+            val job = currentCoroutineContext()
+            try {
+                android.stage.recover { job.ensureActive() }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                android.stage.clear()
+                null
+            }
+        }
+        records.forEach(registry::register)
+        pending = recovered
+        restored = true
     }
 
     private suspend fun saveRemoval(id: String?) = withContext(Dispatchers.IO) {
@@ -166,7 +173,10 @@ internal class ExtensionInstallations(
         notice = null
         return scope.launch {
             try {
-                lock.withLock { operation() }
+                lock.withLock {
+                    restoreIfNeeded()
+                    operation()
+                }
             } catch (cancel: CancellationException) {
                 notice = InstallationNotice.CANCELLED
                 throw cancel
@@ -220,11 +230,13 @@ internal class ExtensionInstallations(
                 return@submit
             }
             val intent = withContext(Dispatchers.IO) {
-                android.stage.requestInstall()
-                android.installIntent(candidate)
+                android.installIntent(candidate).also { android.stage.requestInstall() }
             }
             pending = candidate.copy(requested = true)
-            launchSystem { install(intent) }
+            if (!launchSystem { install(intent) }) {
+                withContext(Dispatchers.IO) { android.stage.cancelRequest() }
+                pending = candidate.copy(requested = false)
+            }
         }
     }
 
@@ -242,9 +254,9 @@ internal class ExtensionInstallations(
     }
 
     fun toggle(record: ExtensionRecord) {
-        if (busy || !available(record) || registry.find(record.routeId) != record) return
+        if (busy || !available(record)) return
         submit {
-            if (registry.find(record.routeId) != record || !available(record)) return@submit
+            if (!available(record)) return@submit
             val enable = record.status == ExtensionStatus.DISABLED
             persist(record.routeId, record.copy(status = if (enable) ExtensionStatus.INSTALLED else ExtensionStatus.DISABLED))
         }
@@ -280,8 +292,15 @@ internal class ExtensionInstallations(
     fun open(record: ExtensionRecord, launch: (Intent) -> Unit) {
         if (!available(record)) return
         submit {
-            val intent = withContext(Dispatchers.IO) { android.launchIntent(record.manifest) }
-            launchSystem { launch(intent) }
+            if (!available(record)) return@submit
+            val previous = checked.getValue(record.routeId)
+            val intent = withContext(Dispatchers.IO) {
+                if (android.checkInstalled(record, previous) == previous) android.launchIntent(record.manifest) else null
+            }
+            if (intent == null) {
+                reconcile()
+                notice = InstallationNotice.FAILED
+            } else launchSystem { launch(intent) }
         }
     }
 

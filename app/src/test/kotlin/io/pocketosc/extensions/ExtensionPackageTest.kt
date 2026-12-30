@@ -29,12 +29,13 @@ class ExtensionPackageTest {
     }.toByteArray()
 
     private fun archive(apk: ByteArray = fakeApk(), checksums: Boolean = true,
-                        unsafe: Boolean = false, checksumApk: ByteArray = apk): ByteArray {
+                        unsafe: Boolean = false, checksumApk: ByteArray = apk,
+                        manifestSuffix: String = "", checksumSuffix: String = ""): ByteArray {
         val manifest = """
             {"id":"org.example.package","name":"Package","version":"1.0.0","apiVersion":1,
              "packageName":"org.example.package","serviceClass":"org.example.package.Service",
              "capabilities":["translation"],"runtime":["offline"],"languages":["en-US"]}
-        """.trimIndent().toByteArray()
+        """.trimIndent().plus(manifestSuffix).toByteArray()
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { zip ->
             fun add(name: String, bytes: ByteArray) {
@@ -46,7 +47,7 @@ class ExtensionPackageTest {
             add("extension.apk", apk)
             if (checksums) {
                 val json = JSONObject().put("extension.apk", sha256(checksumApk)).put("manifest.json", sha256(manifest))
-                add("checksums.json", json.toString().toByteArray())
+                add("checksums.json", (json.toString() + checksumSuffix).toByteArray())
             }
             if (unsafe) add("../escape", byteArrayOf(1))
         }
@@ -83,6 +84,16 @@ class ExtensionPackageTest {
         validate(ByteArrayInputStream(archive(apk = byteArrayOf(1, 2, 3))))
     }
 
+    @Test fun metadataMustBeOneBoundedJsonDocumentEvenWhenTheDigestMatches() {
+        for (extra in listOf("{}", "/* trailing comment */", "[".repeat(64) + "]".repeat(64))) {
+            for (input in listOf(archive(manifestSuffix = extra), archive(checksumSuffix = extra))) {
+                val failure = assertThrows(ExtensionPackageException::class.java) { validate(input.inputStream()) }
+                assertTrue(failure.cause is io.pocketosc.network.InvalidJsonResponse)
+                assertTrue(temp.root.list()!!.isEmpty())
+            }
+        }
+    }
+
     @Test fun oversizedOrCancelledPackageLeavesNoTemporaryFiles() {
         val input = archive()
         assertThrows(ExtensionPackageException::class.java) {
@@ -109,6 +120,9 @@ class ExtensionPackageTest {
         assertEquals(prepared, ExtensionStaging(root).recover {})
         stage.requestInstall()
         assertEquals(prepared.copy(requested = true), ExtensionStaging(root).recover {})
+        stage.cancelRequest()
+        stage.cancelRequest()
+        assertEquals(prepared, ExtensionStaging(root).recover {})
         prepared.apkFile.appendBytes(byteArrayOf(1))
         assertThrows(IllegalArgumentException::class.java) { stage.recover {} }
         stage.clear()

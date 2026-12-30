@@ -1,5 +1,6 @@
 package io.pocketosc.extensions
 
+import io.pocketosc.network.decodeJsonObject
 import java.net.URI
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal const val POCKETOSC_CATALOG = "https://raw.githubusercontent.com/ccc007ccc/PocketOSC-extension-index/main/index.json"
 
 enum class ExtensionIndexChannel { STABLE, EXPERIMENTAL, ARCHIVED }
 
@@ -41,7 +44,7 @@ data class ExtensionIndexEntry(
 }
 
 object ExtensionIndexJson {
-    fun parse(value: String): ExtensionIndexEntry = parse(JSONObject(value))
+    fun parse(value: String): ExtensionIndexEntry = parse(decodeJsonObject(value.toByteArray()))
 
     fun parse(json: JSONObject): ExtensionIndexEntry {
         val allowed = setOf("channel", "downloadUrl", "sha256", "sizeBytes", "verifiedAt", "verifiedDevices", "signerSha256", "manifest")
@@ -147,8 +150,10 @@ object ExtensionIndexSnapshotJson {
         put("entries", JSONArray().apply { snapshot.entries.forEach { put(ExtensionIndexJson.encode(it)) } })
     }.toString()
 
-    fun parse(value: String): ExtensionIndexSnapshot {
-        val json = JSONObject(value)
+    fun parse(value: String): ExtensionIndexSnapshot = parse(value.toByteArray())
+
+    internal fun parse(bytes: ByteArray): ExtensionIndexSnapshot {
+        val json = decodeJsonObject(bytes)
         require(json.keys().asSequence().toSet() == setOf("schemaVersion", "sourceUrl", "fetchedAtMillis", "entries", "revisions"))
         require(json.opt("schemaVersion") == 1) { "Unsupported cached index schema" }
         val entries = json.getJSONArray("entries").let { array ->
@@ -160,7 +165,9 @@ object ExtensionIndexSnapshotJson {
                 IndexRevision(values.stringField("etag"), values.stringField("modified"))
             }
         }
-        return ExtensionIndexSnapshot(json.getString("sourceUrl"), entries, json.getLong("fetchedAtMillis"), revisions)
+        val fetchedAt = json.get("fetchedAtMillis")
+        require(fetchedAt is Int || fetchedAt is Long)
+        return ExtensionIndexSnapshot(json.stringField("sourceUrl"), entries, (fetchedAt as Number).toLong(), revisions)
     }
 }
 

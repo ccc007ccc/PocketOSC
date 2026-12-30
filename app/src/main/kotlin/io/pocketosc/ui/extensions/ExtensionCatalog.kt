@@ -24,8 +24,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val POCKETOSC_CATALOG = "https://raw.githubusercontent.com/ccc007ccc/PocketOSC-extension-index/main/index.json"
-
 internal class ExtensionCatalogState(
     private val repository: ExtensionIndexRepository,
     private val scope: CoroutineScope,
