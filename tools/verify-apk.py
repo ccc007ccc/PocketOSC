@@ -21,6 +21,7 @@ BASE_LIBRARIES = {'libandroidx.graphics.path.so', 'libimage_processing_util_jni.
                   'libsurface_util_jni.so', 'libglasmio_liquid_menu_sdf.so'}
 SOURCE_ASSETS = {'assets/runtimes.txt', 'assets/runtimes.sig', 'assets/runtimes.pub', 'assets/hexagon.txt',
                  'assets/web/controller.html', 'assets/web/controller.js', 'assets/web/controller-i18n.js', 'assets/web/controller.css',
+                 'assets/web/controller-mic.js', 'assets/web/controller-pcm.js',
                  'assets/THIRD_PARTY_NOTICES.txt', 'assets/FIT1-NOTICES.md',
                  'assets/QNN-ASR-LICENSE.txt', 'assets/QNN-ASR-NOTICE.txt'}
 ENGINE_INDEX = 'assets/' + engine_pack.INDEX

@@ -188,6 +188,7 @@ nav:is(.dragging,.swiping) button.preview svg,nav:not(.dragging,.swiping) button
 nav:is(.dragging,.swiping) button.preview:is([data-page=text],[data-page=quest],[data-page=settings]) svg,
 nav:not(.dragging,.swiping) button[aria-pressed=true]:is([data-page=text],[data-page=quest],[data-page=settings]) svg { fill:currentColor; stroke-width:1.55; --inset-color:var(--card) }
 .inset { stroke:var(--inset-color,currentColor); fill:var(--inset-color,none) }
+#i-quest .inset { fill:none }
 .segments { --inset:3px; position:relative; isolation:isolate; border-radius:999px; gap:0; background:var(--control); padding:var(--inset) }
 .segments::before { width:calc((100% - 2 * var(--inset))/3); background:var(--lens); box-shadow:0 1px 5px #18232b18 }
 #modePicker::before { width:calc((100% - 2 * var(--inset))/2) }
@@ -259,7 +260,18 @@ nav:not(.dragging,.swiping) button[aria-pressed=true]:is([data-page=text],[data-
   height:auto; min-height:56px; max-height:clamp(56px,18dvh,132px); field-sizing:content;
   padding:6px 14px; line-height:1.32; border-radius:19px; resize:none;
 }
-#sendManual { width:48px; height:48px; align-self:center }
+#dictate { width:44px; height:44px; flex:none; align-self:center; color:var(--accent) }
+#dictate svg,#browserCaptions svg { width:22px; height:22px }
+#browserCaptions { display:flex; justify-content:center; align-items:center; gap:8px }
+#micLevel { display:block; width:100%; height:12px; accent-color:var(--accent) }
+#micPartial,#micHelp,#micStatus,#micHttps { overflow-wrap:anywhere; white-space:pre-line }
+#micPartial { font-size:1.05rem; color:var(--text); max-height:28dvh; overflow:auto }
+#micResult { font:inherit; resize:none; margin:0 }
+#micTime { font-variant-numeric:tabular-nums }
+#micHttps { font-weight:650; padding-block:10px; text-decoration:underline }
+#micPanel { gap:9px }
+#micDialog .sheetBody { gap:10px }
+#sendManual { width:48px; height:48px; flex:none; align-self:center }
 #sendManual svg { width:25px; height:25px }
 #editorError { margin-top:4px; font-size:.82rem }
 #syncEditor { padding:0; min-height:30px }
@@ -816,7 +828,7 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   .toolbar { gap:5px }
   #target { gap:5px; padding-inline:9px; font-size:var(--caption) }
   #target svg { width:19px }
-  .pair,.row { gap:6px }
+  .pair,.row,#composer { gap:6px }
   input,select,button { padding-inline:9px }
   .pageHead h1 { font-size:1.75rem }
   #modePicker { width:65% }

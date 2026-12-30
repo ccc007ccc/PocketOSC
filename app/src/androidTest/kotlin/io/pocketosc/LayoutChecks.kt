@@ -410,6 +410,22 @@ internal object LayoutChecks {
             capture("web-help", true).recycle()
             click("收起说明")
             settle()
+            val loopback = java.net.InetAddress.getByName("127.0.0.1")
+            try {
+                test.runOnMainSync { activity.remote.open(loopback, 0) }
+                await("Missing browser microphone grant") { find("允许浏览器麦克风") != null &&
+                    activity.remote.secureAddress().startsWith("https://127.0.0.1:") }
+                check(!activity.tools.webMicrophone.allowed)
+                click("允许浏览器麦克风", true)
+                await("Mic grant did not take effect") { activity.tools.webMicrophone.allowed }
+                check(!activity.tools.webModelControl && !activity.tools.webMicrophone.active)
+                click("核对证书指纹", true)
+                await("Missing certificate fingerprint") { find(activity.remote.fingerprint()) != null }
+                capture("web-microphone", true).recycle()
+            } finally {
+                test.runOnMainSync { activity.remote.close() }
+            }
+            await("Web grant survived close") { !activity.tools.webMicrophone.allowed && !activity.remote.enabled() }
             closeSheet()
         }
         fun swipeToCaptions() {

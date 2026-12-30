@@ -823,7 +823,18 @@ def check(page, url, receiver, quest, screenshots):
     assert initial['voice']['gameMic'] == 'OFF' and not initial['voice']['onlineNotice']
     assert initial['voice']['followGameMic'] is False
     assert initial['voice']['capturing'] is False
-    expect(element('#micState')).to_have_text('在手机上开启头顶字幕')
+    expect(element('#micState')).to_have_text('选择字幕的麦克风')
+    assert initial['microphone'] == {'allowed':False,'dictating':False,'captioning':False}
+    click('#browserCaptions')
+    expect(element('#micHelp')).to_contain_text('允许浏览器麦克风')
+    expect(element('#micStart')).to_be_hidden()
+    click('#micDismiss')
+    assert page.evaluate("""async () => {
+        const r = await fetch('/microphone', {method:'POST',
+          headers:{'Content-Type':'application/json','X-PocketOSC-Stream':'c'.repeat(32)},
+          body:JSON.stringify({action:'start',mode:'dictation'})});
+        return (await r.json()).error === 'disabled';
+    }""")
     caption_preview('zh')
     expect(element('#followGameMic')).not_to_be_checked()
     click('#followGameMic')

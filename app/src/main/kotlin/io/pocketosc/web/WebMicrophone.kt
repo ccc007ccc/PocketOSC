@@ -6,7 +6,6 @@ import io.pocketosc.PocketSession
 import io.pocketosc.extensions.ExtensionRuntime
 import io.pocketosc.extensions.ExtensionSource
 import io.pocketosc.extensions.ProviderConfig
-import io.pocketosc.i18n.statusText
 import io.pocketosc.online.ModelRoute
 import io.pocketosc.translation.VoiceDictation
 import io.pocketosc.translation.VoiceTranslation
@@ -17,7 +16,7 @@ import org.json.JSONObject
 /** Main-thread controller for browser-owned input. The ordinary JSON API never carries audio
  * or the per-tab stream ID. Results are returned only to the tab that supplied the audio. */
 internal class WebMicrophone(private val host: PocketSession, private val scope: CoroutineScope) : RemotePanel.Microphone {
-    private class Take(val stream: String, val captions: Boolean, val language: String) {
+    private class Take(val stream: String, val captions: Boolean) {
         val source = BrowserAudio()
         var captionSession: VoiceTranslation? = null
         var dictation: VoiceDictation? = null
@@ -124,7 +123,7 @@ internal class WebMicrophone(private val host: PocketSession, private val scope:
         val dictation = current.dictation ?: return JSONObject().put("ok", true)
         val result = JSONObject()
         if (dictation.stage == VoiceDictation.Stage.FAILED || dictation.incomplete) {
-            result.put("error", "recognition").put("message", statusText(dictation.notice, current.language))
+            result.put("error", "recognition")
             stop()
         } else if (current.finishing && dictation.stage == VoiceDictation.Stage.COMPLETE) {
             result.put("done", true).put("text", dictation.original)
@@ -151,7 +150,7 @@ internal class WebMicrophone(private val host: PocketSession, private val scope:
                 command.optString("address") != host.osc.target.host || command.optInt("port") != host.osc.target.port)
                 return error("changed")
         }
-        val current = Take(stream, captions, command.optString("uiLanguage", "zh"))
+        val current = Take(stream, captions)
         resetConsent()
         take = current
         try {

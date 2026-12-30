@@ -209,7 +209,7 @@ function clearSession() {
   for (const id of ['preview','livePreview','liveNote','translationInfo','captionText','voiceDevice',
       'adbDiscovery','onlineNotice','micState','micRule','voiceHint','processingMode',
       'modelError','asrState','mtState','destination','settingsTarget','confirmTitle','confirmInfo','confirmPreview',
-      'error','chatStatus','adbStatus','device','hardware','memory','stats','status']) set(id,'');
+      'error','chatStatus','adbStatus','device','hardware','memory','heartRate','heartHint','stats','status']) set(id,'');
   for (const id of ['history','phraseButtons','savedPhrases','oscDevices','adbDevices','models','runtimes','recognizers','translators'])
     $(id).replaceChildren();
   for (const id of ['phraseText','address','port','host','adbPort','height']) $(id).value = '';
@@ -226,6 +226,7 @@ function clearSession() {
 function waiting(title, message, stop = false) {
   paused = stop;
   online = false;
+  browserVoice.dismiss();
   if (stop) liveConsent = null;
   leaveLive();
   composing = false;
@@ -268,8 +269,12 @@ function phoneOnly(s) {
 }
 // Browser edits must never send a draft to a LAN peer or a paid service.
 // Check again at dispatch, including actions queued behind an earlier edit or a confirmation dialog.
+function canSetCaptions(s) {
+  return !externalModel(s.offline,'asr') && !externalModel(s.offline,'mt') ||
+    s.microphone.allowed && s.microphone.asrLocal && s.microphone.mtLocal;
+}
 function requiresPhone(s, action, data) {
-  if (action === 'captionPreferences') return externalModel(s.offline,'asr') || externalModel(s.offline,'mt');
+  if (action === 'captionPreferences') return !canSetCaptions(s);
   if (!externalModel(s.offline,'mt')) return false;
   if (action === 'configureTranslation') return true;
   if (action === 'manualOptions') return data.translate && !(s.live && s.translate && !data.live && data.split === s.split);
@@ -425,7 +430,7 @@ $('confirm').onclose = () => {
     $('accept').onclick = null;
   }
 };
-$('exit').onclick = $('shutdown').onclick = () => confirmAction(t('关闭网页控制？'), '', t('手机将撤销本次授权。监控、广播和追踪会继续运行。'), t('关闭网页'), () => request('closeWeb'), true);
+$('exit').onclick = $('shutdown').onclick = () => confirmAction(t('关闭网页控制？'), '', t('本次网页授权将撤销，浏览器收音会停止。应用端的独立任务会继续。'), t('关闭网页'), () => request('closeWeb'), true);
 reducedMotion.addEventListener('change', () => {
   if (reducedMotion.matches) {
     finishGesture();
@@ -713,22 +718,23 @@ $('goEdit').onclick = () => {
 };
 selectPage('text');
 function render(s) {
-  const live = {quest:s.running || s.publishing && s.telemetry, text:s.publishing && !s.telemetry || s.live || s.busyManual,
+  const live = {quest:s.running || s.heartConnected || s.publishing && s.telemetry, text:s.publishing && !s.telemetry || s.live || s.busyManual,
     tracking:s.cameraOpen, captions:s.voice.active, settings:s.downloading >= 0};
   $('modelHub').classList.toggle('live', s.downloading >= 0);
   $('modelHub').title = s.downloading < 0 ? t('模型中心') : t('正在下载 · {0}%', s.downloading);
   tabs.forEach(tab => tab.classList.toggle('live', live[tab.dataset.page]));
   set('destination', addressOf(s));
   $('target').title = t('设置 OSC 目标')+' · '+addressOf(s);
-  $('quickStop').hidden = !(s.publishing || s.busyManual || s.live);
+  $('quickStop').hidden = !(s.publishing || s.busyManual || s.live || s.microphone.captioning);
   const stopLabel = s.publishing ? t('停止广播') : s.interruptible ? t('停止轮播') :
     s.busyManual ? t('停止发送') : t('停止实时');
-  set('quickStop', stopLabel); set('mute', stopLabel);
+  set('quickStop', s.microphone.captioning ? t('停止字幕') : stopLabel); set('mute', stopLabel);
   renderMonitor(s);
   if ($('addressDialog').open) updateTarget();
   renderChat(s);
   renderSettings(s);
   renderCaptions(s);
+  browserVoice.render(s);
   if ($('languageDialog').open) updateLanguage();
   if ($('modelsDialog').open) renderModels(s);
   if (page === 'tracking') renderTracking(s);
@@ -1098,7 +1104,7 @@ function placeDelivery(manual) {
   const destination = $(manual ? 'manualDelivery' : 'panelDelivery');
   if ($('outbox').parentNode !== destination) destination.append($('outbox'));
   $('text').classList.toggle('manual', manual);
-  $('sendManual').hidden = $('history').hidden = $('phraseBar').hidden = !manual;
+  $('dictate').hidden = $('sendManual').hidden = $('history').hidden = $('phraseBar').hidden = !manual;
   $('conversation').hidden = !manual;
   $('post').hidden = manual;
 }
@@ -1229,7 +1235,7 @@ function renderManualOptions(s, locked) {
   $('manualPreview').hidden = !text;
 }
 function renderChat(s) {
-  const input = currentInput(s), locked = s.publishing || s.sending || s.busyManual || s.phoneComposing || s.phoneDictation;
+  const input = currentInput(s), locked = s.publishing || s.sending || s.busyManual || s.phoneComposing || s.phoneDictation || s.microphone.dictating;
   const manual = page === 'text';
   // While pages are queued, the phone accepts a replacement plain message with unchanged settings.
   const canInterrupt = manual && s.interruptible && !s.publishing && !s.phoneComposing && !s.phoneDictation &&
@@ -1290,10 +1296,11 @@ function renderChat(s) {
   $('draft').disabled = !s.address || blocked || singleOnly;
   $('repeat').disabled = $('draft').disabled || s.voice.active;
   $('post').disabled = !s.address || blocked;
+  $('dictate').disabled = !manual || locked || s.live || s.voice.active || composing || conflict || !!editorError;
   $('sendManual').disabled = !manual || editLocked || invalid;
   $('sendManual').setAttribute('aria-label', canInterrupt ? t('打断并发送') : t('发送消息'));
   $('sendManual').title = canInterrupt ? t('打断并发送 · Ctrl/⌘ + 回车') : t('发送消息 · Ctrl/⌘ + 回车');
-  const help = s.phoneDictation ? t('手机语音输入中，请稍后发送。') : !s.address ? t('设置目标后即可发送。') :
+  const help = s.microphone.dictating ? t('浏览器语音输入中…') : s.phoneDictation ? t('手机语音输入中，请稍后发送。') : !s.address ? t('设置目标后即可发送。') :
     manual ? t('发送和实时显示对其他玩家可见。') : t('草稿在游戏内确认。发送和广播对其他玩家可见。');
   const hint = manual && !value ? '' : issue;
   $('chatStatus').classList.toggle('warn', manual && !!hint);
@@ -1379,7 +1386,11 @@ function sendChat(mode) {
 }
 for (const id of ['draft','post','repeat']) $(id).onclick = () => sendChat(id);
 $('sendManual').onclick = () => sendChat('post');
-$('quickStop').onclick = $('mute').onclick = () => {
+$('quickStop').onclick = () => {
+  if (snapshot.microphone.captioning) stopCaptions();
+  else $('mute').onclick();
+};
+$('mute').onclick = () => {
   cancelLiveEdit();
   if (snapshot.interruptible) return request('cancelPages', {ticket:snapshot.pageTicket});
   liveConsent = null;
@@ -1428,13 +1439,16 @@ $('followGameMic').onchange = event => {
   event.target.checked = previous;
   if (!snapshot.voice.active && previous !== enabled) request('followGameMic', {previous, enabled});
 };
-$('stopVoice').onclick = () => request('stopCaptions',{ticket:snapshot.voice.ticket});
+function stopCaptions() {
+  if (!browserVoice.stopCaptions()) request('stopCaptions',{ticket:snapshot.voice.ticket});
+}
+$('stopVoice').onclick = stopCaptions;
 function captionPrivacyNote(offline) {
   if (offline.asrExtension || offline.mtExtension) return t('请在应用内管理扩展和相关任务。');
   if (lanModel(offline)) return t('局域网任务会将语音片段或文字发给已确认的设备。网页不接收音频。') +
     (offline.asrCloud || offline.mtCloud ? ' ' + t('在线任务可能计费。') : '');
   const {asrCloud, mtCloud} = offline;
-  if (!asrCloud && !mtCloud) return t('开启后，手机会持续收音并离线翻译。网页只接收已发字幕，不接收声音。语音输入请在手机的聊天页按住说话。');
+  if (!asrCloud && !mtCloud) return t('可在应用或浏览器中开启字幕。声音在应用所在设备离线处理。');
   const route = asrCloud && mtCloud ? t('在线识别和翻译会上传声音和文字。') :
     asrCloud ? t('在线识别会上传声音，翻译在手机上完成。') : t('识别在手机上完成，在线翻译只上传文字。');
   return route+' '+t('服务可能收费。请在手机上授权和开启，网页仅显示已发字幕。');
@@ -1444,18 +1458,25 @@ function renderCaptions(s) {
   const {targets, original, labels} = preferences;
   const {asrCloud, mtCloud, asr, mt, checkingModel} = s.offline;
   const lan = lanModel(s.offline);
+  const external = !canSetCaptions(s);
+  const localVoice = s.microphone.allowed && s.microphone.asrLocal && s.microphone.mtLocal;
   const cloud = asrCloud || mtCloud || lan || s.offline.asrExtension || s.offline.mtExtension;
   const missing = !externalModel(s.offline,'asr') && !asr.ready || !externalModel(s.offline,'mt') && !mt.ready;
   const lost = s.offline.asrLan && !asr.ready || s.offline.mtLan && !mt.ready;
   set('voiceDevice', addressOf(s));
-  set('voiceReady', checkingModel ? t('试运行中…') : lost ? t('已断开') : missing ? t('待安装') : lan ? t('局域网模型') : cloud ? t('在线服务') : t('已就绪'));
-  set('captionPrivacy', captionPrivacyNote(s.offline));
+  const extension = s.offline.asrExtension || s.offline.mtExtension;
+  set('voiceReady', checkingModel ? t('试运行中…') : lost ? t('已断开') :
+    missing || localVoice && (!s.microphone.asrReady || !s.microphone.mtReady) ? t('待安装') :
+    lan ? t('局域网模型') : extension ? t('扩展') : cloud ? t('在线服务') : t('已就绪'));
+  set('captionPrivacy', localVoice ? t('可在应用或浏览器中开启字幕。声音在应用所在设备离线处理。') :
+    captionPrivacyNote(s.offline));
   set('voicePhase', !active ? t('未开启') : capturing ? t('运行中') : t('启动中'));
   $('followGameMic').checked = !!followGameMic;
   $('followGameMic').disabled = active;
   set('micRule', followGameMic ? t('手机持续收音，游戏静音或状态未知时暂停识别。关麦前的最后一句仍可能发出。') :
     t('即使在 VRChat 中静音，字幕仍会发送给其他玩家。'));
-  set('micState', !active ? t('在手机上开启头顶字幕') : !capturing ? t('正在启动手机麦克风…') :
+  set('micState', s.microphone.captioning ? (capturing ? t('浏览器正在收音和翻译') : t('正在连接语音输入…')) :
+    !active ? t('选择字幕的麦克风') : !capturing ? t('正在启动手机麦克风…') :
     !followGameMic ? t('手机正在持续收音和翻译') : gameMic === 'OPEN' ? t('游戏已开麦 · 正在识别') :
     gameMic === 'MUTED' ? t('游戏已静音 · 暂停识别') : t('等待读取游戏麦克风状态'));
   $('onlineNotice').hidden = !active || !onlineNotice;
@@ -1464,14 +1485,18 @@ function renderCaptions(s) {
     !active && checkingModel ? t('手机正在试运行模型，请稍候。') :
     !active && missing ? (cloud ? t('请在模型中心补齐离线模型。') : t('安装一种语音识别模型和文字翻译模型。')) :
     followGameMic && (!active || gameMic === 'WAITING') ? t('请在 VRChat 中开启 OSC 并确认已发现游戏设备。读不到状态时可尝试重开 OSC。') :
-    active ? t('停止翻译后可更改开麦识别设置。') : '');
+    active ? t('停止翻译后可更改开麦识别设置。') :
+    !s.microphone.allowed ? t('请在 PocketOSC 的「网页控制」中打开「允许浏览器麦克风」。') :
+    !localVoice ? t('浏览器语音仅使用应用所在设备的离线模型。请在应用内切换模型或选择离线扩展。') :
+    t('使用下方的浏览器麦克风，或在应用内开启本机收音。'));
   $('voiceHint').hidden = !$('voiceHint').textContent;
   $('voiceCard').dataset.state = !active ? 'OFF' : capturing ? 'ACTIVE' : 'STARTING';
   $('captionResult').hidden = !caption;
   set('captionText', caption);
   $('stopVoice').hidden = $('stopVoiceNote').hidden = !active;
-  $('captionPreferences').disabled = active || cloud;
-  set('captionHelp', lan ? phoneOnly(s) : cloud ? t('已选在线服务。请在手机上调整字幕设置。') :
+  $('browserCaptions').hidden = active;
+  $('captionPreferences').disabled = active || external;
+  set('captionHelp', external && (extension || lan) ? phoneOnly(s) : external ? t('已选在线服务。请在手机上调整字幕设置。') :
     active ? t('停止翻译后可调整语言和格式。') : t('可多选，至少保留一种。设置会同步到手机。'));
   $('captionOriginal').checked = original;
   $('captionLabels').checked = labels;
@@ -2065,6 +2090,27 @@ window.addEventListener('resize', () => {
   else fitComposer();
 });
 window.visualViewport?.addEventListener('resize',fitComposer);
+// Capture insertion coordinates before the permission prompt. An asynchronous result must
+// never replace another tab's newer draft, an IME composition or a live public edit.
+const browserVoice = createBrowserVoice({
+  $, t, set, warn, addressOf, state:() => online ? snapshot : null, refresh:() => request('state'),
+  selection() {
+    const editor = $('editor');
+    return {value:editor.value,start:editor.selectionStart,end:editor.selectionEnd,revision:snapshot.revision};
+  },
+  insert(saved,text) {
+    const editor = $('editor'), s = snapshot;
+    if (!online || !s || page !== 'text' || s.live || s.phoneComposing || s.sending || s.publishing ||
+        composing || editorError || saved.revision !== s.revision || editor.value !== saved.value ||
+        edit && edit.revision !== s.revision) return false;
+    const value = saved.value.slice(0,saved.start) + text + saved.value.slice(saved.end);
+    if (value.length > s.editorLimit) return false;
+    writeText(value);
+    editor.setSelectionRange(saved.start+text.length,saved.start+text.length);
+    return editor.value === value;
+  }
+});
+
 pocketLocale.onChange(() => {
   if (!snapshot) return;
   lastPhrases = lastDevices = lastAdbDevices = null;

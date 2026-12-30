@@ -114,7 +114,8 @@ public final class RemotePanel implements AutoCloseable {
         new Thread(() -> {
             try {
                 var assets = new HashMap<String, byte[]>();
-                for (String name : new String[]{"controller.html", "controller.js", "controller-i18n.js", "controller.css"}) {
+                for (String name : new String[]{"controller.html", "controller.js", "controller-i18n.js",
+                        "controller-mic.js", "controller-pcm.js", "controller.css"}) {
                     try (var stream = context.getAssets().open("web/" + name)) {
                         var bytes = new ByteArrayOutputStream();
                         byte[] buffer = new byte[4096];

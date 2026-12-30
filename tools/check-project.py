@@ -141,6 +141,8 @@ def project_errors(files):
     assets = {str(p.relative_to(WEB)) for p in files if WEB in p.parents}
     served = set(re.findall(r'"(controller[\w.-]*)"', panel))
     linked = {"controller.html", *re.findall(r'(?:src|href)="/([^"]+)"', html)}
+    for script in WEB.glob("*.js"):
+        linked.update(re.findall(r"""audioWorklet\.addModule\(['"]/([^'"]+)['"]\)""", read(script)))
     packaged = set(re.findall(r"'assets/web/([^']+)'", read("tools/verify-apk.py")))
     if not assets == linked == served == packaged or 'open("web/" + name)' not in panel:
         yield f"Web files, HTML references, server and APK checks disagree: {assets}, {linked}, {served}, {packaged}"

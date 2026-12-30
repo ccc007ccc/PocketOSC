@@ -7,6 +7,7 @@
   <title>PocketOSC · 网页控制</title>
   <link rel="stylesheet" href="/controller.css">
   <script defer src="/controller-i18n.js"></script>
+  <script defer src="/controller-mic.js"></script>
   <script defer src="/controller.js"></script>
 </head>
 <body>
@@ -16,7 +17,8 @@
     <path class="inset" d="M7 11.6h.05m4.95 0h.05m4.95 0h.05" stroke-width="2.7"/>
   </symbol>
   <symbol id="i-quest" viewBox="0 0 24 24">
-    <path d="M3 5H21Q22 5 22 6V17Q22 18 21 18H3Q2 18 2 17V6Q2 5 3 5Z M6 12H9L11 8L14 15L16 12H18 M8 21H16 M12 18V21"/>
+    <path d="M3 5H21Q22 5 22 6V17Q22 18 21 18H3Q2 18 2 17V6Q2 5 3 5Z M8 21H16 M12 18V21"/>
+    <path class="inset" d="M6 12H9L11 8L14 15L16 12H18"/>
   </symbol>
   <symbol id="i-pose" viewBox="0 0 24 24">
     <circle cx="12" cy="4.3" r="2.5"/><path d="m3 8 9 1.8L21 8m-9 2v4.5M6.8 22l5.2-7.5 5.2 7.5"/>
@@ -39,6 +41,10 @@
   <symbol id="i-more" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" stroke-width="2.6"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m5.5 5.5 13 13m0-13-13 13"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20.5v-17m-7.5 7.6L12 3.5l7.5 7.6" stroke-width="2.9"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24">
+    <rect x="8.5" y="2.2" width="7" height="12" rx="3.5"/>
+    <path d="M5 10.5v.6a7 7 0 0 0 14 0v-.6M12 18.2v3.5M9 21.7h6"/>
+  </symbol>
   <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 10v4M6 7v10M10 2v20M14 5v14M18 8v8M22 10v4" stroke-width="2.2"/></symbol>
   <symbol id="i-language" viewBox="0 0 24 24"><path d="M2 5h13m-6.5 0V2m3.8 3C11 11 7 15.5 2 18M5 9c1.3 2.8 3.5 5 6.5 6.5M12 22l5-12 5 12m-8.2-4h6.4"/></symbol>
   <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10M6 5a9 9 0 1 0 12 0" stroke-width="2.2"/></symbol>
@@ -164,6 +170,7 @@
               </div>
               <div id="composer">
                 <textarea id="editor" rows="2" dir="auto" aria-describedby="manualCount editorError" spellcheck="false" autocomplete="off"></textarea>
+                <button id="dictate" class="round" aria-label="语音输入" title="语音输入"><svg aria-hidden="true"><use href="#i-mic"/></svg></button>
                 <button id="sendManual" class="primary round" aria-label="发送消息" title="发送消息 · Ctrl/⌘ + 回车"><svg aria-hidden="true"><use href="#i-send"/></svg></button>
               </div>
               <p class="warn" id="editorError" role="alert"></p>
@@ -190,6 +197,7 @@
               <div id="captionResult" hidden>
                 <small>最近发往 VRChat</small><div id="captionText" dir="auto"></div>
               </div>
+              <button id="browserCaptions" class="primary block"><svg aria-hidden="true"><use href="#i-mic"/></svg>使用浏览器麦克风</button>
               <button id="stopVoice" class="danger block" aria-describedby="stopVoiceNote" hidden>停止翻译</button>
               <p id="stopVoiceNote" hidden>停止后，未发送的字幕会取消。</p>
             </div>
@@ -342,7 +350,7 @@
                 </div>
                 <button class="line warn" id="shutdown"><svg aria-hidden="true"><use href="#i-power"/></svg>关闭网页控制</button>
               </div>
-              <p class="footnote">仅在可信 Wi-Fi 上使用。网页不传相机原图，关闭网页不会停止手机上的监控、字幕、广播或追踪。</p>
+              <p class="footnote">仅在可信 Wi-Fi 上使用。关闭网页会停止浏览器收音，应用端的独立任务会继续。</p>
             </div>
           </div>
         </div>
@@ -468,6 +476,30 @@
     </div>
     <div class="dialogActions"><button type="button" class="danger" id="removePhrase">删除</button><button class="primary" id="savePhrase">保存</button></div>
   </form>
+</dialog>
+<dialog id="micDialog" class="sheet" aria-labelledby="micTitle" aria-describedby="micHelp">
+  <div class="sheetHead">
+    <h2 id="micTitle"></h2>
+    <button class="glass round" id="micDismiss" aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="sheetBody">
+    <div id="micPanel" class="card">
+      <div class="between"><strong id="micStatus" role="status"></strong><small id="micTime"></small></div>
+      <meter id="micLevel" min="0" max="1" value="0" aria-label="麦克风音量" hidden></meter>
+      <p id="micPartial" dir="auto" hidden></p>
+      <textarea id="micResult" rows="3" dir="auto" readonly aria-label="识别结果" hidden></textarea>
+      <p id="micHelp"></p>
+      <a id="micHttps" target="_blank" rel="noopener noreferrer" hidden></a>
+    </div>
+    <label id="micBackgroundRow" class="line switch" hidden>切到其他应用时继续收音<input id="micBackground" type="checkbox" role="switch"><span></span></label>
+    <p id="micBackgroundNote" class="footnote" hidden>浏览器或系统可能暂停后台收音。中断后需手动重新开启。</p>
+  </div>
+  <div class="dialogActions">
+    <button type="button" id="micCancel">取消</button>
+    <button type="button" id="micStart" class="primary" hidden></button>
+    <button type="button" id="micFinish" class="primary" hidden>完成输入</button>
+    <button type="button" id="micCopy" class="primary" hidden>复制</button>
+  </div>
 </dialog>
 <dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="confirmPreview confirmInfo">
   <h2 id="confirmTitle"></h2><div id="confirmPreview" dir="auto"></div><p id="confirmInfo"></p>
