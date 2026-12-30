@@ -105,7 +105,8 @@ internal class ExtensionInstallations(
     }
 
     private suspend fun cleanup(id: String, dir: File) {
-        Accounts(dir, id).clear()
+        // Only credential-bearing extensions need the keystore. A broken descriptor may still own an alias.
+        if (files.mayHaveAccount(id, dir)) Accounts(dir, id).clear()
         check(dir.deleteRecursively())
     }
 
@@ -209,7 +210,7 @@ internal class ExtensionInstallations(
         }
 
     private fun beginProgress(label: String) {
-        progress = DownloadProgress(label, 0)
+        progress = DownloadProgress(label, 0, extension = true)
         try { context.startForegroundService(Intent(context, DownloadService::class.java)) }
         catch (_: RuntimeException) { /* The operation can still finish while the activity stays visible. */ }
     }
@@ -217,14 +218,16 @@ internal class ExtensionInstallations(
     private suspend fun prepareModel(info: ExtensionPackageInfo, pack: ModelPack, open: (() -> InputStream)?) {
         require(pack in info.packs)
         val label = info.manifest.name + " · " + pack.language
+        val existing = items[info.manifest.id]
+        if (existing != null && existing.runtime && pack in existing.models) return
         beginProgress(label)
         withContext(Dispatchers.IO) {
             val dir = files.directory(info.manifest.id)
             val store = files.models(info)
-            runtimes.install(info, dir) { progress = DownloadProgress(label, it / 5) }
+            runtimes.install(info, dir) { progress = DownloadProgress(label, it / 5, extension = true) }
             if (!store.installed(pack)) {
                 fun copy(input: InputStream, size: Long, active: () -> Unit) =
-                    store.install(pack, input, size, active) { progress = DownloadProgress(label, 20 + it * 79 / 100) }
+                    store.install(pack, input, size, active) { progress = DownloadProgress(label, 20 + it * 79 / 100, extension = true) }
                 if (open == null) https(pack.url, read = ::copy) else {
                     val job = currentCoroutineContext()
                     useDocument(open) { copy(it, -1, job::ensureActive) }

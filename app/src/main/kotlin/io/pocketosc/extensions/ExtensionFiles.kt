@@ -33,8 +33,9 @@ internal class ExtensionFiles(private val root: File) {
 
     private fun readPackage(file: File) = file.inputStream().use { readExtension(it) }
 
-    fun read(id: String): InstalledExtension {
-        val dir = directory(id)
+    fun read(id: String): InstalledExtension = read(id, directory(id))
+
+    private fun read(id: String, dir: File): InstalledExtension {
         val active = dir.resolve(ACTIVE)
         require(active.isFile && active.length() in 1L..8192L)
         val json = extensionJson(active.readBytes())
@@ -110,6 +111,10 @@ internal class ExtensionFiles(private val root: File) {
         Files.move(directory(item.id).toPath(), trash.toPath(), ATOMIC_MOVE)
         return trash
     }
+
+    fun mayHaveAccount(id: String, dir: File): Boolean = runCatching {
+        ExtensionRuntime.CLOUD in read(id, dir).info.manifest.runtimes
+    }.getOrDefault(true)
 
     fun removals(): List<Pair<String, File>> = root.listFiles().orEmpty().filter { it.name.startsWith(".remove-") }
         .map { it.name.removePrefix(".remove-") to it }

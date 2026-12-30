@@ -1,17 +1,5 @@
 package io.pocketosc.extensions
 
-import io.pocketosc.BuildConfig
-import io.pocketosc.extension.runtime.*
-import io.pocketosc.extension.offline.LocalModels
-import io.pocketosc.extension.cloud.Accounts
-import io.pocketosc.extension.baidu.BaiduSpeech
-import io.pocketosc.extension.deepl.DeepLTranslation
-import io.pocketosc.extension.wetype.WeTypeModel
-import io.pocketosc.extension.vosk.Pack
-import io.pocketosc.extension.vosk.VoskModel
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-
 import android.app.Service
 import android.content.Intent
 import android.os.Bundle
@@ -21,12 +9,23 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
+import io.pocketosc.BuildConfig
+import io.pocketosc.extension.baidu.BaiduSpeech
+import io.pocketosc.extension.cloud.Accounts
+import io.pocketosc.extension.deepl.DeepLTranslation
+import io.pocketosc.extension.offline.LocalModels
+import io.pocketosc.extension.runtime.*
+import io.pocketosc.extension.vosk.Pack
+import io.pocketosc.extension.vosk.VoskModel
+import io.pocketosc.extension.wetype.WeTypeModel
 import io.pocketosc.extensions.ExtensionServiceProtocol.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-/** Messenger callbacks own only the request table. Model and network calls run on IO workers. */
 internal const val EXTENSION_REVISION = "io.pocketosc.extension.REVISION"
 
+/** Messenger callbacks own only the request table. Model and network calls run on IO workers. */
 internal class ExtensionWorker : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -177,7 +176,22 @@ internal class ExtensionWorker : Service() {
         val directory = files.directory(id)
         val accounts = Accounts(directory, id)
         return when (val config = info.config) {
-            is ProviderConfig.Baidu -> Provider(speech = BaiduSpeech(accounts, devPid = config.devPid))
+            is ProviderConfig.Baidu -> {
+                // Each utterance binds independently. Only reuse tokens for the same active account revision.
+                if (cloud?.first != revision) {
+                    cloud?.second?.invalidate()
+                    cloud = revision to BaiduSpeech(accounts, devPid = config.devPid)
+                }
+                expiry?.cancel()
+                expiry = cacheScope.launch {
+                    delay(90_000)
+                    opening.withLock {
+                        cloud?.second?.invalidate()
+                        cloud = null
+                    }
+                }
+                Provider(speech = checkNotNull(cloud).second)
+            }
             is ProviderConfig.DeepL -> Provider(translation = DeepLTranslation(accounts, targets = config.targets))
             is ProviderConfig.Dictionary -> Provider(translation = TextEngine { text, _, target ->
                 checkNotNull(config.translations[target to text])
@@ -202,5 +216,8 @@ internal class ExtensionWorker : Service() {
         const val MAX_TEXT = 16_384
         val opening = Mutex()
         var loaded: Pair<String, LocalModels>? = null
+        val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var cloud: Pair<String, BaiduSpeech>? = null
+        var expiry: Job? = null
     }
 }

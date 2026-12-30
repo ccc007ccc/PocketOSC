@@ -8,6 +8,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
 import org.json.JSONObject
 
@@ -103,12 +104,25 @@ private fun config(manifest: ExtensionManifest, json: JSONObject): ProviderConfi
             } else {
                 json.exact("models", "graph")
                 // Only this weightless graph has been audited. Never accept user-defined operators or paths.
-                val zipped = Base64.getDecoder().decode(json.stringField("graph"))
-                val graph = InflaterInputStream(zipped.inputStream()).use { it.boundedBytes(512_000) }
-                require(graph.extensionDigest() == GRAPH_DIGEST)
-                ProviderConfig.Offline(models, graph)
+                ProviderConfig.Offline(models, verifiedGraph(json.stringField("graph")))
             }
         }
+    }
+}
+
+private fun verifiedGraph(encoded: String): ByteArray {
+    require(encoded.length % 4 == 0)
+    val input = Base64.getDecoder().decode(encoded).inputStream()
+    val inflater = Inflater()
+    try {
+        return InflaterInputStream(input, inflater).use { stream ->
+            val graph = stream.boundedBytes(512_000)
+            require(inflater.finished() && inflater.remaining == 0 && input.available() == 0)
+            require(graph.extensionDigest() == GRAPH_DIGEST)
+            graph
+        }
+    } finally {
+        inflater.end()
     }
 }
 

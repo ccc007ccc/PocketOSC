@@ -114,6 +114,9 @@ class ExtensionPackageTest {
         assertTrue(files.scan().isEmpty())
         assertEquals(updated.id to trash, files.removals().single())
         assertTrue(trash.resolve("account.v1").exists())
+        assertFalse(files.mayHaveAccount(first.id, trash))
+        trash.resolve("active.json").delete()
+        assertTrue(files.mayHaveAccount(first.id, trash))
     }
 
     @Test fun corruptionDoesNotCauseDataLossOrExposeAnUnverifiedExtension() {
