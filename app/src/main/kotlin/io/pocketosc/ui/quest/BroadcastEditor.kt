@@ -19,10 +19,9 @@ import androidx.compose.ui.unit.sp
 import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.chat.CHAT_LIMIT
-import io.pocketosc.chat.DEFAULT_TEMPLATE
+import io.pocketosc.chat.broadcastPresets
 import io.pocketosc.chat.Delivery
 import io.pocketosc.chat.LINE_LIMIT
-import io.pocketosc.chat.SHORT_TEMPLATE
 import io.pocketosc.chat.editProblem
 import io.pocketosc.chat.fields
 import io.pocketosc.ui.CompactAction
@@ -37,7 +36,7 @@ import io.pocketosc.ui.chat.IntervalMenu
 import io.pocketosc.ui.chat.deliveryAction
 import io.pocketosc.ui.notice
 
-/** A template can be prepared offline. Sending requires a live headset sample. */
+/** A template can be prepared offline. Sending requires fresh samples for the fields in use. */
 @Composable
 internal fun BroadcastEditor(tools: PocketSession, openTarget: () -> Unit,
                              network: NetworkAccess, connect: (() -> Unit)?) {
@@ -66,7 +65,7 @@ internal fun BroadcastEditor(tools: PocketSession, openTarget: () -> Unit,
     val source = input.copy(telemetry = true)
     val problem = chat.problemFor(source)
     val valid = enabled && warning.isEmpty() && problem.isEmpty() && value.composition == null
-    val preview = source.render(tools.monitor.reading)
+    val preview = chat.previewFor(source)
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.quest_template), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -90,9 +89,9 @@ internal fun BroadcastEditor(tools: PocketSession, openTarget: () -> Unit,
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            for ((label, text) in listOf(R.string.quest_default to DEFAULT_TEMPLATE, R.string.quest_short to SHORT_TEMPLATE)) {
+            for ((_, label, text) in broadcastPresets) {
                 TextButton(onClick = { edit(TextFieldValue(text, TextRange(text.length))) }, enabled = enabled) {
-                    Text(stringResource(label))
+                    Text(notice(label))
                 }
             }
         }
@@ -111,7 +110,10 @@ internal fun BroadcastEditor(tools: PocketSession, openTarget: () -> Unit,
         }
         if (chat.publishing) {
             PrimaryAction(stringResource(R.string.stop_broadcast), icon = Glyph.Stop, stop = true, action = chat::stop)
-        } else if (!tools.monitor.running && !tools.monitor.ready) {
+        } else if (source.needsHeart && tools.heart.bpm == null) {
+            if (connect != null) OutlinedButton(onClick = { focusManager.clearFocus(); connect() },
+                modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.heart_title)) }
+        } else if (source.needsDevice && !tools.monitor.running && !tools.monitor.ready) {
             if (connect != null) OutlinedButton(onClick = { focusManager.clearFocus(); connect() },
                 modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.quest_start)) }
         } else if (tools.osc.target.endpoint == null) {
@@ -129,7 +131,7 @@ internal fun BroadcastEditor(tools: PocketSession, openTarget: () -> Unit,
                 }
             }
         }
-        val status = if (input.telemetry) chat.output.ifEmpty { problem } else problem
+        val status = if (input.telemetry && (chat.locked || problem.isEmpty())) chat.output else problem
         if (status.isNotBlank()) StatusNote(status, error = status == problem && tools.monitor.ready)
         else Note(stringResource(R.string.quest_publish))
     }

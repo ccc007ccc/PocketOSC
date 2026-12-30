@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="quest_device">기기 모니터</string>
+    <string name="quest_device">기기</string>
     <string name="quest_template">방송 서식</string>
     <string name="quest_idle">연결 안 됨</string>
     <string name="quest_pending">연결 중…</string>
@@ -21,8 +21,6 @@
     <string name="quest_preview">채팅창 미리보기</string>
     <string name="quest_preview_blank">서식을 편집하면 여기에 표시됩니다.</string>
     <string name="quest_insert">항목을 눌러 실시간 값 삽입</string>
-    <string name="quest_default">기본</string>
-    <string name="quest_short">간단히</string>
     <string name="quest_publish">전송과 방송은 다른 플레이어에게 보입니다. 초안은 게임에서 확인하세요.</string>
     <string name="quest_busy">실시간 표시, 받아쓰기, 문자 입력을 먼저 끝내세요.</string>
     <string name="quest_help">연결 및 백그라운드 설정</string>
@@ -68,4 +66,19 @@
     <string name="bg_first_steps">PocketOSC를 떠난 뒤에도 방송, 웹 제어, LAN 모델 또는 자막을 계속 사용하려면 일부 시스템의 백그라운드 활동 제한을 확인해야 할 수 있어요. PocketOSC 시스템 앱 설정에서 배터리 및 백그라운드 옵션을 확인하고 필요한 경우에만 조정하세요.</string>
     <string name="bg_later">나중에</string>
     <string name="quest_ip">기기 IPv4</string>
+    <string name="heart_title">블루투스 심박수</string>
+    <string name="heart_scan">심박 센서 찾기</string>
+    <string name="heart_stop_scan">검색 중지</string>
+    <string name="heart_disconnect">심박 센서 연결 해제</string>
+    <string name="heart_hint">시계나 가슴 스트랩에서 블루투스 심박수 전송을 켠 후 내 기기를 찾아 선택하세요. ADB는 필요 없어요.</string>
+    <string name="heart_privacy">웹 컨트롤러에도 심박수가 표시돼요. 심박수가 들어 있는 템플릿을 보내면 다른 플레이어에게 공개돼요.</string>
+    <string name="heart_unavailable">이 기기에서는 블루투스 LE를 사용할 수 없어요.</string>
+    <string name="heart_permission">앱 설정에서 주변 기기 권한을 허용하세요.</string>
+    <string name="heart_location">Android 11 이하에서는 블루투스 검색에 위치 권한과 위치 설정이 필요해요. 앱은 위치를 읽지 않아요.</string>
+    <string name="heart_off">블루투스를 켜고 다시 시도하세요.</string>
+    <string name="heart_scanning">심박 센서를 찾는 중…</string>
+    <string name="heart_empty">센서를 찾을 수 없어요. 표준 블루투스 심박수 전송을 켜고 다른 수신기와 연결을 끊어 주세요.</string>
+    <string name="heart_failed">검색에 실패했어요. 잠시 후 다시 시도하세요.</string>
+    <string name="heart_wait">심박수 대기 중이에요. 착용 상태를 확인하세요.</string>
+    <string name="heart_lost">심박 센서 연결이 끊겼어요. 다시 찾아 연결하세요.</string>
 </resources>

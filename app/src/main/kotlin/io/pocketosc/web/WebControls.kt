@@ -9,12 +9,11 @@ import io.pocketosc.PoseOverlay
 import io.pocketosc.R
 import io.pocketosc.chat.CHAT_LIMIT
 import io.pocketosc.chat.ChatText
-import io.pocketosc.chat.DEFAULT_TEMPLATE
+import io.pocketosc.chat.broadcastPresets
 import io.pocketosc.chat.Delivery
 import io.pocketosc.chat.EDITOR_LIMIT
 import io.pocketosc.chat.LINE_LIMIT
 import io.pocketosc.chat.PhraseStore
-import io.pocketosc.chat.SHORT_TEMPLATE
 import io.pocketosc.chat.fieldValue
 import io.pocketosc.chat.fields
 import io.pocketosc.chat.intervals
@@ -286,6 +285,7 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
     val result = if (ui.cameraOpen) screen?.skeletonState() ?: JSONObject() else JSONObject()
         .put("mask", 0).put("width", 0).put("heightPx", 0).put("front", false).put("joints", JSONArray())
     val sample = monitor.reading
+    val rate = heart.bpm
     result.put("address", osc.target.host).put("port", osc.target.port)
         .put("targetLocked", targetLocked).put("targetLockHint", if (targetLocked) notice(targetLockHint) else "")
         .put("oscAutomatic", osc.automatic).put("oscSearching", discovery.searching)
@@ -305,7 +305,8 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
         .put("pageRestoreRevision", chat.pageRestoreRevision)
         .put("translationLanguage", chat.translationLanguage).put("translationLabel", notice(chat.translationLabel))
         .put("showOriginal", chat.showOriginal).put("livePreview", chat.livePreview).put("busyManual", chat.busyManual)
-        .put("values", JSONObject(fields.keys.associateWith { fieldValue(it, sample) }))
+        .put("heartConnected", heart.running).put("heartBpm", rate ?: JSONObject.NULL)
+        .put("values", JSONObject(fields.keys.associateWith { fieldValue(it, sample, rate) }))
         .put("template", input.template).put("sound", input.sound).put("seconds", input.seconds)
         .put("preview", chat.preview).put("problem", notice(chat.problem)).put("publishing", chat.publishing)
         .put("sending", chat.sending).put("output", notice(chat.output))
@@ -349,7 +350,10 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
             .put("templateLimit", EDITOR_LIMIT)
             .put("phraseLimit", PhraseStore.LIMIT).put("version", BuildConfig.VERSION_NAME)
             .put("splitIntervals", JSONArray(splitIntervals)).put("splitCycleRange", JSONArray(splitCycleRange.toList()))
-            .put("intervals", JSONArray(intervals)).put("standard", DEFAULT_TEMPLATE).put("shortText", SHORT_TEMPLATE)
+            .put("intervals", JSONArray(intervals))
+            .put("presets", JSONArray(broadcastPresets.map {
+                JSONArray().put(it.id).put(notice(it.label)).put(it.template)
+            }))
     }
     return result
 }

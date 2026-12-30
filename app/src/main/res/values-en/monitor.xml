@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="quest_device">Monitor</string>
+    <string name="quest_device">Device</string>
     <string name="quest_template">Broadcast</string>
     <string name="quest_idle">Not connected</string>
     <string name="quest_pending">Connecting…</string>
@@ -21,8 +21,6 @@
     <string name="quest_preview">Chatbox preview</string>
     <string name="quest_preview_blank">Edit the template to preview it here.</string>
     <string name="quest_insert">Tap fields to insert live values</string>
-    <string name="quest_default">Default</string>
-    <string name="quest_short">Compact</string>
     <string name="quest_publish">Posts and broadcasts are public. Confirm drafts in the game.</string>
     <string name="quest_busy">Finish live typing, dictation or IME input first.</string>
     <string name="quest_help">Connection and background help</string>
@@ -68,4 +66,19 @@
     <string name="bg_first_steps">If you want broadcasts, web control, LAN models, or captions to continue after leaving PocketOSC, some systems may restrict background activity. You can open PocketOSC’s system app settings to review battery or background options, and adjust them only if you need background use.</string>
     <string name="bg_later">Later</string>
     <string name="quest_ip">Device IPv4</string>
+    <string name="heart_title">Bluetooth heart rate</string>
+    <string name="heart_scan">Find sensors</string>
+    <string name="heart_stop_scan">Stop search</string>
+    <string name="heart_disconnect">Disconnect sensor</string>
+    <string name="heart_hint">Enable Bluetooth heart rate broadcasting on your watch or chest strap, then find and select it. No ADB required.</string>
+    <string name="heart_privacy">The web controller can see live readings. Posting a template with heart rate shares it with other players.</string>
+    <string name="heart_unavailable">Bluetooth LE is unavailable on this device.</string>
+    <string name="heart_permission">Allow Nearby devices in app settings.</string>
+    <string name="heart_location">Android 11 and earlier require Location permission and Location switched on for Bluetooth scans. PocketOSC does not read your location.</string>
+    <string name="heart_off">Turn on Bluetooth and try again.</string>
+    <string name="heart_scanning">Searching for heart rate sensors…</string>
+    <string name="heart_empty">No sensors found. Check that standard Bluetooth heart rate broadcasting is on and disconnect other receivers.</string>
+    <string name="heart_failed">Search failed. Try again shortly.</string>
+    <string name="heart_wait">Waiting for heart rate. Check sensor contact.</string>
+    <string name="heart_lost">Sensor disconnected. Find it again to reconnect.</string>
 </resources>

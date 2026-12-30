@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [简体中文](guide.zh-CN.md) · [Get the APK](https://github.com/ccc007ccc/PocketOSC/releases/latest)
 
-[Chat](#chat) · [Captions](#continuous-captions-from-the-phone-mic) · [Web control](#web-control) · [Quest](#quest-monitoring-and-broadcasts) · [Models](#models) · [Extensions](#extensions) · [LAN models](#lan-models) · [Online services](#online-services) · [Body tracking](#body-tracking)
+[Chat](#chat) · [Captions](#continuous-captions-from-the-phone-mic) · [Web control](#web-control) · [Monitor](#monitoring-and-broadcasts) · [Models](#models) · [Extensions](#extensions) · [LAN models](#lan-models) · [Online services](#online-services) · [Body tracking](#body-tracking)
 
 ## Send your first message
 
@@ -12,7 +12,7 @@
 
 Chat, captions and tracking share the **OSC target**. **This device** means the device running PocketOSC. If PocketOSC and VRChat run on the same Quest, discovery shows `127.0.0.1` and the game's advertised UDP port. From a phone, choose the headset’s LAN address. Choose **Disable OSC** for calibration and preview without sending packets. Stop tasks that use the target before switching devices. OSC uses UDP, so the app cannot confirm delivery or visibility. Check [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) in VRChat.
 
-Both the app and the browser offer **Chat**, **Captions**, **Quest**, **Body**, **Settings** and a shared model manager. The interface is available in Simplified Chinese, English, Japanese and Korean. Navigation fits at the bottom of narrow screens. Wide layouts make room for side navigation and multiple columns. The app uses [Glasmio](https://github.com/NEORUAA/Glasmio) on Android 12 and later, with simpler visuals on older versions. Swipe between pages to move the title and navigation indicator together. On Android 13 and later, press and drag the selected tab to lift and stretch the glass lens. **Settings** lets you choose a light or dark theme and reduce transparency. Opening the camera also reduces effects.
+Both the app and the browser offer **Chat**, **Captions**, **Monitor**, **Body**, **Settings** and a shared model manager. The interface is available in Simplified Chinese, English, Japanese and Korean. Navigation fits at the bottom of narrow screens. Wide layouts make room for side navigation and multiple columns. The app uses [Glasmio](https://github.com/NEORUAA/Glasmio) on Android 12 and later, with simpler visuals on older versions. Swipe between pages to move the title and navigation indicator together. On Android 13 and later, press and drag the selected tab to lift and stretch the glass lens. **Settings** lets you choose a light or dark theme and reduce transparency. Opening the camera also reduces effects.
 
 ## Chat
 
@@ -58,7 +58,7 @@ Tap **Web control → Start web control** on the phone. In a headset or computer
 
 | Access | Available actions |
 | --- | --- |
-| First connected controller | Set the OSC target, edit and post messages, manage phrases, live display and page playback, find paired devices, connect to Quest, edit broadcast templates and manage tracking models and unused runtimes |
+| First connected controller | Set the OSC target, edit and post messages, manage phrases, live display and page playback, find paired devices, connect to Android devices, view live heart rate, edit broadcast templates and manage tracking models and unused runtimes |
 | Captions in the browser | Set whether to follow the game mic before starting. Adjust languages and formatting when both tasks run locally. View capture and mic status, retry and skip notices and the latest sent caption. Stop captions |
 | Camera permission granted on the phone with PocketOSC in the foreground | Open the camera, choose lenses, view the skeleton, calibrate and control tracking |
 | **Allow offline model controls** enabled on the phone | Manage speech and translation downloads for this session. For local tasks, select a model or processor, warm up a model or change automatic warm-up. Model choices and automatic warm-up settings persist |
@@ -70,7 +70,11 @@ Ordinary screens allow screenshots, recording and casting. Check for private dra
 
 **HTTP and OSC are unencrypted.** The controller can read drafts, sent text and skeleton data and post publicly on your behalf. Use a trusted network and turn off web control when done. The browser never receives raw audio, camera frames or unpublished caption transcripts. Once dictation enters a shared draft, the browser can read it. If you enable an online model, its provider receives audio clips or text for the task you selected. MediaPipe Tasks sends usage and performance metrics to Google. See the [MediaPipe privacy notice](https://github.com/google-ai-edge/mediapipe#privacy-notice).
 
-## Quest monitoring and broadcasts
+## Monitoring and broadcasts
+
+**Heart rate** works independently of ADB. Turn on standard Bluetooth heart rate broadcasting on your watch or chest strap. In the app, open **Monitor → Bluetooth heart rate → Find sensors**, grant Nearby devices access and select your own sensor. Android 11 and earlier also require Location access and the location switch. The device must advertise the Bluetooth LE Heart Rate Service (180D). ANT+, proprietary apps and history-only sync are unsupported.
+
+The web controller can see live readings. In **Monitor → Broadcast**, select **Heart rate only** or insert **Heart rate** (`{hr}`, a number). **Heart rate + usage** and **All readings** require a sensor and an Android device. **Default** and **Compact** require only Android readings. Review the preview before posting. Posts and repeated broadcasts share the readings with other players. Loss of contact, six seconds without a reading or a disconnect clears the value and stops any broadcast that uses it. Restart it manually.
 
 **To control your phone from the headset**, open [Web control](#web-control) in the Quest browser. No ADB connection is required. When installed on Quest, PocketOSC requests a resizable 1024 × 640 dp landscape panel. The headset layout has larger targets, simpler effects and support for pointer and directional navigation. For body tracking, use a stationary phone facing you. PocketOSC disables the tracking camera on the headset. The initial window size and local VRChat mic status queries were verified on a Quest 3.
 
@@ -78,20 +82,20 @@ The first time PocketOSC opens, it shows a one-time, dismissible background-sett
 
 **Before switching back to the game on Quest**, go to **Settings → Quest background use and permissions → Open Android app settings**. Under PocketOSC, select **App battery usage → Unrestricted**. If the app list opens, choose PocketOSC first. You only need to change this once. Background use consumes more battery. To use the headset mic, allow it under **Permissions → Microphone** and start captions in PocketOSC before switching to the game. The shortcut is also available on the Captions page.
 
-See the [headset compatibility notes in Chinese](headsets.zh-CN.md) for PICO support. Startup and background recording on PICO remain unverified. The performance monitor is specific to Quest.
+See the [headset compatibility notes in Chinese](headsets.zh-CN.md) for PICO support. Startup and background recording on PICO remain unverified.
 
-**To monitor headset performance**, enable debugging on your own headset. Use the same trusted local network on both devices. The available options depend on the headset firmware.
+**To monitor performance**, enable debugging on your own Android phone or headset. Use the same trusted local network on both devices. The available options depend on the headset firmware.
 
-1. On the phone, open **Quest → Monitor**. Choose the option your headset supports.
+1. On the phone, open **Monitor → Device**. Choose the option your headset supports.
    - **Wireless debugging with a pairing code**. Open **Wireless debugging → Pair device with pairing code** on the headset and leave the dialog open. On the phone, tap **Enter pairing code**, check the pairing address, enter all six digits and tap **Pair and connect**. If discovery fails, use **Enter pairing address** and paste the dialog's `IP:port`. If the phone requests a connection port after pairing, use the one on the **main Wireless debugging screen**. The pairing port is temporary.
-   - **Classic network ADB**. Enable developer mode and network ADB on the headset. Tap **Find devices** to select an advertised TCP service or enter the headset's IPv4 address and port, usually 5555. Tap **Connect headset** and approve the first connection in the headset. An authorized computer can use `adb -s <serial> tcpip 5555` to switch from USB to TCP.
+   - **Classic network ADB**. Enable developer mode and network ADB on the headset. Tap **Find devices** to select an advertised TCP service or enter the headset's IPv4 address and port, usually 5555. Tap **Connect device** and approve the first connection in the headset. An authorized computer can use `adb -s <serial> tcpip 5555` to switch from USB to TCP.
 2. Next time, tap **Find devices** on the phone or **Find paired devices** in the browser. Check the address and select your headset. Discovery relies on local service announcements. If the address changes or discovery is unavailable, paste the current connection address. **TLS** indicates an encrypted connection. PocketOSC saves the ADB address separately from the OSC target.
-3. Allow two samples for CPU usage. PocketOSC compares consecutive `/proc/stat` readings and counts iowait as idle. GPU usage comes from KGSL's `gpu_busy_percentage`, and used RAM is total minus available. These are headset-wide readings. Firmware support varies.
-4. In **Quest → Broadcast**, try `{model} · CPU {cpu} · GPU {gpu} · RAM {ram}`. Limits apply to the expanded preview. Templates are saved separately. The same `{cpu}` typed in Chat goes out literally.
+3. Allow two samples for CPU usage. PocketOSC compares consecutive `/proc/stat` readings and counts iowait as idle. GPU usage comes from KGSL's `gpu_busy_percentage`, and used RAM is total minus available. These are device-wide readings. Firmware support varies.
+4. In **Monitor → Broadcast**, try `{model} · CPU {cpu} · GPU {gpu} · RAM {ram}`. Limits apply to the expanded preview. Templates are saved separately. The same `{cpu}` typed in Chat goes out literally.
 
 The phone keeps the wireless key in Android Keystore and the classic TCP key in private storage excluded from backups. It does not store the pairing code or temporary port or send them to the browser. **ADB grants broad access.** PocketOSC runs a fixed read-only sampling command. Turn off debugging when finished and revoke the authorization on the headset if needed.
 
-A disconnect clears readings, stops the telemetry broadcast and triggers up to three reconnect attempts. Restart the broadcast manually after reconnecting. Plain text broadcasts run independently. Monitoring, broadcasts, captions and web control can continue in the background. Allow notifications for quick controls. If locking the phone interrupts monitoring, check **Quest → Connection and background help**. Allowing more background activity can increase battery use. Broadcasts do not restart after Android kills the app.
+An ADB disconnect clears device readings, stops broadcasts using those readings and triggers up to three reconnect attempts. Restart the broadcast manually after reconnecting. Heart-rate-only and plain text broadcasts continue. Monitoring, broadcasts, captions and web control can continue in the background. Allow notifications for quick controls. If locking the phone interrupts monitoring, check **Monitor → Connection and background help**. Allowing more background activity can increase battery use. Broadcasts do not restart after Android kills the app.
 
 ## Models
 

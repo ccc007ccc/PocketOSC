@@ -53,6 +53,7 @@ internal fun MonitorPage(tools: PocketSession, wide: Boolean, openTarget: () -> 
     val locked = tools.chat.publishing && tools.chat.input.telemetry
     val connection: @Composable () -> Unit = {
         DevicePanel(monitor)
+        HeartPanel(tools.heart)
         ConnectPanel(monitor, tools.osc.target.host, network)
     }
     val broadcast: @Composable () -> Unit = {

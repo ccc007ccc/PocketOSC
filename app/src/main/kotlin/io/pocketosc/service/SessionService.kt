@@ -63,6 +63,7 @@ class SessionService : LocalizedService(CHANNEL, R.string.session_channel, ID) {
             session.monitor.running -> messages.getString(R.string.session_quest)
             else -> null
         },
+            if (session.heart.running) messages.getString(R.string.heart_title) else null,
             if (session.chat.publishing) messages.getString(R.string.session_repeat, session.chat.input.seconds) else null,
             if (session.remote.enabled()) messages.getString(R.string.session_web) else null,
             if (session.extensionSharing.active) messages.getString(R.string.extensions_sharing) else null,

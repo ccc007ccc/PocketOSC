@@ -25,10 +25,29 @@ class ChatTextTest {
     @Test fun everyTokenUsesTheBrowserDisplayValue() {
         val template = fields.keys.joinToString("|") { "{$it}" }
         val all = ChatText(telemetry = true, template = template)
-        assertEquals("Quest 3|SXR2230P|Adreno|6|Android 14|0%|81%|75%|6.0 / 8.0 GiB", all.render(quest))
+        assertEquals("Quest 3|SXR2230P|Adreno|6|Android 14|0%|81%|75%|6.0 / 8.0 GiB|—", all.render(quest))
         assertEquals(fields.keys.joinToString("|") { fieldValue(it, quest) }, all.render(quest))
         assertEquals(fields.keys.joinToString("|") { "—" }, all.render(null))
         assertEquals("CPU 0% · GPU 81% · RAM 75%", all.edit(SHORT_TEMPLATE).render(quest))
+    }
+
+    @Test fun templateNeedsExactlyItsOwnSources() {
+        val pulse = ChatText(telemetry = true, template = HEART_TEMPLATE)
+        assertTrue(pulse.needsHeart)
+        assertFalse(pulse.needsDevice)
+        assertEquals("♥ 74 bpm", pulse.render(null, 74))
+        assertFalse(pulse.copy(telemetry = false).needsHeart)
+        assertFalse(pulse.edit("{unknown}").needsDevice)
+        assertFalse(pulse.edit(DEFAULT_TEMPLATE).needsHeart)
+        assertTrue(pulse.edit(SHORT_TEMPLATE).needsDevice)
+        val all = pulse.edit(FULL_TEMPLATE)
+        assertTrue(all.needsDevice && all.needsHeart)
+        fields.keys.forEach { assertTrue("Missing $it", "{$it}" in FULL_TEMPLATE) }
+        broadcastPresets.forEach {
+            val display = pulse.edit(it.template).render(quest, 104)
+            assertEquals("", textProblem(display))
+            assertFalse(display.contains("{"))
+        }
     }
 
     @Test fun linesAndLengthAreCheckedAfterRendering() {

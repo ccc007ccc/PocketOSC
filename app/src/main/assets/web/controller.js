@@ -833,6 +833,9 @@ const gauges = ['CPU','GPU',t('内存')].map(name => {
 });
 function renderMonitor(s) {
   set('device', s.device || t('未连接'));
+  set('heartRate', (s.heartBpm ?? '—') + ' bpm');
+  set('heartHint', !s.heartConnected ? t('在应用的监控页连接手表或胸带，无需 ADB。') :
+    s.heartBpm == null ? t('等待心率数据，请检查佩戴情况。') : t('发送含心率的模板会对其他玩家公开。'));
   set('hardware', [s.chips, s.cores && t('{0} 核', s.cores), s.android && 'Android '+s.android].filter(Boolean).join('  ·  ') || t('连接设备后显示机型和硬件配置'));
   set('sampling', s.connected ? t('每秒更新') : s.retry ? t('重连中…') : s.running ? t('采样中…') : 'ADB');
   [s.cpu,s.gpu,s.ram].forEach((value,i) => {
@@ -1067,7 +1070,11 @@ function preview(s) {
     Object.prototype.hasOwnProperty.call(s.values, key) ? s.values[key] : literal);
 }
 function problem(s, input, text, finalPost = false) {
-  if (input.telemetry && !s.connected) return t('连接 Android 设备后即可发送性能数据。');
+  if (input.telemetry) {
+    if (input.template.includes('{hr}') && s.heartBpm == null) return t('请连接心率设备，等待实时读数。');
+    if (!s.connected && Object.keys(s.values).some(key => key !== 'hr' && input.template.includes('{'+key+'}')))
+      return t('连接 Android 设备后即可发送性能数据。');
+  }
   if (!text.trim()) return t('请输入要发送的文字。');
   if (text.includes('\0') || /[\ud800-\udfff]/u.test(text)) return t('文字中含无效字符，请重新输入。');
   const manualPost = finalPost && !input.telemetry;
@@ -1334,8 +1341,6 @@ $('editor').onkeydown = event => {
   event.preventDefault();
   if (!event.repeat && !$('sendManual').disabled) sendChat('post');
 };
-$('standard').onclick = () => writeText(snapshot.standard);
-$('shortText').onclick = () => writeText(snapshot.shortText);
 $('clear').onclick = () => {
   writeText('');
   if (webLive(snapshot)) queueLiveEdit();
@@ -1493,6 +1498,11 @@ function size(bytes) {
 function initialize(s) {
   document.querySelector('.readout').replaceChildren();
   $('languageOrder').dataset.order = '';
+  $('presets').replaceChildren(...s.presets.map(([id,title,template]) => {
+    const node = button(title, () => writeText(template));
+    node.id = id;
+    return node;
+  }));
   $('tokens').replaceChildren(...s.tokens.map(([key,title]) => {
     const node = button(title, () => insertToken(key));
     node.className = 'compact-action';

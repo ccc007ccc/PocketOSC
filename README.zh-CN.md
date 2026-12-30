@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-在 Android 手机上给 VRChat 发消息、把自己的话翻译成头顶字幕、用相机做身体追踪，或查看 Quest 负载。戴上头显后可以在浏览器里操作手机。
+在 Android 手机上给 VRChat 发消息、把自己的话翻译成头顶字幕、用相机做身体追踪，或查看设备负载和心率。戴上头显后可以在浏览器里操作手机。
 
 **[下载 PocketOSC.apk](https://github.com/ccc007ccc/PocketOSC/releases/latest/download/PocketOSC.apk)** · [版本说明与校验文件](https://github.com/ccc007ccc/PocketOSC/releases/latest) · [使用指南](docs/guide.zh-CN.md)
 
@@ -27,7 +27,7 @@
 | [翻译文字](docs/guide.zh-CN.md#模型中心) | 聊天 → 翻译 | 只需翻译模型，可附带原文 |
 | [自动翻译字幕](docs/translation.zh-CN.md) | 字幕 → 开启头顶字幕 | 录音权限、识别和翻译。可以选择多个目标语言 |
 | [戴着头显操作](docs/guide.zh-CN.md#网页控制) | 手机 → 网页控制 | 在同一 Wi-Fi 下用浏览器打开手机显示的地址，无需 ADB |
-| [查看 Quest 负载](docs/guide.zh-CN.md#quest-监控与广播) | Quest → 设备监控 | 支持无线调试时可用六位码配对，也可连接传统网络 ADB |
+| [监控设备和心率](docs/guide.zh-CN.md#监控与广播) | 监控 → 设备监控 | 用 ADB 查看 Android 设备负载，或单独连接蓝牙心率设备。可选模板广播读数 |
 | [身体追踪](docs/guide.zh-CN.md#身体追踪) | 追踪 → 打开相机 | 固定手机，让头和脚入镜。建议先用 MediaPipe Full 预览校准 |
 
 **开启头顶字幕后，手机会持续收音，默认在游戏静音时也会公开发送字幕。** 开启字幕前，可在手机或已连接网页的 **字幕** 页打开 **仅在 VRChat 开麦时识别**。检测有延迟，关麦前的最后一句仍可能发出。私下交谈前请用手机、通知栏或网页停止翻译。网页控制和 OSC 使用明文连接，请只在可信网络使用，结束后关闭网页控制。

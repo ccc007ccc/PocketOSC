@@ -36,6 +36,7 @@ internal class ChatSession(
     private val dictationActive: () -> Boolean = { false },
     private val translationPath: () -> TranslationPath = { TranslationPath.LOCAL },
     private val manualPriority: (Long) -> Unit = {},
+    private val heartRate: () -> Int? = { null },
     private val changed: () -> Unit
 ) {
     var input by mutableStateOf(ChatText(
@@ -132,14 +133,18 @@ internal class ChatSession(
     val automaticChatAvailable get() = !voiceActive()
     private var chatReadableUntil = 0L
     val singlePageOptions get() = !live && !translate && textProblem(input.plain).isEmpty()
-    val preview get() = input.render(monitor.reading)
+    fun previewFor(value: ChatText) = value.render(monitor.reading, heartRate())
+    private fun hasReadings(value: ChatText) = (!value.needsDevice || monitor.fresh) &&
+        (!value.needsHeart || heartRate() != null)
+    val preview get() = previewFor(input)
     val problem get() = problemFor(input)
     fun problemFor(value: ChatText) = when {
-        value.telemetry && !monitor.ready -> "连接 Android 设备后即可发送性能数据。"
-        value.telemetry && !monitor.fresh -> "等待新的设备数据。"
+        value.needsHeart && heartRate() == null -> "请连接心率设备，等待实时读数。"
+        value.needsDevice && !monitor.ready -> "连接 Android 设备后即可发送性能数据。"
+        value.needsDevice && !monitor.fresh -> "等待新的设备数据。"
         !value.telemetry && translate && !translationReady -> translationPath().unavailable
         !value.telemetry && (split || translate) && value.plain.isNotBlank() && !malformedText(value.plain) -> ""
-        else -> textProblem(value.render(monitor.reading))
+        else -> textProblem(previewFor(value))
     }
     private var job: Job? = null
     private var sendingTelemetry = false
@@ -529,10 +534,10 @@ internal class ChatSession(
         job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 do {
-                    val text = if (source.telemetry && !monitor.fresh) null
-                        else processor.process(source.render(monitor.reading))
+                    val text = if (!hasReadings(source)) null
+                        else processor.process(previewFor(source))
                     ensureActive()
-                    if (text == null || source.telemetry && !monitor.fresh) {
+                    if (text == null || !hasReadings(source)) {
                         sending = false
                         output = "采样中断，已暂停发送。"
                     } else {
@@ -542,7 +547,8 @@ internal class ChatSession(
                             output = error
                             break
                         }
-                        sendManualPage(address, text, source.sound, publish = mode != Delivery.DRAFT)
+                        sendManualPage(address, text, source.sound, publish = mode != Delivery.DRAFT,
+                            current = { hasReadings(source) })
                         if (mode == Delivery.POST && !source.telemetry) {
                             history = (history + SentMessage(System.nanoTime(), text)).takeLast(100)
                         }
@@ -580,8 +586,11 @@ internal class ChatSession(
         return true
     }
 
-    fun telemetryDisconnected() {
-        if (!sendingTelemetry || !locked) return
+    fun telemetryDisconnected() = sourceDisconnected(input.needsDevice)
+    fun heartDisconnected() = sourceDisconnected(input.needsHeart)
+
+    private fun sourceDisconnected(required: Boolean) {
+        if (!required || !sendingTelemetry || !locked) return
         val repeating = publishing
         stop()
         output = if (repeating) "数据来源中断，监控广播已停止。恢复连接后请手动开启。"

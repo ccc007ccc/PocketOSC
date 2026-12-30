@@ -91,6 +91,10 @@
             <div class="between"><h2 id="device">未连接</h2><span id="sampling" class="pill"></span></div>
             <p id="hardware"></p><div class="gauges" id="gauges"></div><p id="memory"></p>
           </section>
+          <section class="card" id="heartCard">
+            <div class="between"><h2>蓝牙心率</h2><strong id="heartRate">— bpm</strong></div>
+            <p id="heartHint"></p>
+          </section>
           <section class="card" id="adb">
             <div class="between"><h2>无线 ADB</h2><button class="primary" id="connect">连接设备</button></div>
             <button id="findPaired">查找已配对设备</button>
@@ -164,7 +168,7 @@
               </div>
               <p class="warn" id="editorError" role="alert"></p>
               <div id="macros"><p>点击字段，在光标处插入实时数据</p><div id="tokens" class="compact-options"></div>
-                <div class="row"><button id="standard">默认模板</button><button id="shortText">精简模板</button></div>
+                <div class="row" id="presets"></div>
               </div>
             </fieldset>
             <div id="conflict" hidden><p>手机上的文字已更改，请选择要继续编辑的版本。</p>

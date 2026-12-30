@@ -3,6 +3,11 @@
 // message, discovered device name, model title or telemetry value through the catalog.
 const pocketLocale = (() => {
   const messages = {
+    '蓝牙心率':['Bluetooth heart rate','Bluetooth 心拍数','블루투스 심박수'],
+    '在应用的监控页连接手表或胸带，无需 ADB。':['Connect your watch or chest strap in Monitor in the app. No ADB required.','アプリのモニターで時計や胸ベルトを接続します。ADB は不要です。','앱의 모니터에서 시계나 가슴 스트랩을 연결하세요. ADB는 필요 없어요.'],
+    '等待心率数据，请检查佩戴情况。':['Waiting for heart rate. Check sensor contact.','心拍数を待っています。装着状態を確認してください。','심박수 대기 중이에요. 착용 상태를 확인하세요.'],
+    '发送含心率的模板会对其他玩家公开。':['Posting heart rate shares it with other players.','心拍数を送信すると他のプレイヤーに公開されます。','심박수를 보내면 다른 플레이어에게 공개돼요.'],
+    '请连接心率设备，等待实时读数。':['Connect a heart rate sensor and wait for a reading.','心拍センサーを接続し、測定値をお待ちください。','심박 센서를 연결하고 측정값을 기다리세요.'],
     '未连接':['Not connected','未接続','연결 안 됨'],
     '监控':['Monitor','モニター','모니터'],
     '设备 IPv4':['Device IPv4','端末の IPv4','기기 IPv4'],
@@ -61,8 +66,6 @@ const pocketLocale = (() => {
     'VRChat 聊天框':['VRChat chatbox','VRChat チャット','VRChat 채팅창'],
     '清空':['Clear','クリア','지우기'],
     '点击字段，在光标处插入实时数据':['Select a field to insert live data at the cursor.','項目を選ぶとカーソル位置に最新のデータを挿入します。','항목을 눌러 커서 위치에 실시간 데이터를 넣으세요.'],
-    '默认模板':['Default','標準','기본'],
-    '精简模板':['Compact','簡易版','간략하게'],
     '手机上的文字已更改，请选择要继续编辑的版本。':['Text changed on the phone. Choose the version to keep editing.','スマホ側の文章が変わりました。編集を続ける版を選んでください。','휴대폰에서 내용이 바뀌었습니다. 계속 편집할 버전을 선택하세요.'],
     '载入手机版本':['Use phone version','スマホ版を使う','휴대폰 버전 사용'],
     '保留网页版本':['Keep web version','ウェブ版を残す','웹 버전 유지'],

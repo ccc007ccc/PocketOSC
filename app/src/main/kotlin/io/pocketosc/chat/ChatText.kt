@@ -9,17 +9,27 @@ import java.net.InetSocketAddress
 
 internal const val DEFAULT_TEMPLATE = "{model} · {soc} · {gpuName}\nCPU {cpu}   GPU {gpu}   RAM {ram}\n{memory}"
 internal const val SHORT_TEMPLATE = "CPU {cpu} · GPU {gpu} · RAM {ram}"
+internal const val HEART_TEMPLATE = "♥ {hr} bpm"
+internal const val FULL_TEMPLATE = "{model} · {android}\n{soc} ×{cores} · {gpuName}\n$SHORT_TEMPLATE\n{memory} · $HEART_TEMPLATE"
+internal data class BroadcastPreset(val id: String, val label: String, val template: String)
+internal val broadcastPresets = listOf(
+    BroadcastPreset("standard", "默认模板", DEFAULT_TEMPLATE),
+    BroadcastPreset("shortText", "精简模板", SHORT_TEMPLATE),
+    BroadcastPreset("heartOnly", "只显示心率", HEART_TEMPLATE),
+    BroadcastPreset("heartLoad", "心率和负载", "$HEART_TEMPLATE · $SHORT_TEMPLATE"),
+    BroadcastPreset("everything", "全部显示", FULL_TEMPLATE)
+)
 internal const val CHAT_LIMIT = 144
 internal const val LINE_LIMIT = 9
 // Keep extra space for pasting and IME composition. Only the final message has a 144-unit limit.
 internal const val EDITOR_LIMIT = 512
 internal val intervals = listOf(3, 5, 10, 15, 30, 60)
 internal val fields = linkedMapOf("model" to "机型", "soc" to "芯片", "gpuName" to "显卡", "cores" to "核心数",
-    "android" to "系统", "cpu" to "CPU", "gpu" to "GPU", "ram" to "内存", "memory" to "内存用量")
+    "android" to "系统", "cpu" to "CPU", "gpu" to "GPU", "ram" to "内存", "memory" to "内存用量", "hr" to "心率")
 private val token = Regex("""\{([a-zA-Z]+)\}""")
 
 /** The browser uses these same formatted values for previews while typing offline edits. */
-internal fun fieldValue(key: String, reading: Reading?): String {
+internal fun fieldValue(key: String, reading: Reading?, bpm: Int? = null): String {
     val device = reading?.hardware
     val value = when (key) {
         "model" -> device?.model
@@ -31,6 +41,7 @@ internal fun fieldValue(key: String, reading: Reading?): String {
         "gpu" -> usage(reading?.gpu)
         "ram" -> usage(reading?.ram)
         "memory" -> reading?.memory
+        "hr" -> bpm?.toString()
         else -> return "{$key}"
     }
     return value?.takeIf { it.isNotBlank() } ?: "—"
@@ -49,9 +60,15 @@ internal data class ChatText(
     }
     val editor get() = if (telemetry) template else plain
     fun edit(input: String) = if (telemetry) copy(template = input) else copy(plain = input)
-    fun render(reading: Reading?): String {
+    val needsHeart = telemetry && "{hr}" in template
+    val needsDevice = telemetry && token.findAll(template).any {
+        val key = it.groupValues[1]
+        key != "hr" && key in fields
+    }
+
+    fun render(reading: Reading?, bpm: Int? = null): String {
         if (!telemetry) return plain
-        return token.replace(template) { fieldValue(it.groupValues[1], reading) }
+        return token.replace(template) { fieldValue(it.groupValues[1], reading, bpm) }
     }
 }
 

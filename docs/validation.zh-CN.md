@@ -434,6 +434,16 @@ su -c 'am instrument -w -e download FULL,LITE io.pocketosc.check.test/io.pocketo
 su -c 'am instrument -w io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 ```
 
+### 心率与模板
+
+在 Android 上运行以下隔离检查。用模拟的蓝牙心率读数、实际的广播会话和 UDP 回环核对消息内容，验证只用心率、无接触、超时、断连、旧回调和普通文字广播。此项不会扫描或配对真人设备。
+
+```sh
+su -c 'am instrument -w -e fixtureWindow yes -e heart yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
+有实体设备时，另查 Android 11 及以下的位置权限和 Android 12 及以上的附近设备权限，验证查找、订阅、取下传感器、后台运行和断开。保持游戏目标为测试回环，避免公开个人数据。
+
 ### 无线 ADB
 
 在 Ubuntu 构建环境准备 C++17 编译器、OpenSSL 命令和 Android BoringSSL 开发文件。Debian 系提供 `android-libboringssl-dev`。仅为测试准备头文件时可在临时目录解开对应版本的开发包，用 `BORINGSSL_INCLUDE` 指向其中的 `usr/include/android`。脚本默认从 `/usr/lib/$(gcc -print-multiarch)/android` 加载 `libssl.so.0` 和 `libcrypto.so.0`，可用 `BORINGSSL_LIB` 指定路径。

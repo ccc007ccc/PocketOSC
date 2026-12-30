@@ -54,7 +54,7 @@ internal fun IntervalMenu(chat: ChatSession) {
     }
 }
 
-/** The same confirmation is used for the chat draft and the Quest template.
+/** The same confirmation is used for the chat draft and the monitor template.
  * Keep the exact target and revision through any OS permission dialog. */
 @Composable
 internal fun deliveryAction(tools: PocketSession, network: NetworkAccess, telemetry: Boolean): (Delivery) -> Unit {
@@ -81,7 +81,7 @@ internal fun deliveryAction(tools: PocketSession, network: NetworkAccess, teleme
         PocketAlert(onDismissRequest = { confirmRepeat = false }, title = { Text(stringResource(R.string.chat_confirm)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(source.render(tools.monitor.reading))
+                    Text(chat.previewFor(source))
                     Note(stringResource(R.string.chat_confirm_detail, notice(target.label), source.seconds))
                 }
             }, confirmButton = { Button(onClick = {

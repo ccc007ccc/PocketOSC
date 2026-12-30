@@ -34,6 +34,8 @@ import io.pocketosc.online.OnlineRetry
 import io.pocketosc.pose.PoseModels
 import io.pocketosc.pose.benchmarkPose
 import io.pocketosc.quest.QuestMonitor
+import io.pocketosc.heart.BluetoothHeartRadio
+import io.pocketosc.heart.HeartMonitor
 import io.pocketosc.service.SessionService
 import io.pocketosc.service.VoiceTranslationService
 import io.pocketosc.sharing.*
@@ -125,6 +127,10 @@ internal class PocketSession internal constructor(
     val discovery = OscDiscovery(app, scope, ::applyDiscoveredTarget)
     val phrases = PhraseStore(prefs)
     private val captionRoute = CaptionRoute(app) { stopVoice(it) }
+    val heart: HeartMonitor = HeartMonitor(BluetoothHeartRadio(app), scope) {
+        chat.heartDisconnected()
+        updateService()
+    }
     val monitor = QuestMonitor(app, prefs, scope, ::connectionChanged)
     val sharing = ModelSharing(app, scope, { lanGranted }, ::updateService, ::lostModels, name)
     val offline = OfflineModels(app, prefs, components, scope,
@@ -246,6 +252,7 @@ internal class PocketSession internal constructor(
     }
 
     val chat: ChatSession = ChatSession(prefs, scope, monitor, osc,
+        heartRate = { heart.bpm },
         translator = Translator { source, target ->
             val route = routes.current(false)
             val adapter = currentTranslator(route)
@@ -328,7 +335,7 @@ internal class PocketSession internal constructor(
     }
     val webQuest = WebQuest(app, scope, monitor)
     val remote = RemotePanel(app, ::onWebChanged, ::request)
-    val ongoing get() = monitor.running || remote.enabled() || chat.publishing || sharing.active || extensionSharing.active
+    val ongoing get() = heart.running || monitor.running || remote.enabled() || chat.publishing || sharing.active || extensionSharing.active
     private var lastStatus = 0
     private var stopping = false
 
@@ -359,6 +366,7 @@ internal class PocketSession internal constructor(
         owner.lifecycle.removeObserver(foregroundVoiceObserver)
         if (screen === owner) {
             offline.foreground(false)
+            heart.leavePage()
             cancelDictation()
             if (!chat.liveWeb) chat.setLive(false)
             activity.clear()
@@ -577,7 +585,7 @@ internal class PocketSession internal constructor(
         if (stopping || current !== this) return
         val state = (if (monitor.running) 1 else 0) + (if (remote.enabled()) 2 else 0) +
             (if (chat.publishing) 4 else 0) + (if (sharing.active) 8 else 0) +
-            (if (extensionSharing.active) 16 else 0) + (monitor.retry shl 5)
+            (if (extensionSharing.active) 16 else 0) + (if (heart.running) 32 else 0) + (monitor.retry shl 6)
         if (state == lastStatus) return
         lastStatus = state
         val intent = Intent(app, SessionService::class.java)
@@ -611,6 +619,7 @@ internal class PocketSession internal constructor(
         components.pauseAll()
         chat.stop()
         monitor.stop()
+        heart.stop()
         webQuest.close()
         remote.close()
         screen?.closeCamera()

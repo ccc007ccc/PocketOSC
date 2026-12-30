@@ -275,6 +275,10 @@ nav:not(.dragging,.swiping) button[aria-pressed=true]:is([data-page=text],[data-
 #manualDelivery #sendActions { gap:6px; flex:none }
 #panelDelivery #sendActions>button,#actions>button { flex:1; padding-inline:5px }
 #tokens { margin:8px 0 14px }
+#presets { flex-wrap:wrap; gap:6px }
+#presets button { padding-inline:12px }
+#heartCard { gap:7px }
+#heartRate { color:var(--accent); font-variant-numeric:tabular-nums }
 #macros { margin:9px 0 2px }
 .previewBox,#confirmPreview,#captionResult { background:var(--soft); border-radius:17px; padding:16px }
 #preview,#confirmPreview,#captionText { white-space:pre-wrap; line-height:1.6; overflow-wrap:anywhere }

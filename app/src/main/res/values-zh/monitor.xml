@@ -21,8 +21,6 @@
     <string name="quest_preview">聊天框预览</string>
     <string name="quest_preview_blank">编辑模板后在这里预览。</string>
     <string name="quest_insert">点按字段插入实时数据</string>
-    <string name="quest_default">默认模板</string>
-    <string name="quest_short">精简模板</string>
     <string name="quest_publish">发送和广播对其他玩家可见。草稿在游戏内确认。</string>
     <string name="quest_busy">请先结束实时显示、语音输入或组字。</string>
     <string name="quest_help">连接说明和后台设置</string>
@@ -68,4 +66,19 @@
     <string name="bg_first_steps">如果希望广播、网页控制、局域网模型或字幕在离开 PocketOSC 后继续运行，部分系统可能会限制后台活动。可以打开 PocketOSC 的系统应用设置查看电池或后台选项，仅在需要后台运行时调整。</string>
     <string name="bg_later">稍后</string>
     <string name="quest_ip">设备 IPv4</string>
+    <string name="heart_title">蓝牙心率</string>
+    <string name="heart_scan">查找心率设备</string>
+    <string name="heart_stop_scan">停止查找</string>
+    <string name="heart_disconnect">断开心率设备</string>
+    <string name="heart_hint">在手表或胸带上开启蓝牙心率广播，再查找并点选自己的设备。无需 ADB。</string>
+    <string name="heart_privacy">网页控制端可查看实时心率。发送含心率的模板会对其他玩家公开。</string>
+    <string name="heart_unavailable">这台设备不支持低功耗蓝牙。</string>
+    <string name="heart_permission">请在应用设置中允许「附近的设备」。</string>
+    <string name="heart_location">Android 11 及以下查找蓝牙设备需要位置权限和定位开关。应用不读取位置。</string>
+    <string name="heart_off">请打开蓝牙后重试。</string>
+    <string name="heart_scanning">正在查找附近的心率设备…</string>
+    <string name="heart_empty">未找到设备。请确认已开启标准蓝牙心率广播，并断开其他接收端。</string>
+    <string name="heart_failed">查找失败，请稍后重试。</string>
+    <string name="heart_wait">等待心率数据，请检查佩戴情况。</string>
+    <string name="heart_lost">心率连接中断，请重新查找并连接。</string>
 </resources>

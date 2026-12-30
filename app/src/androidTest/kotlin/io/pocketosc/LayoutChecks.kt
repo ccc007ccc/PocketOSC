@@ -41,6 +41,8 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.edit
 import io.pocketosc.chat.ChatSession
 import io.pocketosc.chat.DEFAULT_TEMPLATE
+import io.pocketosc.chat.FULL_TEMPLATE
+import io.pocketosc.chat.HEART_TEMPLATE
 import io.pocketosc.chat.Delivery
 import io.pocketosc.chat.PhraseStore
 import io.pocketosc.chat.SHORT_TEMPLATE
@@ -1052,6 +1054,10 @@ internal object LayoutChecks {
                 check(!activity.chat.input.telemetry) { "Browsing took ownership of an editor" }
                 settle()
                 capture("template").recycle()
+                click("只显示心率", exact = true)
+                await("Heart template did not apply") { activity.chat.input.template == HEART_TEMPLATE }
+                click("全部显示", exact = true)
+                await("Full template did not apply") { activity.chat.input.template == FULL_TEMPLATE }
                 click("精简模板", exact = true)
                 await("Short template did not apply") { activity.chat.input.template == SHORT_TEMPLATE }
                 for ((label, token) in listOf("机型" to "{model}", "芯片" to "{soc}", "显卡" to "{gpuName}")) {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="quest_device">端末モニター</string>
+    <string name="quest_device">端末</string>
     <string name="quest_template">配信テンプレート</string>
     <string name="quest_idle">未接続</string>
     <string name="quest_pending">接続中…</string>
@@ -21,8 +21,6 @@
     <string name="quest_preview">チャット欄のプレビュー</string>
     <string name="quest_preview_blank">テンプレートを編集してプレビューします。</string>
     <string name="quest_insert">項目をタップして値を挿入</string>
-    <string name="quest_default">標準</string>
-    <string name="quest_short">シンプル</string>
     <string name="quest_publish">送信と配信は他のプレイヤーに公開されます。下書きはゲーム内で確認します。</string>
     <string name="quest_busy">ライブ表示、音声入力または文字の変換を先に終了してください。</string>
     <string name="quest_help">接続とバックグラウンド設定</string>
@@ -68,4 +66,19 @@
     <string name="bg_first_steps">PocketOSC を離れた後も配信、ウェブ操作、LAN モデル、字幕を続ける場合、一部のシステムではバックグラウンド動作が制限されることがあります。PocketOSC のシステムアプリ設定で電池やバックグラウンドの項目を確認し、必要な場合にのみ変更してください。</string>
     <string name="bg_later">後で</string>
     <string name="quest_ip">端末の IPv4</string>
+    <string name="heart_title">Bluetooth 心拍数</string>
+    <string name="heart_scan">心拍センサーを探す</string>
+    <string name="heart_stop_scan">検索を停止</string>
+    <string name="heart_disconnect">心拍センサーを切断</string>
+    <string name="heart_hint">時計や胸ベルトで Bluetooth 心拍転送をオンにし、検索して選択します。ADB は不要です。</string>
+    <string name="heart_privacy">ウェブ操作画面にも心拍数が表示されます。心拍数を含むテンプレートを送信すると他のプレイヤーに公開されます。</string>
+    <string name="heart_unavailable">この端末では Bluetooth LE を利用できません。</string>
+    <string name="heart_permission">アプリ設定で「付近のデバイス」を許可してください。</string>
+    <string name="heart_location">Android 11 以前の Bluetooth 検索には位置情報の権限と設定が必要です。アプリは位置情報を取得しません。</string>
+    <string name="heart_off">Bluetooth をオンにして再試行してください。</string>
+    <string name="heart_scanning">心拍センサーを検索中…</string>
+    <string name="heart_empty">見つかりません。標準の Bluetooth 心拍転送を有効にし、他の受信機との接続を解除してください。</string>
+    <string name="heart_failed">検索できませんでした。しばらくして再試行してください。</string>
+    <string name="heart_wait">心拍数を待っています。装着状態を確認してください。</string>
+    <string name="heart_lost">心拍センサーが切断されました。再度検索して接続してください。</string>
 </resources>

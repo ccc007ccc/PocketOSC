@@ -266,7 +266,7 @@ internal object NewRouteChecks {
             } finally { monitor.setup.close() }
             monitor.editAddress(host = LOCAL_OSC_HOST)
             request("connect", JSONObject().put("ticket", ticket).put("host", LOCAL_OSC_HOST).put("adbPort", 5555),
-                "头显连接已变化，请重新确认。")
+                "设备连接已变化，请重新确认。")
             check(!monitor.running)
             monitor.editAddress(host = before.getString("host"))
         }
