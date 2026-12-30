@@ -2,6 +2,17 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
+## 0.6.8 开发版扩展复验
+
+2026 年 12 月 30 日，版本码 23。仅在 OnePlus PJZ110 Android 16 的隔离包操作，未升级正式应用。详见[基线审查与修复](extension-audit.zh-CN.md)和[五阶段计划](extensions.zh-CN.md)。
+
+- 主项目核心库 33 项、协议 3 项、应用 481 项 JVM 测试通过。Debug 和 Release Lint 均无报告，未签名 Release APK 结构、语言、原生库与运行库清单检查通过。独立扩展工程 19 项测试通过，六个 Android 模块均通过 Debug 与 Release Lint。独立索引与模板各 11 项检查通过，[线上工作流](https://github.com/ccc007ccc/PocketOSC-extension-index/actions/runs/52623591849)通过。
+- 手机通过已安装记录恢复、云端模拟、网页路由、请求超时与并发取消、选择持久化、语音发送、扩展红点和两种窗口布局。Chromium 与手机回环通过。隔离包无原本的离线翻译模型，浏览器跳过该项。普通窗口曾被系统冻结，私有测试窗口重跑通过。
+- 示例从 1.0.0 升至 1.0.1 后仍停用，再启用、外部移除、重装和卸载通过。也复验了取消导入、无法启动安装器时清除请求标记以及旧记录失效。手机可从系统应用列表打开独立服务后翻译。部分固件会拦截宿主直接启动的应用。包管理器代替了手动确认，未覆盖系统安装器全部交互。
+- 独立扩展隔离构建使用包名后缀 `.check`，保留最低版本 0.6.8。Vosk 普通话、英语模型安装、加载、切换、删除通过。合成英文样音在跨进程与同机 TCP 回环各产生 8 次实时预览，定稿与听写结果均为 `please wait for me next to the blue portal`。字幕流程只向模拟翻译提交一次非同语种定稿。未使用真人录音和真实游戏。
+- 百度短语音和 DeepL 的手机安装、无账号拒绝调用和卸载通过。Keystore 模拟账号在不同进程的保存、替换、清空与重启检查通过。没有请求真实付费服务。临时签名 Release 归档在本地完成验证，未对外发布。公开目录为空，手机第二次刷新根文件及各频道时发出 4 个条件请求。
+- 跨设备局域网共享、后台长时间运行、实体 Quest 和 PICO、真实云端账号、正式签名升级和公开扩展包下载仍待验收。模拟 Quest 窗口验证了 Android 设置目标包和回退路径。
+
 ## v0.6.7 发布验收
 
 2026 年 12 月 29 日，版本码 22。正式版发布页为 [v0.6.7](https://github.com/ccc007ccc/PocketOSC/releases/tag/v0.6.7)。
@@ -270,7 +281,7 @@ Fit1 主图在三个抽样帧上的 CPU 与 NPU 对照共 51 个关节点，髋�
 按[构建说明](../README.zh-CN.md#从源码构建)准备依赖。手机开发环境中的依赖、Gradle 任务、样片下载和浏览器脚本均在同一个真实 Ubuntu chroot 会话中运行。在仓库根目录构建隔离包和仪器测试包。
 
 ```sh
-./gradlew -PcomponentCheck :core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew -PcomponentCheck :core:test :extension-protocol:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
 在 Android 设备上安装对应的 `io.pocketosc.check` 和 `io.pocketosc.check.test`。普通 Debug 的包名为 `io.pocketosc.debug`。以下 `su` 命令从手机 Termux 的仓库根目录运行，调用 Android 自带的仪器测试。每项检查应返回 `result=PASS` 和 `INSTRUMENTATION_CODE: -1`。测试入口见 [DeviceChecks](../app/src/androidTest/java/io/pocketosc/DeviceChecks.java)。
@@ -278,6 +289,42 @@ Fit1 主图在三个抽样帧上的 CPU 与 NPU 对照共 51 个关节点，髋�
 默认使用已发布的索引。若要测试自行编译的适配器，按[可选原生后端](development.zh-CN.md#可选原生后端)准备输入。每次构建传入相同的选项。设备列表还取决于芯片和驱动。
 
 Android 14 及以上可对支持的机内检查增加 `-e fixtureWindow yes`，在[私有测试显示屏](../app/src/androidTest/kotlin/io/pocketosc/FixtureDisplay.kt)上启动测试包的窗口。不镜像物理屏幕，不需要解锁设备。截图通过 PixelCopy 获取隔离包自己的窗口，软键盘使用窗口边距模拟。相机、系统通知和熄屏检查不可与此参数组合。系统限制后台活动时，仍需核实测试进程是否受限。
+
+### 扩展中心
+
+构建上方隔离包后逐项执行。布局用例在私有窗口中写入临时目录和长名称的模拟更新，检查深浅主题、更新红点、筛选、三页切换与清理。只有 `extensionPackage catalog` 访问真实公开索引，不添加用户目录。网页路由检查使用独立进程、模拟账号和本机回环。
+
+```sh
+su -c 'am instrument -w -e fixtureWindow yes -e webRoutes yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am instrument -w -e fixtureWindow yes -e extensionLayout yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am instrument -w -e fixtureWindow yes -e extensionLayout yes -e shallow yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am instrument -w -e fixtureWindow yes -e extensionPackage catalog io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
+单独构建[词典示例](../examples/extension-demo/README.zh-CN.md)和[局域网示例](../examples/lan-extension-server/README.zh-CN.md)。独立扩展仓库用 `python3 tools/check-protocol.py ../PocketOSC` 逐文件比对协议源码和测试。
+
+```sh
+./gradlew -p examples/extension-demo :app:packageExtension :app:assembleRelease :app:lintDebug
+./gradlew -p examples/lan-extension-server test
+```
+
+[安装测试驱动](../app/src/androidTest/kotlin/io/pocketosc/ExtensionPackageChecks.kt)仅用于没有其他扩展的隔离包。所有阶段都使用 `-e fixtureWindow yes -e extensionPackage <阶段>`。将相应的本地验证包送入隔离应用，示例如下。
+
+```sh
+su -c 'run-as io.pocketosc.check mkdir -p files/extension-installs'
+su -c 'run-as io.pocketosc.check sh -c "cat > files/extension-installs/input.pocketoscx"' < examples/extension-demo/app/build/outputs/extension/pocketosc-dictionary-demo-1.0.1.pocketoscx
+su -c 'am instrument -w -e fixtureWindow yes -e extensionPackage cancel io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
+| 阶段 | 复验内容 |
+| --- | --- |
+| `cancel`、`no-handler` | 导入后取消，或模拟安装器不可用。后者要求隔离应用能发起安装，完成后恢复原权限 |
+| `stage`、`installed` | 暂存并标记系统安装请求，手动安装对应 APK 后重启检查。已装同一 APK 可直接运行 `link` |
+| `toggle`、`disabled` | 切换启停，重新启动核实。再次 `stage` 并安装同签名更高版本后核实仍然停用 |
+| `launch`、`launcher` | 分别从宿主和系统应用入口打开词典，再通过 Messenger 翻译。被系统拦截时单独记录两种结果 |
+| `missing`、`remove`、`removed` | 外部卸载后应不可用。重装后模拟请求卸载，完成系统卸载后检查记录已清理 |
+| `vosk`、`vosk-port-端口号` | 在[独立扩展工程](https://github.com/ccc007ccc/PocketOSC-extensions)中装好英语小模型，用[内置合成音频](../app/src/androidTest/kotlin/io/pocketosc/ProviderChecks.kt)检查 IPC、听写、字幕和 TCP 回环。端口由隔离版 LoopbackService 临时提供 |
+| `baidu`、`deepl` | 逐个使用未配置账号的隔离版，检查请求被拒绝。真实渠道验收另需有权使用的账号 |
 
 ### 局域网模型复验
 

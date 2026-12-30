@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [简体中文](guide.zh-CN.md) · [Get the APK](https://github.com/ccc007ccc/PocketOSC/releases/latest)
 
-[Chat](#chat) · [Captions](#continuous-captions-from-the-phone-mic) · [Web control](#web-control) · [Quest](#quest-monitoring-and-broadcasts) · [Models](#models) · [LAN models](#lan-models) · [Online services](#online-services) · [Body tracking](#body-tracking)
+[Chat](#chat) · [Captions](#continuous-captions-from-the-phone-mic) · [Web control](#web-control) · [Quest](#quest-monitoring-and-broadcasts) · [Models](#models) · [Extensions](#extensions) · [LAN models](#lan-models) · [Online services](#online-services) · [Body tracking](#body-tracking)
 
 ## Send your first message
 
@@ -95,7 +95,7 @@ A disconnect clears readings, stops the telemetry broadcast and triggers up to t
 
 ## Models
 
-Plain text chat, Quest monitoring and web control work without models. **Typed translation** only needs a translator. **Dictation** only needs speech recognition. **Captions** use both. Processing runs on your device by default with no API key required. You can choose [LAN models](#lan-models) or [online processing](#online-services) separately for each task.
+Plain text chat, Quest monitoring and web control work without models. **Typed translation** only needs a translator. **Dictation** only needs speech recognition. **Captions** use both. Processing runs on your device by default with no API key required. Each task can use [LAN models](#lan-models), [online processing](#online-services) or [an extension](#extensions).
 
 In **Models → Speech**, tap either task at the top to jump to its active on-device model. To choose a pair, open **Processing**. **Recommended** uses the standard Hy-MT3 1.8B Q4 translator. **Low memory** pairs SenseVoiceSmall with the more compressed Q3 version. Downloading a pair only fetches missing files. Return here and tap **Use** once installed.
 
@@ -127,6 +127,18 @@ Speech and translation use a synthetic English clip and a reference sentence. Tr
 The **Speech**, **Tracking** and **Runtimes** tabs stay at the top of **Models**. Tap or swipe between them. Each remembers its scroll position. Tap **File details** or a card’s storage amount to inspect files, follow available source and license links or remove unused items. Downloads use HTTPS. The app checks the runtime catalog signature, file sizes and SHA-256 digests. Pausing saves progress. Cancelling discards unfinished files used only by that download. Removing a model keeps its shared dependencies. Clean up unused ones in **Runtimes**.
 
 Further reading in Chinese includes [components and compatibility](components.zh-CN.md), [CPU speech](cpu-asr.zh-CN.md), [QNN speech](qnn-asr.zh-CN.md) and [benchmark details](offline-benchmark.zh-CN.md).
+
+## Extensions
+
+**Requires a build with Extension center, starting with PocketOSC 0.6.8.** The published 0.6.7 release has no extension support. Open **Settings → Extension center** or use the shortcut in Models. An extension is a separate Android app. It may go online, store an account or download its own models. Check its source, license, pricing and data policy first.
+
+1. In **Catalog**, select **Add PocketOSC catalog** or enter a trusted HTTPS index URL. An empty catalog has no available packages. [Published source code](https://github.com/ccc007ccc/PocketOSC-extensions) may precede signed and verified downloads.
+2. Open an entry to see its author, languages, minimum host version, signing certificate and tested devices. Choose **Download and install**, or select a local `.pocketoscx` under **Installed → Import extension package**. Review the details, grant the Android installation permission if prompted and confirm in the system installer. Importing the matching package can also link an already installed APK.
+3. Use **Open extension** to configure an account or download a model. Select recognition and translation separately. Each extension manages its own account. Web control cannot choose extensions or submit speech or text to them.
+4. Refresh the catalog to check for updates. A compatible newer version signed by the same publisher in a saved catalog shows a dot on Settings and Extension center. Disabled extensions stay disabled after an upgrade. Removing a catalog only clears its listing and cache. Uninstall the APK separately under **Installed**.
+5. If startup fails, open the extension from Android’s app list. Check **Extension app settings** and allow background activity and unrestricted battery use for both apps. A disabled, uninstalled or disconnected extension keeps its selection and shows as unavailable. Switch that task back to Models explicitly.
+
+**LAN extensions** require the provider to start sharing. For Vosk, download and select a language in the phone’s extension, then start sharing. On the receiving device, open **Extension center → LAN**, search and select the phone. The phone runs recognition. The receiver still captures and streams audio but needs no local copy of the shared model. This channel sends audio and text in cleartext without pairing. Use it only on a trusted subnet and stop sharing afterwards. The built-in LAN models described below have a separate device list.
 
 ## LAN models
 

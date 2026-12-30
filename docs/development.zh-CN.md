@@ -75,6 +75,9 @@ flowchart TD
     C --> M
     M --> O[OnlineModels]
     M --> L[OfflineModels]
+    M --> E[ExtensionRouting / ExtensionHost]
+    E -->|Messenger| APK[独立扩展 APK]
+    E -->|TCP| LAN[局域网扩展服务]
     M --> H[ModelClient]
     H -->|TLS 1.3| I[另一台设备的 ModelSharing]
     I --> X[对方选定的离线识别和翻译]
@@ -97,6 +100,7 @@ flowchart TD
 | --- | --- | --- |
 | 手机、网页和通知栏 | [PocketSession](../app/src/main/kotlin/io/pocketosc/PocketSession.kt) 在主线程协调目标、资源占用和授权。[Toolbox](../app/src/main/kotlin/io/pocketosc/ui/Toolbox.kt) 负责页面和弹窗，[WebControls](../app/src/main/kotlin/io/pocketosc/web/WebControls.kt) 分发浏览器请求。[WebModels](../app/src/main/kotlin/io/pocketosc/web/WebModels.kt) 核对模型授权、依赖和选择，[WebQuest](../app/src/main/kotlin/io/pocketosc/web/WebQuest.kt) 管理网页查找与连接。网页只获得允许公开的状态 | [网页回环](validation.zh-CN.md#网页) |
 | 聊天与字幕 | [ChatSession](../app/src/main/kotlin/io/pocketosc/chat/ChatSession.kt) 串行发送并协调阅读时间。[VoiceTranslation](../app/src/main/kotlin/io/pocketosc/translation/VoiceTranslation.kt) 处理持续收音和分句。按住说话走独立的 [VoiceDictation](../app/src/main/kotlin/io/pocketosc/translation/VoiceDictation.kt) | [聊天、布局和识别](validation.zh-CN.md#聊天布局和识别) |
+| 扩展中心 | [ExtensionHost](../app/src/main/kotlin/io/pocketosc/extensions/ExtensionHost.kt) 管理已核实的 APK、按需发现和请求客户端。[ExtensionInstallations](../app/src/main/kotlin/io/pocketosc/extensions/ExtensionInstallations.kt) 串行恢复与提交安装状态。[ExtensionIndexRepository](../app/src/main/kotlin/io/pocketosc/extensions/ExtensionIndex.kt) 管理独立目录和条件缓存。服务实现集中在[独立扩展工程](https://github.com/ccc007ccc/PocketOSC-extensions) | [扩展中心](validation.zh-CN.md#扩展中心) |
 | 局域网模型 | [ModelSharing](../app/src/main/kotlin/io/pocketosc/sharing/ModelSharing.kt) 管理发现、直连和前台服务状态。[ModelChannel](../app/src/main/kotlin/io/pocketosc/sharing/ModelChannel.kt) 负责收发结果、取消和保活。共享期间，同一子网内的客户端可访问指定的本机适配器 | [局域网模型复验](validation.zh-CN.md#局域网模型复验) |
 | 模型与下载 | [ModelRouting](../app/src/main/kotlin/io/pocketosc/online/ModelRouting.kt) 分开选择识别和翻译。[OfflineModels](../app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) 管理设备、预热和释放。下载前端共享清单，[ComponentQueue](../app/src/main/kotlin/io/pocketosc/components/ComponentQueue.kt) 串行更新状态，存储和校验在 IO 线程执行 | [轻量安装](validation.zh-CN.md#轻量安装和检查更新) |
 | 监控与追踪 | [QuestMonitor](../app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) 提供广播模板读数。[MainActivity](../app/src/main/java/io/pocketosc/MainActivity.java) 管理相机权限与生命周期。[PoseEngine](../app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt) 输出关键点，由 [PoseSolver](../core/src/main/java/io/pocketosc/solve/PoseSolver.java) 解算，[TrackerOutput](../core/src/main/java/io/pocketosc/osc/TrackerOutput.java) 编码 | [公开回放](validation.zh-CN.md#公开样片) |
@@ -112,6 +116,8 @@ flowchart TD
 - Android 无线调试在配对和连接时分别生成临时自签名证书。[AdbTls](../app/src/main/kotlin/io/pocketosc/quest/AdbTls.kt)只在单个 ADB 套接字上校验单张证书的有效期、签发者和自签名。若证书限制用途，必须允许数字签名和 TLS 服务端认证。遇到不支持的关键扩展时拒绝握手。[AOSP 的 ADB 证书](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/crypto/x509_generator.cpp)没有共用的受信任 CA，因此只给私有的 `DeviceCertificate` 标注 `CustomX509TrustManager` Lint 例外。配对码验证本次配对，后续由目标设备核准客户端公钥。服务名、地址和临时证书本身都不能证明目标身份，只在可信网络使用。不要将该证书策略用于 HTTPS、在线服务或组件下载。
 - [局域网模型](guide.zh-CN.md#局域网模型)在选定的 Wi-Fi 或以太网私有 IPv4 上绑定动态 TCP 端口，使用 `_pocketosc-ml._tcp.` 发现。同一子网内可手输地址。[ModelTls](../app/src/main/kotlin/io/pocketosc/sharing/ModelTls.kt) 使用 TLS 1.3，双方验证临时证书及密钥持有证明。自动发现时检查所选 DNS-SD 记录的 `tls-sha256` 与连接证书一致，失效记录不能直接转到另一台设备。手输地址在没有广播记录时仅绑定本次连接的证书。发现广播无法证明设备归属，只有在可信网络上才应开启共享。协议 v2 不与 0.6.5 的 v1 混连。
 - [模型协议](../app/src/main/kotlin/io/pocketosc/sharing/ModelProtocol.kt)限定 16 kHz 单声道 PCM16LE、UTF-8 文本、目标语言和请求编号。最多四条连接，每条最多两项在途任务。只向对应的本地引擎提交请求。连接绑定到所选网络和会话，断开后停止相关录音和发送，旧选择保持不可用，禁止跨连接复用或自动切换到付费服务。网页只显示任务状态，不能发起模型连接或代调。
+- [扩展中心](extensions.zh-CN.md)的任务选择经 `ModelRouting.current` 解析。识别和翻译分别使用唯一的生效渠道，扩展中断时保留选择。聊天、字幕、预热和网页授权均按这一结果判断。只有最终识别结果可交给翻译或公开发送。引擎和配置由独立 APK 维护，`extension-protocol` 只保存公共协议。修改消息或编解码时同步核对示例与扩展仓库中的协议快照。
+- 独立局域网扩展使用 `_pocketosc-ext._tcp.` 和明文 TCP，按用户选择的服务及实例 ID 匹配。它和上面的模型共享服务分别发现、连接、取消和停止。索引只收录验证后的正式包，校验工具、Schema 和模板变更需要与[正式索引](https://github.com/ccc007ccc/PocketOSC-extension-index)一起复验。
 - [在线账号](online.zh-CN.md)由手机管理，分别保存用户确认的语音和文字服务选择。重启时核对账号和任务是否可用，只恢复选择。录音、聊天翻译和实时发送仍需在本次会话中由用户开启。控制网页不能改账号、读取密钥、启动录音或代为调用在线推理。网络适配测试应使用合成请求及模拟服务，检查异常信息、日志和网页状态不含凭据或服务商返回的原始错误。
 - 模型与可选运行库由组件中心按需获取、验证、租用和释放。变更版本时核对来源、许可证、摘要和依赖，更新签名清单与测试。合成测速样音的内容固定，设备录音、照片、视频、模型文件、外部 SDK 和构建产物不得入库。
 - [公开回放](validation.zh-CN.md#公开样片)只放在 `.local` 和隔离包的私有目录。不得将个人素材、截帧、原始转写或可识别个人的测试输出放入 Git、APK 或运行库 ZIP。文档中的两张界面预览使用隔离包的模拟数据，更新前逐张检查内容。
@@ -189,7 +195,7 @@ bash tools/compact-apk.sh --qnn-asr --hexagon
 ```sh
 python3 tools/check-project.py
 python3 tools/runtime-catalog.py
-./gradlew :core:test :app:testDebugUnitTest :app:lintDebug
+./gradlew :core:test :extension-protocol:test :app:testDebugUnitTest :app:lintDebug
 git diff --check
 ```
 

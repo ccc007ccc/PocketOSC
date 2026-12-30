@@ -17,7 +17,7 @@ FIXTURES = {Path("gradle/wrapper/gradle-wrapper.jar"), MAIN / "res/raw/offline_b
 SCHEMAS = ("extension-channel.schema.json", "extension-index-entry.schema.json",
            "extension-index.schema.json", "extension-manifest.schema.json")
 MEDIA = (ROOT / "tools/media-extensions.txt").read_text(encoding="ascii").split()
-LOCAL = (".apk .idsig .apks .aab .aar .so .jar .gguf .tflite .task .onnx .onnx.data .bin .safetensors "
+LOCAL = (".apk .pocketoscx .idsig .apks .aab .aar .so .jar .gguf .tflite .task .onnx .onnx.data .bin .safetensors "
          ".srt .ass .tsv .jks .keystore .p12 .pfx .pem .key .pass .log .pyc").split() + MEDIA
 
 

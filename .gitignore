@@ -6,6 +6,7 @@ local.properties
 .externalNativeBuild/
 .cxx/
 *.apk
+*.pocketoscx
 *.aab
 *.apks
 *.aar
