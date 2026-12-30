@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MAIN = Path("app/src/main")
 WEB = MAIN / "assets/web"
 APP = MAIN / "kotlin/io/pocketosc"
-FIXTURES = {Path("gradle/wrapper/gradle-wrapper.jar"), MAIN / "res/raw/offline_benchmark_speech.pcm",
+FIXTURES = {Path("examples/extension-demo/dictionary.pocketoscx"), Path("gradle/wrapper/gradle-wrapper.jar"), MAIN / "res/raw/offline_benchmark_speech.pcm",
             Path("docs/images/android-en.webp"), Path("docs/images/android-zh.webp")}
 SCHEMAS = ("extension-channel.schema.json", "extension-index-entry.schema.json",
            "extension-index.schema.json", "extension-manifest.schema.json")
@@ -48,7 +48,7 @@ def package_errors(path):
     if module in {("app",), ("core",), ("extension-protocol",)}:
         if parts[source_index + 3:source_index + 5] != ("io", "pocketosc"):
             yield f"{path}: expected io.pocketosc package in {module[0]}"
-    elif module not in {("examples", "extension-demo", "app"), ("examples", "lan-extension-server")}:
+    elif module != ("examples", "lan-extension-server"):
         yield f"{path}: unrecognized source module"
     source = read(path)
     expected = ".".join(parts[source_index + 3:-1])

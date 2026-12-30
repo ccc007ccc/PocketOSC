@@ -1,15 +1,7 @@
-# 离线词典扩展示例
+# 本地词典扩展
 
-该独立 Android 项目演示 PocketOSC 的扩展 APK 清单、导出服务、独立进程 Messenger 翻译请求和 `.pocketoscx` 打包流程。它只把三个英文短语映射为中文，其余文字原样返回，便于验证 IPC 和安装链路。它不是可供日常使用的翻译引擎。
+把 [dictionary.pocketoscx](dictionary.pocketoscx) 保存到手机，在 PocketOSC 0.6.8 或更高版本进入「扩展中心 → 已安装 → 导入扩展包」，选择文件。点「用于文字翻译」，将目标语言设为简体中文，输入 `hello`，应得到「你好」。删除或切回模型中心也在扩展中心内完成。全程无需另装程序或下载模型。
 
-保留同一工作区中的 `../../extension-protocol`。使用项目构建环境，从本目录运行以下命令。
+文件是 UTF-8 JSON，可用文本编辑器修改。先把 `id`、名称、作者、许可和来源换成自己的，再按目标语言为 `config.translations` 添加短句。匹配整句并区分大小写。没有匹配时会报告失败，不会把原文交给云端。每个目标语言支持 1 至 4096 条，原文最长 1024 个 UTF-16 码元，译文最长 4096 个。整个文件最多 512 KiB。
 
-```sh
-../../gradlew --no-daemon :app:packageExtension
-```
-
-产物位于 `app/build/outputs/extension/`，可通过 PocketOSC 扩展中心导入。构建使用 Debug APK 签名，仅用于开发测试。扩展服务在 `:engine` 进程中运行，只实现文字翻译能力，遇到识别请求会返回明确错误。
-
-如果系统拦截首次启动服务，在已安装列表点“打开扩展”，在词典提示页返回后重试。示例的启动页与服务共用 `:engine` 进程，无需修改系统策略。设备仍可能限制后续后台运行。
-
-该示例会核验 Binder 消息发送 UID 对应的包名为 PocketOSC 正式版、默认 Debug 版或隔离检查版。它的源码、APK 和 `.pocketoscx` 不会自动进入扩展索引仓库，也不会随 PocketOSC 正式 APK 发布。
+更新时保持 ID 和引擎不变，递增语义版本，再次导入。来自目录的扩展须通过原目录更新。包只含受支持引擎的数据，不能调用任意网址或加载代码。更多说明见[扩展开发计划](../../docs/extensions.zh-CN.md)与[目录提交要求](../../extension-index-template/docs/submission.zh-CN.md)。

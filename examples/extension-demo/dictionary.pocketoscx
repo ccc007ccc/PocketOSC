@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "manifest": {
+    "id": "org.example.dictionary",
+    "name": "常用短句词典",
+    "version": "1.0.0",
+    "engine": "dictionary",
+    "apiVersion": 1,
+    "capabilities": ["translation"],
+    "runtime": ["offline"],
+    "languages": ["zh", "en", "ja", "ko"],
+    "minAppVersion": "0.6.8",
+    "author": "PocketOSC",
+    "license": "CC0-1.0",
+    "sourceUrl": "https://github.com/ccc007ccc/PocketOSC/tree/main/examples/extension-demo",
+    "description": "只翻译词典内的完整短句，区分大小写。"
+  },
+  "config": {
+    "translations": {
+      "zh": {"hello": "你好", "thank you": "谢谢"},
+      "en": {"你好": "hello", "谢谢": "thank you"},
+      "ja": {"你好": "こんにちは", "谢谢": "ありがとう"},
+      "ko": {"你好": "안녕하세요", "谢谢": "감사합니다"}
+    }
+  }
+}
