@@ -111,7 +111,7 @@ internal class PocketSession internal constructor(
     val components = ComponentLibrary.get(app)
     val models = ModelLibrary(components)
     /** External engines are registered and routed independently from official models. */
-    val extensionHost = ExtensionHost(app, prefs, scope) { lanGranted }
+    val extensionHost: ExtensionHost = ExtensionHost(app, prefs, scope, { extensionRoutes.removed(it) }) { lanGranted }
     val extensions get() = extensionHost.registry
     val extensionPackages get() = extensionHost.packages
     val extensionIndexes get() = extensionHost.indexes
@@ -302,7 +302,6 @@ internal class PocketSession internal constructor(
     private var activity = WeakReference<MainActivity>(null)
     val screen get() = activity.get()
     private val foregroundVoiceObserver = LifecycleEventObserver { owner, event ->
-        if (screen === owner && event == Lifecycle.Event.ON_RESUME) extensionPackages.refresh()
         if (screen === owner && event == Lifecycle.Event.ON_PAUSE) {
             offline.cancelBenchmark()
             cancelDictation()

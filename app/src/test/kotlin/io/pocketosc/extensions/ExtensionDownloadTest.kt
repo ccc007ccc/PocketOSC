@@ -97,10 +97,10 @@ class ExtensionDownloadTest {
         }
     }
 
-    @Test fun releasesConnectionWhenStagingRejectsChunkedResponse() {
+    @Test fun releasesConnectionWhenReaderRejectsChunkedResponse() {
         val reply = Response()
-        assertThrows(ExtensionPackageException::class.java) {
-            runBlocking { ExtensionDownload { reply }.read<Unit>(entry) { throw ExtensionPackageException("Invalid") } }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { ExtensionDownload { reply }.read<Unit>(entry) { throw IllegalArgumentException("Invalid") } }
         }
         assertTrue(reply.closed)
         assertEquals(1, reply.disconnects)

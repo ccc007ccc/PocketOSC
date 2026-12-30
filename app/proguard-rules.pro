@@ -12,3 +12,8 @@
 
 # Flogger finds its caller by walking the stack. Keep those frames intact.
 -keep class com.google.common.flogger.** { *; }
+
+# The Vosk adapter maps these method names to the runtime's exported C symbols.
+-keep interface io.pocketosc.extension.vosk.VoskApi { *; }
+-keep class com.sun.jna.** { *; }
+-dontwarn java.awt.**

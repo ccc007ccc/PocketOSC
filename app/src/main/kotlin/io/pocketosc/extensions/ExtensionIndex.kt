@@ -1,6 +1,5 @@
 package io.pocketosc.extensions
 
-import io.pocketosc.network.decodeJsonObject
 import java.net.URI
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -23,15 +22,14 @@ data class ExtensionIndexEntry(
     val sha256: String,
     val sizeBytes: Long,
     val channel: ExtensionIndexChannel,
-    val signerSha256: String,
     val verifiedAt: String,
     val verifiedDevices: List<String>,
 ) {
     init {
         require(validHttpsUrl(downloadUrl)) { "Invalid extension download URL" }
-        require(SHA256_HEX.matches(sha256) && SHA256_HEX.matches(signerSha256))
+        require(SHA256_HEX.matches(sha256))
         require(sizeBytes in 1..MAX_EXTENSION_PACKAGE_BYTES)
-        require(manifest.packageName.isNotBlank() && manifest.serviceClass.isNotBlank())
+        require(manifest.engine.isNotBlank())
         require(manifest.license.isNotBlank() && manifest.author.isNotBlank() && manifest.sourceUrl.isNotBlank())
         require(manifest.minAppVersion.isNotBlank())
         require(verifiedAt.length == 10 && runCatching { LocalDate.parse(verifiedAt).year > 0 }.getOrDefault(false))
@@ -44,10 +42,10 @@ data class ExtensionIndexEntry(
 }
 
 object ExtensionIndexJson {
-    fun parse(value: String): ExtensionIndexEntry = parse(decodeJsonObject(value.toByteArray()))
+    fun parse(value: String): ExtensionIndexEntry = parse(extensionJson(value.toByteArray()))
 
     fun parse(json: JSONObject): ExtensionIndexEntry {
-        val allowed = setOf("channel", "downloadUrl", "sha256", "sizeBytes", "verifiedAt", "verifiedDevices", "signerSha256", "manifest")
+        val allowed = setOf("channel", "downloadUrl", "sha256", "sizeBytes", "verifiedAt", "verifiedDevices", "manifest")
         require(json.keys().asSequence().all { it in allowed }) { "Unknown extension index field" }
         val manifest = ExtensionManifestJson.parse(json.getJSONObject("manifest"))
         val channel = when (json.getString("channel")) {
@@ -64,7 +62,6 @@ object ExtensionIndexJson {
             sha256 = json.stringField("sha256").lowercase(),
             sizeBytes = (rawSize as Number).toLong(),
             channel = channel,
-            signerSha256 = json.stringField("signerSha256").lowercase(),
             verifiedAt = json.stringField("verifiedAt"),
             verifiedDevices = requireNotNull(json.optJSONArray("verifiedDevices")).let { devices ->
                 List(devices.length()) { requireNotNull(devices.opt(it) as? String) }
@@ -77,7 +74,6 @@ object ExtensionIndexJson {
         put("downloadUrl", entry.downloadUrl)
         put("sha256", entry.sha256)
         put("sizeBytes", entry.sizeBytes)
-        put("signerSha256", entry.signerSha256)
         put("verifiedAt", entry.verifiedAt)
         put("verifiedDevices", JSONArray(entry.verifiedDevices))
         put("manifest", JSONObject(ExtensionManifestJson.encode(entry.manifest)))
@@ -102,7 +98,6 @@ data class ExtensionIndexSnapshot(
 
 private fun checkUniqueEntries(entries: List<ExtensionIndexEntry>) {
     require(entries.map { it.manifest.id }.distinct().size == entries.size) { "Duplicate extension ID in index" }
-    require(entries.map { it.manifest.packageName }.distinct().size == entries.size) { "Duplicate package in index" }
 }
 
 /** Parses the root document and its three fixed channel documents. */
@@ -153,7 +148,7 @@ object ExtensionIndexSnapshotJson {
     fun parse(value: String): ExtensionIndexSnapshot = parse(value.toByteArray())
 
     internal fun parse(bytes: ByteArray): ExtensionIndexSnapshot {
-        val json = decodeJsonObject(bytes)
+        val json = extensionJson(bytes)
         require(json.keys().asSequence().toSet() == setOf("schemaVersion", "sourceUrl", "fetchedAtMillis", "entries", "revisions"))
         require(json.opt("schemaVersion") == 1) { "Unsupported cached index schema" }
         val entries = json.getJSONArray("entries").let { array ->
@@ -193,7 +188,7 @@ internal class ExtensionIndexRepository(
 
     fun sources(): List<String> = sourcesStore.readAll()
 
-    /** Cache-only. An archived, incompatible or differently signed entry cannot earn an update badge. */
+    /** Cache-only. An archived, incompatible or different-origin entry cannot earn an update badge. */
     suspend fun hasUpdate(records: List<ExtensionRecord>, hostVersion: String): Boolean {
         val installed = records.filter { it.source == ExtensionSource.PACKAGE && it.identity != null }
         if (installed.isEmpty()) return false
@@ -203,7 +198,7 @@ internal class ExtensionIndexRepository(
                 currentCoroutineContext().ensureActive()
                 cached(source)?.entries?.any { entry ->
                     entry.manifest.id in ids && entry.channel != ExtensionIndexChannel.ARCHIVED &&
-                        entry.manifest.offer(installed, hostVersion, entry.signerSha256) == ExtensionOffer.UPDATE
+                        entry.manifest.offer(installed, hostVersion, source, entry.sha256) == ExtensionOffer.UPDATE
                 } == true
             }
         }

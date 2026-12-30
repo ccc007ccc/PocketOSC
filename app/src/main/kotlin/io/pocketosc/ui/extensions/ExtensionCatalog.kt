@@ -64,6 +64,14 @@ internal class ExtensionCatalogState(
         }
     }
 
+    private var requested = false
+
+    fun loadDefault() {
+        if (requested || loading != null || POCKETOSC_CATALOG !in sources || POCKETOSC_CATALOG in snapshots) return
+        requested = true
+        refresh(POCKETOSC_CATALOG)
+    }
+
     fun refresh(source: String) = run(source) {
         if (source !in sources) {
             sources = withContext(Dispatchers.IO) {
@@ -120,10 +128,8 @@ internal fun LazyListScope.extensionCatalog(state: ExtensionCatalogState, tools:
     val records = tools.extensions.packages
     val catalogs = state.sources.map { source ->
         val entries = state.snapshots[source]?.entries.orEmpty().filter(state::matches).map { entry ->
-            val previous = records.find { it.manifest.id == entry.manifest.id }
             val offer = if (entry.channel == ExtensionIndexChannel.ARCHIVED) ExtensionOffer.ARCHIVED else
-                entry.manifest.offer(records, BuildConfig.VERSION_NAME, entry.signerSha256,
-                    available = previous != null && tools.extensionPackages.available(previous))
+                entry.manifest.offer(records, BuildConfig.VERSION_NAME, source, entry.sha256)
             entry to offer
         }.sortedByDescending { it.second == ExtensionOffer.UPDATE }
         source to entries
@@ -147,7 +153,7 @@ internal fun LazyListScope.extensionCatalog(state: ExtensionCatalogState, tools:
             }
         }
         items(entries, key = { source + "#" + it.first.manifest.id }) { (entry, offer) ->
-            CatalogEntry(entry, offer, tools, editable && idle)
+            CatalogEntry(entry, source, offer, tools, editable && idle)
         }
     }
     item("catalog-add") {
@@ -196,12 +202,11 @@ private fun FilterOptions(labels: List<Int>, value: Int, update: (Int) -> Unit) 
 }
 
 @Composable
-private fun CatalogEntry(entry: ExtensionIndexEntry, offer: ExtensionOffer, tools: PocketSession, editable: Boolean) {
+private fun CatalogEntry(entry: ExtensionIndexEntry, source: String, offer: ExtensionOffer, tools: PocketSession, editable: Boolean) {
     val manifest = entry.manifest
     val label = when (offer) {
         ExtensionOffer.INSTALL -> R.string.extensions_catalog_install
         ExtensionOffer.UPDATE -> R.string.extensions_catalog_update
-        ExtensionOffer.REINSTALL -> R.string.extensions_catalog_reinstall
         ExtensionOffer.CURRENT -> R.string.extensions_status_installed
         ExtensionOffer.CONFLICT -> R.string.extensions_catalog_conflict
         ExtensionOffer.INCOMPATIBLE -> R.string.extensions_catalog_incompatible
@@ -218,14 +223,25 @@ private fun CatalogEntry(entry: ExtensionIndexEntry, offer: ExtensionOffer, tool
         ActionRow(manifest.name, subtitle = extensionSummary(manifest) + " · " + channel,
             value = stringResource(R.string.extensions_details), icon = Glyph.Link, onClick = { expanded = !expanded })
         if (expanded) ExtensionNotes {
-            ExtensionDetails(manifest, entry.signerSha256)
+            ExtensionDetails(manifest, entry.sha256)
             Note(stringResource(R.string.extensions_verified, entry.verifiedAt, entry.verifiedDevices.joinToString()))
-            Note(entry.downloadUrl + "\nSHA-256 · " + entry.sha256)
+            Note(entry.downloadUrl)
         }
-        val actionable = offer == ExtensionOffer.INSTALL || offer == ExtensionOffer.UPDATE || offer == ExtensionOffer.REINSTALL
+        val actionable = offer == ExtensionOffer.INSTALL || offer == ExtensionOffer.UPDATE
+        val packs = if (offer == ExtensionOffer.INSTALL) manifest.modelPacks() else emptyList()
+        var language by rememberSaveable(entry.sha256) { mutableStateOf(packs.firstOrNull()?.language) }
+        val pack = packs.firstOrNull { it.language == language }
+        if (pack != null) ExtensionNotes {
+            if (packs.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (model in packs) FilterChip(selected = language == model.language,
+                    onClick = { language = model.language }, enabled = editable, label = { Text(model.language) })
+            }
+            Note(stringResource(R.string.extensions_includes_model, pack.language,
+                Formatter.formatFileSize(LocalContext.current, pack.size)))
+        }
         ActionRow(stringResource(label), icon = Glyph.Download,
-            value = Formatter.formatFileSize(LocalContext.current, entry.sizeBytes), enabled = editable && actionable,
-            notice = offer == ExtensionOffer.UPDATE,
-            onClick = { tools.extensionPackages.prepare(entry = entry) })
+            value = if (pack == null) Formatter.formatFileSize(LocalContext.current, entry.sizeBytes) else "",
+            enabled = editable && actionable, notice = offer == ExtensionOffer.UPDATE,
+            onClick = { tools.extensionPackages.install(entry, source, language) })
     }
 }

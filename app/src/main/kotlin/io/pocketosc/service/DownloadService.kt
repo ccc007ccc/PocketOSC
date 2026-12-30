@@ -9,10 +9,17 @@ import android.os.Looper
 import android.os.PowerManager
 import io.pocketosc.MainActivity
 import io.pocketosc.R
+import io.pocketosc.PocketSession
 import io.pocketosc.components.ComponentLibrary
 
 /** Lifetime follows user-initiated transfers. Separate from the connected-device session. */
 class DownloadService : LocalizedService(CHANNEL, R.string.download_channel, ID) {
+    private fun progress() = library.downloadProgress() ?: PocketSession.current?.extensionPackages?.progress
+    private fun pause() {
+        library.pauseAll()
+        PocketSession.current?.extensionPackages?.discard()
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var library: ComponentLibrary
     private val power by lazy {
@@ -21,7 +28,7 @@ class DownloadService : LocalizedService(CHANNEL, R.string.download_channel, ID)
     }
     private val refresh = object : Runnable {
         override fun run() {
-            val progress = library.downloadProgress()
+            val progress = progress()
             if (progress == null) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -46,11 +53,11 @@ class DownloadService : LocalizedService(CHANNEL, R.string.download_channel, ID)
         library = ComponentLibrary.get(application)
     }
 
-    override fun currentNotification() = library.downloadProgress()?.let(::notification)
+    override fun currentNotification() = progress()?.let(::notification)
 
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == PAUSE) library.pauseAll()
+        if (intent?.action == PAUSE) pause()
         handler.removeCallbacks(refresh)
         refresh.run()
         return START_NOT_STICKY
@@ -73,7 +80,7 @@ class DownloadService : LocalizedService(CHANNEL, R.string.download_channel, ID)
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        library.pauseAll()
+        pause()
         stopSelf()
     }
 

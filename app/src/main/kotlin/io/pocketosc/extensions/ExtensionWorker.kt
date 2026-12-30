@@ -1,0 +1,206 @@
+package io.pocketosc.extensions
+
+import io.pocketosc.BuildConfig
+import io.pocketosc.extension.runtime.*
+import io.pocketosc.extension.offline.LocalModels
+import io.pocketosc.extension.cloud.Accounts
+import io.pocketosc.extension.baidu.BaiduSpeech
+import io.pocketosc.extension.deepl.DeepLTranslation
+import io.pocketosc.extension.wetype.WeTypeModel
+import io.pocketosc.extension.vosk.Pack
+import io.pocketosc.extension.vosk.VoskModel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+import android.app.Service
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.RemoteException
+import io.pocketosc.extensions.ExtensionServiceProtocol.*
+import kotlinx.coroutines.*
+
+/** Messenger callbacks own only the request table. Model and network calls run on IO workers. */
+internal const val EXTENSION_REVISION = "io.pocketosc.extension.REVISION"
+
+internal class ExtensionWorker : Service() {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val active = mutableMapOf<Key, Call>()
+    private val messenger = Messenger(Handler(Looper.getMainLooper()) { message ->
+        try {
+            receive(message)
+        } catch (_: RuntimeException) {
+            // Ignore invalid parcels. A client cannot terminate the service process.
+        }
+        true
+    })
+
+    private data class Key(val extensionId: String, val id: Long)
+
+    private inner class Call(val key: Key, val target: Messenger, val audio: AudioPipe?) {
+        var task: Job? = null
+        val death = IBinder.DeathRecipient { main.post { close() } }
+
+        fun close() {
+            if (active[key] !== this) return
+            active.remove(key)
+            audio?.cancel()
+            task?.cancel()
+            runCatching { target.binder.unlinkToDeath(death, 0) }
+        }
+
+        fun send(type: Int, text: String = "", language: String? = null) {
+            require(text.length <= MAX_TEXT)
+            val data = Bundle().apply {
+                putLong(EXTRA_REQUEST_ID, key.id)
+                putInt(EXTRA_API_VERSION, API_VERSION)
+                putString(EXTRA_EXTENSION_ID, key.extensionId)
+                if (type == EVENT_ERROR) {
+                    putString("code", "unavailable")
+                    putString("message", "Check the extension configuration")
+                } else {
+                    putString("text", text)
+                    if (language != null) putString(if (type == EVENT_TRANSLATION_RESULT) "targetLanguage" else "language", language)
+                }
+            }
+            target.send(Message.obtain(null, type).apply { this.data = data })
+        }
+
+        fun reject() {
+            runCatching { send(EVENT_ERROR) }
+            close()
+        }
+    }
+
+    private fun receive(message: Message) {
+        val target = message.replyTo ?: return
+        val data = message.data
+        if (message.sendingUid != android.os.Process.myUid()) return
+        val key = Key(data.getString(EXTRA_EXTENSION_ID) ?: return, data.getLong(EXTRA_REQUEST_ID, -1))
+        if (key.id <= 0 || data.getInt(EXTRA_API_VERSION, -1) != API_VERSION) return
+        val current = active[key]
+        if (current != null) {
+            if (current.target.binder != target.binder) return
+            try {
+                when (message.what) {
+                    PUSH_AUDIO -> {
+                        require(data.getInt("sampleRateHz") == 16000 && data.getInt("channels") == 1)
+                        checkNotNull(current.audio).append(requireNotNull(data.getByteArray("pcm16le")))
+                    }
+                    FINISH_RECOGNITION -> checkNotNull(current.audio).finish()
+                    CANCEL_REQUEST -> current.close()
+                    else -> current.reject()
+                }
+            } catch (_: RuntimeException) {
+                current.reject()
+            }
+            return
+        }
+        if (message.what != OPEN_RECOGNITION && message.what != TRANSLATE) return
+        val revision = data.getString(EXTENSION_REVISION) ?: return
+        val audio = if (message.what == OPEN_RECOGNITION) AudioPipe() else null
+        val call = Call(key, target, audio)
+        if (active.size >= 4) return call.reject()
+        try {
+            target.binder.linkToDeath(call.death, 0)
+        } catch (_: RemoteException) {
+            return
+        }
+        active[key] = call
+        call.task = worker.launch {
+            try {
+                withTimeout(30_000L) {
+                    withContext(Dispatchers.IO) {
+                        val provider = provider(key.extensionId, revision)
+                        if (audio != null) {
+                            val recognizer = checkNotNull(provider.speech)
+                            val requested = data.getString("language")?.also { require(it.length <= 64) }
+                            val language = recognizer.resolveLanguage(requested)
+                            val result = recognizer.recognize(audio, language) { draft ->
+                                ensureActive()
+                                call.send(EVENT_PARTIAL, draft, language)
+                            }
+                            ensureActive()
+                            call.send(EVENT_FINAL, result, language)
+                        } else {
+                            val text = requireNotNull(data.getString("text"))
+                            val source = data.getString("sourceLanguage")
+                            val destination = requireNotNull(data.getString("targetLanguage"))
+                            require(text.length in 1..MAX_TEXT && destination.length in 1..64 && (source?.length ?: 0) <= 64)
+                            val result = checkNotNull(provider.translation).translate(text, source, destination)
+                            ensureActive()
+                            require(result.isNotBlank())
+                            call.send(EVENT_TRANSLATION_RESULT, result, destination)
+                        }
+                    }
+                }
+            } catch (_: TimeoutCancellationException) {
+                call.reject()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                call.reject()
+            } catch (_: LinkageError) {
+                call.reject()
+            } finally {
+                call.close()
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent): IBinder? = if (intent.action == ACTION_BIND) messenger.binder else null
+
+    override fun onUnbind(intent: Intent): Boolean {
+        active.values.toList().forEach { it.close() }
+        return false
+    }
+
+    override fun onDestroy() {
+        active.values.toList().forEach { it.close() }
+        worker.cancel()
+        super.onDestroy()
+    }
+
+    private class Provider(val speech: SpeechEngine? = null, val translation: TextEngine? = null)
+
+    /** No package-supplied class or URL is loaded. Only the matching installed revision may run. */
+    private suspend fun provider(id: String, revision: String): Provider = opening.withLock {
+        val files = ExtensionFiles(noBackupFilesDir.resolve("extensions"))
+        val item = files.read(id)
+        require(item.enabled && item.revision.toString() == revision && item.info.manifest.compatibleWith(BuildConfig.VERSION_NAME))
+        val info = item.info
+        val directory = files.directory(id)
+        val accounts = Accounts(directory, id)
+        return when (val config = info.config) {
+            is ProviderConfig.Baidu -> Provider(speech = BaiduSpeech(accounts, devPid = config.devPid))
+            is ProviderConfig.DeepL -> Provider(translation = DeepLTranslation(accounts, targets = config.targets))
+            is ProviderConfig.Dictionary -> Provider(translation = TextEngine { text, _, target ->
+                checkNotNull(config.translations[target to text])
+            })
+            is ProviderConfig.Offline -> {
+                if (loaded?.first != revision) {
+                    loaded?.second?.release()
+                    loaded = null
+                    val runtime = ExtensionRuntimes(applicationContext).prepare(info, directory)
+                    val vosk = info.manifest.engine == "vosk"
+                    val models = LocalModels(files.models(info)) { pack, path ->
+                        if (vosk) VoskModel(runtime, path, pack == Pack.CHINESE) else WeTypeModel(path)
+                    }
+                    loaded = revision to models
+                }
+                Provider(speech = checkNotNull(loaded).second)
+            }
+        }
+    }
+
+    private companion object {
+        const val MAX_TEXT = 16_384
+        val opening = Mutex()
+        var loaded: Pair<String, LocalModels>? = null
+    }
+}

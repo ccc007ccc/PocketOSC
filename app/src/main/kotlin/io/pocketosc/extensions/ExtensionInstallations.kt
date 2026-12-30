@@ -1,82 +1,71 @@
 package io.pocketosc.extensions
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.SharedPreferences
 import android.net.Uri
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import androidx.compose.runtime.*
+import io.pocketosc.BuildConfig
+import io.pocketosc.extension.cloud.Account
+import io.pocketosc.extension.cloud.Accounts
+import io.pocketosc.extension.offline.ModelPack
+import io.pocketosc.extension.runtime.https
+import io.pocketosc.service.DownloadProgress
+import io.pocketosc.service.DownloadService
+import java.io.File
+import java.io.InputStream
+import kotlinx.coroutines.*
 
-internal enum class InstallationNotice { INSTALLED, REMOVED, CANCELLED, NOT_INSTALLED, PERMISSION, FAILED, NO_HANDLER }
+internal enum class InstallationNotice { INSTALLED, REMOVED, CANCELLED, FAILED, NO_HANDLER, SAVED, MODEL_READY }
 
-/** All UI state and client changes are confined to the application session's main dispatcher.
- * The serialized IO work can outlive the page and is reconciled against Android on return. */
+internal data class ExtensionState(
+    val installed: InstalledExtension,
+    val models: Set<ModelPack> = emptySet(),
+    val selected: ModelPack? = null,
+    val runtime: Boolean = false,
+    val account: Boolean = false,
+    val pro: Boolean = false,
+) {
+    val ready get() = when (installed.info.config) {
+        is ProviderConfig.Offline -> selected != null && runtime
+        is ProviderConfig.Dictionary -> true
+        else -> account
+    }
+}
+
+/** All changes go through one owner. The UI never publishes partially downloaded data. */
 internal class ExtensionInstallations(
-    context: Context,
-    private val preferences: SharedPreferences,
+    private val context: Context,
     private val registry: ExtensionRegistry,
     private val scope: CoroutineScope,
+    private val download: ExtensionDownload = ExtensionDownload(),
+    private val clearSelection: (String) -> Boolean,
 ) {
-    private val android = ExtensionPackageManager(context)
-    private val store = SharedPreferencesExtensionRecordStore(preferences)
-    private val lock = Mutex()
+    internal val files = ExtensionFiles(context.noBackupFilesDir.resolve("extensions"))
+    private val runtimes = ExtensionRuntimes(context)
     private val clients = mutableMapOf<String, ExtensionServiceClient>()
-    private var checked by mutableStateOf(emptyMap<String, CheckedExtension>())
+    private var items by mutableStateOf(emptyMap<String, ExtensionState>())
+    private var operation: Job? = null
     private var restored = false
-    private var preparing: Job? = null
     var busy by mutableStateOf(false)
         private set
-    var pending by mutableStateOf<PreparedExtension?>(null)
+    var cancellable by mutableStateOf(false)
         private set
     var notice by mutableStateOf<InstallationNotice?>(null)
         private set
-    val cancellable get() = preparing?.isActive == true
+    var progress by mutableStateOf<DownloadProgress?>(null)
+        private set
+    var changing by mutableStateOf<String?>(null)
+        private set
 
-    init {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                val name = intent.data?.schemeSpecificPart ?: return
-                if (registry.installed.none { it.manifest.packageName == name } && pending?.manifest?.packageName != name) return
-                if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false) && intent.action == Intent.ACTION_PACKAGE_REMOVED) return
-                refresh()
-            }
-        }
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_PACKAGE_ADDED)
-            addAction(Intent.ACTION_PACKAGE_REMOVED)
-            addAction(Intent.ACTION_PACKAGE_REPLACED)
-            addAction(Intent.ACTION_PACKAGE_CHANGED)
-            addDataScheme("package")
-        }
-        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        scope.coroutineContext.job.invokeOnCompletion { context.unregisterReceiver(receiver) }
-    }
-
-    fun available(record: ExtensionRecord): Boolean = registry.find(record.routeId) == record &&
-        checked[record.routeId]?.let {
-            it.record.manifest == record.manifest && it.record.identity == record.identity
-        } == true
+    fun state(id: String) = items[id]
+    fun available(record: ExtensionRecord) = items[record.routeId]?.let {
+        it.installed.record == record && it.ready && it.installed.enabled && changing != record.routeId
+    } == true
 
     fun serviceClient(record: ExtensionRecord): ExtensionServiceClient? {
-        if (record.status != ExtensionStatus.INSTALLED || !available(record)) return null
-        val verified = checked.getValue(record.routeId)
-        return clients.getOrPut(record.routeId) { android.serviceClient(verified) }
+        if (!available(record)) return null
+        val item = items.getValue(record.routeId).installed
+        return clients.getOrPut(item.id) { ExtensionServiceClient(context, item.id, item.revision.toString()) }
     }
 
     fun closeClients() {
@@ -84,236 +73,224 @@ internal class ExtensionInstallations(
         clients.clear()
     }
 
-    fun refresh(installerReturned: Boolean = false, uninstallerReturned: Boolean = false): Job = scope.launch {
-        lock.withLock {
-            try {
-                restoreIfNeeded()
-                val candidate = pending
-                if (candidate?.requested == true) {
-                    val verified = withContext(Dispatchers.IO) { android.checkInstalled(candidate.record) }
-                    if (verified != null) accept(candidate, verified)
-                    else if (installerReturned) notice = InstallationNotice.NOT_INSTALLED
-                }
-                val removal = preferences.getString(REMOVAL_KEY, null)
-                if (removal != null) {
-                    val record = registry.find(removal)
-                    if (record == null || withContext(Dispatchers.IO) { android.installed(record.manifest) == null }) {
-                        forget(removal)
-                        saveRemoval(null)
-                    } else if (uninstallerReturned) {
-                        saveRemoval(null)
-                        notice = InstallationNotice.CANCELLED
-                    }
-                }
-                reconcile()
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                notice = InstallationNotice.FAILED
+    private suspend fun inspect(item: InstalledExtension): ExtensionState = withContext(Dispatchers.IO) {
+        val info = item.info
+        val dir = files.directory(item.id)
+        when (info.config) {
+            is ProviderConfig.Offline -> {
+                val models = files.models(info)
+                val present = info.packs.filter(models::installed).toSet()
+                for (pack in present) files.ensureGraph(info, pack)
+                ExtensionState(item, present, models.selected(), present.isNotEmpty() && runtimes.installed(info, dir))
+            }
+            is ProviderConfig.Dictionary -> ExtensionState(item)
+            else -> {
+                val saved = Accounts(dir, item.id).current()
+                ExtensionState(item, account = saved != null, pro = saved?.pro == true)
             }
         }
     }
 
-    /** Load before any queued action, even after an interrupted or failed first scan. */
-    private suspend fun restoreIfNeeded() {
-        if (restored) return
-        val records = withContext(Dispatchers.IO) { store.read() }
-        val recovered = withContext(Dispatchers.IO) {
-            val job = currentCoroutineContext()
-            try {
-                android.stage.recover { job.ensureActive() }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                android.stage.clear()
-                null
-            }
+    private suspend fun publish(item: InstalledExtension) {
+        clients.remove(item.id)?.close()
+        val state = try { inspect(item) } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            notice = InstallationNotice.FAILED
+            ExtensionState(item)
         }
-        records.forEach(registry::register)
-        pending = recovered
+        items = items + (item.id to state)
+        check(registry.put(item.record))
+    }
+
+    private suspend fun cleanup(id: String, dir: File) {
+        Accounts(dir, id).clear()
+        check(dir.deleteRecursively())
+    }
+
+    private suspend fun restore() {
+        if (restored) return
+        for ((id, dir) in withContext(Dispatchers.IO) { files.removals() }) {
+            check(clearSelection(id))
+            withContext(Dispatchers.IO) { cleanup(id, dir) }
+        }
+        val list = withContext(Dispatchers.IO) { files.scan() }
+        list.forEach { publish(it) }
         restored = true
     }
 
-    private suspend fun saveRemoval(id: String?) = withContext(Dispatchers.IO) {
-        preferences.commitExtensionValue(REMOVAL_KEY, id)
-    }
-
-    /** Commit only explicit user changes. A process death must never resurrect a disabled package. */
-    private suspend fun persist(id: String, replacement: ExtensionRecord?) {
-        val packages = registry.packages
-        val saved = packages.filterNot { it.routeId == id } + listOfNotNull(replacement)
-        withContext(Dispatchers.IO) { store.write(saved) }
-        clients.remove(id)?.close()
-        if (replacement == null) registry.remove(id) else check(registry.put(replacement))
-    }
-
-    private suspend fun reconcile() {
-        val records = registry.packages
-        val previous = checked
-        val results = withContext(Dispatchers.IO) {
-            records.mapNotNull { record ->
-                android.checkInstalled(record, previous[record.routeId])?.let { record.routeId to it }
-            }.toMap()
-        }
-        for (id in clients.keys.toList()) {
-            if (previous[id] != results[id]) clients.remove(id)?.close()
-        }
-        checked = results
-        for (record in records) {
-            val current = registry.find(record.routeId) ?: continue
-            if (current.manifest == record.manifest && current.identity == record.identity) {
-                registry.updateStatus(current.routeId, current.checkedStatus(available(current)))
-            }
-        }
-    }
-
-    private fun submit(operation: suspend () -> Unit): Job? {
-        if (busy) return null
+    private fun submit(id: String? = null, canCancel: Boolean = false, action: suspend () -> Unit): Job {
+        if (busy) return checkNotNull(operation)
         busy = true
         notice = null
-        return scope.launch {
+        changing = id
+        cancellable = canCancel
+        return scope.launch(start = CoroutineStart.LAZY) {
             try {
-                lock.withLock {
-                    restoreIfNeeded()
-                    operation()
-                }
+                restore()
+                action()
             } catch (cancel: CancellationException) {
                 notice = InstallationNotice.CANCELLED
                 throw cancel
             } catch (_: Exception) {
                 notice = InstallationNotice.FAILED
             } finally {
+                progress = null
+                changing = null
+                cancellable = false
                 busy = false
+                operation = null
             }
-        }
+        }.also { operation = it; it.start() }
     }
 
-    fun prepare(uri: Uri? = null, entry: ExtensionIndexEntry? = null) {
-        if (pending != null || busy) return
-        preparing = submit {
-            if (pending != null) return@submit
-            val records = registry.installed
+    fun refresh(): Job = if (restored && !busy) Job().apply { complete() } else submit {}
+    fun discard() { if (cancellable) operation?.cancel() }
+
+    private suspend fun <T> commit(action: suspend () -> T): T {
+        currentCoroutineContext().ensureActive()
+        cancellable = false
+        return withContext(NonCancellable) { action() }
+    }
+
+    fun install(entry: ExtensionIndexEntry, source: String, language: String? = null) =
+        submit(entry.manifest.id, true) {
+            require(validHttpsUrl(source) && entry.channel != ExtensionIndexChannel.ARCHIVED)
+            val info = withContext(Dispatchers.IO) {
+                val job = currentCoroutineContext()
+                download.read(entry) { input -> readExtension(input, entry, job::ensureActive) }
+            }
+            val previous = items[info.manifest.id]
+            val offer = info.manifest.offer(registry.packages, BuildConfig.VERSION_NAME, source, info.digest)
+            require(offer == ExtensionOffer.INSTALL || offer == ExtensionOffer.UPDATE)
+            val model = if (previous == null && info.packs.isNotEmpty())
+                info.packs.single { it.language == (language ?: info.packs.first().language) } else null
             try {
-                pending = withContext(Dispatchers.IO) { android.prepare(uri, entry, records) }
-            } catch (error: Exception) {
-                // A stream may fail on close after staging already published its metadata.
-                withContext(NonCancellable + Dispatchers.IO) { android.stage.clear() }
-                throw error
+                if (model != null) prepareModel(info, model, null)
+                activate(info, source)
+            } finally {
+                if (previous == null) withContext(NonCancellable + Dispatchers.IO) {
+                    val dir = files.directory(info.manifest.id)
+                    if (!dir.resolve("active.json").exists()) dir.deleteRecursively()
+                }
             }
         }
-    }
 
-    fun discard() {
-        if (cancellable) {
-            preparing?.cancel()
-        } else if (pending != null) submit {
-            withContext(Dispatchers.IO) { android.stage.clear() }
-            pending = null
-            notice = InstallationNotice.CANCELLED
+    fun importPackage(uri: Uri) = importPackage { document(uri) }
+    internal fun importPackage(open: () -> InputStream) = submit(canCancel = true) {
+        val info = withContext(Dispatchers.IO) {
+            val job = currentCoroutineContext()
+            useDocument(open) { readExtension(it, checkActive = job::ensureActive) }
         }
+        changing = info.manifest.id
+        activate(info, null)
     }
 
-    fun confirm(openPermission: (Intent) -> Unit, install: (Intent) -> Unit, permissionReturned: Boolean = false) {
-        val candidate = pending ?: return
-        submit {
-            if (candidate != pending) return@submit
-            val records = registry.installed
-            val existing = withContext(Dispatchers.IO) {
-                android.checkCandidate(candidate.record, records)
-            }
-            if (existing != null) {
-                accept(candidate, existing)
-                return@submit
-            }
-            val permission = withContext(Dispatchers.IO) { android.permissionIntent() }
-            if (permission != null) {
-                if (permissionReturned) notice = InstallationNotice.PERMISSION else launchSystem { openPermission(permission) }
-                return@submit
-            }
-            val intent = withContext(Dispatchers.IO) {
-                android.installIntent(candidate).also { android.stage.requestInstall() }
-            }
-            pending = candidate.copy(requested = true)
-            if (!launchSystem { install(intent) }) {
-                withContext(Dispatchers.IO) { android.stage.cancelRequest() }
-                pending = candidate.copy(requested = false)
-            }
-        }
-    }
-
-    private suspend fun accept(candidate: PreparedExtension, verified: CheckedExtension) {
-        val id = candidate.manifest.id
-        val previous = registry.find(id)
-        val records = registry.installed
-        withContext(Dispatchers.IO) { check(android.checkCandidate(candidate.record, records, verified) == verified) }
-        val status = previous?.checkedStatus(true) ?: ExtensionStatus.INSTALLED
-        persist(id, candidate.record.copy(status = status))
-        checked = checked + (id to verified)
-        withContext(Dispatchers.IO) { android.stage.clear() }
-        pending = null
+    private suspend fun activate(info: ExtensionPackageInfo, source: String?) = commit {
+        val item = withContext(Dispatchers.IO) { files.install(info, source, BuildConfig.VERSION_NAME) }
         notice = InstallationNotice.INSTALLED
+        publish(item)
     }
 
-    fun toggle(record: ExtensionRecord) {
-        if (busy || !available(record)) return
-        submit {
-            if (!available(record)) return@submit
-            val enable = record.status == ExtensionStatus.DISABLED
-            persist(record.routeId, record.copy(status = if (enable) ExtensionStatus.INSTALLED else ExtensionStatus.DISABLED))
+    private fun document(uri: Uri): InputStream {
+        require(uri.scheme == "content")
+        return checkNotNull(context.contentResolver.openInputStream(uri))
+    }
+
+    private suspend fun <T> useDocument(open: () -> InputStream, read: (InputStream) -> T): T =
+        open().use { input ->
+            suspendCancellableCoroutine { continuation ->
+                continuation.invokeOnCancellation { scope.launch(Dispatchers.IO) { runCatching { input.close() } } }
+                continuation.resumeWith(runCatching { read(input) })
+            }
+        }
+
+    private fun beginProgress(label: String) {
+        progress = DownloadProgress(label, 0)
+        try { context.startForegroundService(Intent(context, DownloadService::class.java)) }
+        catch (_: RuntimeException) { /* The operation can still finish while the activity stays visible. */ }
+    }
+
+    private suspend fun prepareModel(info: ExtensionPackageInfo, pack: ModelPack, open: (() -> InputStream)?) {
+        require(pack in info.packs)
+        val label = info.manifest.name + " · " + pack.language
+        beginProgress(label)
+        withContext(Dispatchers.IO) {
+            val dir = files.directory(info.manifest.id)
+            val store = files.models(info)
+            runtimes.install(info, dir) { progress = DownloadProgress(label, it / 5) }
+            if (!store.installed(pack)) {
+                fun copy(input: InputStream, size: Long, active: () -> Unit) =
+                    store.install(pack, input, size, active) { progress = DownloadProgress(label, 20 + it * 79 / 100) }
+                if (open == null) https(pack.url, read = ::copy) else {
+                    val job = currentCoroutineContext()
+                    useDocument(open) { copy(it, -1, job::ensureActive) }
+                }
+            }
+            files.ensureGraph(info, pack)
         }
     }
 
-    fun remove(record: ExtensionRecord, launch: (Intent) -> Unit) {
-        if (record.source != ExtensionSource.PACKAGE || pending != null) return
-        submit {
-            if (registry.find(record.routeId) != record) return@submit
-            val previous = checked[record.routeId]
-            val actual = withContext(Dispatchers.IO) { android.checkInstalled(record, previous) }
-            if (actual == null) {
-                if (previous == null) forget(record.routeId) else reconcile()
-                return@submit
+    fun installModel(record: ExtensionRecord, pack: ModelPack, uri: Uri? = null) =
+        installModel(record, pack, open = uri?.let { { document(it) } })
+
+    internal fun installModel(record: ExtensionRecord, pack: ModelPack, open: (() -> InputStream)?) =
+        submit(record.routeId, true) {
+            val item = item(record)
+            try {
+                prepareModel(item.info, pack, open)
+                commit {
+                    withContext(Dispatchers.IO) { files.models(item.info).select(pack) }
+                    update(item, InstallationNotice.MODEL_READY)
+                }
+            } finally {
+                if (cancellable) withContext(NonCancellable) { publish(item) }
             }
-            if (previous == null) {
-                reconcile()
-                return@submit
-            }
-            saveRemoval(record.routeId)
-            if (!launchSystem { launch(android.uninstallIntent(record.manifest)) })
-                saveRemoval(null)
         }
+
+    private fun item(record: ExtensionRecord) = items.getValue(record.routeId).installed.also { require(it.record == record) }
+
+    private suspend fun update(item: InstalledExtension, result: InstallationNotice? = null, enabled: Boolean = item.enabled) {
+        notice = result
+        publish(withContext(Dispatchers.IO) { files.refresh(item, enabled) })
     }
 
-    private suspend fun forget(id: String) {
-        persist(id, null)
-        checked = checked - id
-        // Selected routes intentionally remain unavailable until the user chooses a replacement.
+    fun deleteModel(record: ExtensionRecord, pack: ModelPack) = submit(record.routeId) {
+        val current = item(record)
+        withContext(Dispatchers.IO) { files.models(current.info).remove(pack) }
+        update(current, InstallationNotice.REMOVED)
+    }
+
+    fun account(record: ExtensionRecord, value: Account?) = submit(record.routeId) {
+        val current = item(record)
+        require(ExtensionRuntime.CLOUD in current.info.manifest.runtimes)
+        val accounts = Accounts(files.directory(current.id), current.id)
+        if (value == null) accounts.clear() else {
+            require((current.info.config is ProviderConfig.Baidu) == value.secret.isNotEmpty())
+            accounts.save(value)
+        }
+        update(current, InstallationNotice.SAVED)
+    }
+
+    fun toggle(record: ExtensionRecord) = submit(record.routeId) {
+        val current = item(record)
+        update(current, enabled = !current.enabled)
+    }
+
+    fun remove(record: ExtensionRecord) = submit(record.routeId) {
+        val current = item(record)
+        val trash = withContext(Dispatchers.IO) { files.unpublish(current) }
+        clients.remove(current.id)?.close()
+        items = items - current.id
+        registry.remove(current.id)
+        restored = false
+        check(clearSelection(current.id))
+        withContext(Dispatchers.IO) { cleanup(current.id, trash) }
+        restored = true
         notice = InstallationNotice.REMOVED
     }
 
-    fun open(record: ExtensionRecord, launch: (Intent) -> Unit) {
-        if (!available(record)) return
-        submit {
-            if (!available(record)) return@submit
-            val previous = checked.getValue(record.routeId)
-            val intent = withContext(Dispatchers.IO) {
-                if (android.checkInstalled(record, previous) == previous) android.launchIntent(record.manifest) else null
-            }
-            if (intent == null) {
-                reconcile()
-                notice = InstallationNotice.FAILED
-            } else launchSystem { launch(intent) }
-        }
-    }
-
-    fun launchSystem(start: () -> Unit): Boolean = try {
-        start()
-        true
-    } catch (_: RuntimeException) {
-        notice = InstallationNotice.NO_HANDLER
-        false
-    }
-
-    private companion object {
-        const val REMOVAL_KEY = "extensionRemovalRequested"
+    fun launchSystem(start: () -> Unit) {
+        try { start() } catch (_: RuntimeException) { notice = InstallationNotice.NO_HANDLER }
     }
 }

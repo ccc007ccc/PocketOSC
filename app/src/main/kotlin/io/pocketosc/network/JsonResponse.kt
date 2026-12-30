@@ -9,12 +9,13 @@ import java.net.HttpURLConnection
 internal class InvalidJsonResponse(val incomplete: Boolean = false) : Exception()
 
 private class ResponseBuffer : ByteArrayOutputStream(8192) {
-    fun decode() = decodeJsonObject(buf, count)
+    fun decode(parse: (ByteArray, Int) -> JSONObject) = parse(buf, count)
     override fun close() { buf.fill(0) }
 }
 
 /** The caller owns the HTTP status, credentials, cancellation and error wording. */
-internal fun HttpURLConnection.readJsonResponse(limit: Int, checkActive: () -> Unit): JSONObject {
+internal fun HttpURLConnection.readJsonResponse(limit: Int, parse: (ByteArray, Int) -> JSONObject = ::decodeJsonObject,
+                                               checkActive: () -> Unit): JSONObject {
     val size = contentLengthLong
     if (size > limit) throw InvalidJsonResponse()
     return ResponseBuffer().use { body ->
@@ -35,7 +36,7 @@ internal fun HttpURLConnection.readJsonResponse(limit: Int, checkActive: () -> U
         }
         if (size >= 0 && body.size().toLong() != size) throw InvalidJsonResponse(incomplete = true)
         checkActive()
-        body.decode()
+        body.decode(parse)
     }
 }
 

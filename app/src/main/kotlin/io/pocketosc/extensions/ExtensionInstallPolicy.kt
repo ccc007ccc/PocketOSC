@@ -1,67 +1,34 @@
 package io.pocketosc.extensions
 
 import io.pocketosc.updates.SemanticVersion
-import org.json.JSONObject
 
-/** Identifies the exact signed APK accepted for a package route. Stored independently of the catalog. */
-data class ExtensionIdentity(val signerSha256: String, val versionCode: Long, val apkSha256: String) {
+/** The catalog URL is part of the update identity. Local packages are maintained by manual import. */
+data class ExtensionIdentity(val sha256: String, val origin: String? = null) {
     init {
-        require(SHA256_HEX.matches(signerSha256) && SHA256_HEX.matches(apkSha256))
-        require(versionCode > 0)
-    }
-
-    internal fun json(): JSONObject = JSONObject().put("signer", signerSha256)
-        .put("versionCode", versionCode).put("apk", apkSha256)
-
-    internal companion object {
-        fun parse(json: JSONObject) = ExtensionIdentity(json.stringField("signer"), json.getLong("versionCode"),
-            json.stringField("apk"))
+        require(SHA256_HEX.matches(sha256))
+        require(origin == null || validHttpsUrl(origin))
     }
 }
 
-internal enum class ExtensionOffer { INSTALL, UPDATE, REINSTALL, CURRENT, INCOMPATIBLE, CONFLICT, OLDER, ARCHIVED }
+internal enum class ExtensionOffer { INSTALL, UPDATE, CURRENT, INCOMPATIBLE, CONFLICT, OLDER, ARCHIVED }
 
-/** The same decision is used for catalog actions, manual imports and recovery after a restart. */
 internal fun ExtensionManifest.offer(
     records: List<ExtensionRecord>,
     hostVersion: String,
-    signer: String? = null,
-    available: Boolean = true,
+    origin: String? = null,
+    digest: String? = null,
 ): ExtensionOffer {
-    if (!compatibleWith(hostVersion)) return ExtensionOffer.INCOMPATIBLE
-    val packages = records.filter { it.source == ExtensionSource.PACKAGE }
-    if (packages.any { it.manifest.packageName == packageName && it.manifest.id != id }) return ExtensionOffer.CONFLICT
-    val previous = packages.find { it.manifest.id == id } ?: return ExtensionOffer.INSTALL
-    if (previous.manifest.packageName != packageName ||
-        signer != null && previous.identity != null && previous.identity.signerSha256 != signer) {
-        return ExtensionOffer.CONFLICT
-    }
+    if (!compatibleWith(hostVersion) || !supported()) return ExtensionOffer.INCOMPATIBLE
+    val old = records.singleOrNull { it.source == ExtensionSource.PACKAGE && it.routeId == id }
+        ?: return ExtensionOffer.INSTALL
+    if (old.manifest.engine != engine || old.identity?.origin != origin ||
+        !modelPacks().containsAll(old.manifest.modelPacks())) return ExtensionOffer.CONFLICT
     val order = checkNotNull(SemanticVersion.parse(version))
-        .compareTo(checkNotNull(SemanticVersion.parse(previous.manifest.version)))
+        .compareTo(checkNotNull(SemanticVersion.parse(old.manifest.version)))
     return when {
         order < 0 -> ExtensionOffer.OLDER
         order > 0 -> ExtensionOffer.UPDATE
-        previous.manifest != this -> ExtensionOffer.CONFLICT
-        !available || previous.identity == null -> ExtensionOffer.REINSTALL
+        old.manifest != this || digest != null && old.identity?.sha256 != digest -> ExtensionOffer.CONFLICT
         else -> ExtensionOffer.CURRENT
     }
-}
-
-internal fun ExtensionRecord.checkUpgrade(previous: ExtensionRecord?) {
-    if (previous == null) return
-    val old = previous.identity ?: return
-    val next = requireNotNull(identity)
-    require(next.signerSha256 == old.signerSha256 && previous.manifest.packageName == manifest.packageName)
-    if (manifest == previous.manifest) require(old == next)
-    else {
-        require(checkNotNull(SemanticVersion.parse(manifest.version)) >
-            checkNotNull(SemanticVersion.parse(previous.manifest.version)))
-        require(next.versionCode > old.versionCode)
-    }
-}
-
-internal fun ExtensionRecord.checkedStatus(available: Boolean): ExtensionStatus = when {
-    status == ExtensionStatus.DISABLED -> ExtensionStatus.DISABLED
-    available -> ExtensionStatus.INSTALLED
-    else -> ExtensionStatus.UNAVAILABLE
 }

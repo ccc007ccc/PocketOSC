@@ -73,8 +73,7 @@ class ExtensionModelsTest {
               "id": "org.example.cloud",
               "name": "Cloud engine",
               "version": "1.0.0",
-              "packageName": "org.example.cloud",
-              "serviceClass": "org.example.cloud.Service",
+              "engine": "cloud",
               "apiVersion": 1,
               "capabilities": ["speech_recognition", "translation"],
               "runtime": ["cloud", "lan"],
@@ -83,7 +82,7 @@ class ExtensionModelsTest {
             }
         """))
         assertEquals("org.example.cloud", manifest.id)
-        assertEquals("org.example.cloud.Service", manifest.serviceClass)
+        assertEquals("cloud", manifest.engine)
         assertTrue(ExtensionCapability.TRANSLATION in manifest.capabilities)
         assertTrue(ExtensionRuntime.LAN in manifest.runtimes)
         assertEquals(listOf("zh-CN", "en-US"), manifest.languages)
@@ -92,13 +91,13 @@ class ExtensionModelsTest {
 
     @Test fun packageManifestsAreStrictAndCompatibilityIsExplicit() {
         val manifest = ExtensionManifest("org.example.engine", "Engine", version = "1.2.3",
-            serviceClass = "org.example.engine.Service", minAppVersion = "0.6.8",
+            engine = "test", minAppVersion = "0.6.8",
             capabilities = setOf(ExtensionCapability.TRANSLATION), runtimes = setOf(ExtensionRuntime.CLOUD))
         assertFalse(manifest.compatibleWith("0.6.8-rc.2"))
         assertTrue(manifest.compatibleWith("0.6.8+1"))
         assertFalse(manifest.copy(apiVersion = 2).compatibleWith("1.0.0"))
         fun json() = JSONObject(ExtensionManifestJson.encode(manifest))
-        for (missing in listOf("packageName", "serviceClass", "apiVersion", "runtime", "capabilities")) {
+        for (missing in listOf("engine", "apiVersion", "runtime", "capabilities")) {
             assertThrows(IllegalArgumentException::class.java) { ExtensionManifestJson.parse(json().apply { remove(missing) }) }
         }
         for ((key, value) in mapOf("apiVersion" to "1", "id" to "builtin.cloud", "version" to "1.0.0-01",
@@ -116,15 +115,13 @@ class ExtensionModelsTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun manifestRejectsInvalidAndroidPackageName() {
-        ExtensionManifest("org.example.bad", "Bad", version = "1.0.0", packageName = "org.example.bad-name",
-            serviceClass = "org.example.bad.Service", capabilities = setOf(ExtensionCapability.TRANSLATION),
+    fun manifestRejectsInvalidEngineName() {
+        ExtensionManifest("org.example.bad", "Bad", version = "1.0.0", engine = "bad.name", capabilities = setOf(ExtensionCapability.TRANSLATION),
             runtimes = setOf(ExtensionRuntime.CLOUD))
     }
 
     @Test fun lanAdvertisementRoundTripsUtf8AndRejectsUnsupportedContracts() {
         val manifest = ExtensionManifest("org.example.voice-cloud", "语音识别", version = "2.1.0",
-            packageName = "org.example.voice_cloud",
             capabilities = setOf(ExtensionCapability.SPEECH_RECOGNITION),
             runtimes = setOf(ExtensionRuntime.CLOUD, ExtensionRuntime.LAN), languages = listOf("zh-CN", "en-US"))
         val fields = LanExtensionAdvertisement.attributes(manifest)
@@ -133,8 +130,5 @@ class ExtensionModelsTest {
         assertEquals(manifest.languages, LanExtensionAdvertisement.parse(fields)?.languages)
         assertNull(LanExtensionAdvertisement.parse(fields + ("api" to "99".toByteArray())))
         assertNull(LanExtensionAdvertisement.parse(fields - "caps"))
-        val implicitPackage = ExtensionManifest("org.example.name-with-dash", "Dash", version = "1.0.0",
-            capabilities = setOf(ExtensionCapability.TRANSLATION), runtimes = setOf(ExtensionRuntime.CLOUD))
-        assertEquals("org.example.name_with_dash", implicitPackage.packageName)
     }
 }

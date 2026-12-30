@@ -16,28 +16,18 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <queries>
-        <intent>
-            <action android:name="io.pocketosc.extension.BIND" />
-        </intent>
-    </queries>
     <application android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_rules" android:label="@string/app_name"
         android:icon="@drawable/icon" android:theme="@style/AppTheme"
         android:localeConfig="@xml/locales_config" tools:targetApi="33">
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <uses-native-library android:name="libadsprpc.so" android:required="false" />
         <provider android:name="ai.onnxruntime.TelemetryInitializer" tools:node="remove" />
-        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.extension-files"
-            android:exported="false" android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/extension_file_paths" />
-        </provider>
+        <service android:name=".extensions.ExtensionWorker" android:exported="false" android:process=":extensions" />
         <service android:name=".translation.VulkanService" android:exported="false" android:process=":gpu" />
         <service android:name=".translation.HexagonService" android:exported="false" android:process=":htp" />
         <service android:name=".service.SessionService" android:exported="false" android:foregroundServiceType="connectedDevice" />

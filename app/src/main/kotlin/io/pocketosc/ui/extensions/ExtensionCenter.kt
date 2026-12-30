@@ -1,10 +1,8 @@
 package io.pocketosc.ui.extensions
 
-import android.content.Intent
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
-import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,7 +23,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.pocketosc.AppSettings
 import io.pocketosc.MainActivity
 import io.pocketosc.PocketSession
 import io.pocketosc.R
@@ -41,18 +38,9 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
     val routes = tools.extensionRoutes
     val editable = routes.editingAllowed && !packages.busy
     val hasUpdates = tools.settingsNotices.contains(EXTENSION_UPDATE_NOTICE)
-    var section by rememberSaveable { mutableIntStateOf(if (hasUpdates && packages.pending == null) 1 else 0) }
+    var section by rememberSaveable { mutableIntStateOf(if (hasUpdates) 1 else 0) }
     val list = rememberLazyListState()
-    val install = rememberLauncherForActivityResult(StartActivityForResult()) {
-        packages.refresh(installerReturned = true)
-    }
-    val permission = rememberLauncherForActivityResult(StartActivityForResult()) {
-        packages.confirm({}, { install.launch(it) }, permissionReturned = true)
-    }
-    val uninstall = rememberLauncherForActivityResult(StartActivityForResult()) {
-        packages.refresh(uninstallerReturned = true)
-    }
-    val picker = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { packages.prepare(uri = it) } }
+    val picker = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { packages.importPackage(it) } }
 
     DisposableEffect(tools, section) {
         onDispose { tools.extensionHost.browse(false) }
@@ -63,8 +51,11 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
     val catalog = rememberExtensionCatalog(tools.extensionIndexes)
     val catalogReady = section == 1 && catalog.loading == null
     // A cached catalog is inserted above the add form. Do not retain the form's position as the first item.
-    LaunchedEffect(section, packages.pending, packages.notice, packages.busy, catalogReady) {
-        if (section != 1 || catalogReady || packages.pending != null) list.scrollToItem(0)
+    LaunchedEffect(section, packages.notice, packages.busy, catalogReady) {
+        if (section != 1 || catalogReady) list.scrollToItem(0)
+    }
+    LaunchedEffect(section, catalogReady) {
+        if (catalogReady) catalog.loadDefault()
     }
 
     PocketModal(close, ModalSize.LIBRARY) { dismiss ->
@@ -73,15 +64,13 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
         LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (packages.notice != null || packages.pending != null || packages.cancellable) {
+            if (packages.notice != null || packages.cancellable) {
                 item("installation") {
-                    InstallationState(packages, editable) {
-                        packages.confirm({ permission.launch(it) }, { install.launch(it) })
-                    }
+                    InstallationState(packages)
                 }
             }
             if (section == 1) {
-                extensionCatalog(catalog, tools, editable && packages.pending == null)
+                extensionCatalog(catalog, tools, editable)
             } else {
                 val lan = section == 2
                 val shown = records.filter { (it.source == ExtensionSource.LAN) == lan }
@@ -97,7 +86,7 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
                         } else {
                             ActionRow(stringResource(R.string.extensions_import), icon = Glyph.Add,
                                 subtitle = stringResource(R.string.extensions_import_help),
-                                enabled = editable && packages.pending == null, onClick = {
+                                enabled = editable, onClick = {
                                     packages.launchSystem { picker.launch(arrayOf("*/*")) }
                                 })
                         }
@@ -120,11 +109,14 @@ internal fun ExtensionCenter(tools: PocketSession, close: () -> Unit) {
                     } else if (shown.isEmpty()) {
                         SectionTitle(stringResource(R.string.extensions_empty), Modifier.padding(top = 8.dp))
                         ExtensionNotes { Note(stringResource(R.string.extensions_empty_help)) }
+                        Group {
+                            ActionRow(stringResource(R.string.extensions_browse), icon = Glyph.Download,
+                                onClick = { section = 1 })
+                        }
                     }
                 }
                 items(shown, key = { "record:" + it.routeId }) { record ->
-                    ExtensionRow(record, tools, editable && packages.pending == null,
-                        open = { activity.startActivity(it) }, remove = { uninstall.launch(it) })
+                    ExtensionRow(record, tools, editable)
                 }
             }
         }
@@ -168,15 +160,15 @@ internal fun ExtensionNotes(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun InstallationState(packages: ExtensionInstallations, editable: Boolean, confirm: () -> Unit) {
+private fun InstallationState(packages: ExtensionInstallations) {
     packages.notice?.let { notice ->
         val label = when (notice) {
             InstallationNotice.INSTALLED -> R.string.extensions_install_success
             InstallationNotice.REMOVED -> R.string.extensions_removed
             InstallationNotice.CANCELLED -> R.string.extensions_install_cancelled
-            InstallationNotice.NOT_INSTALLED -> R.string.extensions_not_installed
+            InstallationNotice.SAVED -> R.string.online_account_saved
             InstallationNotice.FAILED -> R.string.extensions_install_failed
-            InstallationNotice.PERMISSION -> R.string.extensions_permission_needed
+            InstallationNotice.MODEL_READY -> R.string.extensions_model_ready
             InstallationNotice.NO_HANDLER -> R.string.extensions_no_handler
         }
         ExtensionNotes {
@@ -185,34 +177,25 @@ private fun InstallationState(packages: ExtensionInstallations, editable: Boolea
     }
     if (packages.busy && packages.cancellable) {
         Group {
-            ActionRow(stringResource(R.string.action_cancel), subtitle = stringResource(R.string.extensions_installing),
+            ActionRow(stringResource(R.string.action_cancel), subtitle = packages.progress?.titles
+                ?: stringResource(R.string.extensions_installing), value = packages.progress?.let { "${it.percent}%" }.orEmpty(),
                 onClick = packages::discard)
         }
-    }
-    val candidate = packages.pending ?: return
-    Group {
-        ExtensionNotes {
-            ExtensionDetails(candidate.manifest, candidate.record.identity?.signerSha256)
-            Note(stringResource(R.string.extensions_catalog_warning))
-        }
-        ActionRow(stringResource(R.string.extensions_confirm), icon = Glyph.Download, enabled = editable, onClick = confirm)
-        ActionRow(stringResource(R.string.action_cancel), enabled = !packages.busy, onClick = packages::discard)
     }
 }
 
 @Composable
-private fun ExtensionRow(record: ExtensionRecord, tools: PocketSession, editable: Boolean,
-                         open: (Intent) -> Unit, remove: (Intent) -> Unit) {
+private fun ExtensionRow(record: ExtensionRecord, tools: PocketSession, editable: Boolean) {
     val packages = tools.extensionPackages
     val routes = tools.extensionRoutes
-    val activity = LocalActivity.current as MainActivity
     val lan = record.source == ExtensionSource.LAN
-    val present = lan || packages.available(record)
+    val state = if (lan) null else packages.state(record.routeId)
     val status = when {
-        !present || record.status == ExtensionStatus.UNAVAILABLE -> R.string.extensions_status_unavailable
+        record.status == ExtensionStatus.UNAVAILABLE -> R.string.extensions_status_unavailable
         record.status == ExtensionStatus.ERROR -> R.string.extensions_status_error
         record.status == ExtensionStatus.DISABLED -> R.string.extensions_status_disabled
         lan -> R.string.extensions_status_available
+        state?.ready != true -> R.string.extensions_setup
         else -> R.string.extensions_status_installed
     }
     var details by rememberSaveable(record.routeId) { mutableStateOf(false) }
@@ -220,9 +203,10 @@ private fun ExtensionRow(record: ExtensionRecord, tools: PocketSession, editable
         ActionRow(record.manifest.name, subtitle = extensionSummary(record.manifest), value = stringResource(status),
             icon = Glyph.Link, onClick = { details = !details })
         if (details || record.endpoint != null) ExtensionNotes {
-            if (details) ExtensionDetails(record.manifest, record.identity?.signerSha256)
+            if (details) ExtensionDetails(record.manifest, record.identity?.sha256)
             record.endpoint?.let { Note(it) }
         }
+        if (state != null) ExtensionSetup(tools, state, editable)
         for (task in ExtensionTask.entries) {
             val speech = task == ExtensionTask.SPEECH
             val capability = if (speech) ExtensionCapability.SPEECH_RECOGNITION else ExtensionCapability.TRANSLATION
@@ -234,23 +218,11 @@ private fun ExtensionRow(record: ExtensionRecord, tools: PocketSession, editable
                 enabled = editable && tools.extensionHost.ready(record.routeId, task),
                 onClick = { routes.select(task, record.routeId) })
         }
-        if (!lan) {
-            if (present) {
-                ActionRow(stringResource(R.string.extensions_open), subtitle = stringResource(R.string.extensions_open_help),
-                    enabled = editable, onClick = { packages.open(record, open) })
-                var settingsMissing by remember(record.routeId) { mutableStateOf(false) }
-                ActionRow(stringResource(R.string.extensions_android_settings), icon = Glyph.Settings,
-                    subtitle = stringResource(R.string.extensions_background_help), onClick = {
-                        settingsMissing = !AppSettings.open(activity, activity.deviceProfile,
-                            packageName = record.manifest.packageName)
-                    })
-                if (settingsMissing) ExtensionNotes { Note(stringResource(R.string.extensions_no_handler), error = true) }
-                ActionRow(stringResource(if (record.status == ExtensionStatus.DISABLED) R.string.extensions_enable
-                    else R.string.extensions_disable), enabled = editable, onClick = { packages.toggle(record) })
-            }
-            ActionRow(stringResource(if (present) R.string.extensions_remove else R.string.extensions_forget),
-                icon = Glyph.Close, tint = MaterialTheme.colorScheme.error,
-                enabled = editable, onClick = { packages.remove(record, remove) })
+        if (state != null) {
+            ActionRow(stringResource(if (record.status == ExtensionStatus.DISABLED) R.string.extensions_enable
+                else R.string.extensions_disable), enabled = editable, onClick = { packages.toggle(record) })
+            DeleteAction(stringResource(R.string.extensions_remove), stringResource(R.string.extensions_remove_detail,
+                record.manifest.name), editable) { packages.remove(record) }
         }
     }
 }
@@ -272,7 +244,7 @@ internal fun extensionSummary(manifest: ExtensionManifest): String {
 }
 
 @Composable
-internal fun ExtensionDetails(manifest: ExtensionManifest, signer: String?) {
+internal fun ExtensionDetails(manifest: ExtensionManifest, digest: String?) {
     val metadata = listOf(manifest.author, manifest.license, manifest.sourceUrl).filter(String::isNotBlank)
     Text(manifest.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
     Note(extensionSummary(manifest))
@@ -280,8 +252,6 @@ internal fun ExtensionDetails(manifest: ExtensionManifest, signer: String?) {
     if (metadata.isNotEmpty()) Note(metadata.joinToString(" · "))
     if (manifest.languages.isNotEmpty()) Note(manifest.languages.joinToString())
     if (manifest.minAppVersion.isNotBlank()) Note(stringResource(R.string.extensions_minimum, manifest.minAppVersion))
-    if (signer != null) {
-        Note(manifest.packageName)
-        Note(stringResource(R.string.extensions_signer) + "\n" + signer)
-    }
+    Note(listOf(manifest.id, manifest.engine).filter(String::isNotBlank).joinToString(" · "))
+    if (digest != null) Note("SHA-256\n$digest")
 }

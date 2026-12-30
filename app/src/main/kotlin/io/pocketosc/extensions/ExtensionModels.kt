@@ -1,6 +1,5 @@
 package io.pocketosc.extensions
 
-import io.pocketosc.network.decodeJsonObject
 import io.pocketosc.updates.SemanticVersion
 import java.net.URI
 import kotlinx.coroutines.flow.Flow
@@ -9,11 +8,6 @@ import org.json.JSONObject
 
 /** Public API version used by extension manifests and service adapters. */
 const val EXTENSION_API_VERSION = ExtensionServiceProtocol.API_VERSION
-
-private fun defaultExtensionPackageName(id: String): String = id.split('.').joinToString(".") { segment ->
-    val normalized = segment.replace('-', '_')
-    if (normalized.firstOrNull()?.isDigit() == true) "x_$normalized" else normalized
-}
 
 /** Capabilities are intentionally independent so speech and translation can be routed separately. */
 enum class ExtensionCapability {
@@ -39,8 +33,7 @@ data class ExtensionManifest(
     val name: String,
     val description: String = "",
     val version: String,
-    val packageName: String = defaultExtensionPackageName(id),
-    val serviceClass: String = "",
+    val engine: String = "",
     val apiVersion: Int = EXTENSION_API_VERSION,
     val capabilities: Set<ExtensionCapability>,
     val runtimes: Set<ExtensionRuntime>,
@@ -52,10 +45,7 @@ data class ExtensionManifest(
 ) {
     init {
         require(id.length <= 96 && ID_PATTERN.matches(id)) { "Invalid extension id: $id" }
-        require(packageName.length <= 255 && PACKAGE_PATTERN.matches(packageName)) { "Invalid Android package name: $packageName" }
-        require(serviceClass.isEmpty() || serviceClass.length <= 255 && SERVICE_PATTERN.matches(serviceClass)) {
-            "Invalid extension service class: $serviceClass"
-        }
+        require(engine.isEmpty() || engine.matches(Regex("[a-z][a-z0-9-]{0,47}")))
         require(name.isNotBlank() && name.length <= 128)
         require(description.length <= 1024 && author.length <= 128 && license.length <= 128)
         require(listOf(name, description, author, license).none { field -> field.any(Char::isISOControl) })
@@ -77,8 +67,6 @@ data class ExtensionManifest(
 
     companion object {
         private val ID_PATTERN = Regex("[a-z0-9]+(?:[._-][a-z0-9]+)*")
-        private val PACKAGE_PATTERN = Regex("[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)+")
-        private val SERVICE_PATTERN = Regex("[A-Za-z_\\$][A-Za-z0-9_\\$]*(?:\\.[A-Za-z_\\$][A-Za-z0-9_\\$]*)+")
     }
 }
 
@@ -93,19 +81,18 @@ internal fun JSONObject.stringField(key: String, optional: Boolean = false): Str
     return requireNotNull(opt(key) as? String) { "Expected string in $key" }
 }
 
-/** A package manifest always identifies an Android service. LAN uses its own TXT representation. */
+/** Each data package identifies a supported engine. LAN uses its own TXT representation. */
 object ExtensionManifestJson {
-    private val fields = setOf("id", "name", "description", "version", "packageName", "serviceClass", "apiVersion",
+    private val fields = setOf("id", "name", "description", "version", "engine", "apiVersion",
         "capabilities", "runtime", "languages", "minAppVersion", "license", "sourceUrl", "author")
 
-    fun parse(value: String): ExtensionManifest = parse(decodeJsonObject(value.toByteArray()))
+    fun parse(value: String): ExtensionManifest = parse(extensionJson(value.toByteArray()))
 
     fun encode(manifest: ExtensionManifest): String = JSONObject().apply {
         put("id", manifest.id)
         put("name", manifest.name)
         put("version", manifest.version)
-        put("packageName", manifest.packageName)
-        put("serviceClass", manifest.serviceClass)
+        put("engine", manifest.engine)
         put("apiVersion", manifest.apiVersion)
         put("capabilities", JSONArray(manifest.capabilities.map { it.name.lowercase() }))
         put("runtime", JSONArray(manifest.runtimes.map { it.name.lowercase() }))
@@ -121,15 +108,14 @@ object ExtensionManifestJson {
         require(json.keys().asSequence().all { it in fields }) { "Unknown extension manifest field" }
         val id = json.stringField("id")
         require(!id.startsWith("builtin.")) { "Reserved extension id" }
-        val service = json.stringField("serviceClass")
-        require(service.isNotEmpty())
+        val engine = json.stringField("engine")
+        require(engine.isNotEmpty())
         return ExtensionManifest(
             id = id,
             name = json.stringField("name"),
             description = json.stringField("description", optional = true),
             version = json.stringField("version"),
-            packageName = json.stringField("packageName"),
-            serviceClass = service,
+            engine = engine,
             apiVersion = requireNotNull(json.opt("apiVersion") as? Int),
             capabilities = json.strings("capabilities", 2).mapTo(linkedSetOf()) { value ->
                 requireNotNull(ExtensionCapability.entries.find { it.name.lowercase() == value })
@@ -214,7 +200,7 @@ object LanExtensionAdvertisement {
         val id = field("id", 96)
         ExtensionManifest(
             id = id, name = field("name", 96), version = field("version", 48),
-            packageName = "io.pocketosc.lan.provider", apiVersion = field("api", 8).toInt(),
+            apiVersion = field("api", 8).toInt(),
             capabilities = capabilities, runtimes = runtimes, languages = languages,
         ).also { require(it.apiVersion <= EXTENSION_API_VERSION) }
     }.getOrNull()

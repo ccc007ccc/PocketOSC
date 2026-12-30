@@ -46,7 +46,7 @@ internal class HttpsExtensionIndexTransport : ExtensionIndexTransport {
                             HttpURLConnection.HTTP_OK -> {
                                 val revision = IndexRevision(connection.getHeaderField("ETag").orEmpty(),
                                     connection.getHeaderField("Last-Modified").orEmpty())
-                                IndexDocument(connection.readJsonResponse(maxBytes) { continuation.context.ensureActive() }, revision)
+                                IndexDocument(connection.readJsonResponse(maxBytes, ::extensionJson) { continuation.context.ensureActive() }, revision)
                             }
                             HttpURLConnection.HTTP_NOT_MODIFIED -> {
                                 require(previous.known)

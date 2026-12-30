@@ -26,15 +26,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * simultaneous calls, while a late callback can only complete its original request. */
 internal class ExtensionServiceClient(
     private val context: Context,
-    private val descriptor: ExtensionServiceDescriptor,
+    private val extensionId: String,
+    private val revision: String,
     private val timeoutMs: Long = 30_000L,
-    private val stillInstalled: () -> Boolean = { true },
 ) : ExtensionEngine {
-    private val component = ComponentName(descriptor.packageName, descriptor.serviceClass)
+    private val component = ComponentName(context, ExtensionWorker::class.java)
     private val active = ConcurrentHashMap<Long, Request>()
     @Volatile private var closed = false
-
-    fun matches(other: ExtensionServiceDescriptor) = !closed && descriptor == other
 
     override fun close() {
         closed = true
@@ -82,12 +80,12 @@ internal class ExtensionServiceClient(
         private var bound = false
         private var done = false
         private val replies = Messenger(Handler(Looper.getMainLooper()) { message ->
-            if (active[id] !== this || message.sendingUid != descriptor.serviceUid) return@Handler true
+            if (active[id] !== this || message.sendingUid != android.os.Process.myUid()) return@Handler true
             try {
                 val data = message.data
                 if (data.getLong(EXTRA_REQUEST_ID, -1) != id ||
-                    data.getString(EXTRA_EXTENSION_ID) != descriptor.extensionId ||
-                    data.getInt(EXTRA_API_VERSION, -1) != descriptor.apiVersion) {
+                    data.getString(EXTRA_EXTENSION_ID) != extensionId ||
+                    data.getInt(EXTRA_API_VERSION, -1) != API_VERSION) {
                     disconnect()
                 } else receive(message.what, data)
             } catch (_: RuntimeException) {
@@ -110,12 +108,7 @@ internal class ExtensionServiceClient(
                 }
                 if (!accepted) throw ExtensionUnavailableException()
             }
-            val verified = withTimeoutOrNull(minOf(timeoutMs, 6_000L)) {
-                ready.await()
-                // The package may have been replaced since discovery. Send no request before this check.
-                withContext(Dispatchers.IO) { stillInstalled() }
-            }
-            if (verified != true) throw ExtensionUnavailableException()
+            withTimeoutOrNull(minOf(timeoutMs, 6_000L)) { ready.await() } ?: throw ExtensionUnavailableException()
         }
 
         protected abstract fun receive(type: Int, data: Bundle)
@@ -126,9 +119,10 @@ internal class ExtensionServiceClient(
             val message = Message.obtain(null, type).also {
                 it.replyTo = replies
                 it.data = payload.apply {
-                    putString(EXTRA_EXTENSION_ID, descriptor.extensionId)
-                    putInt(EXTRA_API_VERSION, descriptor.apiVersion)
+                    putString(EXTRA_EXTENSION_ID, extensionId)
+                    putInt(EXTRA_API_VERSION, API_VERSION)
                     putLong(EXTRA_REQUEST_ID, id)
+                    putString(EXTENSION_REVISION, revision)
                 }
             }
             try {

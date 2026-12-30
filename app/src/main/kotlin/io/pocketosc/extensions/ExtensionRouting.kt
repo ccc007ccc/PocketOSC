@@ -59,6 +59,10 @@ internal class ExtensionRouting(
         return true
     }
 
+    /** The user explicitly deleted this local extension. Leave unrelated selections untouched. */
+    fun removed(id: String): Boolean = save(speech.extensionId?.takeUnless { it == id },
+        translation.extensionId?.takeUnless { it == id }, notify = true)
+
     fun clear(task: ExtensionTask): Boolean = select(task, null)
 
     fun clearAll(): Boolean = !busy() && save(null, null, notify = true)

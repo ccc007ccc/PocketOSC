@@ -97,7 +97,7 @@ internal class OnlineHttp(
         checkActive()
         val status = connection.responseCode
         if (status != 200) throw statusError(status)
-        return onlineResponse { connection.readJsonResponse(request.responseLimit, checkActive) }
+        return onlineResponse { connection.readJsonResponse(request.responseLimit, checkActive = checkActive) }
     }
 
     private fun statusError(status: Int): OnlineException {

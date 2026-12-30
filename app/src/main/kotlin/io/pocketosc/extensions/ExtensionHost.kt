@@ -15,10 +15,11 @@ internal class ExtensionHost(
     context: Context,
     prefs: SharedPreferences,
     scope: CoroutineScope,
+    clearSelection: (String) -> Boolean,
     private val allowed: () -> Boolean,
 ) : AutoCloseable {
     val registry = ExtensionRegistry()
-    val packages = ExtensionInstallations(context, prefs, registry, scope)
+    val packages = ExtensionInstallations(context, registry, scope, clearSelection = clearSelection)
     val indexes = ExtensionIndexRepository(HttpsExtensionIndexTransport(),
         FileExtensionIndexCache(context.cacheDir), SharedPreferencesExtensionIndexSourceStore(prefs))
     val discovery = LanExtensionDiscovery(context, scope, ::syncDevices)

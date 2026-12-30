@@ -85,6 +85,8 @@ def verifySpake = tasks.register('verifyAdbSpake') {
 dependencies {
     implementation project(':core')
     implementation project(':extension-protocol')
+    implementation 'net.java.dev.jna:jna:5.19.1@aar'
+    implementation 'com.google.code.gson:gson:2.13.2'
     implementation 'androidx.activity:activity-compose:1.13.1'
     implementation platform('androidx.compose:compose-bom:2026.09.00')
     implementation 'io.github.neoruaa.glasmio:glasmio-ui:0.1.7'
@@ -133,6 +135,18 @@ def checkMediaInputs = tasks.register('checkMediaInputs') {
     }
 }
 tasks.named('preBuild').configure { dependsOn(checkMediaInputs) }
+
+// Provider code is reviewed at app build time. Downloadable extension files contain data only.
+def providerSources = layout.buildDirectory.dir('generated/extension-sources/kotlin')
+def prepareProviders = tasks.register('prepareProviders', Exec) {
+    def fetch = rootProject.file('tools/extension-sources.py')
+    inputs.files(fetch, file('engines/extensions.json'))
+    outputs.dir(providerSources)
+    commandLine 'python3', fetch
+}
+android.sourceSets.main.kotlin.srcDir(providerSources.get().asFile)
+android.packaging.jniLibs.excludes += ['**/libjnidispatch.so']
+tasks.named('preBuild').configure { dependsOn prepareProviders }
 
 apply from: 'runtimes.gradle'
 

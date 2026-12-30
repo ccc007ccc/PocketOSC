@@ -148,14 +148,14 @@ class ExtensionIndexTest {
         repo.addSource(source)
         val entry = ExtensionIndexJson.parse(sampleEntry())
         val record = ExtensionRecord(entry.manifest.copy(version = "0.9.0"),
-            identity = ExtensionIdentity(entry.signerSha256, 1, "f".repeat(64)))
+            identity = ExtensionIdentity("f".repeat(64), source))
         suspend fun offered(candidate: ExtensionIndexEntry, installed: ExtensionRecord = record): Boolean {
             cache.write(ExtensionIndexSnapshot(source, listOf(candidate), 1))
             return repo.hasUpdate(listOf(installed), "0.6.7")
         }
         assertTrue(offered(entry))
         assertFalse(offered(entry.copy(channel = ExtensionIndexChannel.ARCHIVED)))
-        assertFalse(offered(entry.copy(signerSha256 = "c".repeat(64))))
+        assertFalse(offered(entry, record.copy(identity = ExtensionIdentity("c".repeat(64), "https://other.org/index.json"))))
         assertFalse(offered(entry.copy(manifest = entry.manifest.copy(minAppVersion = "0.7.0"))))
         assertFalse(offered(entry, record.copy(identity = null)))
         assertFalse(offered(entry, record.copy(manifest = entry.manifest)))
@@ -175,7 +175,7 @@ class ExtensionIndexTest {
             repo.addSource(source)
             val entry = ExtensionIndexJson.parse(sampleEntry())
             val installed = ExtensionRecord(entry.manifest.copy(version = "0.9.0"),
-                identity = ExtensionIdentity(entry.signerSha256, 1, "f".repeat(64)))
+                identity = ExtensionIdentity("f".repeat(64), source))
             val snapshot = ExtensionIndexSnapshot(source, listOf(entry), 1)
             cache.write(snapshot)
             assertTrue(repo.hasUpdate(listOf(installed), "0.6.8"))
@@ -199,10 +199,10 @@ class ExtensionIndexTest {
 
     private fun sampleEntry() = JSONObject("""
         {"channel":"stable","downloadUrl":"https://example.org/a.pocketoscx","sha256":"${"a".repeat(64)}",
-         "verifiedAt":"2026-12-25","verifiedDevices":["android"],"signerSha256":"${"b".repeat(64)}",
+         "verifiedAt":"2026-12-25","verifiedDevices":["android"],
          "sizeBytes":1234,"manifest":{"id":"org.example.indexed","name":"Indexed","version":"1.0.0",
          "author":"Example","license":"MIT","sourceUrl":"https://example.org/src","minAppVersion":"0.6.7",
-         "apiVersion":1,"packageName":"org.example.indexed","serviceClass":"org.example.indexed.Service",
+         "apiVersion":1,"engine":"deepl","languages":["en"],
          "capabilities":["translation"],"runtime":["cloud"]}}
     """)
 
