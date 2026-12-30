@@ -81,4 +81,5 @@
     <string name="heart_failed">Search failed. Try again shortly.</string>
     <string name="heart_wait">Waiting for heart rate. Check sensor contact.</string>
     <string name="heart_lost">Sensor disconnected. Find it again to reconnect.</string>
+    <string name="quest_gpu_help">If ADB cannot read GPU usage, PocketOSC tries one read-only request using su on the monitored device if available. You can deny it without affecting other readings.</string>
 </resources>

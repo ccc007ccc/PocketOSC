@@ -120,6 +120,7 @@
             <details><summary>如何连接设备</summary>
               <p>支持无线调试时，在应用「监控 → 设备监控」输入六位码配对。然后在这里查找已配对设备，或粘贴无线调试主页上的 IP:端口。</p>
               <p>传统 ADB 通常使用 5555 端口，首次连接请在目标设备上授权。用完请关闭调试。聊天和字幕只需 OSC。</p>
+              <p>ADB 读不到 GPU 占用率时，会在支持 su 的目标设备上尝试一次只读访问。可以拒绝，其他读数不受影响。</p>
             </details>
           </section>
         </div>
@@ -449,7 +450,7 @@
   <form id="addressForm">
     <div class="sheetHead"><h2 id="addressTitle">OSC 目标</h2><button type="button" data-cancel class="glass round" aria-label="关闭地址设置"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <div class="sheetBody">
-      <p>选择运行 VRChat 的电脑或头显，聊天和追踪共用此地址。</p>
+      <p>选择运行 VRChat 的设备，聊天和追踪共用此地址。</p>
       <fieldset id="discoveryFields">
         <div class="between"><h3>发现的设备</h3><button type="button" id="automaticTarget" class="quiet">使用自动选择</button></div>
         <div id="oscDevices" class="group"></div>

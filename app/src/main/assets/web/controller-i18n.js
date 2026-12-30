@@ -3,6 +3,7 @@
 // message, discovered device name, model title or telemetry value through the catalog.
 const pocketLocale = (() => {
   const messages = {
+    'ADB 读不到 GPU 占用率时，会在支持 su 的目标设备上尝试一次只读访问。可以拒绝，其他读数不受影响。':['If ADB cannot read GPU usage, PocketOSC tries one read-only request using su on the monitored device if available. You can deny it without affecting other readings.','ADB で GPU 使用率を取得できない場合、監視先の端末で su が使えれば、読み取りを一度だけ試みます。拒否しても他の測定は続きます。','ADB로 GPU 사용률을 읽을 수 없고 대상 기기에서 su를 지원하면 읽기 전용 접근을 한 번 요청합니다. 거부해도 다른 측정은 계속됩니다.'],
     '仅在可信 Wi-Fi 上使用。关闭网页会停止浏览器收音，应用端的独立任务会继续。':['Use trusted Wi-Fi. Closing the page stops the browser microphone. Independent app tasks continue.','信頼できる Wi-Fi を使用してください。ページを閉じるとブラウザーの録音は止まります。アプリ側の独立した処理は続きます。','신뢰하는 Wi-Fi에서 사용하세요. 페이지를 닫으면 브라우저 녹음이 중지되고 앱의 다른 작업은 계속돼요.'],
     '本次网页授权将撤销，浏览器收音会停止。应用端的独立任务会继续。':['This revokes web access and stops browser audio. Independent app tasks continue.','ウェブ操作の許可を取り消し、ブラウザーの録音を停止します。アプリ側の独立した処理は続きます。','웹 권한이 취소되고 브라우저 녹음이 중지돼요. 앱의 다른 작업은 계속돼요.'],
     '语音输入':['Dictate','音声入力','음성 입력'],
@@ -317,7 +318,7 @@ const pocketLocale = (() => {
     '随译文显示原文':['Include original','原文を併記','원문 함께 표시'],
     '管理离线模型':['Manage offline models','オフラインモデルの管理','오프라인 모델 관리'],
     '保存设置':['Save settings','設定を保存','설정 저장'],
-    '选择运行 VRChat 的电脑或头显，聊天和追踪共用此地址。':['Choose the PC or headset running VRChat. Chat and tracking use the same address.','VRChat を実行している PC またはヘッドセットを選びます。チャットと追跡で同じアドレスを使います。','VRChat을 실행하는 PC 또는 헤드셋을 선택하세요. 채팅과 트래킹은 같은 주소를 사용합니다.'],
+    '选择运行 VRChat 的设备，聊天和追踪共用此地址。':['Choose the device running VRChat. Chat and tracking use the same address.','VRChat を実行している端末を選びます。チャットと追跡で同じアドレスを使います。','VRChat을 실행하는 기기를 선택하세요. 채팅과 트래킹은 같은 주소를 사용합니다.'],
     '发现的设备':['Devices','検出した端末','발견된 기기'],
     '使用自动选择':['Auto-select','自動選択','자동 선택'],
     'UDP 端口':['UDP port','UDP ポート','UDP 포트'],
@@ -469,7 +470,7 @@ const pocketLocale = (() => {
     '发送时翻译为{0}':['Translate to {0} on send','送信時に{0}に翻訳','전송 시 {0}로 번역'],
     '发消息到 VRChat':['Message VRChat','VRChat に送信','VRChat에 메시지 보내기'],
     '按 Ctrl 或 ⌘ + 回车发送，回车换行。':['Ctrl or ⌘ + Enter to send. Enter adds a line.','Ctrl または ⌘ + Enter で送信、Enter で改行。','Ctrl 또는 ⌘ + Enter로 전송하고 Enter로 줄을 바꿔요.'],
-    '先写好消息，再选中运行游戏的电脑或头显。':['Write a message, then select the PC or headset running VRChat.','メッセージを書き、ゲームを実行中の PC かヘッドセットを選びます。','메시지를 입력하고 게임 중인 PC나 헤드셋을 선택하세요.'],
+    '先写好消息，再选中运行游戏的设备。':['Write a message, then select the device running VRChat.','メッセージを書き、ゲームを実行中の端末を選びます。','메시지를 입력하고 게임 중인 기기를 선택하세요.'],
     '点下方字段插入实时数据':['Use a field below to insert a reading','下の項目から測定値を挿入','아래 항목을 눌러 실시간 데이터 삽입'],
     '输入想说的话…':['Write a message…','メッセージを入力…','메시지 입력…'],
     '{0} / {1} 行':['{0} / {1} lines','{0} / {1} 行','{0} / {1}줄'],
@@ -513,7 +514,7 @@ const pocketLocale = (() => {
     '未开启':['Off','オフ','꺼짐'],
     '正在启动手机麦克风…':['Starting the phone microphone…','スマホのマイクを起動中…','휴대폰 마이크 시작 중…'],
     '手机正在持续收音和翻译':['Your phone is listening and translating','スマホで集音と翻訳を継続中','휴대폰에서 계속 음성을 듣고 번역 중'],
-    '先选择运行 VRChat 的电脑或头显。':['Choose the PC or headset running VRChat first.','VRChat を実行している PC かヘッドセットを選んでください。','먼저 VRChat이 실행 중인 PC나 헤드셋을 선택하세요.'],
+    '先选择运行 VRChat 的设备。':['Choose the device running VRChat first.','VRChat を実行している端末を選んでください。','먼저 VRChat이 실행 중인 기기를 선택하세요.'],
     '安装一种语音识别模型和文字翻译模型。':['Install one speech recognition model and the translation model.','音声認識モデルを 1 つと翻訳モデルをインストールしてください。','음성 인식 모델 하나와 번역 모델을 설치하세요.'],
     '仅在 VRChat 开麦时识别':['Only transcribe when unmuted in VRChat','VRChat のマイクがオンの時だけ認識','VRChat에서 마이크가 켜졌을 때만 인식'],
     '游戏已开麦 · 正在识别':['VRChat mic on · Transcribing','ゲームのマイクがオン · 認識中','게임 마이크 켜짐 · 인식 중'],

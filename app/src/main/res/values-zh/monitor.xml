@@ -81,4 +81,5 @@
     <string name="heart_failed">查找失败，请稍后重试。</string>
     <string name="heart_wait">等待心率数据，请检查佩戴情况。</string>
     <string name="heart_lost">心率连接中断，请重新查找并连接。</string>
+    <string name="quest_gpu_help">ADB 读不到 GPU 占用率时，会在支持 su 的目标设备上尝试一次只读访问。可以拒绝，其他读数不受影响。</string>
 </resources>

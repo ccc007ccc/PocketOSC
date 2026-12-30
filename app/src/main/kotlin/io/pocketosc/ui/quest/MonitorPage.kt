@@ -224,7 +224,10 @@ internal fun BackgroundHelp(adb: Boolean = false) {
         }
         Disclosure(expanded) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (adb) Note(stringResource(R.string.quest_network))
+                if (adb) {
+                    Note(stringResource(R.string.quest_network))
+                    Note(stringResource(R.string.quest_gpu_help))
+                }
                 if (quest) {
                     Note(stringResource(R.string.bg_quest_steps))
                     Note(stringResource(R.string.bg_quest_permissions))

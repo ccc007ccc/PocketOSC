@@ -81,4 +81,5 @@
     <string name="heart_failed">検索できませんでした。しばらくして再試行してください。</string>
     <string name="heart_wait">心拍数を待っています。装着状態を確認してください。</string>
     <string name="heart_lost">心拍センサーが切断されました。再度検索して接続してください。</string>
+    <string name="quest_gpu_help">ADB で GPU 使用率を取得できない場合、監視先の端末で su が使えれば、読み取りを一度だけ試みます。拒否しても他の測定は続きます。</string>
 </resources>

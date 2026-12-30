@@ -1246,7 +1246,7 @@ function renderChat(s) {
   renderHistory(s.history);
   $('welcome').hidden = !!s.history.length;
   set('welcomeTitle', s.address ? t('从第一条消息开始') : t('发消息到 VRChat'));
-  set('welcomeTip', !s.address ? t('先写好消息，再选中运行游戏的电脑或头显。') :
+  set('welcomeTip', !s.address ? t('先写好消息，再选中运行游戏的设备。') :
     matchMedia('(pointer:coarse)').matches ? t('点箭头发送消息，轻点常用语可直接发送。') :
     t('按 Ctrl 或 ⌘ + 回车发送，回车换行。'));
   if (entering) $('history').scrollTop = $('history').scrollHeight;
@@ -1481,7 +1481,7 @@ function renderCaptions(s) {
     gameMic === 'MUTED' ? t('游戏已静音 · 暂停识别') : t('等待读取游戏麦克风状态'));
   $('onlineNotice').hidden = !active || !onlineNotice;
   set('onlineNotice', active && onlineNotice || '');
-  set('voiceHint', !active && !s.address ? t('先选择运行 VRChat 的电脑或头显。') :
+  set('voiceHint', !active && !s.address ? t('先选择运行 VRChat 的设备。') :
     !active && checkingModel ? t('手机正在试运行模型，请稍候。') :
     !active && missing ? (cloud ? t('请在模型中心补齐离线模型。') : t('安装一种语音识别模型和文字翻译模型。')) :
     followGameMic && (!active || gameMic === 'WAITING') ? t('请在 VRChat 中开启 OSC 并确认已发现游戏设备。读不到状态时可尝试重开 OSC。') :

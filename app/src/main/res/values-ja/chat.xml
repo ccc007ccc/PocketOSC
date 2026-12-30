@@ -2,7 +2,7 @@
 <resources>
     <string name="chat_start">最初のメッセージを送ろう</string>
     <string name="chat_hint">入力または長押しで話して VRChat に送信できます。</string>
-    <string name="chat_setup">VRChat を実行中の PC または Quest を選び、ゲーム内で OSC を有効にしてください。</string>
+    <string name="chat_setup">VRChat を実行中の端末を選び、ゲーム内で OSC を有効にしてください。</string>
     <string name="chat_placeholder">メッセージを入力…</string>
     <string name="chat_voice">音声入力に切り替え</string>
     <string name="chat_keys">キーボードに切り替え</string>

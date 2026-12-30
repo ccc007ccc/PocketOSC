@@ -2,7 +2,7 @@
 <resources>
     <string name="chat_start">Send your first message</string>
     <string name="chat_hint">Type or hold to talk to post in VRChat.</string>
-    <string name="chat_setup">Choose the PC or Quest running VRChat and turn on OSC in the game.</string>
+    <string name="chat_setup">Choose the device running VRChat and turn on OSC in the game.</string>
     <string name="chat_placeholder">Message…</string>
     <string name="chat_voice">Switch to voice input</string>
     <string name="chat_keys">Switch to keyboard</string>

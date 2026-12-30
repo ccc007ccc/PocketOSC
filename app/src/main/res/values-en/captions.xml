@@ -11,7 +11,7 @@
     <string name="cap_listening_hint">Other players see captions even when you mute yourself in VRChat. Stopping cancels unsent captions.</string>
     <string name="cap_busy">Finish sending, live display, dictation or the speed test first.</string>
     <string name="cap_device">VRChat device</string>
-    <string name="cap_no_device">PC or Quest running the game</string>
+    <string name="cap_no_device">Device running the game</string>
     <string name="cap_models">Offline models</string>
     <string name="cap_need_both">Speech and translation models needed</string>
     <string name="cap_need_asr">Speech model needed</string>

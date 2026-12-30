@@ -11,7 +11,7 @@
     <string name="cap_listening_hint">游戏静音时仍会公开字幕。停止翻译后，未发送的字幕会取消。</string>
     <string name="cap_busy">请先结束发送、实时显示、语音输入或测速。</string>
     <string name="cap_device">VRChat 设备</string>
-    <string name="cap_no_device">运行游戏的电脑或 Quest</string>
+    <string name="cap_no_device">运行游戏的设备</string>
     <string name="cap_models">离线模型</string>
     <string name="cap_need_both">需要语音识别和文字翻译模型</string>
     <string name="cap_need_asr">需要语音识别模型</string>

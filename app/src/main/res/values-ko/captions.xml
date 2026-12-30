@@ -11,7 +11,7 @@
     <string name="cap_listening_hint">VRChat에서 음소거해도 자막이 공개돼요. 중지하면 보내지 않은 자막은 취소돼요.</string>
     <string name="cap_busy">먼저 전송, 실시간 표시, 음성 입력 또는 성능 테스트를 종료해 주세요.</string>
     <string name="cap_device">VRChat 기기</string>
-    <string name="cap_no_device">게임을 실행하는 PC 또는 Quest</string>
+    <string name="cap_no_device">게임을 실행하는 기기</string>
     <string name="cap_models">오프라인 모델</string>
     <string name="cap_need_both">음성 인식 및 번역 모델이 필요해요</string>
     <string name="cap_need_asr">음성 인식 모델이 필요해요</string>

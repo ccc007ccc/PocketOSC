@@ -2,7 +2,7 @@
 <resources>
     <string name="chat_start">从第一条消息开始</string>
     <string name="chat_hint">打字或按住说话，发送到 VRChat 聊天框。</string>
-    <string name="chat_setup">选择运行 VRChat 的电脑或 Quest，开启游戏内的 OSC。</string>
+    <string name="chat_setup">选择运行 VRChat 的设备，开启游戏内的 OSC。</string>
     <string name="chat_placeholder">输入消息…</string>
     <string name="chat_voice">切换到语音输入</string>
     <string name="chat_keys">切换到键盘</string>

@@ -11,7 +11,7 @@
     <string name="cap_listening_hint">VRChat でミュートしても字幕は公開されます。停止すると未送信の字幕は破棄されます。</string>
     <string name="cap_busy">送信、ライブ表示、音声入力、速度テストを先に終了してください。</string>
     <string name="cap_device">VRChat 端末</string>
-    <string name="cap_no_device">ゲームを実行中の PC または Quest</string>
+    <string name="cap_no_device">ゲームを実行中の端末</string>
     <string name="cap_models">オフラインモデル</string>
     <string name="cap_need_both">音声認識と翻訳のモデルが必要です</string>
     <string name="cap_need_asr">音声認識モデルが必要です</string>

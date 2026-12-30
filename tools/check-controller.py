@@ -1022,6 +1022,20 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#confirm')).to_be_hidden()
     editor.fill('等下要发的文字')
     tab('quest')
+    expect(element('#device')).to_have_text('未连接')
+    assert page.evaluate("""() => {
+        try {
+            for (const gpu of [0, 53, null]) {
+                renderMonitor({...snapshot, device:'Phone', connected:true, running:true, cpu:24, gpu, ram:70,
+                    heartConnected:true, heartBpm:81});
+                const readings = Array.from(document.querySelectorAll('#gauges strong'), e => e.textContent);
+                if (readings.join('/') !== ['24%', gpu == null ? '—' : gpu + '%', '70%'].join('/') ||
+                    $('memory').textContent.includes('GPU 暂不可读') !== (gpu == null) ||
+                    $('device').textContent !== 'Phone' || $('heartRate').textContent !== '81 bpm') return false;
+            }
+            return true;
+        } finally { renderMonitor(snapshot) }
+    }""")
     assert element('#telemetry').evaluate('''button => {
         button.click();
         return document.querySelector('#text').getAnimations().some(animation =>
