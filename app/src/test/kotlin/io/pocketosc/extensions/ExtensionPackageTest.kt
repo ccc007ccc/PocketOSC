@@ -15,6 +15,19 @@ import java.util.zip.ZipOutputStream
 import org.json.JSONObject
 import org.junit.Test
 
+internal fun indexedPackage(size: Long, digest: String = "a".repeat(64)) = ExtensionIndexEntry(
+    manifest = ExtensionManifest(
+        id = "org.example.package", name = "Package", version = "1.0.0",
+        serviceClass = "org.example.package.Service",
+        capabilities = setOf(ExtensionCapability.TRANSLATION), runtimes = setOf(ExtensionRuntime.OFFLINE),
+        languages = listOf("en-US"), author = "Example", license = "MIT",
+        sourceUrl = "https://example.org/src", minAppVersion = "0.6.8",
+    ),
+    downloadUrl = "https://example.org/download/package.pocketoscx", sha256 = digest, sizeBytes = size,
+    channel = ExtensionIndexChannel.STABLE, signerSha256 = "b".repeat(64),
+    verifiedAt = "2026-12-25", verifiedDevices = listOf("android"),
+)
+
 class ExtensionPackageTest {
     @get:Rule val temp = TemporaryFolder()
 
@@ -31,11 +44,7 @@ class ExtensionPackageTest {
     private fun archive(apk: ByteArray = fakeApk(), checksums: Boolean = true,
                         unsafe: Boolean = false, checksumApk: ByteArray = apk,
                         manifestSuffix: String = "", checksumSuffix: String = ""): ByteArray {
-        val manifest = """
-            {"id":"org.example.package","name":"Package","version":"1.0.0","apiVersion":1,
-             "packageName":"org.example.package","serviceClass":"org.example.package.Service",
-             "capabilities":["translation"],"runtime":["offline"],"languages":["en-US"]}
-        """.trimIndent().plus(manifestSuffix).toByteArray()
+        val manifest = (ExtensionManifestJson.encode(indexedPackage(1).manifest) + manifestSuffix).toByteArray()
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { zip ->
             fun add(name: String, bytes: ByteArray) {
@@ -109,6 +118,28 @@ class ExtensionPackageTest {
             }
         }
         assertTrue(temp.root.list()!!.isEmpty())
+    }
+
+    @Test fun downloadedBytesAndManifestMustMatchTheIndexBeforeStaging() {
+        val bytes = archive()
+        val entry = indexedPackage(bytes.size.toLong(), sha256(bytes))
+        val stage = ExtensionStaging(File(temp.root, "staging"))
+        for (invalid in listOf(
+            entry.copy(sizeBytes = entry.sizeBytes + 1),
+            entry.copy(sizeBytes = entry.sizeBytes - 1),
+            entry.copy(sha256 = "0".repeat(64)),
+            entry.copy(manifest = entry.manifest.copy(version = "1.0.1")),
+        )) {
+            assertThrows(ExtensionPackageException::class.java) {
+                stage.prepare(bytes.inputStream(), invalid, {}) { error("Must reject before APK inspection") }
+            }
+            assertTrue(temp.root.list()!!.isEmpty())
+        }
+        val prepared = stage.prepare(bytes.inputStream(), entry, {}) {
+            ExtensionIdentity(entry.signerSha256, 1, it.apkSha256)
+        }
+        assertEquals(entry.manifest, prepared.manifest)
+        assertEquals(prepared, stage.recover {})
     }
 
     @Test fun stagedRequestRecoversOnlyTheSameApkAndCanBeDiscarded() {

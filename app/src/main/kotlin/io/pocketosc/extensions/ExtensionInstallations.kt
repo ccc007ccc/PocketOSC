@@ -195,9 +195,10 @@ internal class ExtensionInstallations(
             val records = registry.installed
             try {
                 pending = withContext(Dispatchers.IO) { android.prepare(uri, entry, records) }
-            } catch (cancel: CancellationException) {
+            } catch (error: Exception) {
+                // A stream may fail on close after staging already published its metadata.
                 withContext(NonCancellable + Dispatchers.IO) { android.stage.clear() }
-                throw cancel
+                throw error
             }
         }
     }

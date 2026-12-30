@@ -8,6 +8,7 @@ import android.os.SystemClock
 import androidx.core.content.FileProvider
 import io.pocketosc.extensions.*
 import java.io.File
+import java.net.HttpURLConnection
 import java.util.concurrent.FutureTask
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -65,6 +66,47 @@ internal object ExtensionPackageChecks {
                     }
                 } finally {
                     check(cacheRoot.deleteRecursively())
+                }
+            }
+            "indexed" -> {
+                val local = prepare()
+                ui { packages.discard() }
+                settle()
+                check(ui { packages.pending == null } && manager.stage.recover {} == null)
+                val file = File(activity.filesDir, "extension-installs/input.pocketoscx")
+                val entry = ExtensionIndexEntry(
+                    manifest = local.manifest, downloadUrl = "https://example.invalid/asset.pocketoscx",
+                    sizeBytes = file.length(), sha256 = file.apkDigest(), channel = ExtensionIndexChannel.STABLE,
+                    signerSha256 = checkNotNull(local.record.identity).signerSha256,
+                    verifiedAt = "2026-12-25", verifiedDevices = listOf("android"),
+                )
+                var closed = 0
+                val fromCatalog = ExtensionPackageManager(activity, ExtensionDownload { uri ->
+                    object : HttpURLConnection(uri.toURL()) {
+                        override fun connect() = Unit
+                        override fun usingProxy() = false
+                        override fun disconnect() { closed++ }
+                        override fun getResponseCode() = HTTP_OK
+                        override fun getContentLengthLong() = file.length()
+                        override fun getContentEncoding(): String? = null
+                        override fun getInputStream() = file.inputStream()
+                    }
+                })
+                val records = ui { session.extensions.installed }
+                try {
+                    runBlocking {
+                        val wrongSigner = entry.copy(signerSha256 = "0".repeat(64))
+                        val mismatch = runCatching { fromCatalog.prepare(null, wrongSigner, records) }.exceptionOrNull()
+                        check(mismatch is IllegalArgumentException)
+                        check(fromCatalog.stage.recover {} == null)
+                        val downloaded = fromCatalog.prepare(null, entry, records)
+                        check(downloaded == local && downloaded == fromCatalog.stage.recover {})
+                        check(closed == 2)
+                        results.putString("extension", downloaded.manifest.id)
+                        results.putString("indexedSigner", "rejected mismatch, accepted match")
+                    }
+                } finally {
+                    fromCatalog.stage.clear()
                 }
             }
             "stage", "cancel", "no-handler" -> {

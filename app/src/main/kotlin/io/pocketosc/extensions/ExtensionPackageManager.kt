@@ -14,11 +14,8 @@ import io.pocketosc.updates.SemanticVersion
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URI
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 internal data class CheckedExtension(
     val record: ExtensionRecord,
@@ -28,7 +25,10 @@ internal data class CheckedExtension(
 )
 
 /** Android boundary. Package scans, downloads and staging run on the install controller's IO dispatcher. */
-internal class ExtensionPackageManager(private val context: Context) {
+internal class ExtensionPackageManager(
+    private val context: Context,
+    private val download: ExtensionDownload = ExtensionDownload(),
+) {
     internal val stage = ExtensionStaging(File(context.filesDir, "extension-installs/pending"))
     private val pm get() = context.packageManager
     private val flags = PackageManager.GET_SERVICES or PackageManager.GET_SIGNING_CERTIFICATES
@@ -40,10 +40,7 @@ internal class ExtensionPackageManager(private val context: Context) {
         fun read(input: InputStream): PreparedExtension = stage.prepare(input, entry, { job.ensureActive() }) { info ->
             inspect(info, records, entry)
         }
-        if (entry != null) {
-            require(entry.channel != ExtensionIndexChannel.ARCHIVED)
-            return download(entry, ::read)
-        }
+        if (entry != null) return download.read(entry, ::read)
         require(uri?.scheme == "content")
         return context.contentResolver.openInputStream(requireNotNull(uri))?.use(::read)
             ?: throw IOException("Cannot open extension")
@@ -138,63 +135,4 @@ internal class ExtensionPackageManager(private val context: Context) {
     fun launchIntent(manifest: ExtensionManifest): Intent =
         pm.getLaunchIntentForPackage(manifest.packageName)
             ?: Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${manifest.packageName}".toUri())
-
-    private suspend fun download(entry: ExtensionIndexEntry, read: (InputStream) -> PreparedExtension): PreparedExtension =
-        suspendCancellableCoroutine { continuation ->
-            val current = java.util.concurrent.atomic.AtomicReference<HttpURLConnection>()
-            continuation.invokeOnCancellation { current.getAndSet(null)?.disconnect() }
-            continuation.resumeWith(runCatching {
-                try {
-                    val connection = openHttpsDownload(URI(entry.downloadUrl)) {
-                        current.set(it)
-                        continuation.context.ensureActive()
-                    }
-                    val length = connection.contentLengthLong
-                    if (length >= 0 && length != entry.sizeBytes) throw IOException("Incorrect extension package size")
-                    connection.inputStream.use(read)
-                } finally {
-                    current.getAndSet(null)?.disconnect()
-                }
-            })
-        }
-
-    private fun openHttpsDownload(initial: URI, opened: (HttpURLConnection) -> Unit): HttpURLConnection {
-        var target = initial
-        repeat(MAX_REDIRECTS + 1) { attempt ->
-            if (!target.scheme.equals("https", ignoreCase = true) || target.host.isNullOrBlank() ||
-                target.rawUserInfo != null || target.rawFragment != null) {
-                throw IOException("Extension package redirect must use HTTPS")
-            }
-            val connection = target.toURL().openConnection() as HttpURLConnection
-            opened(connection)
-            connection.connectTimeout = DOWNLOAD_CONNECT_TIMEOUT_MS
-            connection.readTimeout = DOWNLOAD_READ_TIMEOUT_MS
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.requestMethod = "GET"
-            connection.setRequestProperty("User-Agent", "PocketOSC-extension-client")
-            val status = try { connection.responseCode } catch (error: Exception) {
-                connection.disconnect()
-                throw error
-            }
-            if (status == 200) return connection
-            if (status !in setOf(301, 302, 303, 307, 308)) {
-                connection.disconnect()
-                throw IOException("Extension package download returned HTTP $status")
-            }
-            val location = connection.getHeaderField("Location")
-            connection.disconnect()
-            if (attempt == MAX_REDIRECTS || location.isNullOrBlank()) {
-                throw IOException("Extension package redirect limit reached")
-            }
-            target = target.resolve(location)
-        }
-        throw IOException("Extension package redirect limit reached")
-    }
-
-    private companion object {
-        const val DOWNLOAD_CONNECT_TIMEOUT_MS = 8_000
-        const val DOWNLOAD_READ_TIMEOUT_MS = 30_000
-        const val MAX_REDIRECTS = 5
-    }
 }
