@@ -37,7 +37,7 @@ public final class DeviceChecks extends Instrumentation {
     private String modelSharing, extensionPackage;
     private int stance = -1;
     private int stride = 1;
-    private boolean heart;
+    private boolean heart, browserVoice;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, captionRoute, questWindow, qnnAsr;
     private boolean extensionLayout, extensionInstall;
     private boolean releaseCheck, modelDevices, screenProtection, gallery, motion, glass, landscape, shallow, cpuAsr, senseVoice, online, webRoutes, dictation, fixtureWindow;
@@ -74,6 +74,7 @@ public final class DeviceChecks extends Instrumentation {
         captionRoute = arguments != null && "yes".equals(arguments.getString("captionRoute"));
         gameMic = arguments == null ? null : arguments.getString("gameMic");
         dictation = arguments != null && "yes".equals(arguments.getString("dictation"));
+        browserVoice = arguments != null && "yes".equals(arguments.getString("browserVoice"));
         heart = arguments != null && "yes".equals(arguments.getString("heart"));
         webRoutes = arguments != null && "yes".equals(arguments.getString("webRoutes"));
         online = arguments != null && "yes".equals(arguments.getString("online"));
@@ -363,9 +364,15 @@ public final class DeviceChecks extends Instrumentation {
             var loopback = java.net.InetAddress.getByName("127.0.0.1");
             runOnMainSync(() -> screen.remote.open(loopback, 0));
             waitUntil(() -> readUi(screen.tools::getWebInfo).startsWith("http://"), "Controller bind");
+            if (browserVoice) {
+                require(fixtureWindow, "Use the isolated display for browser voice");
+                BrowserVoiceChecks.prepare(this, screen);
+            }
             String url = readUi(screen.tools::getWebInfo).split("\\s+")[0];
             var urlStatus = new Bundle();
             urlStatus.putString("controller", url);
+            urlStatus.putString("secureController", readUi(screen.remote::secureAddress));
+            urlStatus.putString("certificate", readUi(screen.remote::fingerprint));
             sendStatus(1, urlStatus);
             long end = SystemClock.elapsedRealtime() + 120_000;
             while (readUi(screen.tools::getPeer).isEmpty() && SystemClock.elapsedRealtime() < end) SystemClock.sleep(100);
@@ -375,6 +382,7 @@ public final class DeviceChecks extends Instrumentation {
             while (readUi(screen.remote::enabled) && SystemClock.elapsedRealtime() < end) SystemClock.sleep(150);
             require(!readUi(screen.remote::enabled) && readUi(screen.tools::getPeer).isEmpty(), "Browser did not close the panel");
             require(!readUi(screen.ui::getCameraOpen), "Camera opened during controller test");
+            if (browserVoice) BrowserVoiceChecks.checkClosed(this, screen);
         } finally {
             runOnMainSync(screen.tools::stopAll);
             runOnMainSync(screen::finish);

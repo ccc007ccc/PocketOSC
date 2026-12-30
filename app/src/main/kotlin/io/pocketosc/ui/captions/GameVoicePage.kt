@@ -84,7 +84,7 @@ private data class CaptionRequest(
 private fun PocketSession.captionRequest() = CaptionRequest(osc.target, captionOptions, speechBackend,
     offline.textModel, offline.speechDevice, offline.textDevice, routes.speech, routes.translation, followGameMic,
     routes.peer(true), routes.peer(false), routes.extension(true), routes.extension(false))
-private val PocketSession.captionBusy get() = chat.locked || chat.live || benchmarkRunning || dictation?.busy == true
+private val PocketSession.captionBusy get() = chat.locked || chat.live || benchmarkRunning || dictationBusy
 private val OscTarget.hasGame get() = endpoint?.address is java.net.Inet4Address
 
 private fun PocketSession.startProblem(request: CaptionRequest): Int = when {
@@ -266,6 +266,7 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
         else -> R.string.cap_listening
     }
     val subline = stringResource(when {
+        tools.webMicrophone.captioning -> R.string.web_mic_captions
         active?.gameMic == GameMic.WAITING -> R.string.cap_wait_hint
         tools.followGameMic -> R.string.cap_follow_hint
         active == null -> R.string.cap_idle_hint

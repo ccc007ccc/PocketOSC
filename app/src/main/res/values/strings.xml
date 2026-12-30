@@ -50,7 +50,7 @@
     <string name="remote_wifi">请连接有私有 IPv4 地址的 Wi-Fi 后重试。</string>
     <string name="remote_failed">网页启动失败，请检查网络和端口占用。</string>
     <string name="remote_lost">Wi-Fi 地址已变更，网页已关闭。</string>
-    <string name="remote_info">http://%1$s\n在头显或电脑浏览器打开，刷新可重连</string>
+    <string name="remote_info">http://%1$s</string>
     <string name="remote_local">本机 http://%1$s</string>
     <string name="output_mask">%1$s · %2$s%3$s</string>
     <string name="floor_note">（估算地面）</string>

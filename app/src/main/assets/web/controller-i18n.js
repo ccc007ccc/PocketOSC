@@ -3,6 +3,9 @@
 // message, discovered device name, model title or telemetry value through the catalog.
 const pocketLocale = (() => {
   const messages = {
+    '使用浏览器设备 IP':['Use browser device IP','ブラウザー端末の IP','브라우저 기기 IP 사용'],
+    '运行应用的设备':['App host','アプリの端末','앱 실행 기기'],
+    'OSC 只发送到运行 PocketOSC 的设备。':['OSC stays on the device running PocketOSC.','OSC は PocketOSC を実行中の端末内にのみ送信されます。','PocketOSC가 실행되는 기기에만 OSC를 보내요.'],
     '蓝牙心率':['Bluetooth heart rate','Bluetooth 心拍数','블루투스 심박수'],
     '在应用的监控页连接手表或胸带，无需 ADB。':['Connect your watch or chest strap in Monitor in the app. No ADB required.','アプリのモニターで時計や胸ベルトを接続します。ADB は不要です。','앱의 모니터에서 시계나 가슴 스트랩을 연결하세요. ADB는 필요 없어요.'],
     '等待心率数据，请检查佩戴情况。':['Waiting for heart rate. Check sensor contact.','心拍数を待っています。装着状態を確認してください。','심박수 대기 중이에요. 착용 상태를 확인하세요.'],

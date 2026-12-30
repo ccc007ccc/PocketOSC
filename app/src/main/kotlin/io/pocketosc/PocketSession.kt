@@ -47,6 +47,8 @@ import io.pocketosc.ui.settings.EXTENSION_UPDATE_NOTICE
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
 import io.pocketosc.updates.ReleaseWatcher
+import io.pocketosc.web.BrowserAudio
+import io.pocketosc.web.WebMicrophone
 import io.pocketosc.web.RemotePanel
 import io.pocketosc.web.WebQuest
 import io.pocketosc.web.webEstimate
@@ -79,6 +81,7 @@ internal class PocketSession internal constructor(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val webMicrophone = WebMicrophone(this, scope)
     private val onlineChime = OnlineChime(scope)
     private var chatRetry = OnlineRetry(onlineChime::play)
     private val prefs = app.getSharedPreferences(name, Context.MODE_PRIVATE)
@@ -136,7 +139,7 @@ internal class PocketSession internal constructor(
     val offline = OfflineModels(app, prefs, components, scope,
         occupied = ::modelsOccupied, captioning = { voice != null || sharing.hosting != null },
         translating = { chat.translate })
-    private fun modelsOccupied() = dictation?.busy == true || chat.live || chat.locked || chat.composing || ui.active
+    private fun modelsOccupied() = dictationBusy || chat.live || chat.locked || chat.composing || ui.active
     val routes: ModelRouting = ModelRouting(accounts, { offlineBenchmarkBlocked }, extensionRoutes) { _, _ ->
         routesChanged()
     }
@@ -217,7 +220,10 @@ internal class PocketSession internal constructor(
 
     private fun stopModelTasks(speech: Boolean, text: Boolean, reason: String) {
         if (speech || text) stopVoice(reason)
-        if (speech && dictation?.busy == true) cancelDictation()
+        if (speech && dictationBusy) {
+            if (webMicrophone.dictating) webMicrophone.stop()
+            cancelDictation()
+        }
         if (text && chat.translate) chat.stop()
     }
     val speechBackend get() = offline.speechBackend
@@ -270,7 +276,7 @@ internal class PocketSession internal constructor(
                 is ModelRoute.Extension -> TranslationPath.EXTENSION
             }
         },
-        inferenceReserved = { benchmarkRunning || offline.switching }, voiceActive = { voice != null }, dictationActive = { dictation?.busy == true },
+        inferenceReserved = { benchmarkRunning || offline.switching }, voiceActive = { voice != null }, dictationActive = { dictationBusy },
         manualPriority = { holdMs ->
             voice?.manualPriority()
             captionDelivery?.yieldToManual(holdMs)
@@ -319,6 +325,7 @@ internal class PocketSession internal constructor(
     private var captionDelivery: VoiceCaptionDelivery? = null
     var dictation by mutableStateOf<VoiceDictation?>(null)
         private set
+    val dictationBusy get() = dictation?.busy == true || webMicrophone.dictating
     var voiceNotice by mutableStateOf("")
         private set
     var voiceTicket = 0L
@@ -334,7 +341,7 @@ internal class PocketSession internal constructor(
         }
     }
     val webQuest = WebQuest(app, scope, monitor)
-    val remote = RemotePanel(app, ::onWebChanged, ::request)
+    val remote = RemotePanel(app, ::onWebChanged, ::request, webMicrophone)
     val ongoing get() = heart.running || monitor.running || remote.enabled() || chat.publishing || sharing.active || extensionSharing.active
     private var lastStatus = 0
     private var stopping = false
@@ -376,10 +383,10 @@ internal class PocketSession internal constructor(
         saveTracking()
     }
 
-    val targetLocked get() = ui.active || chat.locked || chat.live || voice != null || dictation?.busy == true
+    val targetLocked get() = ui.active || chat.locked || chat.live || voice != null || dictationBusy
     val targetLockHint get() = when {
         voice != null -> "请先停止语音翻译，再修改目标。"
-        dictation?.busy == true -> "请结束语音输入，再修改目标。"
+        dictationBusy -> "请结束语音输入，再修改目标。"
         chat.live -> "请先关闭实时显示，再修改目标。"
         chat.sending -> "请先结束当前发送，再修改目标。"
         else -> "请先停止追踪和广播，再修改目标。"
@@ -391,6 +398,7 @@ internal class PocketSession internal constructor(
         refreshExtensionDiscovery()
         if (!lanGranted) {
             if (sharing.active || sharing.discovery.running) sharing.stop(ShareProblem.NETWORK)
+            webMicrophone.grant(false)
             stopVoice("已失去局域网权限，录音已停止。")
             chat.setLive(false)
         }
@@ -400,7 +408,7 @@ internal class PocketSession internal constructor(
     fun startDictation(feedback: (VoiceDictation.Cue) -> Unit,
                        source: AudioSource = AndroidAudioSource(timestamped = false)): Boolean {
         val activity = screen ?: return false
-        if (benchmarkRunning || voice != null || dictation?.busy == true || ui.page != Page.TEXT ||
+        if (benchmarkRunning || voice != null || dictationBusy || ui.page != Page.TEXT ||
             chat.blocksInput || chat.composing || chat.live || !dictationReady ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
@@ -422,17 +430,37 @@ internal class PocketSession internal constructor(
         dictation = null
     }
 
+    fun startBrowserDictation(source: BrowserAudio): VoiceDictation {
+        check(webMicrophone.allowed && webMicrophone.dictating && dictationReady)
+        prepareExtensionSpeech()
+        return VoiceDictation(source, currentRecognizer()).also { it.start(scope) }
+    }
+
+    fun startBrowserCaptions(source: BrowserAudio): VoiceTranslation? {
+        check(webMicrophone.captioning && webMicrophone.mayConfigureCaptions && !followGameMic && voice == null)
+        createVoice(osc.target, captionOptions, source)
+        return voice
+    }
+
     fun startVoice(expectedTarget: OscTarget, choices: TranslationOptions, source: AudioSource = AndroidAudioSource()) {
         val activity = screen ?: return
         if (voice != null || ui.page != Page.CAPTIONS || choices != captionOptions ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-        if (benchmarkRunning || dictation?.busy == true || chat.locked || chat.live || osc.target != expectedTarget) {
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            voiceNotice = "无法开始录音，请检查录音和局域网权限，以及识别和翻译是否可用。"
+            return
+        }
+        createVoice(expectedTarget, choices, source)
+    }
+
+    private fun createVoice(expectedTarget: OscTarget, choices: TranslationOptions, source: AudioSource) {
+        if (benchmarkRunning || dictationBusy || chat.locked || chat.live || osc.target != expectedTarget) {
             voiceNotice = "请结束当前发送、实时显示或测速，并确认 VRChat 目标后重试。"
             return
         }
         val address = expectedTarget.endpoint ?: return
         val peer = address.address as? Inet4Address ?: return
-        if (!speechReady || !lanGranted || app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (!speechReady || !lanGranted) {
             voiceNotice = "无法开始录音，请检查录音和局域网权限，以及识别和翻译是否可用。"
             return
         }
@@ -463,7 +491,7 @@ internal class PocketSession internal constructor(
         captionDelivery = VoiceCaptionDelivery(scope, emit = { generation, page, isLatest ->
             if (voiceTicket != ticket) false else {
                 chat.sendVoice(address, page, connection.bind) { send ->
-                    run.sendIfCurrent(generation, isLatest, send)
+                    run.sendIfCurrent(generation, { (source !is BrowserAudio || source.alive()) && isLatest() }, send)
                 }
             }
         }, onSent = { lastVoiceCaption = it }, onFailure = {
@@ -473,6 +501,12 @@ internal class PocketSession internal constructor(
         voiceNotice = "正在启动麦克风服务…"
         voiceTicket = ticket
         voice = run
+        if (source is BrowserAudio) {
+            // Web control already owns the connected-device service. Never start a phone recorder.
+            voiceNotice = ""
+            run.start(null)
+            return
+        }
         startVoiceCapture = {
             voiceNotice = ""
             val readMute: (suspend () -> Boolean?)? = if (followGameMic) {
@@ -511,7 +545,8 @@ internal class PocketSession internal constructor(
         startVoiceCapture = null
         voiceStartup?.cancel()
         voiceStartup = null
-        if (stopService) app.stopService(Intent(app, VoiceTranslationService::class.java))
+        if (stopService && !webMicrophone.captioning) app.stopService(Intent(app, VoiceTranslationService::class.java))
+        webMicrophone.captionStopped(active)
         if (screen == null) {
             refreshExtensionDiscovery()
             if (!remote.enabled()) discovery.stop()
@@ -566,6 +601,7 @@ internal class PocketSession internal constructor(
         if (!remote.enabled()) {
             webQuest.close()
             webModelControl = false
+            webMicrophone.grant(false)
             peer = ""
             if (chat.liveWeb) chat.setLive(false)
         }
@@ -580,12 +616,15 @@ internal class PocketSession internal constructor(
         else CompletableFuture.completedFuture(webRequest(request))
     }
 
+    fun webInputChanged() = updateService()
+
     private fun updateService() {
         // SessionService can only promote and stop the process-wide owner.
         if (stopping || current !== this) return
         val state = (if (monitor.running) 1 else 0) + (if (remote.enabled()) 2 else 0) +
             (if (chat.publishing) 4 else 0) + (if (sharing.active) 8 else 0) +
-            (if (extensionSharing.active) 16 else 0) + (if (heart.running) 32 else 0) + (monitor.retry shl 6)
+            (if (extensionSharing.active) 16 else 0) + (if (heart.running) 32 else 0) +
+            (if (webMicrophone.active) 64 else 0) + (monitor.retry shl 7)
         if (state == lastStatus) return
         lastStatus = state
         val intent = Intent(app, SessionService::class.java)
@@ -610,6 +649,7 @@ internal class PocketSession internal constructor(
 
     fun stopAll() {
         stopping = true
+        webMicrophone.grant(false)
         sharing.stop()
         offline.stop()
         cancelDictation()

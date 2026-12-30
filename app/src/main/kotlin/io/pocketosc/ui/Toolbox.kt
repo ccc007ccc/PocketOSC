@@ -1,6 +1,7 @@
 package io.pocketosc.ui
 
 import android.Manifest
+import android.content.ClipData
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,6 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -34,6 +37,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import androidx.core.content.edit
 import io.pocketosc.MainActivity
 import io.pocketosc.Page
@@ -346,17 +350,44 @@ internal fun networkAction(a: MainActivity, localNetwork: Boolean = true): Netwo
 private fun WebDialog(tools: PocketSession, network: NetworkAccess, close: () -> Unit) {
     val panel = tools.remote
     val info = tools.webInfo
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var showCertificate by remember(panel.fingerprint()) { mutableStateOf(false) }
     PocketSheet(stringResource(R.string.web_control), close) {
         val active = panel.enabled()
         if (active) {
             Panel {
                 StatusPill(if (tools.peer.isBlank()) stringResource(R.string.web_waiting)
                     else stringResource(R.string.web_peer) + " · " + tools.peer)
-                SelectionContainer { Text(info, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
+                val secure = panel.secureAddress()
+                if (secure.isNotEmpty()) {
+                    Note(stringResource(R.string.web_secure))
+                    SelectionContainer { Text(secure, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CompactAction(stringResource(R.string.web_copy)) {
+                            scope.launch { clipboard.setClipEntry(ClipData.newPlainText("PocketOSC", secure).toClipEntry()) }
+                        }
+                        CompactAction(stringResource(R.string.web_cert)) { showCertificate = !showCertificate }
+                    }
+                    if (showCertificate) {
+                        Note(stringResource(R.string.web_cert_info))
+                        SelectionContainer { Text(panel.fingerprint(), style = MaterialTheme.typography.bodySmall) }
+                    }
+                } else if (info.startsWith("http://")) Note(stringResource(R.string.web_no_https), error = true)
+                if (info.startsWith("http://")) Note(stringResource(R.string.web_http))
+                SelectionContainer { Text(info) }
             }
             Group {
+                ToggleRow(stringResource(R.string.web_mic_grant), tools.webMicrophone.allowed,
+                    stringResource(R.string.web_mic_info)) { tools.webMicrophone.grant(it) }
                 ToggleRow(stringResource(R.string.web_grant), tools.webModelControl,
                     stringResource(R.string.web_grant_detail)) { tools.webModelControl = it }
+            }
+            if (tools.webMicrophone.active) {
+                Note(stringResource(R.string.web_mic_active))
+                OutlinedButton(onClick = tools.webMicrophone::stop, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.web_mic_stop))
+                }
             }
         } else if (info.isNotEmpty()) StatusNote(info, error = true)
         Note(stringResource(R.string.web_privacy))

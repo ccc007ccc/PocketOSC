@@ -42,7 +42,7 @@ internal fun BroadcastEditor(tools: PocketSession, openTarget: () -> Unit,
                              network: NetworkAccess, connect: (() -> Unit)?) {
     val chat = tools.chat
     val input = chat.input
-    val editorBusy = chat.live || chat.composing || tools.dictation?.busy == true
+    val editorBusy = chat.live || chat.composing || tools.dictationBusy
     val enabled = !chat.locked && !editorBusy
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current

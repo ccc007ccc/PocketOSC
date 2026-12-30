@@ -72,6 +72,7 @@ internal class VoiceDictation(
                     val reader = launch { consume() }
                     val duration = record(this)
                     ensureActive()
+                    if (isHeld) finish()
                     stopPreview(keepText = true)
                     stage = Stage.PROCESSING
                     queue.close()
@@ -283,7 +284,7 @@ internal class VoiceDictation(
                         ensureActive()
                         val frame = source.read()
                         try {
-                            if (!isHeld) break
+                            if (!isHeld || frame == null && source.endOfInput()) break
                             check(frame != null && frame.size == Segmenter.FRAME_SAMPLES)
                             if (ms == 0L) owner.launch {
                                 if (isHeld) {

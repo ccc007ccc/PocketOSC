@@ -63,4 +63,45 @@ public class ControlServerTest {
         }
         assertEquals(6, calls.get());
     }
+
+    @Test public void binaryMicUsesSeparateAuthenticatedEndpointAndReusesConnection() throws Exception {
+        var first = InetAddress.getByName("127.0.0.1");
+        var calls = new AtomicInteger();
+        var stream = "decafbad".repeat(4);
+        try (var server = new ControlServer(first, 0, java.util.Map.of(), (peer, text) -> text, null,
+                (peer, id, sequence, audio, command) -> {
+                    assertEquals(stream, id);
+                    assertEquals(calls.getAndIncrement(), sequence);
+                    assertArrayEquals(new byte[640], audio);
+                    assertNull(command);
+                    return "{}";
+                })) {
+            assertTrue(request(server, "POST /microphone", null, "127.0.0.1").startsWith("HTTP/1.1 403"));
+            assertTrue(request(server, "POST /microphone", "unrelated", "127.0.0.1").startsWith("HTTP/1.1 403"));
+            try (Socket socket = new Socket(first, Integer.parseInt(server.host.split(":")[1]))) {
+                socket.setSoTimeout(3000);
+                var out = socket.getOutputStream();
+                var reader = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),
+                        StandardCharsets.US_ASCII));
+                for (int i = 0; i < 3; i++) {
+                    int length = i == 2 ? 639 : 640;
+                    String headers = "POST /microphone HTTP/1.1\r\nHost: " + server.host + "\r\nOrigin: http://" + server.host
+                            + "\r\nContent-Type: application/octet-stream\r\nContent-Length: " + length
+                            + "\r\nX-PocketOSC-Stream: " + stream + "\r\nX-PocketOSC-Sequence: " + i + "\r\n\r\n";
+                    out.write(headers.getBytes(StandardCharsets.US_ASCII));
+                    if (i < 2) out.write(new byte[length]);
+                    String status = reader.readLine();
+                    if (i == 2) {
+                        assertTrue(status.startsWith("HTTP/1.1 400"));
+                    } else {
+                        assertTrue(status.startsWith("HTTP/1.1 200"));
+                        while (!reader.readLine().isEmpty()) { }
+                        assertEquals('{', reader.read());
+                        assertEquals('}', reader.read());
+                    }
+                }
+            }
+            assertEquals(2, calls.get());
+        }
+    }
 }

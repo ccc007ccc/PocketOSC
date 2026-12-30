@@ -91,9 +91,9 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
             if (!voiceInput && editorFocus.requestFocus()) keyboard?.show()
         }
     }
-    val unlocked = !chat.blocksInput
+    val unlocked = !chat.blocksInput && !tools.webMicrophone.dictating
     val committed = field.composition == null && !chat.composing && field.text == chat.input.plain && warning.isEmpty()
-    val canStartLive = chat.automaticChatAvailable && !chat.locked && committed && !voiceInput && (!chat.translate || chat.translationReady)
+    val canStartLive = unlocked && chat.automaticChatAvailable && !chat.locked && committed && !voiceInput && (!chat.translate || chat.translationReady)
     val toggleLive = liveAction(tools, network, openTarget, canStartLive)
     val problem = chat.problemFor(chat.input.copy(telemetry = false))
     val valid = unlocked && committed && !recording && problem.isEmpty()
@@ -335,7 +335,8 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
                 else -> stringResource(R.string.dictation_auto)
             }
             val needsSplit = !chat.split && !chat.translate && (count > CHAT_LIMIT || lines > LINE_LIMIT)
-            val status = if (voiceInput && voiceNotice.isNotBlank()) voiceHint
+            val status = if (tools.webMicrophone.dictating) stringResource(R.string.web_mic_active)
+                else if (voiceInput && voiceNotice.isNotBlank()) voiceHint
                 else if (needsSplit && !recording && !chat.locked) stringResource(R.string.chat_split_needed)
                 else if (chat.interruptible && !recording) notice(issue)
                 else voiceHint.ifBlank { notice(issue.ifBlank { chat.output }) }

@@ -450,7 +450,8 @@
       <fieldset id="addressFields">
         <div class="pair"><label>VRChat IPv4<input id="address" inputmode="decimal" maxlength="15" placeholder="局域网 IPv4" aria-describedby="targetTip" autocomplete="off"></label>
           <label>UDP 端口<input id="port" inputmode="numeric" maxlength="5" required aria-describedby="targetTip" autocomplete="off"></label></div>
-        <div class="row"><button type="button" id="useQuest">使用监控设备 IP</button><button type="button" id="local">仅本机</button>
+        <div class="row" id="targetShortcuts"><button type="button" id="useBrowser">使用浏览器设备 IP</button>
+          <button type="button" id="useQuest">使用监控设备 IP</button><button type="button" id="local">运行应用的设备</button>
           <button type="button" id="noOsc">不发送 OSC</button></div>
       </fieldset>
       <p id="targetTip" role="status"></p>

@@ -1,25 +1,19 @@
 package io.pocketosc.sharing
 
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
+import io.pocketosc.network.DeviceTls
 import org.conscrypt.Conscrypt
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.Socket
-import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
-import java.security.Principal
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
-import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedKeyManager
-import javax.security.auth.x500.X500Principal
 
 /** Each endpoint proves possession of its own key over TLS 1.3. The selected
  * DNS-SD record also binds a discovered address to its advertised certificate.
@@ -37,41 +31,9 @@ internal object ModelTls {
     private fun fingerprint(certificate: ByteArray) =
         Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(certificate))
 
-    @Synchronized fun identity(profile: String): Identity {
-        val alias = "$ALIAS.$profile"
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        createKey(alias)
-        val entry = store.getEntry(alias, null) as KeyStore.PrivateKeyEntry
-        val certificate = entry.certificate as X509Certificate
-        return Identity(DeviceKeys(entry, certificate), certificate.encoded)
-    }
-
-    private fun createKey(alias: String) {
-        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
-            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-            .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_NONE)
-            .setCertificateSubject(X500Principal("CN=PocketOSC Models"))
-            .build()
-        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
-            initialize(spec)
-        }.generateKeyPair()
-    }
-
-    private class DeviceKeys(private val entry: KeyStore.PrivateKeyEntry, private val cert: X509Certificate) :
-        X509ExtendedKeyManager() {
-        override fun getPrivateKey(alias: String?) = entry.privateKey.takeIf { alias == ALIAS }
-        override fun getCertificateChain(alias: String?) = if (alias == ALIAS) arrayOf(cert) else null
-        override fun getServerAliases(type: String?, issuers: Array<out Principal>?) =
-            if (type == "EC") arrayOf(ALIAS) else null
-        override fun chooseServerAlias(type: String?, issuers: Array<out Principal>?, socket: Socket?) =
-            ALIAS.takeIf { type == "EC" }
-        override fun chooseEngineServerAlias(type: String?, issuers: Array<out Principal>?, engine: SSLEngine?) =
-            chooseServerAlias(type, issuers, null)
-        override fun getClientAliases(type: String?, issuers: Array<out Principal>?) = getServerAliases(type, issuers)
-        override fun chooseClientAlias(types: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) =
-            ALIAS.takeIf { types?.contains("EC") == true }
-        override fun chooseEngineClientAlias(types: Array<out String>?, issuers: Array<out Principal>?, engine: SSLEngine?) =
-            ALIAS.takeIf { types?.contains("EC") == true }
+    fun identity(profile: String): Identity {
+        val device = DeviceTls.identity("$ALIAS.$profile", "CN=PocketOSC Models", rotate = true)
+        return Identity(device.keys, device.certificate)
     }
 
     private fun bootstrap(encoded: ByteArray, local: Identity): SSLContext {

@@ -30,9 +30,9 @@
     <string name="web_close">关闭网页控制</string>
     <string name="web_peer">当前控制设备</string>
     <string name="web_waiting">等待首台设备连接</string>
-    <string name="web_privacy">仅在可信 Wi-Fi 下开启。首台连接的设备可以读写草稿、查看发送记录并控制追踪。连接使用明文 HTTP，用完请关闭。</string>
+    <string name="web_privacy">仅在可信 Wi-Fi 下开启。首台连接的设备可读写草稿、查看发送记录和心率、控制追踪。HTTP 为明文，用完请关闭。</string>
     <string name="web_grant">允许管理离线模型</string>
-    <string name="web_grant_detail">允许本次网页连接下载、切换和预热离线模型。模型选择和自动预热设置会保留。只能在本机开启麦克风。</string>
+    <string name="web_grant_detail">允许本次网页连接下载、切换和预热离线模型。模型选择和自动预热设置会保留。</string>
     <string name="status_enabled">已开启</string>
     <string name="status_disabled">已关闭</string>
     <string name="status_in_use">正在使用</string>
@@ -47,4 +47,15 @@
     <string name="theme_dark">深色</string>
     <string name="reduce_glass">减少透明效果</string>
     <string name="nav_actions">更多操作</string>
+    <string name="web_secure">语音与文字 · HTTPS</string>
+    <string name="web_copy">复制地址</string>
+    <string name="web_cert">核对证书指纹</string>
+    <string name="web_cert_info">使用本机自签名证书。浏览器如有提示，请核对地址和下方 SHA-256 指纹。无法核对时请勿继续。</string>
+    <string name="web_no_https">未能开启 HTTPS，其他设备暂时只能使用文字控制。</string>
+    <string name="web_http">普通控制 · HTTP</string>
+    <string name="web_mic_grant">允许浏览器麦克风</string>
+    <string name="web_mic_info">本次连接中，网页可把声音发到这里，用本机离线模型听写或翻译字幕。不会打开本机麦克风。</string>
+    <string name="web_mic_active">正在接收浏览器语音</string>
+    <string name="web_mic_stop">停止网页语音</string>
+    <string name="web_mic_captions">使用浏览器麦克风。翻译字幕对其他玩家可见。</string>
 </resources>

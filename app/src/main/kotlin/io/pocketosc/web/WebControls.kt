@@ -100,7 +100,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
         "configureTranslation" -> {
             if (!routes.local(false)) return error(externalControlNotice)
             if (q.getLong("revision") != chat.revision) return error("手动翻译设置已变化，请重新确认。")
-            if (chat.locked || chat.live || chat.composing || dictation?.busy == true)
+            if (chat.locked || chat.live || chat.composing || dictationBusy)
                 return error("请先完成输入并停止发送和实时显示。")
             val language = q.getString("language")
             if (language !in mtLanguages) return error("不支持的目标语种。")
@@ -114,7 +114,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             followGameMic(q.opt("enabled") as? Boolean ?: return error("操作或参数无效，请检查设置。"))
         }
         "captionPreferences" -> {
-            if (routes.external) return error(externalControlNotice)
+            if (routes.external && !webMicrophone.mayConfigureCaptions) return error(externalControlNotice)
             if (q.getJSONObject("previous").captionPreferences() != captionOptions)
                 return error("字幕设置已变化，请确认后重试。")
             if (!setCaptionOptions(q.getJSONObject("preferences").captionPreferences()))
@@ -138,7 +138,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (translate && !routes.local(false) && !stopOnly) return error(externalControlNotice)
             if (chat.locked || chat.input.telemetry) return error("请先结束发送并切回手动输入。")
             if (chat.composing) return error("请先在手机上完成输入法组字。")
-            if (dictation?.busy == true) return error("请先结束手机上的语音输入。")
+            if (dictationBusy) return error("请先结束手机上的语音输入。")
             if (translate && !chat.translationReady) return error("请先在手机上安装离线翻译模型。")
             if (live) {
                 if (!chat.automaticChatAvailable) return error("请先在手机上停止 VRChat 头顶字幕。")
@@ -154,7 +154,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (chat.live != live) return error("请先在手机上完成当前输入。")
         }
         "edit", "draft", "post", "repeat" -> {
-            if (dictation?.busy == true) return error("请先结束手机上的语音输入。")
+            if (dictationBusy) return error("请先结束手机上的语音输入。")
             if (action == "repeat" && !chat.automaticChatAvailable) return error("请先在手机上停止 VRChat 头顶字幕。")
             if (chat.locked && (!chat.interruptible || action != "edit" && action != "post"))
                 return error("正在发送，请先停止广播。")
@@ -286,6 +286,8 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
         .put("mask", 0).put("width", 0).put("heightPx", 0).put("front", false).put("joints", JSONArray())
     val sample = monitor.reading
     val rate = heart.bpm
+    result.put("https", remote.secureAddress()).put("browserAddress", peer)
+        .put("microphone", webMicrophone.state())
     result.put("address", osc.target.host).put("port", osc.target.port)
         .put("targetLocked", targetLocked).put("targetLockHint", if (targetLocked) notice(targetLockHint) else "")
         .put("oscAutomatic", osc.automatic).put("oscSearching", discovery.searching)

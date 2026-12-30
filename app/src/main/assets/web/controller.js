@@ -764,6 +764,7 @@ function updateTarget() {
   $('addressFields').disabled = $('discoveryFields').disabled = locked || stale;
   $('automaticTarget').disabled = !s.lanGranted;
   $('setTarget').disabled = locked || stale || !!lost || !portOK || !hostOK;
+  $('useBrowser').disabled = !s.browserAddress || !localAddress(s.browserAddress);
   $('useQuest').disabled = !$('host').value.trim();
   $('address').setAttribute('aria-invalid', String(!hostOK));
   $('port').setAttribute('aria-invalid', String(!portOK));
@@ -771,7 +772,7 @@ function updateTarget() {
   set('targetTip', stale ? t('目标已变化，请关闭后重新打开设置。') : locked ? s.targetLockHint :
     lost ? t('此设备已离线或地址已变化，请重新选择。') :
     !portOK ? t('UDP 端口应在 1 到 65535 之间。') : !hostOK ? t('请填写有效的局域网 IPv4 地址。') :
-    !host ? t('只在手机上校准和预览，暂停 OSC 输出。') : host.startsWith('127.') ? t('OSC 只发送到这部手机。') :
+    !host ? t('只在手机上校准和预览，暂停 OSC 输出。') : host.startsWith('127.') ? t('OSC 只发送到运行 PocketOSC 的设备。') :
     t('在 VRChat 中开启 OSC，默认接收端口为 9000。'));
   set('automaticTarget', s.oscAutomatic && !targetDirty ? t('自动选择已开启') : t('使用自动选择'));
   set('discoveryTip', !s.lanGranted ? t('请先在手机上允许局域网访问。') : s.oscSearchFailed ? t('搜索失败，可手动填写地址。') :
@@ -809,6 +810,7 @@ for (const [ip, port] of [['address','port'], ['host','adbPort']]) {
     $(ip).oninput();
   };
 }
+$('useBrowser').onclick = () => { $('address').value = snapshot.browserAddress; editTarget() };
 $('useQuest').onclick = () => { $('address').value = $('host').value.trim(); editTarget() };
 $('local').onclick = () => { $('address').value = '127.0.0.1'; editTarget() };
 $('noOsc').onclick = () => { $('address').value = ''; editTarget() };

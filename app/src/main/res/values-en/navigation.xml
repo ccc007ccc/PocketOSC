@@ -30,9 +30,9 @@
     <string name="web_close">Stop web control</string>
     <string name="web_peer">Controller</string>
     <string name="web_waiting">Waiting for the first browser</string>
-    <string name="web_privacy">Use trusted Wi-Fi. The first browser can edit drafts, read sent messages and control tracking over unencrypted HTTP. Stop when done.</string>
+    <string name="web_privacy">Use trusted Wi-Fi. The first device can edit drafts, view sent messages and heart rate, and control tracking. HTTP is unencrypted. Stop when done.</string>
     <string name="web_grant">Allow offline model controls</string>
-    <string name="web_grant_detail">Allow this web session to download, select and warm up offline models. Model choices and automatic warm-up settings persist. Only the phone can start the microphone.</string>
+    <string name="web_grant_detail">Allow this browser session to download, switch and warm up offline models. Model and automatic warm-up choices are saved.</string>
     <string name="status_enabled">On</string>
     <string name="status_disabled">Off</string>
     <string name="status_in_use">In use</string>
@@ -47,4 +47,15 @@
     <string name="theme_dark">Dark</string>
     <string name="reduce_glass">Reduce transparency</string>
     <string name="nav_actions">More actions</string>
+    <string name="web_secure">Voice and text · HTTPS</string>
+    <string name="web_copy">Copy URL</string>
+    <string name="web_cert">Check certificate fingerprint</string>
+    <string name="web_cert_info">This device uses a self-signed certificate. If prompted, verify the address and SHA-256 fingerprint below. Do not proceed if you cannot verify them.</string>
+    <string name="web_no_https">HTTPS is unavailable. Other devices can use text controls only.</string>
+    <string name="web_http">Basic controls · HTTP</string>
+    <string name="web_mic_grant">Allow browser microphone</string>
+    <string name="web_mic_info">During this session the browser can send audio here for offline dictation and captions. The app will not open this device’s microphone.</string>
+    <string name="web_mic_active">Receiving browser audio</string>
+    <string name="web_mic_stop">Stop browser audio</string>
+    <string name="web_mic_captions">Using the browser microphone. Other players can see translated captions.</string>
 </resources>

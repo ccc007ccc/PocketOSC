@@ -4,6 +4,8 @@ package io.pocketosc.translation
 internal fun interface AudioSource {
     fun open() {}
     fun read(): ShortArray?
+    /** A finite input may end normally after its user explicitly finishes dictation. */
+    fun endOfInput(): Boolean = false
     fun close() {}
     /** Called on the capture worker before its first read after an interruption. */
     fun discardBufferedAudio(earliestMs: Long) {}

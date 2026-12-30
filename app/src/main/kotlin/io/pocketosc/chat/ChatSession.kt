@@ -185,6 +185,7 @@ internal class ChatSession(
     }
 
     fun sendFrom(telemetry: Boolean, mode: Delivery): Boolean {
+        if (dictationActive()) return false
         val chosen = input.copy(telemetry = telemetry)
         if (locked && (!interruptible || telemetry || mode != Delivery.POST)) return false
         if (problemFor(chosen).isNotEmpty() || !takeEditor(telemetry)) return false

@@ -30,9 +30,9 @@
     <string name="web_close">ウェブ操作を終了</string>
     <string name="web_peer">操作中の端末</string>
     <string name="web_waiting">最初の接続を待っています</string>
-    <string name="web_privacy">信頼できる Wi-Fi で使用してください。最初に接続した端末は平文 HTTP で下書きの編集、送信履歴の閲覧、追跡の操作ができます。使用後は終了してください。</string>
+    <string name="web_privacy">信頼できる Wi-Fi でのみ使用してください。最初の端末は下書きの編集、送信履歴と心拍数の確認、追跡の操作ができます。HTTP は暗号化されません。使用後は終了してください。</string>
     <string name="web_grant">オフラインモデルの操作を許可</string>
-    <string name="web_grant_detail">今回の接続でオフラインモデルのダウンロード、切替、準備を許可します。モデルの選択と自動準備の設定は保存されます。マイクの開始は端末のみです。</string>
+    <string name="web_grant_detail">この接続でオフラインモデルのダウンロード、切り替え、事前読み込みを許可します。選択と自動読み込みの設定は保存されます。</string>
     <string name="status_enabled">オン</string>
     <string name="status_disabled">オフ</string>
     <string name="status_in_use">使用中</string>
@@ -47,4 +47,15 @@
     <string name="theme_dark">ダーク</string>
     <string name="reduce_glass">透明度を下げる</string>
     <string name="nav_actions">その他の操作</string>
+    <string name="web_secure">音声とテキスト · HTTPS</string>
+    <string name="web_copy">アドレスをコピー</string>
+    <string name="web_cert">証明書の指紋を確認</string>
+    <string name="web_cert_info">この端末の自己署名証明書を使用します。警告が出たらアドレスと下の SHA-256 指紋を確認してください。確認できない場合は中止してください。</string>
+    <string name="web_no_https">HTTPS を開始できません。他の端末ではテキスト操作のみ利用できます。</string>
+    <string name="web_http">通常の操作 · HTTP</string>
+    <string name="web_mic_grant">ブラウザーのマイクを許可</string>
+    <string name="web_mic_info">この接続中、ブラウザーの音声をこの端末に送り、オフラインで文字入力や字幕翻訳ができます。アプリは端末のマイクを起動しません。</string>
+    <string name="web_mic_active">ブラウザー音声を受信中</string>
+    <string name="web_mic_stop">ブラウザー音声を停止</string>
+    <string name="web_mic_captions">ブラウザーのマイクを使用中。翻訳字幕は他のプレイヤーにも表示されます。</string>
 </resources>

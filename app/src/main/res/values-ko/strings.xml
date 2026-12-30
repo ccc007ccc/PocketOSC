@@ -54,7 +54,7 @@
     <string name="remote_wifi">사설 IPv4 주소가 있는 Wi-Fi에 연결한 뒤 다시 시도하세요.</string>
     <string name="remote_failed">웹 제어를 시작하지 못했습니다. 네트워크와 포트 사용 여부를 확인하세요.</string>
     <string name="remote_lost">Wi-Fi 주소가 변경되어 웹 제어를 중지했습니다.</string>
-    <string name="remote_info">http://%1$s\n헤드셋 또는 PC 브라우저에서 열어 주세요. 새로고침하면 다시 연결됩니다.</string>
+    <string name="remote_info">http://%1$s</string>
     <string name="remote_local">이 기기 http://%1$s</string>
     <string name="output_mask">%1$s · %2$s%3$s</string>
     <string name="floor_note">" (바닥 추정)"</string>

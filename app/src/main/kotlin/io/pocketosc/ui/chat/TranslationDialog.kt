@@ -34,7 +34,7 @@ internal fun TranslationDialog(tools: PocketSession, close: () -> Unit) {
     val models = LocalOpenModels.current
     val extensions = io.pocketosc.ui.LocalOpenExtensions.current
     val extension = tools.routes.extension(false)
-    val enabled = !chat.locked && !chat.live && !chat.composing && tools.dictation?.busy != true
+    val enabled = !chat.locked && !chat.live && !chat.composing && !tools.dictationBusy
     PocketSheet(stringResource(R.string.chat_language), close) {
         if (tools.routes.cloud(false)) Note(stringResource(R.string.translation_online, taskLabel(tools, false)))
         else if (extension != null) Note(taskLabel(tools, false))

@@ -32,24 +32,36 @@ public final class RemotePanel implements AutoCloseable {
         CompletableFuture<JSONObject> dispatch(String peer, JSONObject request) throws JSONException;
     }
 
+    public interface Microphone {
+        JSONObject dispatch(String stream, int sequence, byte[] audio, JSONObject command) throws JSONException;
+    }
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Context context;
     private final Consumer<String> info;
     private final ConnectivityManager network;
     private final Controller controller;
+    private final Microphone microphone;
+    private String fingerprint = "";
     private ConnectivityManager.NetworkCallback callback;
     private ControlServer server;
     private volatile int generation;
     private boolean enabled;
 
-    public RemotePanel(Context context, Consumer<String> info, Controller controller) {
+    public RemotePanel(Context context, Consumer<String> info, Controller controller, Microphone microphone) {
         this.context = context.getApplicationContext();
         this.info = info;
         this.controller = controller;
+        this.microphone = microphone;
         network = context.getSystemService(ConnectivityManager.class);
     }
 
     public boolean enabled() { return enabled; }
+    public String fingerprint() { return fingerprint; }
+    public String secureAddress() {
+        if (server == null || server.securePort() <= 0) return "";
+        return "https://" + server.host.substring(0, server.host.indexOf(':')) + ":" + server.securePort();
+    }
 
     @SuppressWarnings("deprecation") // Include local Wi-Fi even when mobile data is the default route.
     public void openWifi() {
@@ -110,10 +122,15 @@ public final class RemotePanel implements AutoCloseable {
                         assets.put(name, bytes.toByteArray());
                     }
                 }
-                var created = new ControlServer(ip, port, assets, (peer, data) -> request(ticket, peer, data));
+                var tls = WebTls.create();
+                var created = new ControlServer(ip, port, assets,
+                        (peer, data) -> request(ticket, peer, data, null, -1, null),
+                        tls == null ? null : tls.getFactory(),
+                        (peer, stream, sequence, audio, command) -> request(ticket, peer, command, stream, sequence, audio));
                 main.post(() -> {
                     if (generation != ticket) { created.close(); return; }
                     server = created;
+                    if (tls != null && server.securePort() > 0) fingerprint = tls.getFingerprint();
                     info.accept(context.getString(R.string.remote_info, server.host) + (server.localHost == null ? ""
                             : "\n" + context.getString(R.string.remote_local, server.localHost)));
                 });
@@ -123,12 +140,16 @@ public final class RemotePanel implements AutoCloseable {
         }, "PocketOSC-bind").start();
     }
 
-    private String request(int ticket, InetAddress peer, String data) {
+    private String request(int ticket, InetAddress peer, String data, String stream, int sequence, byte[] audio) {
         // The main thread owns session state. The socket worker waits for estimates
         // that also need to inspect partial downloads on the IO dispatcher.
         FutureTask<CompletableFuture<JSONObject>> task = new FutureTask<>(() -> {
             if (ticket != generation || server == null) return null;
             try {
+                if (stream != null) {
+                    return CompletableFuture.completedFuture(microphone.dispatch(
+                            stream, sequence, audio, data == null ? null : new JSONObject(data)));
+                }
                 return controller.dispatch(peer.getHostAddress(), new JSONObject(data));
             } catch (IllegalArgumentException | JSONException error) {
                 return CompletableFuture.completedFuture(new JSONObject().put("error", "操作或参数无效，请检查设置。"));
@@ -163,6 +184,7 @@ public final class RemotePanel implements AutoCloseable {
         enabled = false;
         if (server != null) server.close();
         server = null;
+        fingerprint = "";
         if (callback != null) {
             try { network.unregisterNetworkCallback(callback); }
             catch (IllegalArgumentException ignored) { }
