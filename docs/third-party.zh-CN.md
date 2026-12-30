@@ -4,6 +4,15 @@
 
 下表链接指向项目固定的下载版本。各项条款只适用于相应的模型、代码或数据。[Apache License 2.0 全文](../app/src/main/assets/QNN-ASR-LICENSE.txt)随每个 APK 提供。
 
+## 应用内扩展
+
+[扩展仓库](https://github.com/ccc007ccc/PocketOSC-extensions)提供 PocketOSC 的引擎代码和配置，外部模型及服务各自适用原提供方的条款。扩展包不包含第三方模型权重或执行程序。
+
+- [微信输入法](https://z.weixin.qq.com/)普通话语音包由腾讯提供，只在用户选择安装时下载或从本地导入。应用校验指定版本并读取模型和词表，通过 ONNX Runtime 在本机推理。包文件仅用作数据归档，不安装或运行其中的程序。请在有权使用该语音包的前提下使用。
+- [Vosk](https://github.com/alphacep/vosk-api) Android 0.3.75 与 [JNA](https://github.com/java-native-access/jna) 5.19.1 使用 Apache 2.0 许可选项。Alpha Cephei 的[模型页](https://alphacephei.com/vosk/models)将 `vosk-model-small-cn-0.22`、`vosk-model-small-en-us-0.15` 列为 Apache 2.0。两种模型及原生库均按需获取。
+- [Gson](https://github.com/google/gson) 2.13.2 用于严格校验扩展数据和目录，采用 Apache 2.0。
+- [百度智能云](https://cloud.baidu.com/product/speech/asr)和 [DeepL](https://developers.deepl.com/) 使用用户自行开通的服务，数据处理与收费遵循各自的服务条款。
+
 ## 文字翻译
 
 | 模型 | 发布者与来源 | 许可与署名 |

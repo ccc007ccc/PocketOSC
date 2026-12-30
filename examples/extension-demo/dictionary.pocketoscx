@@ -11,7 +11,7 @@
     "languages": ["zh", "en", "ja", "ko"],
     "minAppVersion": "0.6.8",
     "author": "PocketOSC",
-    "license": "CC0-1.0",
+    "license": "MIT",
     "sourceUrl": "https://github.com/ccc007ccc/PocketOSC/tree/main/examples/extension-demo",
     "description": "只翻译词典内的完整短句，区分大小写。"
   },
