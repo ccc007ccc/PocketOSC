@@ -3,6 +3,10 @@
 // message, discovered device name, model title or telemetry value through the catalog.
 const pocketLocale = (() => {
   const messages = {
+    '网页外观':['Web theme','ウェブの外観','웹 테마'],
+    '浅色':['Light','ライト','라이트'],
+    '深色':['Dark','ダーク','다크'],
+    '减少透明效果':['Reduce transparency','透明度を下げる','투명도 줄이기'],
     '游戏已静音 · 暂停接收新语音':['VRChat muted · No new speech','ミュート中 · 新しい音声の受付を休止','게임 음소거 · 새 음성 입력 일시 중지'],
     '手机持续收音。游戏静音或状态未知时不处理新语音。关麦前的最后一句仍会译完发出。':['The phone mic stays on. New speech is ignored while muted or when the game mic status is unknown. Your last phrase before muting is still translated and posted.','端末は集音を続けます。ミュート中や状態が不明な間は新しい音声を処理しません。ミュート直前の発話は翻訳して送信します。','휴대폰은 계속 수음합니다. 음소거 중이거나 상태를 모르면 새 음성은 처리하지 않습니다. 음소거 직전의 말은 번역해 전송합니다.'],
     '浏览器持续收音。游戏静音或状态未知时不处理新语音。关麦前的最后一句仍会译完发出。':['The browser mic stays on. New speech is ignored while muted or when the game mic status is unknown. Your last phrase before muting is still translated and posted.','ブラウザーは集音を続けます。ミュート中や状態が不明な間は新しい音声を処理しません。ミュート直前の発話は翻訳して送信します。','브라우저는 계속 수음합니다. 음소거 중이거나 상태를 모르면 새 음성은 처리하지 않습니다. 음소거 직전의 말은 번역해 전송합니다.'],

@@ -320,6 +320,12 @@
                   <option value="ja" lang="ja">日本語</option>
                   <option value="ko" lang="ko">한국어</option>
                 </select></div>
+                <div class="line"><label for="interfaceTheme">网页外观</label><select id="interfaceTheme">
+                  <option value="">跟随浏览器</option>
+                  <option value="light">浅色</option>
+                  <option value="dark">深色</option>
+                </select></div>
+                <label class="switch line">减少透明效果<input id="reduceTransparency" type="checkbox" role="switch"><span></span></label>
                 <button class="line" id="settingsChooseTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>OSC 目标<b id="settingsTarget"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
                 <button class="line" id="settingsModels" data-models="voice"><svg class="glyph" aria-hidden="true"><use href="#i-library"/></svg>模型中心<b id="modelSummary"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
                 <button type="button" class="line" data-services><svg class="glyph" aria-hidden="true"><use href="#i-wave"/></svg>识别与翻译服务<b id="processingMode"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>

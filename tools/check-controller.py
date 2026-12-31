@@ -1640,6 +1640,30 @@ def check(page, url, receiver, quest, screenshots):
         print('PASS manual broadcast independent of Quest disconnect', flush=True)
     # Changing the web language must leave messages, editor text and phone preferences alone.
     tab('settings')
+    # Browser-only display options survive a reload and follow live OS changes.
+    def scheme(theme):
+        page.wait_for_function('name => getComputedStyle(document.documentElement).colorScheme === name', arg=theme)
+    page.emulate_media(color_scheme='light')
+    scheme('light')
+    choose('interfaceTheme','dark')
+    scheme('dark')
+    page.emulate_media(color_scheme='dark')
+    choose('interfaceTheme','light')
+    scheme('light')
+    element('label.switch').filter(has=element('#reduceTransparency')).click()
+    expect(element('#reduceTransparency')).to_be_checked()
+    assert element('header').first.evaluate('node => getComputedStyle(node).backdropFilter') == 'none'
+    page.reload()
+    expect(element('#console')).to_be_visible()
+    tab('settings')
+    scheme('light')
+    expect(element('#reduceTransparency')).to_be_checked()
+    element('label.switch').filter(has=element('#reduceTransparency')).click()
+    expect(element('#reduceTransparency')).not_to_be_checked()
+    choose('interfaceTheme','')
+    scheme('dark')
+    page.emulate_media(color_scheme='light')
+    scheme('light')
     for language, labels in [('ja',['チャット','字幕','モニター','追跡','設定']),
                              ('ko',['채팅','자막','모니터','트래킹','설정']),
                              ('en',['Chat','Captions','Monitor','Body','Settings'])]:
@@ -1731,7 +1755,7 @@ def check(page, url, receiver, quest, screenshots):
     page.wait_for_function("snapshot.uiLanguage === 'zh'")
     page.reload()
     expect(element('#console')).to_be_visible()
-    print('PASS independent, persistent web locale and multilingual 320px layout', flush=True)
+    print('PASS persistent theme, reduced transparency, system changes, locale and multilingual 320px layout', flush=True)
     expect(element('#destination')).to_have_text(f'127.0.0.1:{port}')
     tab('text')
     expect(element('#editor')).to_have_value('来自手机的编辑')

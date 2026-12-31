@@ -13,14 +13,12 @@
   --switch-duration:280ms; --switch-curve:cubic-bezier(.4,0,.2,1);
   font:96.875%/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,"Noto Sans CJK SC","Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;
 }
-@media (prefers-color-scheme:dark) {
-  :root {
-    color-scheme:dark;
-    --bg:#0b0d10; --card:#1b1e23; --text:#f4f6fa; --muted:#a8b0bc; --line:#ffffff25;
-    --accent:#66e6bb; --soft:#282c32; --control:#30353c; --tint:#153f37; --danger:#ff9093; --danger-bg:#4f2329;
-    --prominent:#007963; --lens:#143e34; --frost:#262a31b8;
-    --gleam:#ffffff2a; --edge:#ffffff0f; --drop:0 6px 26px #0004,0 1px 4px #0002;
-  }
+:root.dark {
+  color-scheme:dark;
+  --bg:#0b0d10; --card:#1b1e23; --text:#f4f6fa; --muted:#a8b0bc; --line:#ffffff25;
+  --accent:#66e6bb; --soft:#282c32; --control:#30353c; --tint:#153f37; --danger:#ff9093; --danger-bg:#4f2329;
+  --prominent:#007963; --lens:#143e34; --frost:#262a31b8;
+  --gleam:#ffffff2a; --edge:#ffffff0f; --drop:0 6px 26px #0004,0 1px 4px #0002;
 }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent }
 html { scroll-padding:var(--top) 0 var(--bottom); font-variant-numeric:tabular-nums }
@@ -414,12 +412,10 @@ details p { margin-top:6px }
 .tracked { stroke:var(--pearl) }
 #bodyArt .knees,#bodyArt .chest { transition:opacity .24s ease-out }
 #bodyArt[data-points="3"] .knees,#bodyArt:not([data-points="6"]) .chest { opacity:0 }
-@media (prefers-color-scheme:dark) {
-  #bodyArt {
-    --mint:#50ffcd; --pearl:#154c44;
-    color:#87e7d2;
-    background:radial-gradient(circle,#50ffcd2e,transparent 69%),linear-gradient(135deg,#112c31,#144239,#152c46);
-  }
+.dark #bodyArt {
+  --mint:#50ffcd; --pearl:#154c44;
+  color:#87e7d2;
+  background:radial-gradient(circle,#50ffcd2e,transparent 69%),linear-gradient(135deg,#112c31,#144239,#152c46);
 }
 #view { position:absolute; width:100%; height:100% }
 #empty { position:relative; max-width:340px; text-align:center; color:#d9f2eb; padding:16px; font-size:.92rem }
@@ -558,11 +554,9 @@ body:has(#modelsDialog[open]) #languageDialog::backdrop {
 #modelsDialog[open] { animation:open-library .29s var(--switch-curve) }
 #modelsDialog.pulling { transition:none }
 @keyframes open-library { from { opacity:0; transform:translateY(var(--rise,6%)) scale(var(--initial-size,.94)) } }
-@media (prefers-color-scheme:dark) {
-  #modelsDialog {
-    --segment-fill:#3a4048; --model-track:color-mix(in srgb,var(--text) 13%,transparent);
-    --model-ink:#092d25; --pack-text:#b5ffea; --pack-bg:#164639;
-  }
+.dark #modelsDialog {
+  --segment-fill:#3a4048; --model-track:color-mix(in srgb,var(--text) 13%,transparent);
+  --model-ink:#092d25; --pack-text:#b5ffea; --pack-bg:#164639;
 }
 @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)) {
   #modelsDialog {
@@ -959,11 +953,9 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   .compact-action { min-height:40px }
   #useOscForAdb { min-height:38px; margin:0 }
 }
-@media (prefers-reduced-transparency:reduce) {
-  header,.glass,dialog#confirm { background:var(--card); -webkit-backdrop-filter:none; backdrop-filter:none }
-  dialog.sheet,#modelsDialog { --row-surface:var(--card); background:var(--bg); -webkit-backdrop-filter:none; backdrop-filter:none }
-  dialog::backdrop { backdrop-filter:none; -webkit-backdrop-filter:none }
-}
+.solid header,.solid .glass,.solid dialog#confirm { background:var(--card); -webkit-backdrop-filter:none; backdrop-filter:none }
+.solid dialog.sheet,.solid #modelsDialog { --row-surface:var(--card); background:var(--bg); -webkit-backdrop-filter:none; backdrop-filter:none }
+.solid dialog::backdrop { backdrop-filter:none; -webkit-backdrop-filter:none }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { animation:none !important; transition:none !important; scroll-behavior:auto !important }
 }

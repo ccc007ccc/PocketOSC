@@ -44,6 +44,39 @@ let targetDirty = false, chosenDevice, originalPhrase;
 let lastPhrases, lastDevices, lastAdbDevices;
 let composing = false, liveConsent, liveTimer, pendingLive = null, postedDraft, liveVisit = 0;
 
+// These preferences belong to the display rendering the controller. The
+// phone and other browsers retain their own theme and accessibility settings.
+function setupAppearance() {
+  const root = document.documentElement, theme = $('interfaceTheme'), reduce = $('reduceTransparency');
+  const dark = matchMedia('(prefers-color-scheme:dark)');
+  const solid = matchMedia('(prefers-reduced-transparency:reduce)');
+  let requested = false;
+  try {
+    const saved = localStorage.getItem('pocketosc.theme');
+    if (saved === 'dark' || saved === 'light') theme.value = saved;
+    requested = localStorage.getItem('pocketosc.solid') === 'true';
+  } catch { /* Private tabs may block storage. */ }
+  function update() {
+    root.classList.toggle('dark', theme.value ? theme.value === 'dark' : dark.matches);
+    reduce.checked = solid.matches || requested;
+    reduce.disabled = solid.matches;
+    root.classList.toggle('solid', reduce.checked);
+  }
+  function save() {
+    update();
+    try {
+      localStorage.setItem('pocketosc.theme',theme.value);
+      localStorage.setItem('pocketosc.solid',String(requested));
+    } catch { /* Keep this tab's settings in memory. */ }
+  }
+  theme.onchange = save;
+  reduce.onchange = () => { requested = reduce.checked; save() };
+  dark.addEventListener('change',update);
+  solid.addEventListener('change',update);
+  update();
+}
+setupAppearance();
+
 // Keep native values, labels and change handlers for each setting.
 // A single modal list prevents a tap outside from reaching a send or delete action.
 const picker = $('picker'), choices = $('choices');
