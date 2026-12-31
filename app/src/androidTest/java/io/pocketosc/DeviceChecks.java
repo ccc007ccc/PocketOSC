@@ -39,7 +39,7 @@ public final class DeviceChecks extends Instrumentation {
     private int stride = 1;
     private boolean heart, browserVoice, webServices, gpuSampling;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, captionRoute, questWindow, qnnAsr;
-    private boolean extensionLayout, extensionInstall, picoWindow, picoCapture, picoLong;
+    private boolean extensionLayout, extensionInstall, picoWindow, picoCapture, picoLong, releaseArchive;
     private boolean releaseCheck, modelDevices, screenProtection, gallery, motion, glass, landscape, shallow, cpuAsr, senseVoice, online, webRoutes, dictation, fixtureWindow;
     private final Bundle results = new Bundle();
     private MainActivity screen;
@@ -55,6 +55,7 @@ public final class DeviceChecks extends Instrumentation {
         extensionLayout = extensionInstall || arguments != null && "yes".equals(arguments.getString("extensionLayout"));
         extensionPackage = arguments == null ? null : arguments.getString("extensionPackage");
         releaseCheck = arguments != null && "yes".equals(arguments.getString("releaseCheck"));
+        releaseArchive = arguments != null && "archive".equals(arguments.getString("releaseCheck"));
         engineSetup = arguments == null ? null : arguments.getString("engineSetup");
         benchmark = arguments == null ? null : arguments.getString("benchmark");
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
@@ -117,6 +118,11 @@ public final class DeviceChecks extends Instrumentation {
         int code = Activity.RESULT_OK;
         Activity preview = null;
         try {
+            if (releaseArchive) {
+                ReleaseArchiveChecks.run(getTargetContext(), results);
+                results.putString("result", "PASS");
+                return;
+            }
             require(!extensionLayout || fixtureWindow, "Extension layout requires fixtureWindow");
             require(!shallow || fixtureWindow, "Shallow layout requires fixtureWindow");
             if (fixtureWindow) {

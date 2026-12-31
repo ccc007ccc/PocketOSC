@@ -457,6 +457,18 @@ su -c 'am instrument -w -e fixtureWindow yes -e engineSetup htp io.pocketosc.che
 )
 ```
 
+在不打断正式应用的情况下，可用 Android 的 [PackageManager](../app/src/androidTest/kotlin/io/pocketosc/ReleaseArchiveChecks.kt) 比对上一版和待发布的直装包。先设置 `PREVIOUS_APK` 和 `CANDIDATE_APK` 为两份已核对摘要的文件路径。隔离包应与待发布版本从同一份源码构建。这项检查会读取签名、版本、前台服务类型和权限变化，不执行覆盖安装。
+
+```sh
+(
+    set -eu
+    trap 'su -c "run-as io.pocketosc.check rm -f cache/release-previous.apk cache/release-candidate.apk"' EXIT
+    su -c 'run-as io.pocketosc.check sh -c "cat > cache/release-previous.apk"' < "$PREVIOUS_APK"
+    su -c 'run-as io.pocketosc.check sh -c "cat > cache/release-candidate.apk"' < "$CANDIDATE_APK"
+    su -c 'am instrument -w -e releaseCheck archive io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+)
+```
+
 下列检查会从手机应用访问 GitHub 的公开发布信息。手机在请求受限时核对同仓库最新正式版的跳转位置。开发环境可另用已登录的 GitHub CLI 核实公开版本，不向手机传递 CLI 凭据。超时、限流、版本比较和取消的离线测试见 [ReleaseCheckTest](../app/src/test/kotlin/io/pocketosc/updates/ReleaseCheckTest.kt)。
 
 ```sh
