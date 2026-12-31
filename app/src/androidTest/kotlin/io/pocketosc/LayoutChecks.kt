@@ -1057,8 +1057,23 @@ internal object LayoutChecks {
                 closeSheet()
                 page(Page.TEXT)
                 val revision = activity.chat.revision
-                click(phrase)
-                receive(",sTF", phrase)
+                // Keep the existing LazyRow on screen while switching away from
+                // its original destination, then tap once after setting a new one.
+                await("Missing phrase strip") { button(phrase, true) != null }
+                test.runOnMainSync { check(activity.setOscTarget(OscTarget())) }
+                settle()
+                DatagramSocket(0, InetAddress.getByName(LOCAL_OSC_HOST)).use { next ->
+                    next.soTimeout = 2500
+                    test.runOnMainSync { check(activity.setOscTarget(OscTarget(LOCAL_OSC_HOST, next.localPort))) }
+                    settle()
+                    click(phrase)
+                    val packet = DatagramPacket(ByteArray(1024), 1024)
+                    next.receive(packet)
+                    check(String(packet.data, 0, packet.length, Charsets.UTF_8).split('\u0000').filter(String::isNotEmpty) ==
+                        listOf("/chatbox/input", ",sTF", phrase))
+                    await("Phrase did not finish") { !activity.chat.locked }
+                }
+                test.runOnMainSync { check(activity.setOscTarget(OscTarget(LOCAL_OSC_HOST, socket.localPort))) }
                 check(activity.chat.history.map { it.text } == listOf(message, message, phrase))
                 check(activity.chat.input.plain == "第二条草稿" && activity.chat.revision == revision)
                 SystemClock.sleep(420)

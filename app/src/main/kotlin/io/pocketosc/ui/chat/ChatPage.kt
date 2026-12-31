@@ -129,9 +129,13 @@ internal fun ChatPage(tools: PocketSession, wide: Boolean, openTarget: () -> Uni
     }
     fun phrase(value: String) {
         options = false
-        if (target.endpoint == null) { openTarget(); return }
+        // A LazyRow can retain a phrase callback across target edits. Capture
+        // the current destination at the tap, then recheck after permission UI.
+        val destination = tools.osc.target
+        if (destination.endpoint == null) { openTarget(); return }
         network.request(notifications = false) {
-            if (tools.ui.page == Page.TEXT && tools.osc.target == target && value in tools.phrases.items && !chat.blocksInput) chat.sendPhrase(value)
+            if (tools.ui.page == Page.TEXT && tools.osc.target == destination &&
+                value in tools.phrases.items && !chat.blocksInput) chat.sendPhrase(value)
         }
     }
     fun releaseLive() {
