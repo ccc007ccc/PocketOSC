@@ -37,7 +37,7 @@ public final class DeviceChecks extends Instrumentation {
     private String modelSharing, extensionPackage;
     private int stance = -1;
     private int stride = 1;
-    private boolean heart, browserVoice, gpuSampling;
+    private boolean heart, browserVoice, webServices, gpuSampling;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, captionRoute, questWindow, qnnAsr;
     private boolean extensionLayout, extensionInstall;
     private boolean releaseCheck, modelDevices, screenProtection, gallery, motion, glass, landscape, shallow, cpuAsr, senseVoice, online, webRoutes, dictation, fixtureWindow;
@@ -74,6 +74,7 @@ public final class DeviceChecks extends Instrumentation {
         captionRoute = arguments != null && "yes".equals(arguments.getString("captionRoute"));
         gameMic = arguments == null ? null : arguments.getString("gameMic");
         dictation = arguments != null && "yes".equals(arguments.getString("dictation"));
+        webServices = arguments != null && "yes".equals(arguments.getString("webServices"));
         browserVoice = arguments != null && "yes".equals(arguments.getString("browserVoice"));
         gpuSampling = arguments != null && "yes".equals(arguments.getString("gpuSampling"));
         heart = arguments != null && "yes".equals(arguments.getString("heart"));
@@ -150,6 +151,14 @@ public final class DeviceChecks extends Instrumentation {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 if (gpuSampling) GpuSamplingChecks.run(this);
                 if (heart) HeartChecks.run(this);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (webServices) {
+                require(fixtureWindow, "Use the isolated display for service checks");
+                preview = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                WebServiceChecks.run(this);
                 results.putString("result", "PASS");
                 return;
             }

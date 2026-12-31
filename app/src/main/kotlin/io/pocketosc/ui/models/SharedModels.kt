@@ -45,13 +45,13 @@ internal fun SharedModels(tools: PocketSession, close: () -> Unit) {
     val scan = !hostTab && !sharing.active && tools.lanGranted
     DisposableEffect(scan, activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START && scan) subscription.start()
-            if (event == Lifecycle.Event.ON_STOP) subscription.stop()
+            if (event == Lifecycle.Event.ON_START && scan) sharing.browse(true)
+            if (event == Lifecycle.Event.ON_STOP) sharing.browse(false)
         }
         activity.lifecycle.addObserver(observer)
         onDispose {
             activity.lifecycle.removeObserver(observer)
-            subscription.stop()
+            sharing.browse(false)
         }
     }
     fun changed() = Toast.makeText(activity, R.string.models_changed, Toast.LENGTH_SHORT).show()
@@ -150,7 +150,7 @@ internal fun SharedModels(tools: PocketSession, close: () -> Unit) {
                 Note(stringResource(R.string.sharing_scan))
                 when {
                     !tools.lanGranted -> PrimaryAction(stringResource(R.string.target_permission)) {
-                        network.request(false) { if (!sharing.active) subscription.start() }
+                        network.request(false) { if (!sharing.active) sharing.browse(true) }
                     }
                     subscription.devices.isNotEmpty() -> Group {
                         subscription.devices.forEachIndexed { index, device ->

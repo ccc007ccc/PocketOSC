@@ -1,6 +1,10 @@
 package io.pocketosc.i18n
 
 internal fun StatusMessages.voiceMessages() {
+    text("设置或授权已变化，请刷新后重新确认。", "Settings or permissions changed. Refresh and confirm again.",
+        "設定または権限が変わりました。更新してもう一度確認してください。", "설정 또는 권한이 변경되었습니다. 새로고침하고 다시 확인하세요.")
+    text("请使用 HTTPS 或本机回环地址，并在应用的网页控制中授权。", "Use HTTPS or loopback and grant access in Web control in the app.",
+        "HTTPS またはループバックを使い、アプリのウェブ操作で許可してください。", "HTTPS 또는 루프백을 사용하고 앱의 웹 제어에서 권한을 허용하세요.")
     text("扩展请求失败。请检查扩展账号、模型或局域网连接。", "Extension request failed. Check the extension account, model or LAN connection.",
         "拡張機能の処理に失敗しました。アカウント、モデル、LAN 接続を確認してください。", "확장 요청에 실패했습니다. 확장 계정, 모델 또는 LAN 연결을 확인하세요.")
     text("扩展识别中…", "Transcribing with the extension…", "拡張機能で音声認識中…", "확장에서 음성 인식 중…")

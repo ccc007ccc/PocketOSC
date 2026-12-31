@@ -178,7 +178,7 @@ def check(page, url, receiver, quest, screenshots):
                 const locked = $('sendManual').disabled && $('live').disabled && !$('translate').disabled &&
                     $('captionPreferences').disabled && $('languageFields').disabled && $('saveLanguage').disabled &&
                     $('captionPrivacy').textContent.includes(t('识别在手机上完成，在线翻译只上传文字。')) &&
-                    $('languageNote').textContent.includes(t('在线翻译会上传文字，可能产生费用。请在手机上授权和使用。'));
+                    $('languageNote').textContent === phoneOnly(snapshot);
                 const blocked = [['post',{}], ['configureTranslation',{}], ['edit',{realtime:true}],
                     ['captionPreferences',{}], ['manualOptions',{translate:true,live:true}]];
                 const safe = [['phrase',{}], ['edit',{}], ['post',{telemetry:true}],
@@ -545,7 +545,7 @@ def check(page, url, receiver, quest, screenshots):
                     $('captionPreferences').disabled && $('voiceCard').dataset.state === 'ACTIVE'];
             } finally { renderCaptions(snapshot) }
         }''')
-        clues = {'zh':('启动','持续','静音','取消'), 'ja':('起動','翻訳','ミュート','破棄'),
+        clues = {'zh':('启动','持续','静音','取消'), 'ja':('起動','翻訳','ミュート','取り消'),
                  'ko':('시작','번역','음소거','취소'), 'en':('Starting','listening','mute','cancel')}
         labels = (started, listening, notice, cancel)
         assert controls and started and all(word in line for word, line in zip(clues[language], labels)), (language, labels)

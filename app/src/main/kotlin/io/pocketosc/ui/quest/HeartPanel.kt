@@ -18,6 +18,7 @@ import io.pocketosc.R
 import io.pocketosc.heart.HeartMonitor
 import io.pocketosc.heart.HeartStatus
 import io.pocketosc.heart.heartPermissions
+import io.pocketosc.heart.messageId
 import io.pocketosc.ui.*
 
 @Composable
@@ -28,20 +29,7 @@ internal fun HeartPanel(heart: HeartMonitor) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         heart.scan() // Re-check the actual grants, including denials.
     }
-    val message = when (heart.status) {
-        HeartStatus.IDLE -> R.string.heart_hint
-        HeartStatus.UNSUPPORTED -> R.string.heart_unavailable
-        HeartStatus.PERMISSION -> if (Build.VERSION.SDK_INT >= 31) R.string.heart_permission else R.string.heart_location
-        HeartStatus.LOCATION_OFF -> R.string.heart_location
-        HeartStatus.BLUETOOTH_OFF -> R.string.heart_off
-        HeartStatus.SCANNING -> R.string.heart_scanning
-        HeartStatus.EMPTY -> R.string.heart_empty
-        HeartStatus.CHOOSE, HeartStatus.RECEIVING -> null
-        HeartStatus.SCAN_FAILED -> R.string.heart_failed
-        HeartStatus.CONNECTING -> R.string.quest_pending
-        HeartStatus.WAITING -> R.string.heart_wait
-        HeartStatus.LOST -> R.string.heart_lost
-    }
+    val message = heart.status.messageId()
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GlyphTile(Glyph.Heart, Color(0xffc84064))

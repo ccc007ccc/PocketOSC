@@ -290,6 +290,20 @@ nav:not(.dragging,.swiping) button[aria-pressed=true]:is([data-page=text],[data-
 #targetShortcuts,#presets { flex-wrap:wrap; gap:6px }
 #presets button { padding-inline:12px }
 #heartCard { gap:7px }
+#sensorPanel,.serviceLinks { display:flex; gap:8px; flex-wrap:wrap }
+#sensorPanel { flex-direction:column; align-items:stretch }
+.serviceLinks>button { flex:1 1 auto; min-width:0 }
+#servicesDialog :is(p,a):empty,#sensorPanel .group:empty,#shareDevices:empty { display:none }
+#servicesDialog .card { gap:10px }
+#serviceError { max-height:18dvh; overflow:auto }
+#serviceHttps { color:var(--accent) }
+.serviceList .line,#sensors .line,#shareDevices .line { width:100%; text-align:start; overflow-wrap:anywhere }
+.serviceList .line>span { flex:1; min-width:0 }
+.serviceList .line small { display:block; font-size:.83rem; color:var(--muted) }
+.serviceList .line[aria-pressed=true] { opacity:1; color:var(--accent); font-weight:600 }
+.serviceList .line b { font-size:.82rem; flex-shrink:0; max-width:32% }
+#manualPeer[open]>*:not(summary) { display:block; margin-top:9px }
+:is(#sharingInfo,#sharingNote,#serviceInfo,#translationInfo,#captionPrivacy) { white-space:pre-line; overflow-wrap:anywhere }
 #heartRate { color:var(--accent); font-variant-numeric:tabular-nums }
 #macros { margin:9px 0 2px }
 .previewBox,#confirmPreview,#captionResult { background:var(--soft); border-radius:17px; padding:16px }

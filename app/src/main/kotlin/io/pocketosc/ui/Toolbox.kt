@@ -382,6 +382,10 @@ private fun WebDialog(tools: PocketSession, network: NetworkAccess, close: () ->
                     stringResource(R.string.web_mic_info)) { tools.webMicrophone.grant(it) }
                 ToggleRow(stringResource(R.string.web_grant), tools.webModelControl,
                     stringResource(R.string.web_grant_detail)) { tools.webModelControl = it }
+                ToggleRow(stringResource(R.string.web_services_grant), tools.webServices.allowed,
+                    stringResource(R.string.web_services_info)) { tools.webServices.grant(it) }
+                ToggleRow(stringResource(R.string.web_heart_grant), tools.webServices.heartAllowed,
+                    stringResource(R.string.web_heart_info)) { tools.webServices.grantHeart(it) }
             }
             if (tools.webMicrophone.active) {
                 Note(stringResource(R.string.web_mic_active))

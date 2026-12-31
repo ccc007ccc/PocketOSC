@@ -55,14 +55,17 @@ internal class HeartMonitor(
     private var sample by mutableStateOf<Sample?>(null)
     val bpm get() = sample?.takeIf { now() - it.at in 0 until FRESH_MS }?.value
     private var generation = 0L
+    val revision get() = generation
+    private var webScan = false
     private var handle: Closeable? = null
     private var timer: Job? = null
 
     val needsPermission get() = radio.unavailable() == HeartStatus.PERMISSION
 
-    fun scan() {
+    fun scan(web: Boolean = false) {
         if (running || scanning) return
         reset()
+        webScan = web
         radio.unavailable()?.let { status = it; return }
         val id = generation
         status = HeartStatus.SCANNING
@@ -85,8 +88,8 @@ internal class HeartMonitor(
         status = if (devices.isEmpty()) HeartStatus.EMPTY else HeartStatus.CHOOSE
     }
 
-    fun leavePage() {
-        if (scanning || devices.isNotEmpty()) stop()
+    fun leavePage(web: Boolean = false) {
+        if (web == webScan && (scanning || devices.isNotEmpty())) stop()
     }
 
     fun connect(device: HeartRadio.Device) {
@@ -140,6 +143,7 @@ internal class HeartMonitor(
 
     private fun reset() {
         closeHandle()
+        webScan = false
         selected = null
         devices = emptyList()
         sample = null

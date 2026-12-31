@@ -51,6 +51,7 @@ import io.pocketosc.web.BrowserAudio
 import io.pocketosc.web.WebMicrophone
 import io.pocketosc.web.RemotePanel
 import io.pocketosc.web.WebQuest
+import io.pocketosc.web.WebServices
 import io.pocketosc.web.webEstimate
 import io.pocketosc.web.webRequest
 import java.lang.ref.WeakReference
@@ -66,6 +67,7 @@ internal class PocketSession internal constructor(
     private val app: Application,
     val name: String,
     private val accounts: OnlineModels = OnlineModels(app),
+    heartRadio: io.pocketosc.heart.HeartRadio = BluetoothHeartRadio(app),
 ) {
     companion object {
         private val voiceTickets = AtomicLong()
@@ -81,6 +83,7 @@ internal class PocketSession internal constructor(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val webServices = WebServices(this, scope)
     val webMicrophone = WebMicrophone(this, scope)
     private val onlineChime = OnlineChime(scope)
     private var chatRetry = OnlineRetry(onlineChime::play)
@@ -130,7 +133,7 @@ internal class PocketSession internal constructor(
     val discovery = OscDiscovery(app, scope, ::applyDiscoveredTarget)
     val phrases = PhraseStore(prefs)
     private val captionRoute = CaptionRoute(app) { stopVoice(it) }
-    val heart: HeartMonitor = HeartMonitor(BluetoothHeartRadio(app), scope) {
+    val heart: HeartMonitor = HeartMonitor(heartRadio, scope) {
         chat.heartDisconnected()
         updateService()
     }
@@ -164,7 +167,7 @@ internal class PocketSession internal constructor(
     }
 
     private fun refreshExtensionDiscovery() {
-        extensionHost.refresh(extensionRoutes, !stopping && (screen != null || voice != null))
+        extensionHost.refresh(extensionRoutes, !stopping && (screen != null || voice != null || remote.enabled()))
     }
 
     private fun ready(speech: Boolean): Boolean = !offline.switching && when (val route = routes.current(speech)) {
@@ -433,7 +436,8 @@ internal class PocketSession internal constructor(
     fun startBrowserDictation(source: BrowserAudio): VoiceDictation {
         check(webMicrophone.allowed && webMicrophone.dictating && dictationReady)
         prepareExtensionSpeech()
-        return VoiceDictation(source, currentRecognizer()).also { it.start(scope) }
+        return VoiceDictation(source, currentRecognizer(), live = routes.local(true),
+            online = routes.cloud(true), onOnlineError = onlineChime::play).also { it.start(scope) }
     }
 
     fun startBrowserCaptions(source: BrowserAudio): VoiceTranslation? {
@@ -602,6 +606,7 @@ internal class PocketSession internal constructor(
         webInfo = message
         if (!remote.enabled()) {
             webQuest.close()
+            webServices.close()
             webModelControl = false
             webMicrophone.grant(false)
             peer = ""
@@ -611,11 +616,11 @@ internal class PocketSession internal constructor(
         updateService()
     }
 
-    private fun request(client: String, request: JSONObject): CompletableFuture<JSONObject> {
+    private fun request(client: String, request: JSONObject, secure: Boolean): CompletableFuture<JSONObject> {
         // ControlServer only dispatches requests from the first browser's IP.
         peer = client
         return if (request.optString("action") == "estimate") scope.future { webEstimate(request) }
-        else CompletableFuture.completedFuture(webRequest(request))
+        else CompletableFuture.completedFuture(webRequest(request, secure))
     }
 
     fun webInputChanged() = updateService()

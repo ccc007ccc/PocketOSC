@@ -18,12 +18,15 @@ import java.util.Map;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BiFunction;
 import javax.net.ssl.SSLServerSocketFactory;
 import javax.net.ssl.SSLSocket;
 
 /** Local controller on one Wi-Fi address and, when available, the phone's loopback address. */
 final class ControlServer implements AutoCloseable {
+    interface Control {
+        String request(InetAddress peer, String data, boolean secure);
+    }
+
     interface Microphone {
         String request(InetAddress peer, String stream, int sequence, long window, byte[] audio, String command);
     }
@@ -34,7 +37,7 @@ final class ControlServer implements AutoCloseable {
     private final Microphone microphone;
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(0, 8, 5, TimeUnit.SECONDS,
             new SynchronousQueue<>(), r -> new Thread(r, "PocketOSC-request"));
-    private final BiFunction<InetAddress, String, String> control;
+    private final Control control;
     private final Map<String, byte[]> assets;
     final String host;
     final String localHost;
@@ -42,12 +45,12 @@ final class ControlServer implements AutoCloseable {
     private InetAddress peer;
     private volatile boolean closed;
 
-    ControlServer(InetAddress local, int port, Map<String, byte[]> assets, BiFunction<InetAddress, String, String> control) throws IOException {
+    ControlServer(InetAddress local, int port, Map<String, byte[]> assets, Control control) throws IOException {
         this(local, port, assets, control, null, null);
     }
 
     ControlServer(InetAddress local, int port, Map<String, byte[]> assets,
-                  BiFunction<InetAddress, String, String> control, SSLServerSocketFactory tls,
+                  Control control, SSLServerSocketFactory tls,
                   Microphone microphone) throws IOException {
         this.assets = assets;
         this.microphone = microphone;
@@ -186,8 +189,8 @@ final class ControlServer implements AutoCloseable {
         if (!mic && !request.equals("POST /api HTTP/1.1")) { respond(client, 404, null); return false; }
         if (!expected.equals(origin)) { respond(client, 403, null); return false; }
         String stream = headers.getOrDefault("x-pocketosc-stream", "");
-        if (mic && (microphone == null || !stream.matches("[0-9a-f]{32}")
-                || !tls && !(client.getLocalAddress().isLoopbackAddress() && client.getInetAddress().isLoopbackAddress()))) {
+        boolean secureRequest = tls || (client.getLocalAddress().isLoopbackAddress() && client.getInetAddress().isLoopbackAddress());
+        if (mic && (microphone == null || !stream.matches("[0-9a-f]{32}") || !secureRequest)) {
             respond(client, 403, null); return false;
         }
         String type = headers.get("content-type");
@@ -213,7 +216,7 @@ final class ControlServer implements AutoCloseable {
                         window == null ? -1L : Long.parseLong(window),
                         audio ? data : null, audio ? null : new String(data, StandardCharsets.UTF_8));
             } else {
-                response = control.apply(client.getInetAddress(), new String(data, StandardCharsets.UTF_8));
+                response = control.request(client.getInetAddress(), new String(data, StandardCharsets.UTF_8), secureRequest);
             }
         } finally {
             if (audio) Arrays.fill(data, (byte) 0);

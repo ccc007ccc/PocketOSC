@@ -31,20 +31,29 @@ internal class ExtensionHost(
     private val clients = mutableMapOf<String, Pair<LanExtensionHost, LanExtensionClient>>()
     private var selected = emptySet<String>()
     private var browsing = false
+    private var webBrowsing = false
 
     fun browse(enabled: Boolean) {
         browsing = enabled
         refreshDiscovery()
     }
 
+    fun browseWeb(enabled: Boolean) {
+        webBrowsing = enabled
+        refreshDiscovery()
+    }
+
     private fun refreshDiscovery() {
-        if (allowed() && (browsing || selected.isNotEmpty())) discovery.start() else discovery.stop()
+        if (allowed() && (browsing || webBrowsing || selected.isNotEmpty())) discovery.start() else discovery.stop()
     }
 
     fun refresh(routes: ExtensionRouting, active: Boolean) {
         selected = if (active) listOfNotNull(routes.speech.extensionId, routes.translation.extensionId)
             .filter { it.startsWith("lan:") }.toSet() else emptySet()
-        if (!active || !allowed()) browsing = false
+        if (!active || !allowed()) {
+            browsing = false
+            webBrowsing = false
+        }
         if (!allowed()) sharing.stop(lost = true)
         refreshDiscovery()
         syncDevices()
@@ -94,6 +103,7 @@ internal class ExtensionHost(
     override fun close() {
         selected = emptySet()
         browsing = false
+        webBrowsing = false
         discovery.stop()
         clients.values.forEach { it.second.close() }
         clients.clear()

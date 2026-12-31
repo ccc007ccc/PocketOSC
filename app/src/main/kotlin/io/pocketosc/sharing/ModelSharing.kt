@@ -28,6 +28,7 @@ internal class ModelSharing(
     private var callback: AutoCloseable? = null
     private var advertisement: LanAdvertisement? = null
     private var session: Job? = null
+    internal val sessionId: Any? get() = session
     var hosting by mutableStateOf<ModelOffer?>(null)
         private set
     var client by mutableStateOf<ModelClient?>(null)
@@ -43,6 +44,14 @@ internal class ModelSharing(
     var problem by mutableStateOf<ShareProblem?>(null)
         private set
     val active get() = hosting != null || joining || client != null
+
+    private var screenBrowsing = false
+    private var webBrowsing = false
+
+    fun browse(enabled: Boolean, web: Boolean = false) {
+        if (web) webBrowsing = enabled else screenBrowsing = enabled
+        if (!active && allowed() && (webBrowsing || screenBrowsing)) discovery.start() else discovery.stop()
+    }
 
     fun host(engines: SharedEngines) {
         if (active || !allowed()) return
@@ -146,6 +155,7 @@ internal class ModelSharing(
     private fun fail(cause: ShareProblem) { problem = cause }
 
     private fun start(link: LanLink, run: suspend (Job) -> Unit) {
+        webBrowsing = false
         discovery.stop()
         problem = null
         val owner = scope.launch(start = CoroutineStart.LAZY) {
@@ -169,6 +179,7 @@ internal class ModelSharing(
         val previous = client
         val job = session
         session = null
+        webBrowsing = false
         discovery.stop()
         advertisement?.stop()
         advertisement = null

@@ -31,8 +31,8 @@
     <string name="web_peer">Controller</string>
     <string name="web_waiting">Waiting for the first browser</string>
     <string name="web_privacy">Use trusted Wi-Fi. The first device can edit drafts, view sent messages and heart rate, and control tracking. HTTP is unencrypted. Stop when done.</string>
-    <string name="web_grant">Allow offline model controls</string>
-    <string name="web_grant_detail">Allow this browser session to download, switch and warm up offline models. Model and automatic warm-up choices are saved.</string>
+    <string name="web_grant">Allow model and extension management</string>
+    <string name="web_grant_detail">This controller may download, switch, warm up, test and remove models, and manage extensions. Changes are saved.</string>
     <string name="status_enabled">On</string>
     <string name="status_disabled">Off</string>
     <string name="status_in_use">In use</string>
@@ -54,9 +54,13 @@
     <string name="web_no_https">HTTPS is unavailable. Other devices can use text controls only.</string>
     <string name="web_http">Basic controls · HTTP</string>
     <string name="web_mic_grant">Allow browser microphone</string>
-    <string name="web_mic_info">During this session the browser can send audio here for offline dictation and captions. The app will not open this device’s microphone.</string>
+    <string name="web_mic_info">Let this controller send browser audio here for dictation or captions. The microphone on this device stays off.</string>
     <string name="web_mic_active">Receiving browser audio</string>
     <string name="web_mic_stop">Stop browser audio</string>
     <string name="web_mic_captions">Using the browser microphone. Other players can see translated captions.</string>
     <string name="web_mic_follow">Browser mic on. Muted or unknown status pauses transcription. The last phrase before mute is still translated and posted.</string>
+    <string name="web_services_grant">Allow online services and LAN sharing</string>
+    <string name="web_services_info">For this secure session only. The controller can switch and use configured services and connect to or share models. Audio and text may be uploaded and billed. Credentials stay here.</string>
+    <string name="web_heart_grant">Allow Bluetooth heart sensor controls</string>
+    <string name="web_heart_info">Allow scanning, connecting and disconnecting sensors in this secure session. Grant Bluetooth access on this device first.</string>
 </resources>

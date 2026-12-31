@@ -170,7 +170,7 @@ internal object OnlineChecks {
         }
     }
 
-    private const val TEST_CUSTOM = "synthetic-device-only-custom"
+    const val TEST_CUSTOM = "synthetic-device-only-custom"
     private const val TEST_SECOND = "synthetic-device-only-second"
 
     private suspend fun expect(reason: OnlineError, block: suspend () -> Unit) {
@@ -215,7 +215,7 @@ internal object OnlineChecks {
         check(played == OnlineChime.ding().size) { "Short cue played $played frames" }
     }
 
-    private class SyntheticConnection(url: URL, private val code: Int = 200) : HttpsURLConnection(url) {
+    class SyntheticConnection(url: URL, private val code: Int = 200) : HttpsURLConnection(url) {
         private val body = ByteArrayOutputStream()
         private var authorized = false
         override fun connect() = Unit

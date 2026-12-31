@@ -201,6 +201,7 @@ function schedule(delay) {
   if (!paused && !document.hidden) timer = setTimeout(() => request('state'), delay);
 }
 function clearSession() {
+  servicePanel.clear();
   postedDraft = null;
   snapshot = edit = null;
   editorError = '';
@@ -264,18 +265,18 @@ function api(body, signal, keepalive = false) {
 function externalModel(offline,key) { return !!(offline[key+'Cloud'] || offline[key+'Lan'] || offline[key+'Extension']); }
 function lanModel(offline) { return !!(offline.asrLan || offline.mtLan); }
 function phoneOnly(s) {
-  if (s.offline.asrExtension || s.offline.mtExtension) return t('请在应用内管理扩展和相关任务。');
-  return lanModel(s.offline) ? t('请在应用内管理局域网模型和相关任务。') : t('在线服务只能在手机上使用。');
+  if (!s.services.secure) return t('请使用应用显示的 HTTPS 地址。');
+  if (!s.services.allowed) return t('请在应用的网页控制中允许在线服务和局域网共享。');
+  return t('服务不可用，请检查账号、模型或局域网连接。');
 }
-// Browser edits must never send a draft to a LAN peer or a paid service.
-// Check again at dispatch, including actions queued behind an earlier edit or a confirmation dialog.
+// A stop or a plain draft needs no network consent. Check again at dispatch,
+// including actions queued behind an earlier edit or a confirmation dialog.
 function canSetCaptions(s) {
-  return !externalModel(s.offline,'asr') && !externalModel(s.offline,'mt') ||
-    s.microphone.allowed && s.microphone.asrLocal && s.microphone.mtLocal;
+  return !serviceBlocked(s,'asr') && !serviceBlocked(s,'mt');
 }
 function requiresPhone(s, action, data) {
   if (action === 'captionPreferences') return !canSetCaptions(s);
-  if (!externalModel(s.offline,'mt')) return false;
+  if (!serviceBlocked(s,'mt')) return false;
   if (action === 'configureTranslation') return true;
   if (action === 'manualOptions') return data.translate && !(s.live && s.translate && !data.live && data.split === s.split);
   return s.translate && (action === 'post' && !data.telemetry || action === 'edit' && data.realtime);
@@ -302,6 +303,7 @@ async function request(action, extra = {}, background = false) {
   if (action !== 'state' && !background) {
     warn('');
     set('modelError','');
+    set('serviceError','');
     lockControls(true);
   }
   let rendering = false;
@@ -321,6 +323,7 @@ async function request(action, extra = {}, background = false) {
       if (background) cancelLiveEdit();
       if (action === 'manualOptions' && extra.liveTicket === liveConsent?.ticket && !snapshot.live) leaveLive();
       if ($('phraseDialog').open) { set('phraseIssue', result.error); $('phraseIssue').classList.add('warn') }
+      else if ($('servicesDialog').open) set('serviceError',result.error);
       else if ($('modelsDialog').open) {
         set('modelError', result.error);
         $('modelNotices').scrollTop = $('modelNotices').scrollHeight;
@@ -735,6 +738,7 @@ function render(s) {
   renderSettings(s);
   renderCaptions(s);
   browserVoice.render(s);
+  servicePanel.render(s);
   if ($('languageDialog').open) updateLanguage();
   if ($('modelsDialog').open) renderModels(s);
   if (page === 'tracking') renderTracking(s);
@@ -842,7 +846,7 @@ const gauges = ['CPU','GPU',t('内存')].map(name => {
 function renderMonitor(s) {
   set('device', s.device || t('未连接'));
   set('heartRate', (s.heartBpm ?? '—') + ' bpm');
-  set('heartHint', !s.heartConnected ? t('在应用的监控页连接手表或胸带，无需 ADB。') :
+  set('heartHint', !s.heartConnected ? t('请在应用的网页控制中允许控制蓝牙心率设备，并使用安全连接。') :
     s.heartBpm == null ? t('等待心率数据，请检查佩戴情况。') : t('发送含心率的模板会对其他玩家公开。'));
   set('hardware', [s.chips, s.cores && t('{0} 核', s.cores), s.android && 'Android '+s.android].filter(Boolean).join('  ·  ') || t('连接设备后显示机型和硬件配置'));
   set('sampling', s.connected ? t('每秒更新') : s.retry ? t('重连中…') : s.running ? t('采样中…') : 'ADB');
@@ -977,12 +981,12 @@ function manualOptions(s) {
 }
 // Consent is local to this visible tab and the exact destination / publicly visible languages.
 function liveKey(s) {
-  return JSON.stringify([s.address, s.port, s.split, s.translate, s.translate && s.translationLanguage,
+  return JSON.stringify([s.address, s.port, s.split, s.translate, s.services.mt.serviceTicket, s.translate && s.translationLanguage,
     s.translate && s.showOriginal, s.translate && externalModel(s.offline,'mt')]);
 }
 function webLive(s) {
   return s.live && s.liveWeb && liveConsent?.key === liveKey(s) && page === 'text' && !document.hidden &&
-    !s.telemetry && (!s.translate || s.translationReady && !externalModel(s.offline,'mt'));
+    !s.telemetry && (!s.translate || s.translationReady && !serviceBlocked(s,'mt'));
 }
 function cancelLiveEdit() {
   clearTimeout(liveTimer);
@@ -1006,7 +1010,7 @@ function flushLiveEdit() {
   cancelLiveEdit();
   if (!edit || edit.telemetry || plain !== edit.plain || plain === s.plain || edit.revision !== s.revision ||
       !webLive(s) || s.publishing || s.phoneComposing || editorError) return;
-  const body = {...inputFrom(edit), ...destination(s), realtime:true, liveTicket:liveConsent.ticket};
+  const body = {...inputFrom(edit), ...destination(s), realtime:true, liveTicket:liveConsent.ticket, ...liveConsent.service};
   request('edit', body, true);
 }
 function leaveLive() {
@@ -1031,11 +1035,13 @@ async function applyManualOptions(next) {
     if (visit !== liveVisit || page !== 'text' || document.hidden || snapshot.telemetry) return;
     next.revision = snapshot.revision;
   }
-  if (next.translate && externalModel(snapshot.offline,'mt')) return warn(phoneOnly(snapshot));
+  if (next.translate && serviceBlocked(snapshot,'mt')) return warn(phoneOnly(snapshot));
   if (next.live) {
     const ticket = liveConsent?.ticket || Array.from(crypto.getRandomValues(new Uint8Array(16)),
       value => value.toString(16).padStart(2, '0')).join('');
-    liveConsent = {ticket, epoch:snapshot.liveEpoch, key:liveKey({...snapshot, ...next})};
+    const service = next.translate ? textConsent(snapshot) : {};
+    if (service.serviceTicket !== next.serviceTicket) return warn(t('目标、草稿或设置已变化，请重新确认。'));
+    liveConsent = {ticket, service, epoch:snapshot.liveEpoch, key:liveKey({...snapshot, ...next})};
     next = {...next, liveTicket:ticket, liveEpoch:liveConsent.epoch};
   }
   request('manualOptions', next);
@@ -1048,15 +1054,17 @@ function toggleManual(option) {
     return request('manualOptions', next);
   }
   if (s.live && !webLive(s)) return;
-  if (next.translate && externalModel(s.offline,'mt')) return warn(phoneOnly(snapshot));
+  if (next.translate && serviceBlocked(s,'mt')) return warn(phoneOnly(snapshot));
   if (next.translate && !s.translationReady) return warn(s.offline.checkingModel ?
     t('手机正在试运行模型，请稍候。') : t('请在手机上安装离线翻译模型并设置语言。'));
   if (!next.live) return applyManualOptions(next);
   if (!s.address) return openTarget();
   const key = liveKey(s), wasLive = s.live;
+  if (next.translate) Object.assign(next,textConsent(s));
   confirmAction(s.live ? t('更改实时显示设置？') : t('开启实时显示？'), t('发送至 {0}',addressOf(s)),
     t('在此页输入时会自动公开{0}。其他玩家可见，无法可靠撤回。切页或隐藏网页将停止实时显示。',
       next.translate ? translationName(s) : t('输入的原文')) +
+      (next.serviceTicket ? '\n'+serviceUse(s,false,true) : '') +
       (next.split ? ' '+t('多页消息只实时显示末页，点击发送后才会逐页发送全文。') : ''), t('确认公开'), () => {
       if (page !== 'text' || document.hidden || snapshot.revision !== next.revision ||
           liveKey(snapshot) !== key || snapshot.live !== wasLive || (snapshot.live && !webLive(snapshot))) {
@@ -1087,7 +1095,7 @@ function problem(s, input, text, finalPost = false) {
   if (text.includes('\0') || /[\ud800-\udfff]/u.test(text)) return t('文字中含无效字符，请重新输入。');
   const manualPost = finalPost && !input.telemetry;
   if (manualPost) {
-    if (s.translate && externalModel(s.offline,'mt')) return phoneOnly(s);
+    if (s.translate && serviceBlocked(s,'mt')) return phoneOnly(s);
     if (s.translate && !s.translationReady) return s.offline.checkingModel ?
       t('手机正在试运行模型，请稍候。') : t('请先在手机上设置离线翻译。');
     if (s.translate || s.split) return ''; // The phone validates the final layout, not the source length.
@@ -1210,7 +1218,7 @@ $('phraseDialog').onclose = () => { originalPhrase = null; $('phraseText').value
 function renderManualOptions(s, locked) {
   const owns = webLive(s);
   for (const key of ['live','translate','split']) $(key).checked = s[key];
-  const cloud = externalModel(s.offline,'mt'), unavailable = cloud || !s.translationReady;
+  const cloud = serviceBlocked(s,'mt'), unavailable = cloud || !s.translationReady;
   const busy = locked || s.live && !owns;
   $('live').disabled = !s.live && (locked || s.voice.active || !!editorError || (s.translate && unavailable));
   $('split').disabled = busy || cloud && s.translate;
@@ -1218,11 +1226,10 @@ function renderManualOptions(s, locked) {
   $('liveNote').classList.toggle('warn', s.live);
   set('liveNote', !s.live ? '' : owns ? t('网页输入实时公开至 {0} · 其他玩家可见',addressOf(s)) :
     t('{0}正在实时显示。本页不会自动公开输入，可关闭实时显示。',s.liveWeb ? t('其他网页') : t('手机')));
-  set('translationInfo', s.offline.mtLan || s.offline.mtExtension ? phoneOnly(s) : cloud ? (s.translate ? t('请在手机上使用在线翻译，或关闭翻译后发送原文。') :
-    t('在线翻译需在手机上授权和使用。网页可发送原文。')) :
+  set('translationInfo', cloud ? phoneOnly(s) :
     !s.translationReady && s.offline.checkingModel ? t('手机正在试运行模型，请稍候。') :
     !s.translationReady ? t('离线翻译未就绪，请检查手机上的模型。') :
-    s.translate ? t('发送时翻译为{0}',translationName(s)) : '');
+    s.translate ? [t('发送时翻译为{0}',translationName(s)), s.services.mt.serviceTicket && serviceUse(s,false,true)].filter(Boolean).join(' · ') : '');
   $('language').title = t('翻译设置')+' · '+translationName(s);
   $('splitHelp').hidden = !s.split;
   $('splitSeconds').value = s.splitSeconds;
@@ -1378,7 +1385,15 @@ function sendChat(mode) {
   if (composing) return;
   if (!s.address) return openTarget();
   const body = {...currentInput(s), ...destination(s)};
-  if (mode === 'post') cancelLiveEdit();
+  if (mode === 'post') {
+    cancelLiveEdit();
+    if (!body.telemetry && s.translate && s.services.mt.serviceTicket) {
+      Object.assign(body,textConsent(s));
+      if (!webLive(s)) return confirmAction(t('翻译并发送？'),body.plain,
+        serviceUse(s,false,true)+'\n'+t('发送至 {0}',addressOf(s))+' · '+translationName(s),
+        t('确认公开'),() => request(mode,body));
+    }
+  }
   if (mode !== 'repeat') return request(mode,body);
   confirmAction(t('开启定时广播？'), preview(s),
     t('发送至 {0}，其他玩家可见。每 {1} 秒发送，锁屏和关闭网页后仍会继续。',addressOf(s),body.seconds),
@@ -1402,9 +1417,9 @@ function updateLanguage() {
   const changed = languageRevision !== s.revision || edit && edit.revision !== s.revision;
   const busy = s.live || s.sending || s.publishing || s.phoneComposing || s.phoneDictation;
   const modified = $('manualLanguage').value !== s.translationLanguage || $('manualOriginal').checked !== s.showOriginal;
-  $('languageFields').disabled = !!changed || busy || externalModel(s.offline,'mt');
+  $('languageFields').disabled = !!changed || busy || serviceBlocked(s,'mt');
   $('saveLanguage').disabled = $('languageFields').disabled || !modified;
-  set('languageNote', s.offline.mtLan || s.offline.mtExtension ? phoneOnly(s) : s.offline.mtCloud ? t('在线翻译会上传文字，可能产生费用。请在手机上授权和使用。') :
+  set('languageNote', serviceBlocked(s,'mt') ? phoneOnly(s) :
     changed ? t('草稿或翻译设置已变化，请关闭后重新打开。') :
     busy ? t('请先完成输入并停止发送和实时显示。') :
     !s.translationReady && s.offline.checkingModel ? t('手机正在试运行模型，请稍候。') :
@@ -1444,14 +1459,14 @@ function stopCaptions() {
 }
 $('stopVoice').onclick = stopCaptions;
 function captionPrivacyNote(offline) {
-  if (offline.asrExtension || offline.mtExtension) return t('请在应用内管理扩展和相关任务。');
+  if (offline.asrExtension || offline.mtExtension) return t('服务不可用，请检查账号、模型或局域网连接。');
   if (lanModel(offline)) return t('局域网任务会将语音片段或文字发给已确认的设备。网页不接收音频。') +
     (offline.asrCloud || offline.mtCloud ? ' ' + t('在线任务可能计费。') : '');
   const {asrCloud, mtCloud} = offline;
   if (!asrCloud && !mtCloud) return t('可在应用或浏览器中开启字幕。声音在应用所在设备离线处理。');
   const route = asrCloud && mtCloud ? t('在线识别和翻译会上传声音和文字。') :
     asrCloud ? t('在线识别会上传声音，翻译在手机上完成。') : t('识别在手机上完成，在线翻译只上传文字。');
-  return route+' '+t('服务可能收费。请在手机上授权和开启，网页仅显示已发字幕。');
+  return route+' '+t('在线任务可能计费。');
 }
 function renderCaptions(s) {
   const {active, capturing, caption, preferences, followGameMic, gameMic, onlineNotice} = s.voice;
@@ -1468,14 +1483,14 @@ function renderCaptions(s) {
   set('voiceReady', checkingModel ? t('试运行中…') : lost ? t('已断开') :
     missing || localVoice && (!s.microphone.asrReady || !s.microphone.mtReady) ? t('待安装') :
     lan ? t('局域网模型') : extension ? t('扩展') : cloud ? t('在线服务') : t('已就绪'));
-  set('captionPrivacy', localVoice ? t('可在应用或浏览器中开启字幕。声音在应用所在设备离线处理。') :
-    captionPrivacyNote(s.offline));
+  set('captionPrivacy', external ? captionPrivacyNote(s.offline) :
+    cloud ? serviceUse(s,true,true) : t('可在应用或浏览器中开启字幕。声音在应用所在设备离线处理。'));
   set('voicePhase', !active ? t('未开启') : capturing ? t('运行中') : t('启动中'));
   $('followGameMic').checked = !!followGameMic;
   $('followGameMic').disabled = active;
   const browser = s.microphone.captioning;
   set('micRule', followGameMic ? (browser ? t('浏览器持续收音。静音或状态未知时暂停识别，关麦前的最后一句仍会译完发出。') :
-    t('手机持续收音，游戏静音或状态未知时暂停识别。关麦前的最后一句仍可能发出。')) :
+    t('手机持续收音，游戏静音或状态未知时暂停识别。关麦前的最后一句仍会译完发出。')) :
     t('即使在 VRChat 中静音，字幕仍会发送给其他玩家。'));
   set('micState', !active ? t('选择字幕的麦克风') :
     !capturing ? (browser ? t('正在连接语音输入…') : t('正在启动手机麦克风…')) :
@@ -1490,7 +1505,7 @@ function renderCaptions(s) {
     followGameMic && (!active || gameMic === 'WAITING') ? t('请在 VRChat 中开启 OSC 并确认已发现游戏设备。读不到状态时可尝试重开 OSC。') :
     active ? t('停止翻译后可更改开麦识别设置。') :
     !s.microphone.allowed ? t('请在 PocketOSC 的「网页控制」中打开「允许浏览器麦克风」。') :
-    !localVoice ? t('浏览器语音仅使用应用所在设备的离线模型。请在应用内切换模型或选择离线扩展。') :
+    external ? phoneOnly(s) :
     t('使用下方的浏览器麦克风，或在应用内开启本机收音。'));
   $('voiceHint').hidden = !$('voiceHint').textContent;
   $('voiceCard').dataset.state = !active ? 'OFF' : capturing ? 'ACTIVE' : 'STARTING';
@@ -1499,7 +1514,7 @@ function renderCaptions(s) {
   $('stopVoice').hidden = $('stopVoiceNote').hidden = !active;
   $('browserCaptions').hidden = active;
   $('captionPreferences').disabled = active || external;
-  set('captionHelp', external && (extension || lan) ? phoneOnly(s) : external ? t('已选在线服务。请在手机上调整字幕设置。') :
+  set('captionHelp', external ? phoneOnly(s) :
     active ? t('停止翻译后可调整语言和格式。') : t('可多选，至少保留一种。设置会同步到手机。'));
   $('captionOriginal').checked = original;
   $('captionLabels').checked = labels;
@@ -1840,11 +1855,11 @@ function renderModels(s) {
   for (const key of modelTasks) {
     const engine = offline[key], lan = offline[key+'Lan'], cloud = externalModel(offline,key), speech = key === 'asr';
     const current = offline.models.find(model => speech ? model.backend === offline.backend : model.id === offline.textModel);
-    set(key+'Status', lan ? t('局域网模型') : cloud ? t('在线服务') : current ? modelName(current) : engine.label);
+    set(key+'Status', lan ? t('局域网模型') : cloud ? (offline[key+'Extension'] ? t('扩展') : t('在线服务')) : current ? modelName(current) : engine.label);
     const phase = engine.ready ? warmStates[engine.state] : offline.checkingModel ? '' : t('模型未就绪');
     set(key+'State', lan ? (engine.ready ? t('已就绪') : t('已断开')) : cloud ? engine.label : [engine.label, phase,
       engine.automatic && t('自动预热')].filter(Boolean).join(' · '));
-    set(key+'Hint', lan ? phoneOnly(s) : cloud ? t('请在手机上授权并使用在线服务。切回离线后可在此选用和预热模型。') :
+    set(key+'Hint', cloud ? (serviceBlocked(s,key) ? phoneOnly(s) : serviceDisclosure(s.services[key],speech)) :
       !speech ? t('聊天和字幕共用翻译模型。默认选用 Q4，内存有限时可选 Q3。') :
       offline.lowMemory ? t('手机内存有限，建议使用推荐的轻量模型。') :
       t('语音输入只需识别，字幕还需翻译。'));
@@ -2095,6 +2110,7 @@ window.addEventListener('resize', () => {
 window.visualViewport?.addEventListener('resize',fitComposer);
 // Capture insertion coordinates before the permission prompt. An asynchronous result must
 // never replace another tab's newer draft, an IME composition or a live public edit.
+const servicePanel = createServicePanel();
 const browserVoice = createBrowserVoice({
   $, t, set, warn, addressOf, state:() => online ? snapshot : null, refresh:() => request('state'),
   selection() {

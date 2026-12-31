@@ -35,7 +35,7 @@ public class ControlServerTest {
         try (var occupied = new java.net.ServerSocket(0, 1, loopback);
              var server = new ControlServer(loopback, occupied.getLocalPort(),
                      java.util.Map.of("controller.html", "PocketOSC".getBytes(StandardCharsets.UTF_8)),
-                     (peer, data) -> data)) {
+                     (peer, data, secure) -> data)) {
             assertNotEquals("127.0.0.1:" + occupied.getLocalPort(), server.host);
             assertTrue(request(server, "GET /", null, "127.0.0.1").endsWith("PocketOSC"));
         }
@@ -48,7 +48,7 @@ public class ControlServerTest {
             var assets = java.util.Map.of("controller.html", "page".getBytes(), "controller.js", "script".getBytes(),
                     "controller.css", "style".getBytes(), "controller-i18n.js", "locale".getBytes());
             try (var server = new ControlServer(InetAddress.getByName(first), 0, assets,
-                    (peer, data) -> { calls.incrementAndGet(); return data; })) {
+                    (peer, data, secure) -> { assertTrue(secure); calls.incrementAndGet(); return data; })) {
                 assertTrue(request(server, "GET /", null, second).endsWith("page"));
                 assertTrue(request(server, "GET /controller.js", null, second).contains("Content-Type: text/javascript"));
                 assertTrue(request(server, "GET /controller-i18n.js", null, second).endsWith("locale"));
@@ -68,7 +68,7 @@ public class ControlServerTest {
         var first = InetAddress.getByName("127.0.0.1");
         var calls = new AtomicInteger();
         var stream = "decafbad".repeat(4);
-        try (var server = new ControlServer(first, 0, java.util.Map.of(), (peer, text) -> text, null,
+        try (var server = new ControlServer(first, 0, java.util.Map.of(), (peer, text, secure) -> text, null,
                 (peer, id, sequence, window, audio, command) -> {
                     assertEquals(stream, id);
                     assertEquals(calls.getAndIncrement(), sequence);

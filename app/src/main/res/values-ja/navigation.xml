@@ -31,8 +31,8 @@
     <string name="web_peer">操作中の端末</string>
     <string name="web_waiting">最初の接続を待っています</string>
     <string name="web_privacy">信頼できる Wi-Fi でのみ使用してください。最初の端末は下書きの編集、送信履歴と心拍数の確認、追跡の操作ができます。HTTP は暗号化されません。使用後は終了してください。</string>
-    <string name="web_grant">オフラインモデルの操作を許可</string>
-    <string name="web_grant_detail">この接続でオフラインモデルのダウンロード、切り替え、事前読み込みを許可します。選択と自動読み込みの設定は保存されます。</string>
+    <string name="web_grant">モデルと拡張機能の管理を許可</string>
+    <string name="web_grant_detail">今回の接続でモデルのダウンロード、切り替え、予熱、速度測定、削除と拡張機能の管理を許可します。変更は保存されます。</string>
     <string name="status_enabled">オン</string>
     <string name="status_disabled">オフ</string>
     <string name="status_in_use">使用中</string>
@@ -54,9 +54,13 @@
     <string name="web_no_https">HTTPS を開始できません。他の端末ではテキスト操作のみ利用できます。</string>
     <string name="web_http">通常の操作 · HTTP</string>
     <string name="web_mic_grant">ブラウザーのマイクを許可</string>
-    <string name="web_mic_info">この接続中、ブラウザーの音声をこの端末に送り、オフラインで文字入力や字幕翻訳ができます。アプリは端末のマイクを起動しません。</string>
+    <string name="web_mic_info">今回の接続でブラウザの音声をこの端末に送り、音声入力や字幕翻訳に使います。この端末のマイクは起動しません。</string>
     <string name="web_mic_active">ブラウザー音声を受信中</string>
     <string name="web_mic_stop">ブラウザー音声を停止</string>
     <string name="web_mic_captions">ブラウザーのマイクを使用中。翻訳字幕は他のプレイヤーにも表示されます。</string>
     <string name="web_mic_follow">ブラウザーは集音を続けます。ミュートや状態不明の間は認識を休止し、ミュート直前の発話は翻訳して送ります。</string>
+    <string name="web_services_grant">オンラインサービスと LAN 共有を許可</string>
+    <string name="web_services_info">今回の安全な接続で設定済みサービスの選択と利用、モデルの接続と共有を許可します。音声やテキストの送信に料金がかかる場合があります。認証情報は端末に残ります。</string>
+    <string name="web_heart_grant">Bluetooth 心拍計の操作を許可</string>
+    <string name="web_heart_info">今回の安全な接続で心拍計の検索、接続、切断を許可します。最初にこの端末で Bluetooth を許可してください。</string>
 </resources>

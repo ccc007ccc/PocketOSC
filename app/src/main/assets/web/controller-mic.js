@@ -14,7 +14,7 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
     if (!mic.allowed) return 'disabled';
     if (s.voice.active || mic.dictating || mic.captioning || s.phoneDictation || s.phoneComposing ||
         s.live || s.sending || s.publishing || s.busyManual) return 'busy';
-    if (!mic.asrLocal || captions && !mic.mtLocal) return 'external';
+    if (!mic.asrAllowed || captions && !mic.mtAllowed) return 'external';
     if (!mic.asrReady || captions && !mic.mtReady) return 'models';
     if (captions && !s.address) return 'target';
     return '';
@@ -25,8 +25,8 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
       case 'unsupported': return t('此浏览器不支持网页收音。请使用支持麦克风和 AudioWorklet 的新版浏览器。');
       case 'disabled': return t('请在 PocketOSC 的「网页控制」中打开「允许浏览器麦克风」。');
       case 'busy': return t('请先结束已有的语音、发送、实时显示或测速任务。');
-      case 'external': return t('浏览器语音仅使用应用所在设备的离线模型。请在应用内切换模型或选择离线扩展。');
-      case 'models': return t('请先在应用内准备好离线识别模型。字幕还需要离线翻译模型。');
+      case 'external': return phoneOnly(state());
+      case 'models': return t('服务不可用，请检查账号、模型或局域网连接。');
       case 'target': return t('请选择运行 VRChat 的设备，确认 OSC 地址和网络连接。');
       case 'changed': return t('模型、字幕设置或目标已变化，请重新确认。');
       case 'denied': return t('浏览器没有麦克风权限。请检查此网站和系统的麦克风设置。');
@@ -52,7 +52,7 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
     const captions = prompt.captions;
     // Once a public destination has been shown, never replace it under a pending click.
     if (prompt.blocked === 'changed') return;
-    const changed = captions && prompt.shown && prompt.consent !== s.microphone.consent;
+    const changed = prompt.shown && prompt.consent !== s.microphone.consent;
     const blocked = changed ? 'changed' : issue(s,captions);
     if (blocked === prompt.blocked && s.microphone.consent === prompt.consent) return;
     resetView();
@@ -74,19 +74,21 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
     }
     $('micStart').hidden = false;
     set('micStart', captions ? t('开启公开字幕') : t('开始说话'));
+    prompt.shown = true;
+    const remote = !s.microphone.asrLocal || captions && !s.microphone.mtLocal;
     if (captions) {
-      prompt.shown = true;
       const prefs = s.voice.preferences, names = Object.fromEntries(s.languages);
       const languages = prefs.targets.map(key => names[key]).join(' · ');
       set('micStatus', addressOf(s)+'\n'+languages+(prefs.original ? ' · '+t('显示原文') : '')+
         (prefs.labels ? ' · '+t('语种标签') : ''));
-      set('micHelp', s.voice.followGameMic ?
+      const rule = s.voice.followGameMic ?
         t('仅在 VRChat 开麦时识别。浏览器持续收音。静音或状态未知时暂停识别，关麦前的最后一句仍会译完发出。检测有延迟，字幕会公开。') :
-        t('浏览器会持续向应用传送语音并离线翻译。字幕对其他玩家可见，即使游戏静音也会发送。'));
+        t('浏览器会持续传送语音。字幕对其他玩家可见，即使游戏静音也会发送。');
+      set('micHelp',[rule,serviceUse(s,true,true)].join('\n'));
       $('micBackgroundRow').hidden = $('micBackgroundNote').hidden = false;
     } else {
       set('micStatus',t('语音输入'));
-      set('micHelp',t('声音传到应用离线识别，完成后只写入网页草稿。'));
+      set('micHelp',remote ? serviceUse(s,true,false)+'\n'+t('识别结果只写入网页草稿。') : t('声音传到应用离线识别，完成后只写入网页草稿。'));
     }
   }
 
@@ -97,7 +99,7 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
     set('micTitle', captions ? t('浏览器字幕') : t('语音输入'));
     showPrompt(s);
     dialog.showModal();
-    if (!captions && !prompt.blocked) begin();
+    if (!captions && !prompt.blocked && s.microphone.asrLocal) begin();
   }
 
   function headers(take, audio) {
@@ -272,7 +274,7 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
     prompt = null;
     resetView();
     set('micStatus',t('正在请求麦克风权限…'));
-    set('micHelp',captions ? t('只使用此浏览器的麦克风。') : t('声音传到应用离线识别，完成后只写入网页草稿。'));
+    set('micHelp',captions ? t('只使用此浏览器的麦克风。') : serviceUse(s,true,false)+'\n'+t('识别结果只写入网页草稿。'));
     try {
       // Start both operations directly from the user's click (mobile browser gesture requirement).
       try { take.context = new AudioContext({sampleRate:16000,latencyHint:'interactive'}) }
@@ -305,7 +307,7 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
       node.onprocessorerror = () => fail(take, Error('interrupted'));
       node.port.onmessage = event => receive(take,event.data);
       take.requested = true;
-      await send(take,{action:'start',mode:captions?'captions':'dictation',consent,confirmed:captions,
+      await send(take,{action:'start',mode:captions?'captions':'dictation',consent,confirmed:captions,serviceConfirmed:true,
         address:s.address,port:s.port,followGameMic:take.follow});
       if (active !== take) return;
       take.started = performance.now();

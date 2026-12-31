@@ -147,6 +147,21 @@ internal class ChatSession(
         else -> textProblem(previewFor(value))
     }
     private var job: Job? = null
+    private var webTranslation: Job? = null
+
+    /** Revoking a controller grant must never cancel a newer post from the phone. */
+    fun revokeWebTranslation() {
+        if (liveWeb && translate) setLive(false)
+        if (job != null && job === webTranslation) cancelSend()
+        webTranslation = null
+    }
+
+    fun sendWeb(mode: Delivery): Boolean {
+        val translated = mode == Delivery.POST && !input.telemetry && translate
+        if (!send(mode)) return false
+        webTranslation = if (translated) job else null
+        return true
+    }
     private var sendingTelemetry = false
 
     @JvmOverloads fun edit(value: ChatText, realtime: Boolean = false) {

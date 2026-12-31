@@ -40,7 +40,7 @@ private fun JSONObject.captionPreferences(): TranslationOptions {
 }
 
 /** Main-thread API. Phone and browser share settings, model files, output locks and validation. */
-internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
+internal fun PocketSession.webRequest(q: JSONObject, secure: Boolean = false): JSONObject {
     val uiLanguage = when (val code = q.optString("uiLanguage")) {
         "en", "ja", "ko" -> code
         else -> "zh"
@@ -98,7 +98,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (!chat.configureSplit(seconds, cycles)) return error("请先在手机上完成当前输入。")
         }
         "configureTranslation" -> {
-            if (!routes.local(false)) return error(externalControlNotice)
+            webServices.manualError(q, secure, upload = false)?.let { return error(it) }
             if (q.getLong("revision") != chat.revision) return error("手动翻译设置已变化，请重新确认。")
             if (chat.locked || chat.live || chat.composing || dictationBusy)
                 return error("请先完成输入并停止发送和实时显示。")
@@ -114,7 +114,8 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             followGameMic(q.opt("enabled") as? Boolean ?: return error("操作或参数无效，请检查设置。"))
         }
         "captionPreferences" -> {
-            if (routes.external && !webMicrophone.mayConfigureCaptions) return error(externalControlNotice)
+            if (webServices.selection(true, secure) == null || webServices.selection(false, secure) == null)
+                return error(externalControlNotice)
             if (q.getJSONObject("previous").captionPreferences() != captionOptions)
                 return error("字幕设置已变化，请确认后重试。")
             if (!setCaptionOptions(q.getJSONObject("preferences").captionPreferences()))
@@ -125,6 +126,8 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
                 return error("字幕会话已变化，请刷新后重试。")
             stopVoice()
         }
+        "selectService", "modelSharing", "heartControl" ->
+            webServices.request(action, q, secure)?.let { return error(it) }
         "pauseAllModels", "selectModel", "autoWarm", "warmModel", "speechBackend" ->
             webModelAction(action, q)?.let { return error(it) }
         "manualOptions" -> {
@@ -135,7 +138,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             // Stopping a phone-initiated live session must remain available on the web.
             // This is the only translated option that cannot start or refresh an upload.
             val stopOnly = chat.live && !live && chat.translate && split == chat.split
-            if (translate && !routes.local(false) && !stopOnly) return error(externalControlNotice)
+            if (translate && !stopOnly) webServices.manualError(q, secure, upload = live)?.let { return error(it) }
             if (chat.locked || chat.input.telemetry) return error("请先结束发送并切回手动输入。")
             if (chat.composing) return error("请先在手机上完成输入法组字。")
             if (dictationBusy) return error("请先结束手机上的语音输入。")
@@ -161,10 +164,8 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             if (chat.composing) return error("请先在手机上完成输入法组字。")
             if (q.getLong("revision") != chat.revision) return error("文字已在手机上修改，请重新载入后确认。")
             val realtime = action == "edit" && q.optBoolean("realtime")
-            // Editing a non-live draft does not trigger inference. A remote action
-            // must never be able to upload text or consume the phone's API credit.
-            if (!routes.local(false) && chat.translate &&
-                (realtime || action == "post" && !q.getBoolean("telemetry"))) return error(externalControlNotice)
+            if (chat.translate && (realtime || action == "post" && !q.getBoolean("telemetry")))
+                webServices.manualError(q, secure, upload = true)?.let { return error(it) }
             if (realtime && !chat.ownsWebLive(liveTicket)) return error("网页实时显示已停止。")
             if ((action != "edit" || realtime) && !sameTarget())
                 return error("OSC 目标已变化，请重新确认。")
@@ -183,7 +184,7 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
             // Never send a previous draft if a concurrent editor or an active page group refused this edit.
             if (chat.input != updated) return error("文字已在手机上修改，请重新载入后确认。")
             if (realtime) chat.keepWebLive(liveTicket)
-            if (action != "edit" && !chat.send(Delivery.valueOf(action.uppercase())))
+            if (action != "edit" && !chat.sendWeb(Delivery.valueOf(action.uppercase())))
                 return error(chat.problem.ifEmpty { "请先设置 OSC 目标。" })
         }
         "cancelPages" -> {
@@ -263,11 +264,11 @@ internal fun PocketSession.webRequest(q: JSONObject): JSONObject {
         else -> return error("不支持的操作。")
     }
     val knownHistory = if (action == "state") q.optString("knownHistory") else ""
-    return webState(q.optBoolean("full"), knownHistory, uiLanguage)
+    return webState(q.optBoolean("full"), knownHistory, uiLanguage, secure)
 }
 
 // Deliberately omit capture data, ASR results and draft translations. Only the phone
-// can start recording. The browser can stop the session and see its published text.
+// can start its own microphone. The browser sees only published captions here.
 private fun PocketSession.captionState(language: String): JSONObject {
     val active = voice
     return JSONObject().put("active", active != null)
@@ -280,14 +281,14 @@ private fun PocketSession.captionState(language: String): JSONObject {
             .put("original", captionOptions.showOriginal).put("labels", captionOptions.labels))
 }
 
-private fun PocketSession.webState(full: Boolean, knownHistory: String, language: String): JSONObject {
+private fun PocketSession.webState(full: Boolean, knownHistory: String, language: String, secure: Boolean): JSONObject {
     fun notice(source: String) = statusText(source, language)
     val result = if (ui.cameraOpen) screen?.skeletonState() ?: JSONObject() else JSONObject()
         .put("mask", 0).put("width", 0).put("heightPx", 0).put("front", false).put("joints", JSONArray())
     val sample = monitor.reading
     val rate = heart.bpm
     result.put("https", remote.secureAddress()).put("browserAddress", peer)
-        .put("microphone", webMicrophone.state())
+        .put("microphone", webMicrophone.state(secure)).put("services", webServices.state(secure, language))
     result.put("address", osc.target.host).put("port", osc.target.port)
         .put("targetLocked", targetLocked).put("targetLockHint", if (targetLocked) notice(targetLockHint) else "")
         .put("oscAutomatic", osc.automatic).put("oscSearching", discovery.searching)

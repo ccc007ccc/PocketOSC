@@ -7,6 +7,7 @@
   <title>PocketOSC · 网页控制</title>
   <link rel="stylesheet" href="/controller.css">
   <script defer src="/controller-i18n.js"></script>
+  <script defer src="/controller-services.js"></script>
   <script defer src="/controller-mic.js"></script>
   <script defer src="/controller.js"></script>
 </head>
@@ -100,6 +101,10 @@
           <section class="card" id="heartCard">
             <div class="between"><h2>蓝牙心率</h2><strong id="heartRate">— bpm</strong></div>
             <p id="heartHint"></p>
+            <div id="sensorPanel" hidden>
+              <div class="group" id="sensors"></div>
+              <button type="button" id="sensorAction" class="block"></button>
+            </div>
           </section>
           <section class="card" id="adb">
             <div class="between"><h2>无线 ADB</h2><button class="primary" id="connect">连接设备</button></div>
@@ -200,11 +205,12 @@
               </div>
               <button id="browserCaptions" class="primary block"><svg aria-hidden="true"><use href="#i-mic"/></svg>使用浏览器麦克风</button>
               <button id="stopVoice" class="danger block" aria-describedby="stopVoiceNote" hidden>停止翻译</button>
-              <p id="stopVoiceNote" hidden>停止后，未发送的字幕会取消。</p>
+              <p id="stopVoiceNote" hidden>点击停止翻译会取消未发字幕。仅在游戏里关麦，最后一句仍会译完发出。</p>
             </div>
             <div class="group">
               <button class="line" id="voiceTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>目标设备<b id="voiceDevice"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
               <button class="line" data-models="voice"><svg class="glyph blue" aria-hidden="true"><use href="#i-library"/></svg>模型中心<b id="voiceReady"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+              <button type="button" class="line" data-services><svg class="glyph" aria-hidden="true"><use href="#i-wave"/></svg>识别与翻译服务<b></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
               <label class="switch line">仅在 VRChat 开麦时识别<input id="followGameMic" type="checkbox" role="switch" aria-describedby="micRule"><span></span></label>
             </div>
             <p class="footnote" id="micRule"></p>
@@ -315,7 +321,7 @@
                 </select></div>
                 <button class="line" id="settingsChooseTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>OSC 目标<b id="settingsTarget"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
                 <button class="line" id="settingsModels" data-models="voice"><svg class="glyph" aria-hidden="true"><use href="#i-library"/></svg>模型中心<b id="modelSummary"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
-                <div class="line">运行方式<b id="processingMode"></b></div>
+                <button type="button" class="line" data-services><svg class="glyph" aria-hidden="true"><use href="#i-wave"/></svg>识别与翻译服务<b id="processingMode"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
                 <button class="line" id="settingsLanguage"><svg class="glyph orange" aria-hidden="true"><use href="#i-language"/></svg>手动翻译<b id="settingsTargetLanguage"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
               </div>
             </div>
@@ -396,6 +402,9 @@
           </button>
         </div>
       </div>
+      <div class="serviceLinks">
+        <button type="button" data-services>识别与翻译服务</button>
+      </div>
       <p class="engineGuide" id="voiceEngineGuide"></p>
       <p class="modelIntro" id="modelPermission"></p>
       <div id="translationModels">
@@ -432,6 +441,39 @@
     </section>
   </div>
 </dialog>
+<dialog id="servicesDialog" class="sheet" aria-labelledby="servicesTitle" closedby="any">
+  <div class="sheetHead"><h2 id="servicesTitle">识别与翻译服务</h2><button data-cancel class="glass round" aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <p id="serviceError" role="alert" class="warn"></p>
+  <div class="sheetBody">
+    <p id="serviceInfo"></p>
+    <a id="serviceHttps" hidden></a>
+    <section>
+      <h3 class="sectionTitle">语音识别</h3>
+      <div class="group serviceList" id="asrServices"></div>
+    </section>
+    <section>
+      <h3 class="sectionTitle">文字翻译</h3>
+      <div class="group serviceList" id="mtServices"></div>
+    </section>
+    <p class="footnote" id="serviceBusy"></p>
+    <section class="card" id="sharingPanel" hidden>
+      <h3>局域网模型</h3>
+      <p id="sharingInfo" role="status"></p>
+      <div id="shareDevices" class="group"></div>
+      <div class="serviceLinks">
+        <button id="findServices"></button>
+        <button id="shareModels"></button>
+      </div>
+      <details id="manualPeer">
+        <summary>手动连接共享模型</summary>
+        <label for="shareAddress">设备地址和端口</label>
+        <input id="shareAddress" placeholder="192.168.1.2:12345" autocomplete="off" maxlength="24" spellcheck="false">
+        <button id="joinModels" class="block">连接设备</button>
+      </details>
+      <p id="sharingNote"></p>
+    </section>
+  </div>
+</dialog>
 <dialog id="languageDialog" class="sheet" aria-labelledby="languageTitle">
   <form id="languageForm">
     <div class="sheetHead"><h2 id="languageTitle">手动翻译</h2><button type="button" data-cancel class="glass round" aria-label="关闭翻译设置"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
@@ -441,6 +483,7 @@
         <label class="switch line">随译文显示原文<input type="checkbox" role="switch" id="manualOriginal"><span></span></label>
       </fieldset>
       <p class="footnote" id="languageNote"></p>
+      <button type="button" class="quiet" data-services>识别与翻译服务</button>
       <button type="button" class="quiet" data-models="voice" data-task="mt">管理离线模型</button>
     </div>
     <button class="primary block" id="saveLanguage">保存设置</button>

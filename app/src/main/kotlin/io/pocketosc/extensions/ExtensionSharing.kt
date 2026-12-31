@@ -18,6 +18,7 @@ internal class ExtensionSharing(
 ) {
     private val manager = context.getSystemService(ConnectivityManager::class.java)
     private var session: Job? = null
+    internal val sessionId: Any? get() = session
     private var advertisement: LanAdvertisement? = null
     private var watch: AutoCloseable? = null
     var hosting by mutableStateOf<String?>(null)
