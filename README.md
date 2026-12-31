@@ -26,7 +26,7 @@ PocketOSC runs on ARM64 devices with Android 9 or later. The app and web control
 | [Dictate a draft](docs/guide.md#hold-to-talk) | Chat → Microphone | Mic access and speech recognition. Release to edit your text |
 | [Translate text](docs/guide.md#models) | Chat → Translate | A translator. You can include the original |
 | [Show captions](docs/guide.md#continuous-captions-from-the-phone-mic) | Captions → Start captions | Mic access, speech recognition and translation. Pick one or more languages |
-| [Browser dictation and captions](docs/guide.md#web-control) | Web control → Allow browser microphone | Open the displayed HTTPS address on the same Wi-Fi. Models run on the app device. No ADB required |
+| [Browser dictation and captions](docs/guide.md#web-control) | Web control → Allow browser microphone | Open the displayed HTTPS address on the same Wi-Fi. Use local models or allow configured online and LAN services. No ADB required |
 | [Monitor performance and heart rate](docs/guide.md#monitoring-and-broadcasts) | Monitor → Device | Connect Android devices via ADB or use a Bluetooth heart rate sensor independently. Choose which readings to share |
 | [Track your body](docs/guide.md#body-tracking) | Body → Open camera | Mount your phone with your head and feet in view. Try MediaPipe Full first |
 

@@ -74,7 +74,14 @@ flowchart TD
     B[浏览器] --> R[RemotePanel / WebControls]
     R --> S
     B -->|HTTPS| BC[WebMicrophone / BrowserAudio]
-    BC -->|仅本机离线任务| V
+    BC --> V
+    V --> MG[MicGate / CaptionConnection]
+    MG -->|OSCQuery MuteSelf| G
+    R --> WS[WebServices]
+    WS --> M
+    WS --> HR
+    WS --> XW[WebExtensions / WebBenchmarks]
+    XW --> D
     R --> W[WebModels]
     W --> L
     R --> J[WebQuest]
@@ -125,17 +132,18 @@ flowchart TD
 - 包名、命名空间用 `io.pocketosc`，包路径与源码目录一致。应用私有 JNI 库以 `libpocketosc_` 开头。改动 JNI 接口时同步核对 Kotlin 声明、C++ 导出、R8 规则和打包检查。
 - `core` 只放 JVM 可独立测试的位姿数据、解算与 OSC 编码。Android 权限、相机和服务由 `app` 接入。按功能放置业务代码和对应测试。`PocketSession` 协调手机、通知与网页，发送和推理共用会话规则。
 - 视图放在 `ui` 的对应功能目录。页面横滑让标题与选中块跟随同一分页进度，直接拖动导航才触发镜片形变。玻璃控件的采样层应独立于控件自身。保留低版本系统、减少透明效果和[头显窗口](headsets.zh-CN.md)路径。
-- [网页收音](../app/src/main/kotlin/io/pocketosc/web/WebMicrophone.kt)要求应用端单独授权和浏览器用户操作。控制与语音共用首个连接地址，局域网语音只走 HTTPS，另允许同机回环。浏览器通过 [AudioWorklet](../app/src/main/assets/web/controller-pcm.js) 生成 16 kHz 单声道 PCM16LE。每帧 20 毫秒，按帧序号依次确认。队列溢出、缺帧或超时即停止，绝不重传。服务端只接受本机离线模型或安装在本机的离线扩展。语音输入和字幕共用原有识别、翻译、发送和资源锁。未确认文字仅返回听写标签页。公开字幕必须确认模型、目标和语言配置，关闭会话后清空授权。
-- [蓝牙心率](../app/src/main/kotlin/io/pocketosc/heart/BluetoothHeartRadio.kt)只在点击查找后按服务 UUID 180D 扫描，点选后订阅 2A37 通知。旧连接回调、无接触和过期读数都不能触发广播。不持久化心率历史、蓝牙地址或自动重连。网页不提供扫描、选设备或访问蓝牙标识的接口。
+- [网页收音](../app/src/main/kotlin/io/pocketosc/web/WebMicrophone.kt)要求应用端单独授权和浏览器用户操作。控制与语音共用首个连接地址，局域网语音只走 HTTPS，另允许同机回环。浏览器通过 [AudioWorklet](../app/src/main/assets/web/controller-pcm.js) 生成 16 kHz 单声道 PCM16LE。每帧 20 毫秒，按帧序号依次确认。队列溢出、缺帧或超时即停止，绝不重传。两端共用 [MicGate](../app/src/main/kotlin/io/pocketosc/translation/MicGate.kt)。跟随游戏开麦时，每两帧发送一包。每次开麦分配新编号，关麦后浏览器改发静音帧。主机只处理两次有效开麦读数间、编号匹配的音频。正常静音结束当前分句，保留已确认的识别、翻译和发送任务。状态失效或用户停止时让旧任务失效。语音输入和字幕共用原有识别、翻译、发送和资源锁。未确认文字仅返回听写标签页。公开字幕必须确认模型、目标和语言配置，关闭会话后清空授权。
+- [蓝牙心率](../app/src/main/kotlin/io/pocketosc/heart/BluetoothHeartRadio.kt)只在点击查找后按服务 UUID 180D 扫描，点选后订阅 2A37 通知。旧连接回调、无接触和过期读数都不能触发广播。不持久化心率历史、蓝牙地址或自动重连。在本次安全连接授权后，网页可以请求主机扫描和连接。只返回经过处理的显示名、临时选择编号和状态，不传硬件地址。
 - 网页资源集中于 `app/src/main/assets/web`。增减资源时同步 `RemotePanel` 和 APK 清单。手机与网页的语言选项保持一致，文案和格式参数覆盖所有语言。
 - OSC、ADB 与局域网模型共用[局域网地址检查](../app/src/main/kotlin/io/pocketosc/network/LocalEndpoint.kt)、[网络选择](../app/src/main/kotlin/io/pocketosc/network/LanRoute.kt)和[服务发现](../app/src/main/kotlin/io/pocketosc/network/LanDiscovery.kt)，分别保存目标。[AdbSetup](../app/src/main/kotlin/io/pocketosc/quest/AdbSetup.kt)仅在本机弹窗内配对，临时端口和六位码不落盘。[AdbStream](../app/src/main/kotlin/io/pocketosc/quest/AdbStream.kt)只打开固定的只读采样流，已确认的加密端点拒绝降级。断线时清除读数并停止依赖设备负载的广播。
 - [ADB 采样命令](../app/src/main/kotlin/io/pocketosc/quest/TelemetryCommand.kt)只使用固定只读路径，按普通权限读取 KGSL 百分比或忙碌时间比值。两者均无效且目标设备提供 `su` 时，每条采样流至多启动一次独立的 GPU 读取进程。通过 Android mksh 管道传送固定采样信号，等待授权时继续更新 CPU 和内存。权限丢失、超时或读不到数据后不复用上次的百分比。未从网络、网页或用户配置接收命令和文件路径。
 - Android 无线调试在配对和连接时分别生成临时自签名证书。[AdbTls](../app/src/main/kotlin/io/pocketosc/quest/AdbTls.kt)只在单个 ADB 套接字上校验单张证书的有效期、签发者和自签名。若证书限制用途，必须允许数字签名和 TLS 服务端认证。遇到不支持的关键扩展时拒绝握手。[AOSP 的 ADB 证书](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/crypto/x509_generator.cpp)没有共用的受信任 CA，因此只给私有的 `DeviceCertificate` 标注 `CustomX509TrustManager` Lint 例外。配对码验证本次配对，后续由目标设备核准客户端公钥。服务名、地址和临时证书本身都不能证明目标身份，只在可信网络使用。不要将该证书策略用于 HTTPS、在线服务或组件下载。
 - [局域网模型](guide.zh-CN.md#局域网模型)在选定的 Wi-Fi 或以太网私有 IPv4 上绑定动态 TCP 端口，使用 `_pocketosc-ml._tcp.` 发现。同一子网内可手输地址。[ModelTls](../app/src/main/kotlin/io/pocketosc/sharing/ModelTls.kt) 使用 TLS 1.3，双方验证临时证书及密钥持有证明。自动发现时检查所选 DNS-SD 记录的 `tls-sha256` 与连接证书一致，失效记录不能直接转到另一台设备。手输地址在没有广播记录时仅绑定本次连接的证书。发现广播无法证明设备归属，只有在可信网络上才应开启共享。协议 v2 不与 0.6.5 的 v1 混连。
-- [模型协议](../app/src/main/kotlin/io/pocketosc/sharing/ModelProtocol.kt)限定 16 kHz 单声道 PCM16LE、UTF-8 文本、目标语言和请求编号。最多四条连接，每条最多两项在途任务。只向对应的本地引擎提交请求。连接绑定到所选网络和会话，断开后停止相关录音和发送，旧选择保持不可用，禁止跨连接复用或自动切换到付费服务。网页只显示任务状态，不能发起模型连接或代调。
+- [模型协议](../app/src/main/kotlin/io/pocketosc/sharing/ModelProtocol.kt)限定 16 kHz 单声道 PCM16LE、UTF-8 文本、目标语言和请求编号。最多四条连接，每条最多两项在途任务。只向对应的本地引擎提交请求。连接绑定到所选网络和会话，断开后停止相关录音和发送，旧选择保持不可用，禁止跨连接复用或自动切换到付费服务。[WebSharing](../app/src/main/kotlin/io/pocketosc/web/WebSharing.kt) 在安全连接和共享授权下提供发现、直连、启动共享和断开。关闭网页控制或撤销授权时只释放网页建立的连接。
 - [扩展中心](extensions.zh-CN.md)的任务选择经 `ModelRouting.current` 解析。识别和翻译分别使用唯一的生效渠道，扩展中断时保留选择。聊天、字幕、预热和网页授权均按这一结果判断。只有最终识别结果可交给翻译或公开发送。主程序锁定引擎实现，扩展包按引擎声明配置，`extension-protocol` 只保存公共协议。修改消息或编解码时同步核对示例与扩展仓库中的协议快照。
 - 独立局域网扩展使用 `_pocketosc-ext._tcp.` 和明文 TCP，按用户选择的服务及实例 ID 匹配。它和上面的模型共享服务分别发现、连接、取消和停止。索引只收录验证后的正式包，校验工具、Schema 和模板变更需要与[正式索引](https://github.com/ccc007ccc/PocketOSC-extension-index)一起复验。
-- [在线账号](online.zh-CN.md)由手机管理，分别保存用户确认的语音和文字服务选择。重启时核对账号和任务是否可用，只恢复选择。录音、聊天翻译和实时发送仍需在本次会话中由用户开启。控制网页不能改账号、读取密钥、启动应用端麦克风或代为调用在线推理。网络适配测试应使用合成请求及模拟服务，检查异常信息、日志和网页状态不含凭据或服务商返回的原始错误。
+- [在线账号](online.zh-CN.md)由手机管理，分别保存用户确认的语音和文字服务选择。重启时核对账号和任务是否可用，只恢复选择。录音、聊天翻译和实时发送仍需在本次会话中由用户开启。[WebServices](../app/src/main/kotlin/io/pocketosc/web/WebServices.kt) 在 HTTPS 或双端回环上核验在线和局域网授权。选择服务和首次传输数据分别确认，文字、语音和字幕绑定任务、服务版本与相关设置。账号、服务、授权或会话变化后不能沿用旧确认。网页不能改账号、读取密钥或启动应用端麦克风。网络适配测试应使用合成请求及模拟服务，检查异常信息、日志和网页状态不含凭据或服务商返回的原始错误。
+- [WebExtensions](../app/src/main/kotlin/io/pocketosc/web/WebExtensions.kt) 只列出应用已配置的目录，复核索引、安装状态和临时选择后复用应用的安装逻辑。[WebRemoval](../app/src/main/kotlin/io/pocketosc/web/WebRemoval.kt) 在引擎卸载后再次核对授权。[WebBenchmarks](../app/src/main/kotlin/io/pocketosc/web/WebBenchmarks.kt) 与应用共用离线测速流程。浏览器上传选中的测速照片使用独立的 `/benchmark-photo` 路径，限安全连接、单次测试选择、JPEG 和 1.5 MiB。原始上传缓冲区在请求结束时清空，任务副本在完成或取消后清空。
 - 模型与可选运行库由组件中心按需获取、验证、租用和释放。变更版本时核对来源、许可证、摘要和依赖，更新签名清单与测试。合成测速样音的内容固定，设备录音、照片、视频、模型文件、外部 SDK 和构建产物不得入库。
 - [公开回放](validation.zh-CN.md#公开样片)只放在 `.local` 和隔离包的私有目录。不得将个人素材、截帧、原始转写或可识别个人的测试输出放入 Git、APK 或运行库 ZIP。文档中的两张界面预览使用隔离包的模拟数据，更新前逐张检查内容。
 - Git 忽略规则不影响 Android 的资源收集。工程检查、`:app:checkMediaInputs` 和 [APK 校验](../tools/verify-apk.py)共用[媒体扩展名清单](../tools/media-extensions.txt)。增补格式时同步更新 `.gitignore`。构建前检查应用和核心库的资源目录，唯一允许的样音按长度和摘要核对。正式包校验还会用 AAPT2 将压缩后的图片文件名映射回资源名，核对仅保留 AppCompat 控件图片。

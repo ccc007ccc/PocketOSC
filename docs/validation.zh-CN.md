@@ -2,6 +2,17 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
+## v0.7.0 发布验收
+
+2026 年 12 月 31 日，版本码 25。OnePlus PJZ110（Android 16）和 Quest 3（API 34）使用隔离包、私有窗口和合成语音。
+
+- 手机和头显都通过网页服务授权与路由检查，头显通过紧凑窗口检查。手机布局首次检查未读到配对弹窗控件，原样复跑通过。常用语增加回归检查，在聊天页清空再换一个 OSC 目标，首次点击即由新端口收到原文，草稿和修订号保持不变。
+- Chromium 通过 14 组[网页回环](#网页)和 10 组[浏览器语音检查](#浏览器语音)。覆盖独立保存主题、减少透明效果、语言切换、320 像素窄窗、键盘和触控。手机测试应用没有录音权限。
+- 通过 Android NSD 发现同一设备发布的模拟 OSCQuery 服务。静音、状态未知期间均未发出新字幕。静音前的最后一句在关麦后经 Vosk 和 Hy-MT3 Q4 输出英文原文和中文译文。一次重开麦后的新语音未匹配预期英文词组，增加收包记录后连续两次复验通过。
+- 通过 9 组[网页服务与模型检查](#网页服务与模型检查)。实际下载并移除 SenseVoice、从正式目录安装微信输入法离线扩展及语言包，验证停用、启用、移除、撤权、过期确认和任务取消。以 QNN 1.7B 和 Hy-MT3 Q4 CPU 完成四轮组合测速。用公开样片的 720 × 1280 照片运行 Fit1，返回 17 个关节。在线服务使用模拟响应，蓝牙设备和 82 bpm 为测试输入。
+- 在同一手机的两个独立会话验证 TLS 模型连接、网页选择和实际翻译。另在录制用隔离包上以 Quest 3 为客户端、手机为共享端，经网页控制接口连接，选用 Qwen3-ASR 1.7B QNN 和 Hy-MT3 1.8B Q4 Hexagon。头显注入合成语音、Chromium 经转发的 HTTPS 连接传入同一句语音，两次均在头显 UDP 回环收到中英双语。撤销网页权限后连接断开。
+- 未用真实在线账号、实体心率设备、真人语音、Quest 浏览器或 VRChat 玩家会话验证。回环只检查 PocketOSC 的输出。未将模型测速结果作为游戏帧率或实际字幕延迟。
+
 ## v0.6.9 发布验收
 
 2026 年 12 月 31 日，版本码 24。使用 OnePlus PJZ110（Android 16）的隔离应用和私有测试窗口检查监控、心率与网页语音。
@@ -609,6 +620,28 @@ export PLAYWRIGHT_BROWSERS_PATH="$PWD/.local/osc/web/browsers"
 .local/osc/web/venv/bin/python tools/check-browser-game-mic.py 'https://127.0.0.1:<端口>' '<SHA-256 指纹>' --interface wlan0
 ```
 
+### 网页服务与模型检查
+
+先按[网页](#网页)准备临时浏览器环境。隔离包启动回环控制服务，只用测试账号、模拟服务和模拟心率设备。第一条命令在 Termux 执行。将输出的 `secureController`、`certificate` 传给 Ubuntu 内的[检查脚本](../tools/check-browser-services.py)。
+
+```sh
+su -c 'am instrument -w -e fixtureWindow yes -e controller yes -e webServices yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+```
+
+```sh
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.local/osc/web/browsers"
+.local/osc/web/venv/bin/python tools/check-browser-services.py 'https://127.0.0.1:<端口>' '<SHA-256 指纹>'
+```
+
+按需附加以下选项。脚本只针对隔离包，下载选项需要访问公开来源。
+
+| 选项 | 前提和操作 |
+| --- | --- |
+| `--benchmark` | 已安装可用的本机识别和翻译模型。核对取消、四轮耗时和中位数 |
+| `--pose <公开全身照>` | 同时包含组合测速。需已安装追踪模型。通过网页选图，复验分辨率、关节和相机状态 |
+| `--catalog` | 正式目录中至少有一个未安装的 WeType 或 Vosk 扩展。临时安装、停用、启用后移除语言包和扩展 |
+| `--remove` | 隔离包中未安装、未选用且无下载进度的 SenseVoice。下载并校验，拒绝过期请求，确认移除并检查磁盘占用归零 |
+
 ### 公开样片
 
 在 Ubuntu chroot 内执行 `bash tools/prepare-replay.sh`。[准备脚本](../tools/prepare-replay.sh)会下载 TensorFlow.js 仓库的[公开深蹲样片](#公开深蹲样片)。脚本和测试包分别在本地核对同一个 SHA-256。只在隔离包里放入该公开文件。安装 Full、Lite 和 Fit1 后，从 Termux 执行整段回放和第 22 帧静图测试。静图通过测试包专用的临时文件选择回调交付，另外检查取消选择、损坏文件和无人黑图。相机与相册均不参与。
@@ -633,7 +666,7 @@ su -c 'run-as io.pocketosc.check rm -f files/pose_squats.mp4'
 
 ## 仍需实机验收
 
-- 0.6.5 的局域网模型已在手机和 Quest 3 上用合成音频验证。新版直连协议需要在两台设备上另行复验。仍需手机锁屏共享，头显切到 VRChat，检查真实麦克风占用、持续字幕、延迟和续航。再测路由器禁用多播时的手输地址、切换网络、断开后重连，核对没有自动调用本地模型或付费账号。
+- 0.7.0 的局域网模型已在手机和 Quest 3 上用合成音频验证。仍需手机锁屏共享，头显切到 VRChat，检查真实麦克风占用、持续字幕、延迟和续航。再测路由器禁用多播时的手输地址、切换网络、断开后重连，核对没有自动调用本地模型或付费账号。
 
 - 在其他芯片上验证 Vulkan、骁龙 DSP 代际和 QNN 图匹配。天玑尚无专用 NPU 适配。分别检查小内存设备上模型加载、暂停和卸载后的可用内存。
 - 在线服务本次使用模拟响应。实际服务商鉴权、可用模型、额度与端到端延迟需使用有权调用的测试账号核实。新运行库版本发布前应按[分发流程](development.zh-CN.md#按需分发)重新核对许可和分段下载。
