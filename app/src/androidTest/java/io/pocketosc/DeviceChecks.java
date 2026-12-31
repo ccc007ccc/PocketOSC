@@ -34,7 +34,7 @@ public final class DeviceChecks extends Instrumentation {
     private String review, quest, downloads, acceleration, engineSetup, benchmark, gameMic, routeRestart;
     private String hostedSettings;
     private String adbFixture;
-    private String modelSharing, extensionPackage;
+    private String modelSharing, extensionPackage, onlineCaptions;
     private int stance = -1;
     private int stride = 1;
     private boolean heart, browserVoice, webServices, gpuSampling;
@@ -80,6 +80,7 @@ public final class DeviceChecks extends Instrumentation {
         heart = arguments != null && "yes".equals(arguments.getString("heart"));
         webRoutes = arguments != null && "yes".equals(arguments.getString("webRoutes"));
         online = arguments != null && "yes".equals(arguments.getString("online"));
+        onlineCaptions = arguments == null ? null : arguments.getString("onlineCaptions");
         routeRestart = arguments == null ? null : arguments.getString("routeRestart");
         adbFixture = arguments == null ? null : arguments.getString("adbFixture");
         modelSharing = arguments == null ? null : arguments.getString("modelSharing");
@@ -177,6 +178,13 @@ public final class DeviceChecks extends Instrumentation {
             }
             if (routeRestart != null) {
                 OnlineChecks.routeRestart(this, routeRestart);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (onlineCaptions != null) {
+                require(fixtureWindow, "Use a private display for online captions");
+                hostedSettings = TEST_SETTINGS + ".captions-" + SystemClock.elapsedRealtimeNanos();
+                OnlineCaptionChecks.run(this, hostedSettings, onlineCaptions, results);
                 results.putString("result", "PASS");
                 return;
             }

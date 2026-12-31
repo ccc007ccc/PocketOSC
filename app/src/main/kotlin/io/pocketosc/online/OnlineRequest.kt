@@ -14,6 +14,7 @@ internal class OnlineRequest(
     val url: String,
     val payload: ByteArray? = null,
     val contentType: String = "application/json; charset=utf-8",
+    val dashScopeAsr: DashScopeAsr? = null,
 ) {
     val responseLimit get() = if (payload == null) 4 * 1024 * 1024 else 128 * 1024
 }
@@ -33,12 +34,31 @@ internal fun OnlineProfile.catalogRequest(page: Int, speech: Boolean = false): O
     return OnlineRequest(url)
 }
 
-/** A DashScope ASR listing can include file transcription, WebSocket and other providers'
- * models. Only the Qwen synchronous family uses our input_audio request format. */
+/** The same catalog includes incompatible HTTP, WebSocket and asynchronous models.
+ * Resolve the wire format from the selected ID without changing the saved account. */
+internal enum class DashScopeAsr { QWEN3, AUDIO_3, AUDIO_4 }
+
+private val snapshot = Regex("""-\d{4}-\d{2}-\d{2}$""")
+private fun dashScopeAsr(id: String): DashScopeAsr? = when (id.lowercase().replace(snapshot, "")) {
+    "qwen3-asr-flash" -> DashScopeAsr.QWEN3
+    "qwen-audio-3.0-asr-flash", "qwen-audio-3.1-asr-flash" -> DashScopeAsr.AUDIO_3
+    "qwen-audio-4-asr" -> DashScopeAsr.AUDIO_4
+    else -> null
+}
+
 internal fun OnlineProvider.supportsCatalogId(id: String, speech: Boolean): Boolean {
-    if (!dashScope || !speech) return true
-    val name = id.lowercase()
-    return name.startsWith("qwen") && "-asr-" in name && "filetrans" !in name && "realtime" !in name
+    return !dashScope || !speech || dashScopeAsr(id) != null
+}
+
+/** Allow manually entered deployment IDs, but never upload audio to a known incompatible
+ * Qwen endpoint. Keep old records readable so their translation settings remain usable. */
+internal fun OnlineProfile.checkSpeechMode() {
+    if (!provider.dashScope) return
+    val name = speechModel.lowercase()
+    if (name.startsWith("qwen") && "-asr" in name &&
+        name.split('-').any { it == "filetrans" || it == "realtime" || it == "message" || it == "streaming" }) {
+        failOnline(OnlineError.INVALID_MODEL)
+    }
 }
 
 private val targets = mapOf(
@@ -85,16 +105,11 @@ private fun OnlineProfile.jsonRequest(path: String, json: JSONObject) =
 
 internal fun OnlineProfile.speechRequest(segment: AudioSegment): OnlineRequest {
     if (speechApi == SpeechApi.NONE || !validModel(speechModel)) failOnline(OnlineError.INVALID_MODEL)
+    checkSpeechMode()
     val wav = encodeWav(segment.pcm)
     try {
         return when {
-            // https://help.aliyun.com/zh/model-studio/qwen-asr-api-reference
-            speechApi == SpeechApi.QWEN_ASR -> {
-                val data = "data:audio/wav;base64," + Base64.getEncoder().encodeToString(wav)
-                val audio = JSONObject().put("type", "input_audio").put("input_audio", JSONObject().put("data", data))
-                val user = JSONObject().put("role", "user").put("content", JSONArray().put(audio))
-                jsonRequest("/chat/completions", JSONObject().put("model", speechModel).put("messages", JSONArray().put(user)))
-            }
+            speechApi == SpeechApi.QWEN_ASR -> qwenSpeech(wav)
             // https://openrouter.ai/docs/guides/overview/multimodal/stt
             provider == OnlineProvider.OPENROUTER -> {
                 val input = JSONObject().put("format", "wav").put("data", Base64.getEncoder().encodeToString(wav))
@@ -105,6 +120,28 @@ internal fun OnlineProfile.speechRequest(segment: AudioSegment): OnlineRequest {
     } finally {
         wav.fill(0)
     }
+}
+
+private fun OnlineProfile.qwenSpeech(wav: ByteArray): OnlineRequest {
+    val data = "data:audio/wav;base64," + Base64.getEncoder().encodeToString(wav)
+    val audio = JSONObject().put("type", "input_audio").put("input_audio", JSONObject().put("data", data))
+    val messages = JSONArray().put(JSONObject().put("role", "user").put("content", JSONArray().put(audio)))
+    val body = JSONObject().put("model", speechModel)
+    val api = if (provider.dashScope) dashScopeAsr(speechModel) else null
+    val url = when (api) {
+        // https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api
+        DashScopeAsr.AUDIO_3, DashScopeAsr.AUDIO_4 -> {
+            body.put("input", JSONObject().put("messages", messages))
+                .put("parameters", JSONObject().put("format", "wav").put("sample_rate", "16000"))
+            baseUrl.removeSuffix("/compatible-mode/v1") + "/api/v1/services/aigc/multimodal-generation/generation"
+        }
+        // https://help.aliyun.com/zh/model-studio/qwen-asr-api-reference
+        DashScopeAsr.QWEN3, null -> {
+            body.put("messages", messages)
+            "$baseUrl/chat/completions"
+        }
+    }
+    return OnlineRequest(url, body.toString().toByteArray(), dashScopeAsr = api)
 }
 
 private fun OnlineProfile.multipart(wav: ByteArray): OnlineRequest {

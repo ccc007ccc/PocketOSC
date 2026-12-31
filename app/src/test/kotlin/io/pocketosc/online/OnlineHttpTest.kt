@@ -44,6 +44,9 @@ class OnlineHttpTest {
     private val sample = "synthetic-fixture-only"
     private val auth = OnlineAuthorization(sample)
     private val catalog = """{"data":[{"id":"voice"},{"id":"text"},{"id":"text"}]}"""
+    private val qwen = OnlineProfile(OnlineProvider.DASHSCOPE, translationModel = "qwen-mt-flash",
+        speechModel = "qwen-audio-3.1-asr-flash")
+    private val clip = AudioSegment(1, 1, 0, 240, ShortArray(3840) { 1300 }, 0, AudioSegment.End.SILENCE)
 
     private suspend fun expect(reason: OnlineError, block: suspend () -> Unit): OnlineException {
         try {
@@ -180,6 +183,88 @@ class OnlineHttpTest {
         assertEquals("page_size=100&page_no=1&capabilities=ASR", request.url.query)
         assertEquals(0, request.posted.size())
         assertFalse(service.hasKey(profile))
+    }
+
+    @Test fun nativeDashScopeReturnsOnlyTheCompleteTranscriptForTheSelectedModel() = runBlocking {
+        var response = ""
+        val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { Fixture(it, response) })
+        for (id in listOf("qwen-audio-3.0-asr-flash", "qwen-audio-3.1-asr-flash", "qwen-audio-4-asr")) {
+            val profile = qwen.copy(speechModel = id)
+            service.save(profile, sample)
+            val adapter = service.recognizer(profile)
+            fun wrap(fields: String) = if (id == "qwen-audio-4-asr") fields else """{"output":$fields}"""
+            response = wrap("""{"text":"Hello. See you.","sentence":{"sentence_end":true,"text":"See you."}}""")
+            assertEquals(TranslationLine("und", "Hello. See you."), adapter.recognize(clip))
+            response = wrap("""{"text":"unsettled","sentence":{"sentence_end":false}}""")
+            expect(OnlineError.INCOMPLETE) { adapter.recognize(clip) }
+            response = wrap("""{"text":""}""")
+            expect(OnlineError.NO_SPEECH) { adapter.recognize(clip) }
+            response = wrap("""{"text":"$sample"}""")
+            expect(OnlineError.UNEXPECTED_RESPONSE) { adapter.recognize(clip) }
+            response = wrap("""{"text":"<think>private"}""")
+            expect(OnlineError.INCOMPLETE) { adapter.recognize(clip) }
+            response = """{"choices":[{"message":{"content":"wrong schema"}}]}"""
+            expect(OnlineError.UNEXPECTED_RESPONSE) { adapter.recognize(clip) }
+        }
+    }
+
+    @Test fun onlyDocumentedShortAudioRejectionsAreRecoverableAndOnlyForDashScopeSpeech() = runBlocking {
+        var body = """{"code":"InvalidParameter","message":"The audio is empty"}"""
+        var reads = 0
+        val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { url ->
+            object : Fixture(url, "", 400) {
+                override fun getErrorStream(): InputStream {
+                    reads++
+                    return body.byteInputStream()
+                }
+            }
+        })
+        service.save(draft, sample)
+        service.save(qwen, sample)
+        expect(OnlineError.PARAMETERS) { service.translator(qwen).translate(TranslationLine("en", "Hello."), "zh") }
+        expect(OnlineError.PARAMETERS) { service.recognizer(draft).recognize(clip) }
+        assertEquals(0, reads)
+        val adapter = service.recognizer(qwen)
+        expect(OnlineError.NO_SPEECH) { adapter.recognize(clip) }
+        val legacy = OnlineProfile(OnlineProvider.DASHSCOPE)
+        service.save(legacy)
+        val recognize = service.recognizer(legacy)
+        body = """{"error":{"code":"InvalidFile.AudioLengthError","message":"Audio length must be between 1s and 300s."}}"""
+        expect(OnlineError.NO_SPEECH) { recognize.recognize(clip) }
+        assertEquals(2, reads)
+        for (bad in listOf("""{"code":"InvalidParameter","message":"Bad model $sample"}""",
+            """{"error":{"code":"InvalidParameter","message":"The audio is empty $sample"}}""",
+            """{"code":"InputDataInspectionFailed","message":"The audio is empty"}""",
+            """{"code":"InvalidFile.AudioLengthError"}""" + " ".repeat(16_384), "not JSON $sample")) {
+            body = bad
+            val error = expect(OnlineError.PARAMETERS) { recognize.recognize(clip) }
+            assertEquals(400, error.httpStatus)
+            assertFalse(error.notice().contains(sample))
+        }
+    }
+
+    @Test fun aStalledDashScopeErrorBodyCannotTurnAKnownRejectionIntoARetry() = runBlocking {
+        for (outerDeadline in listOf(false, true)) {
+            val calls = AtomicInteger()
+            val fixture = object : Fixture(URL(qwen.baseUrl), "", 400) {
+                override fun getErrorStream(): InputStream {
+                    closed.await(5, TimeUnit.SECONDS)
+                    throw SocketTimeoutException(sample)
+                }
+            }
+            val http = OnlineHttp(timeoutMs = if (outerDeadline) 5_000 else 500) {
+                calls.incrementAndGet()
+                fixture
+            }
+            val error = expect(OnlineError.PARAMETERS) {
+                OnlineRetry {}.run(budgetMs = if (outerDeadline) 500 else 5_000) {
+                    http.execute(qwen.speechRequest(clip), auth)
+                }
+            }
+            assertEquals(400, error.httpStatus)
+            assertTrue(fixture.closed.await(2, TimeUnit.SECONDS))
+            assertEquals(1, calls.get())
+        }
     }
 
     @Test fun redirectionAndStatusErrorsCannotLeakAnErrorBodyOrCauseAnAutomaticRetry() = runBlocking {

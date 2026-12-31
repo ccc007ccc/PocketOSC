@@ -3,10 +3,22 @@ package io.pocketosc.online
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 
 internal val OnlineException.temporary: Boolean
     get() = reason == OnlineError.NETWORK || reason == OnlineError.TIMEOUT || reason == OnlineError.SERVER
+
+/** The transport and the caller can both expire while reading a rejection body.
+ * Keep the known failure for this attempt only, so neither deadline retries it. */
+internal class OnlineAttempt : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<OnlineAttempt>
+    @Volatile var rejected: OnlineException? = null
+
+    fun timedOut(): Nothing = throw (rejected ?: OnlineException(OnlineError.TIMEOUT))
+}
 
 /** One model task on the session dispatcher. Ring once until that task recovers.
  * Each attempt rebuilds its request through the same authorized adapter. Never retry an OSC send. */
@@ -31,7 +43,8 @@ internal class OnlineRetry(private val alert: () -> Unit) {
             // capture deadline. A short remaining window is better spent on one last attempt.
             val timeout = if (attempt == BACKOFF_MS.size || remaining < 8_000L) remaining else remaining * 3 / 5
             try {
-                val result = withTimeoutOrNull(timeout) { request() } ?: failOnline(OnlineError.TIMEOUT)
+                val state = OnlineAttempt()
+                val result = withTimeoutOrNull(timeout) { withContext(state) { request() } } ?: state.timedOut()
                 currentCoroutineContext().ensureActive()
                 failing = false
                 return result

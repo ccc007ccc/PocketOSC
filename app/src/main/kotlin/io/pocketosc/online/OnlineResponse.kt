@@ -39,7 +39,16 @@ internal fun JSONObject.modelPage(): CatalogPage {
 
 internal fun JSONObject.translation(): String = assistantMessage().result("content")
 
-internal fun JSONObject.transcript(api: SpeechApi): TranslationLine {
+internal fun JSONObject.transcript(api: SpeechApi, dashScopeAsr: DashScopeAsr? = null): TranslationLine {
+    if (dashScopeAsr == DashScopeAsr.AUDIO_3 || dashScopeAsr == DashScopeAsr.AUDIO_4) {
+        if (!isNull("code")) failOnline(OnlineError.REJECTED)
+        val output = if (dashScopeAsr == DashScopeAsr.AUDIO_3) optJSONObject("output") ?: unexpected() else this
+        // sentence.text is only the last sentence. Publishing it can silently lose earlier words.
+        val sentence = output.optJSONObject("sentence")
+        if (sentence != null && sentence.has("sentence_end") && sentence.opt("sentence_end") != true)
+            failOnline(OnlineError.INCOMPLETE)
+        return TranslationLine(languageTag(output.opt("language") as? String), output.result("text", speech = true))
+    }
     val language: String?
     val text: String
     if (api == SpeechApi.QWEN_ASR) {
@@ -53,6 +62,17 @@ internal fun JSONObject.transcript(api: SpeechApi): TranslationLine {
             languages.optJSONObject(0)?.opt("code") as? String else null
     }
     return TranslationLine(languageTag(language), text)
+}
+
+/** DashScope reports a short/empty clip as HTTP 400 as well as invalid model parameters.
+ * Only these documented cases describe one clip. Never surface or retain provider messages. */
+internal fun JSONObject.isEmptyDashScopeAudio(): Boolean {
+    val problem = optJSONObject("error") ?: this
+    return when (problem.opt("code") as? String) {
+        "InvalidFile.AudioLengthError" -> true
+        "InvalidParameter" -> problem.opt("message") == "The audio is empty"
+        else -> false
+    }
 }
 
 private fun languageTag(language: String?): String = when (val tag = language?.lowercase()?.substringBefore('-')) {

@@ -73,5 +73,5 @@
     <string name="online_error_payment">잔액이 부족합니다. 계정을 확인하거나 기기 내 모델로 전환하세요.</string>
     <string name="online_error_too_large">요청이 너무 큽니다. 텍스트나 오디오 길이를 줄이세요.</string>
     <string name="online_account_silicon_cost">무료 모델도 본인 인증이 필요할 수 있습니다. SiliconFlow 모델 목록에서 요금과 권한을 확인하세요.</string>
-    <string name="online_account_qwen_hint">번역 전용 모델은 qwen-mt-flash를 입력하세요. 음성 인식은 동기식 Qwen-ASR을 지원합니다.</string>
+    <string name="online_account_qwen_hint">동기식 음성 인식에는 qwen-audio-3.1-asr-flash 또는 qwen3-asr-flash를, 번역에는 qwen-mt-flash를 사용할 수 있습니다.</string>
 </resources>

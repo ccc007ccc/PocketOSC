@@ -98,7 +98,7 @@ internal class VoiceDictation(
             } catch (_: SharedModelFailure) {
                 interrupted(SHARED_FAILED)
             } catch (failure: OnlineException) {
-                interrupted(failure.notice())
+                interrupted(failure.notice(recognition = true))
             } catch (_: Exception) {
                 interrupted("麦克风不可用。请检查权限、系统麦克风开关或其他正在录音的应用。")
             } finally {

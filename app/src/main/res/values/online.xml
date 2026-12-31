@@ -73,5 +73,5 @@
     <string name="online_error_payment">在线服务余额不足。请检查账号或改用本机模型。</string>
     <string name="online_error_too_large">请求过大。请缩短文字或语音片段。</string>
     <string name="online_account_silicon_cost">免费模型也可能需要实名认证。请在硅基流动的模型广场核对价格和权限。</string>
-    <string name="online_account_qwen_hint">专用翻译可填 qwen-mt-flash。语音识别支持同步 Qwen-ASR。</string>
+    <string name="online_account_qwen_hint">同步识别可填 qwen-audio-3.1-asr-flash 或 qwen3-asr-flash，专用翻译可填 qwen-mt-flash。</string>
 </resources>

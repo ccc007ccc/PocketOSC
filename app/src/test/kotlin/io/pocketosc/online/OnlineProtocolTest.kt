@@ -45,7 +45,10 @@ class OnlineProtocolTest {
             assertEquals("$base/api/v1/models?page_size=100&page_no=1&capabilities=ASR", profile.catalogRequest(1, true).url)
             assertTrue(provider.supportsCatalogId("qwen3-asr-flash", true))
             assertTrue(provider.supportsCatalogId("qwen3-asr-flash-2025-09-08", true))
-            for (id in listOf("qwen3-asr-flash-filetrans", "qwen3-asr-flash-realtime", "paraformer-v2"))
+            for (id in listOf("qwen-audio-3.1-asr-flash", "qwen-audio-3.0-asr-flash", "qwen-audio-4-asr"))
+                assertTrue(id, provider.supportsCatalogId(id, true))
+            for (id in listOf("qwen3-asr-flash-filetrans", "qwen3-asr-flash-realtime", "paraformer-v2",
+                "qwen-audio-3.1-asr-flash-message", "qwen-audio-4-asr-streaming", "qwen-audio-3.0-asr-flash-filetrans"))
                 assertFalse(provider.supportsCatalogId(id, true))
         }
         val silicon = OnlineProfile(OnlineProvider.SILICONFLOW)
@@ -183,6 +186,50 @@ class OnlineProtocolTest {
         val audio = json(router.payload!!.decodeToString()).getJSONObject("input_audio")
         assertEquals("wav", audio.getString("format"))
         checkWav(Base64.getDecoder().decode(audio.getString("data")))
+    }
+
+    @Test fun nativeDashScopeSpeechUsesTheSelectedRegionAndDoesNotChangeTranslationOrCustomServers() {
+        val id = "qwen-audio-3.1-asr-flash"
+        for (provider in listOf(OnlineProvider.DASHSCOPE, OnlineProvider.DASHSCOPE_INTL)) {
+            val region = if (provider == OnlineProvider.DASHSCOPE) "cn-beijing" else "ap-southeast-1"
+            for (base in listOf(provider.baseUrl, "https://team-test.$region.maas.aliyuncs.com/compatible-mode/v1")) {
+                val profile = OnlineProfile(provider, base, "qwen-mt-flash", id).normalized()
+                val request = profile.speechRequest(segment)
+                assertEquals(base.removeSuffix("/compatible-mode/v1") +
+                    "/api/v1/services/aigc/multimodal-generation/generation", request.url)
+                val body = json(request.payload!!.decodeToString())
+                assertEquals(setOf("model", "input", "parameters"), body.keys().asSequence().toSet())
+                assertEquals(id, body.getString("model"))
+                val params = body.getJSONObject("parameters")
+                assertEquals("wav", params.getString("format"))
+                assertEquals("16000", params.get("sample_rate"))
+                val messages = body.getJSONObject("input").getJSONArray("messages")
+                assertEquals(1, messages.length())
+                val user = messages.getJSONObject(0)
+                assertEquals("user", user.getString("role"))
+                val audio = user.getJSONArray("content").getJSONObject(0)
+                assertEquals("input_audio", audio.getString("type"))
+                val wav = audio.getJSONObject("input_audio").getString("data")
+                assertTrue(wav.startsWith("data:audio/wav;base64,"))
+                checkWav(Base64.getDecoder().decode(wav.substringAfter(',')))
+                val mt = profile.translationRequest(TranslationLine("en", "Hello"), "zh")
+                assertEquals("$base/chat/completions", mt.url)
+                assertEquals("Chinese", json(mt.payload!!.decodeToString()).getJSONObject("translation_options").getString("target_lang"))
+            }
+        }
+        val proxy = custom.copy(speechModel = id, speechApi = SpeechApi.QWEN_ASR)
+        val request = proxy.speechRequest(segment)
+        assertEquals(custom.baseUrl + "/chat/completions", request.url)
+        assertTrue(json(request.payload!!.decodeToString()).has("messages"))
+    }
+
+    @Test fun aStoredNonSynchronousDashScopeModelNeverUploadsAudio() {
+        for (id in listOf("qwen-audio-3.1-asr-flash-message", "qwen-audio-3.1-asr-flash-filetrans",
+            "qwen-audio-4-asr-streaming", "qwen3-asr-flash-realtime")) {
+            val saved = OnlineProfile(OnlineProvider.DASHSCOPE, speechModel = id).normalized()
+            expect(OnlineError.INVALID_MODEL) { saved.speechRequest(segment) }
+            assertTrue(saved.translationRequest(TranslationLine("en", "Hello"), "zh").url.endsWith("/chat/completions"))
+        }
     }
 
     private fun checkWav(wav: ByteArray) {

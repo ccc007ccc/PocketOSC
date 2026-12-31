@@ -37,6 +37,7 @@ internal class OnlineModels(
     suspend fun save(profile: OnlineProfile, apiKey: String = "", invalidate: (OnlineProvider) -> Unit = {}) {
         val value = profile.normalized()
         if (!value.hasTask) failOnline(OnlineError.INVALID_MODEL)
+        value.checkSpeechMode()
         change(value.provider, invalidate) { vault.save(value, apiKey) }
     }
 
@@ -95,8 +96,9 @@ internal class OnlineModels(
                 val selected = profile.normalized()
                 val auth = vault.authorization(selected, expectedVersion = version)
                 ensureActive()
-                val response = http.execute(selected.speechRequest(segment), auth)
-                response.transcript(selected.speechApi).also { auth.checkPublic(it.text) }
+                val request = selected.speechRequest(segment)
+                val response = http.execute(request, auth)
+                response.transcript(selected.speechApi, request.dashScopeAsr).also { auth.checkPublic(it.text) }
             }
         }
     }

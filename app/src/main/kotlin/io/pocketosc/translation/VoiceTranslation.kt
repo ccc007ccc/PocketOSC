@@ -552,7 +552,7 @@ internal class VoiceTranslation(
             if (current(generation) && !failure.temporary && !(recognition && failure.reason == OnlineError.NO_SPEECH)) {
                 // Stop before notifying the owner. A second queued clip must not launch another request.
                 stop()
-                onFailure(failure.notice())
+                onFailure(failure.notice(recognition))
             }
             null
         } catch (_: Exception) {

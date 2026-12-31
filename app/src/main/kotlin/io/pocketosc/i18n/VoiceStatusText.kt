@@ -24,6 +24,24 @@ internal fun StatusMessages.voiceMessages() {
         "オンラインサービスの残高が不足しています。アカウントを確認するか、端末のモデルに切り替えてください。", "잔액이 부족합니다. 계정을 확인하거나 기기 내 모델로 전환하세요.")
     text("在线请求格式不匹配，请检查模型 ID 和接口类型。", "Invalid request format. Check the model ID and API type.",
         "リクエストの形式が正しくありません。モデル ID と API の種類を確認してください。", "요청 형식이 올바르지 않습니다. 모델 ID와 API 유형을 확인하세요.")
+    text("语音识别请求被拒绝（HTTP #）。请检查音频格式和识别接口。",
+        "Speech recognition request rejected (HTTP #). Check the audio format and speech API.",
+        "音声認識のリクエストが拒否されました（HTTP #）。音声形式と認識 API を確認してください。",
+        "음성 인식 요청이 거부됐어요(HTTP #). 오디오 형식과 음성 인식 API를 확인하세요.")
+    text("文字翻译请求被拒绝（HTTP #）。请检查翻译模型和目标语言。",
+        "Translation request rejected (HTTP #). Check the translation model and target language.",
+        "翻訳のリクエストが拒否されました（HTTP #）。翻訳モデルと翻訳先の言語を確認してください。",
+        "번역 요청이 거부됐어요(HTTP #). 번역 모델과 대상 언어를 확인하세요.")
+    text("找不到语音识别接口或模型（HTTP #）。请核对识别模型 ID。",
+        "Speech API or model not found (HTTP #). Check the speech model ID.",
+        "音声認識 API またはモデルが見つかりません（HTTP #）。認識モデル ID を確認してください。",
+        "음성 인식 API 또는 모델을 찾을 수 없어요(HTTP #). 음성 인식 모델 ID를 확인하세요.")
+    text("找不到文字翻译接口或模型（HTTP #）。请核对翻译模型 ID。",
+        "Translation API or model not found (HTTP #). Check the translation model ID.",
+        "翻訳 API またはモデルが見つかりません（HTTP #）。翻訳モデル ID を確認してください。",
+        "번역 API 또는 모델을 찾을 수 없어요(HTTP #). 번역 모델 ID를 확인하세요.")
+    text("请检查语音识别模型 ID，并选用同步识别接口。", "Check the speech model ID and use a synchronous speech API.",
+        "音声認識モデル ID を確認し、同期認識 API を選んでください。", "음성 인식 모델 ID를 확인하고 동기식 인식 API를 선택하세요.")
     text("在线请求过大，请缩短文字或语音片段。", "The request is too large. Shorten the text or audio clip.",
         "リクエストが大きすぎます。文章や音声を短くしてください。", "요청이 너무 큽니다. 텍스트나 오디오 길이를 줄이세요.")
     text("在线请求过于频繁或超出配额，请稍后重试。", "Rate limit or quota reached. Try again later.",

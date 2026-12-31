@@ -141,17 +141,26 @@ internal class ModelRouting(
 internal fun OnlineProfile.model(recognition: Boolean) = if (recognition) speechModel else translationModel
 
 /** Only fixed messages reach a phone or web status. Never expose transport errors or provider bodies. */
-internal fun OnlineException.notice(): String = when (reason) {
+internal fun OnlineException.notice(recognition: Boolean = false): String = when (reason) {
     OnlineError.KEY_REQUIRED, OnlineError.INVALID_KEY, OnlineError.AUTH, OnlineError.STORAGE ->
         "在线服务认证失败，请检查密钥、区域和权限。"
     OnlineError.PAYMENT -> "在线服务余额不足，请检查账号或改用本机模型。"
-    OnlineError.PARAMETERS -> "在线请求格式不匹配，请检查模型 ID 和接口类型。"
+    OnlineError.PARAMETERS -> when {
+        httpStatus == null -> "在线请求格式不匹配，请检查模型 ID 和接口类型。"
+        recognition -> "语音识别请求被拒绝（HTTP $httpStatus）。请检查音频格式和识别接口。"
+        else -> "文字翻译请求被拒绝（HTTP $httpStatus）。请检查翻译模型和目标语言。"
+    }
     OnlineError.TOO_LARGE -> "在线请求过大，请缩短文字或语音片段。"
     OnlineError.RATE_LIMIT -> "在线请求过于频繁或超出配额，请稍后重试。"
     OnlineError.REJECTED -> "在线请求受限，请检查账号额度和模型权限。"
     OnlineError.TLS, OnlineError.REDIRECT -> "无法确认在线服务地址，请检查域名和证书。"
     OnlineError.NETWORK, OnlineError.TIMEOUT, OnlineError.SERVER -> "在线服务连接失败或超时，请稍后重试。"
     OnlineError.NO_SPEECH -> "未识别出语音，或识别超时。"
-    OnlineError.INVALID_MODEL, OnlineError.NOT_FOUND -> "找不到在线模型，请检查接口与模型 ID。"
+    OnlineError.INVALID_MODEL, OnlineError.NOT_FOUND -> when {
+        httpStatus != null && recognition -> "找不到语音识别接口或模型（HTTP $httpStatus）。请核对识别模型 ID。"
+        httpStatus != null -> "找不到文字翻译接口或模型（HTTP $httpStatus）。请核对翻译模型 ID。"
+        recognition -> "请检查语音识别模型 ID，并选用同步识别接口。"
+        else -> "找不到在线模型，请检查接口与模型 ID。"
+    }
     else -> "在线服务返回异常，已停止请求。请检查地址和接口。"
 }

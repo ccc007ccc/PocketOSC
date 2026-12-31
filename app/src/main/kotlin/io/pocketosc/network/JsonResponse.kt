@@ -15,14 +15,15 @@ private class ResponseBuffer : ByteArrayOutputStream(8192) {
 
 /** The caller owns the HTTP status, credentials, cancellation and error wording. */
 internal fun HttpURLConnection.readJsonResponse(limit: Int, parse: (ByteArray, Int) -> JSONObject = ::decodeJsonObject,
-                                               checkActive: () -> Unit): JSONObject {
+                                               errorBody: Boolean = false, checkActive: () -> Unit): JSONObject {
     val size = contentLengthLong
     if (size > limit) throw InvalidJsonResponse()
     return ResponseBuffer().use { body ->
         val buffer = ByteArray(8192)
         try {
             checkActive()
-            inputStream.use { input ->
+            val stream = if (errorBody) errorStream ?: throw InvalidJsonResponse() else inputStream
+            stream.use { input ->
                 while (true) {
                     checkActive()
                     val count = input.read(buffer)

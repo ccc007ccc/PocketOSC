@@ -73,5 +73,5 @@
     <string name="online_error_payment">残高が不足しています。アカウントを確認するか、端末のモデルに切り替えてください。</string>
     <string name="online_error_too_large">リクエストが大きすぎます。文章や音声を短くしてください。</string>
     <string name="online_account_silicon_cost">無料モデルでも本人確認が必要な場合があります。SiliconFlow のモデル一覧で料金と利用条件を確認してください。</string>
-    <string name="online_account_qwen_hint">翻訳専用モデルには qwen-mt-flash を指定できます。音声認識は同期型 Qwen-ASR に対応します。</string>
+    <string name="online_account_qwen_hint">同期音声認識には qwen-audio-3.1-asr-flash または qwen3-asr-flash、翻訳には qwen-mt-flash を指定できます。</string>
 </resources>

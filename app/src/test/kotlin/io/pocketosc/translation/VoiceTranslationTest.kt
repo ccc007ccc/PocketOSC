@@ -473,6 +473,43 @@ class VoiceTranslationTest {
         assertEquals(listOf("New."), captions)
     }
 
+    @Test fun chineseCaptionWithIdentifiedChineseSpeechCanPublishTheOriginalWithoutCallingTranslation() {
+        for (show in listOf(true, false)) recording {
+            var translations = 0
+            start(onlineSpeech = true, onlineText = true,
+                options = TranslationOptions(listOf("zh"), showOriginal = show),
+                translator = Translator { _, _ -> translations++; "Unexpected" })
+            source.sentence()
+            eventually { voice.captureReady && (if (show) captions.isNotEmpty() else voice.status.contains("显示原文")) }
+            assertEquals(0, translations)
+            assertEquals(if (show) listOf("等一下。") else emptyList(), captions)
+        }
+    }
+
+    @Test fun rejectedRequestsIdentifyTheFailedStageEvenAfterTheTranscriptIsCleared() {
+        for (recognition in listOf(true, false)) recording {
+            var heard = 0
+            var translated = 0
+            val stopped = CompletableDeferred<String>()
+            start(onlineSpeech = true, onlineText = true, options = TranslationOptions(listOf("zh")),
+                recognizer = Recognizer {
+                    heard++
+                    if (recognition) throw OnlineException(OnlineError.PARAMETERS, 400)
+                    TranslationLine("en", "Hello.")
+                }, translator = Translator { _, _ ->
+                    translated++
+                    throw OnlineException(OnlineError.PARAMETERS, 400)
+                }, onFailure = { stopped.complete(it) })
+            source.sentence()
+            val reason = stopped.await()
+            assertTrue(reason, reason.contains(if (recognition) "语音识别" else "文字翻译"))
+            assertTrue(reason, reason.contains("HTTP 400"))
+            assertEquals(1, heard)
+            assertEquals(if (recognition) 0 else 1, translated)
+            assertTrue(voice.transcript.isEmpty() && captions.isEmpty())
+        }
+    }
+
     @Test fun rateLimitStopsTheCaptureWithoutSendingOrRetrying() = recording {
         var attempts = 0
         val stopped = CompletableDeferred<String>()

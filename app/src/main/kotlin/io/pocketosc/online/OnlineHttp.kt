@@ -2,6 +2,7 @@ package io.pocketosc.online
 
 import io.pocketosc.network.readJsonResponse
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -19,10 +20,12 @@ internal class OnlineHttp(
     private val timeoutMs: Long = 12_000L,
     private val open: (URL) -> HttpsURLConnection = { it.openConnection() as HttpsURLConnection },
 ) {
-    suspend fun execute(request: OnlineRequest, auth: OnlineAuthorization): JSONObject =
-        withTimeoutOrNull(timeoutMs) { send(request, auth) } ?: failOnline(OnlineError.TIMEOUT)
+    suspend fun execute(request: OnlineRequest, auth: OnlineAuthorization): JSONObject {
+        val attempt = currentCoroutineContext()[OnlineAttempt] ?: OnlineAttempt()
+        return withTimeoutOrNull(timeoutMs) { send(request, auth, attempt) } ?: attempt.timedOut()
+    }
 
-    private suspend fun send(request: OnlineRequest, auth: OnlineAuthorization): JSONObject =
+    private suspend fun send(request: OnlineRequest, auth: OnlineAuthorization, attempt: OnlineAttempt): JSONObject =
         suspendCancellableCoroutine { continuation ->
             val active = AtomicReference<HttpsURLConnection?>()
             continuation.invokeOnCancellation {
@@ -39,7 +42,7 @@ internal class OnlineHttp(
                     if (url.protocol != "https" || url.userInfo != null) failOnline(OnlineError.INVALID_BASE_URL)
                     val connection = open(url)
                     active.set(connection)
-                    Result.success(exchange(connection, request, auth) { continuation.context.ensureActive() })
+                    Result.success(exchange(connection, request, auth, attempt) { continuation.context.ensureActive() })
                 } catch (e: Exception) {
                     // Do not pass library exceptions, response bodies or Location headers to the caller.
                     Result.failure(when (e) {
@@ -65,6 +68,7 @@ internal class OnlineHttp(
         connection: HttpsURLConnection,
         request: OnlineRequest,
         auth: OnlineAuthorization,
+        attempt: OnlineAttempt,
         checkActive: () -> Unit,
     ): JSONObject {
         checkActive()
@@ -96,8 +100,20 @@ internal class OnlineHttp(
         }
         checkActive()
         val status = connection.responseCode
-        if (status != 200) throw statusError(status)
-        return onlineResponse { connection.readJsonResponse(request.responseLimit, checkActive = checkActive) }
+        if (status == 200) return onlineResponse { connection.readJsonResponse(request.responseLimit, checkActive = checkActive) }
+        val failure = statusError(status)
+        if (!failure.temporary) attempt.rejected = failure
+        if (status == 400 && request.dashScopeAsr != null) {
+            // Never turn an unreadable 400 into a network failure (which would retry a paid request).
+            val empty = try {
+                connection.readJsonResponse(8_192, errorBody = true, checkActive = checkActive).isEmptyDashScopeAudio()
+            } catch (_: Exception) {
+                checkActive()
+                false
+            }
+            if (empty) throw OnlineException(OnlineError.NO_SPEECH, status)
+        }
+        throw failure
     }
 
     private fun statusError(status: Int): OnlineException {

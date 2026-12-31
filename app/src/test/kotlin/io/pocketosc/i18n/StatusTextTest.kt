@@ -6,6 +6,9 @@ import io.pocketosc.chat.EDITOR_LIMIT
 import io.pocketosc.chat.LINE_LIMIT
 import io.pocketosc.chat.editProblem
 import io.pocketosc.chat.textProblem
+import io.pocketosc.online.OnlineError
+import io.pocketosc.online.OnlineException
+import io.pocketosc.online.notice
 import io.pocketosc.pose.PoseModels
 import io.pocketosc.pose.description
 import io.pocketosc.pose.hardwareNotice
@@ -54,6 +57,24 @@ class StatusTextTest {
         assertEquals("Keeping the latest speech as you continue.", statusText("已滚动，仅保留最近的语音文字。", "en"))
         assertEquals("Broadcasting every 15 s · Continues in the background",
             statusText("每 15 秒广播 · 后台继续发送", "en"))
+    }
+
+    @Test fun onlineRejectionsKeepTheStageHttpStatusAndDraftNotice() {
+        val draft = " 已保留语音草稿。"
+        for ((reason, code) in listOf(OnlineError.PARAMETERS to 400, OnlineError.NOT_FOUND to 404)) {
+            val failure = OnlineException(reason, code)
+            for (language in languages + "zh") {
+                val speech = statusText(failure.notice(recognition = true), language)
+                val text = statusText(failure.notice(), language)
+                assertNotEquals(speech, text)
+                assertTrue(speech.contains("HTTP $code") && text.contains("HTTP $code"))
+                if (language != "zh") {
+                    assertNotEquals(failure.notice(recognition = true), speech)
+                    assertNotEquals(failure.notice(), text)
+                }
+                assertEquals(text + statusText(draft, language), statusText(failure.notice() + draft, language))
+            }
+        }
     }
 
     @Test fun componentErrorsPreserveNestedTitlesHostsAndResponseCodes() {
