@@ -47,9 +47,13 @@ abstract class LocalizedService(
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(channelId, messages.getString(channelName),
             NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
-        if (update && (Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)) {
-            currentNotification()?.let { manager.notify(notificationId, it) }
+        if (update) refreshNotification()
+    }
+
+    protected fun refreshNotification() {
+        if (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            currentNotification()?.let { getSystemService(NotificationManager::class.java).notify(notificationId, it) }
         }
     }
 

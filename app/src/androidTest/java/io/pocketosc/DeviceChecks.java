@@ -39,7 +39,7 @@ public final class DeviceChecks extends Instrumentation {
     private int stride = 1;
     private boolean heart, browserVoice, webServices, gpuSampling;
     private boolean headless, translationOnly, manualMt, manualSpeech, speechCpu, voiceCapture, captionRoute, questWindow, qnnAsr;
-    private boolean extensionLayout, extensionInstall;
+    private boolean extensionLayout, extensionInstall, picoWindow, picoCapture, picoLong;
     private boolean releaseCheck, modelDevices, screenProtection, gallery, motion, glass, landscape, shallow, cpuAsr, senseVoice, online, webRoutes, dictation, fixtureWindow;
     private final Bundle results = new Bundle();
     private MainActivity screen;
@@ -70,7 +70,9 @@ public final class DeviceChecks extends Instrumentation {
         manualMt = arguments != null && "yes".equals(arguments.getString("manualMt"));
         manualSpeech = arguments != null && "yes".equals(arguments.getString("manualSpeech"));
         speechCpu = arguments != null && "yes".equals(arguments.getString("speechCpu"));
-        voiceCapture = arguments != null && "yes".equals(arguments.getString("voiceCapture"));
+        picoLong = arguments != null && "picoLong".equals(arguments.getString("voiceCapture"));
+        picoCapture = picoLong || arguments != null && "pico".equals(arguments.getString("voiceCapture"));
+        voiceCapture = picoCapture || arguments != null && "yes".equals(arguments.getString("voiceCapture"));
         captionRoute = arguments != null && "yes".equals(arguments.getString("captionRoute"));
         gameMic = arguments == null ? null : arguments.getString("gameMic");
         dictation = arguments != null && "yes".equals(arguments.getString("dictation"));
@@ -88,7 +90,8 @@ public final class DeviceChecks extends Instrumentation {
         senseVoice = arguments != null && "yes".equals(arguments.getString("senseVoice"));
         acceleration = arguments == null ? null : arguments.getString("acceleration");
         qnnAsr = arguments != null && "yes".equals(arguments.getString("qnnAsr"));
-        questWindow = arguments != null && "yes".equals(arguments.getString("questWindow"));
+        picoWindow = arguments != null && "yes".equals(arguments.getString("picoWindow"));
+        questWindow = picoWindow || arguments != null && "yes".equals(arguments.getString("questWindow"));
         screenProtection = arguments != null && "yes".equals(arguments.getString("screenProtection"));
         controller = arguments != null && "yes".equals(arguments.getString("controller"));
         components = arguments != null && "yes".equals(arguments.getString("components"));
@@ -238,7 +241,8 @@ public final class DeviceChecks extends Instrumentation {
                 return;
             }
             if (voiceCapture) {
-                VoiceDeviceCheck.run(this, TEST_SETTINGS, results);
+                require(!picoCapture || fixtureWindow, "Use a private display for PICO simulation");
+                VoiceDeviceCheck.run(this, TEST_SETTINGS, results, picoCapture, picoLong);
                 results.putString("result", "PASS");
                 return;
             }
@@ -270,7 +274,7 @@ public final class DeviceChecks extends Instrumentation {
                 return;
             }
             if (questWindow) {
-                QuestWindowChecks.run(this, TEST_SETTINGS);
+                QuestWindowChecks.run(this, TEST_SETTINGS, picoWindow);
                 results.putString("result", "PASS");
                 return;
             }

@@ -197,7 +197,9 @@ internal object NewRouteChecks {
             }
             if (asr && mt) check(offline.getJSONArray("captionPack").length() == 0)
             val voice = result.getJSONObject("voice")
-            check(voice.keys().asSequence().toSet() == setOf("active", "capturing", "ticket", "caption", "preferences", "followGameMic", "gameMic", "onlineNotice"))
+            check(voice.keys().asSequence().toSet() == setOf("active", "capturing", "inputSilenced",
+                "ticket", "caption", "preferences", "followGameMic", "gameMic", "onlineNotice"))
+            check(!voice.getBoolean("inputSilenced"))
             check(!voice.getBoolean("active") && !voice.getBoolean("capturing") && voice.getString("caption").isEmpty())
             check(voice.getString("gameMic") == "OFF" && voice.getString("onlineNotice").isEmpty())
             check(!result.getBoolean("phoneDictation"))

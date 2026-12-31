@@ -273,6 +273,7 @@ private fun PocketSession.captionState(language: String): JSONObject {
     val active = voice
     return JSONObject().put("active", active != null)
         .put("followGameMic", followGameMic)
+        .put("inputSilenced", active?.inputSilenced == true)
         .put("gameMic", (active?.gameMic ?: GameMic.OFF).name)
         .put("onlineNotice", statusText(active?.onlineNotice.orEmpty(), language))
         .put("capturing", active?.captureReady == true).put("ticket", voiceTicket.toString())

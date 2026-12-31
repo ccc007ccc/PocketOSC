@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 class VoiceTranslationTest {
     private class Source : AudioSource {
+        @Volatile override var inputSilenced = false
         val opened = AtomicInteger()
         val closed = AtomicInteger()
         val requested = AtomicInteger()
@@ -123,6 +124,67 @@ class VoiceTranslationTest {
         val session = Session(this)
         try { withTimeout(6_000) { session.block() } }
         finally { session.close() }
+    }
+
+    @Test fun systemSilenceCancelsOnlineWorkAndResumesWithoutReopeningOrReplaying() = recording {
+        val inputs = mutableListOf<Set<Int>>()
+        val cancelled = CompletableDeferred<Unit>()
+        start(onlineSpeech = true, onlineText = true, recognizer = Recognizer {
+            inputs += it.pcm.map(Short::toInt).toSet()
+            if (inputs.size == 1) try { awaitCancellation() } finally { cancelled.complete(Unit) }
+            TranslationLine("zh", "等一下。")
+        })
+        source.sentence(1100)
+        eventually { inputs.size == 1 && voice.captureReady }
+        source.inputSilenced = true
+        source.sentence(1200)
+        eventually { voice.inputSilenced && cancelled.isCompleted }
+        assertFalse(voice.captureReady)
+        assertEquals(0f, voice.level)
+        source.sentence(1300)
+        assertEquals(1, inputs.size)
+        assertTrue(captions.isEmpty())
+        source.inputSilenced = false
+        source.feed(1400, 1)
+        source.sentence(1500)
+        eventually { voice.captureReady && captions.isNotEmpty() }
+        assertFalse(voice.inputSilenced)
+        assertEquals(2, inputs.size)
+        assertEquals(setOf(0, 1500), inputs.last())
+        assertEquals(1, source.opened.get())
+        source.inputSilenced = true
+        source.feed(1600, 2)
+        eventually { voice.inputSilenced }
+        voice.stop()
+        assertFalse(voice.inputSilenced)
+        assertFalse(voice.captureReady)
+    }
+
+    @Test fun systemSilenceDiscardsAnUnpublishedTranslationBeforeItCanReachAnotherLanguage() = recording {
+        val calls = mutableListOf<String>()
+        val cancelled = CompletableDeferred<Unit>()
+        start(onlineSpeech = true, onlineText = true, options = TranslationOptions(listOf("en", "ja")),
+            translator = Translator { _, target ->
+                calls += target
+                if (calls.size == 1) try { awaitCancellation() } finally { cancelled.complete(Unit) }
+                if (target == "en") "New." else "新しい。"
+            })
+        source.sentence()
+        eventually { calls.size == 1 && voice.transcript.isNotEmpty() }
+        source.inputSilenced = true
+        source.feed(1200, 5)
+        cancelled.await()
+        eventually { voice.inputSilenced && voice.transcript.isEmpty() }
+        assertEquals(listOf("en"), calls)
+        assertTrue(captions.isEmpty())
+        val interrupted = invalidated.single()
+        source.inputSilenced = false
+        source.feed(1300, 1)
+        source.sentence(1600)
+        eventually { captions.isNotEmpty() }
+        assertEquals(listOf("en", "en", "ja"), calls)
+        assertFalse(voice.sendIfCurrent(interrupted, { true }) { error("Obsolete translation") })
+        assertEquals(1, source.opened.get())
     }
 
     @Test fun failedExtensionStopsCaptionsBeforeAnotherTargetCanBeCharged() = recording {

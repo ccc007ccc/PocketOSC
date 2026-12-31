@@ -55,4 +55,7 @@
     <string name="cap_game_open">マイクオン · 音声認識中</string>
     <string name="cap_wait_hint">音声認識は休止中です。VRChat で OSC を有効にし、自動検出を確認してください。端末が見つかっても状態を取得できない場合は、OSC を一度オフにしてから再度オンにしてください。</string>
     <string name="cap_wait_mic">VRChat のマイク状態を確認中</string>
+    <string name="cap_input_wait">マイクの復帰を待っています</string>
+    <string name="cap_input_wait_hint">システムがマイク入力を一時停止しました。マイクが使えるようになると、現在の設定で字幕の公開送信を再開します。</string>
+    <string name="cap_pico_hint">PICO では先に字幕を開始し、ウィンドウを閉じずにゲームに戻ってください。システムがマイクを一時停止しても、復帰後は現在の設定で字幕の公開送信を再開します。</string>
 </resources>

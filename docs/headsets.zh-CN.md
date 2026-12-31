@@ -19,7 +19,16 @@
 - [设备判断](../app/src/main/kotlin/io/pocketosc/DeviceProfile.kt)在原有 Quest 识别上增加 PICO 品牌、制造商及部分零售型号。还检查 Android 的 [VR 头显界面模式](https://developer.android.com/reference/android/content/res/Configuration#UI_MODE_TYPE_VR_HEADSET)，或同时具备 [VR 头部跟踪](https://developer.android.com/reference/android/content/pm/PackageManager#FEATURE_VR_HEADTRACKING) 且没有触屏的设备。厂商字段与能力声明可能随固件变化。
 - 头显使用大点击区域和手机追踪提示。PICO 与其他未实测头显使用实色控件，保留 Quest 已有的简化效果。低于 Android 12 的旧版原本就不启用玻璃主题，不能将所有闪退归因于图形效果。
 - [主界面](../app/src/main/java/io/pocketosc/MainActivity.java)按需创建相机预览，仅在相机打开时订阅显示变化。系统无法提供 DNS-SD 服务时，保留手动地址输入。上述改动均为预防措施。
-- Quest 的负载监控和 [Android 设置入口](../app/src/main/kotlin/io/pocketosc/AppSettings.kt)有特定平台条件。PICO 使用系统默认设置入口。PICO 上的后台麦克风、与游戏同时运行、服务发现和设备驱动均待实测。
+- Quest 的负载监控和 [Android 设置入口](../app/src/main/kotlin/io/pocketosc/AppSettings.kt)有特定平台条件。PICO 使用系统默认设置入口，无法打开应用详情时再试应用列表。PICO 上的后台麦克风、与游戏同时运行、服务发现和设备驱动均待实测。
+
+## PICO 游戏后台字幕
+
+2027 年 1 月 1 日核对了 [PICO 麦克风设计指南](https://developer-cn.picoxr.com/document/pico-unity-pico-xr-guide/improve-microphone-related-designs/)、Android 的[麦克风前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types#microphone)、[音频输入共享规则](https://developer.android.com/media/platform/sharing-audio-input)和[系统静音标记](https://developer.android.com/reference/android/media/AudioRecordingConfiguration#isClientSilenced())。PICO 指南强调由用户开启、提示收音状态和提供停止入口。Android 允许已获得权限的应用在窗口可见时启动麦克风前台服务。两个普通应用争用麦克风时，系统可能只给其中一个提供声音。没有查到普通侧载应用可保证持续收音的 PICO 接口。
+
+- 0.7.1（27）仅为 PICO 应用内手动开启的自动字幕增加后台处理。前台服务启动后，尝试申请 30 分钟的 [CPU 唤醒锁](https://developer.android.com/develop/background-work/background-tasks/awake/wakelock)，在持续收音时每 20 分钟续期。系统暂停收音或用户停止时释放。唤醒锁不点亮屏幕，也无法阻止固件结束进程。已有的字幕会话会保留所用的本机模型。
+- Android 10 及以上报告系统静音时，保留同一个录音器等待。暂停期间不提交新音频，恢复时清除旧缓冲和未发送的字幕。如果开启 **仅在 VRChat 开麦时识别**，还要重新确认游戏开麦区间。游戏正常关麦仍会完成已确认的尾句。已经上传的音频无法撤回。
+- 没有系统静音标记时，若录音短暂停顿，或系统还未重新报告原来的输入设备，应用会等待约一秒。等待期间的音频不参与识别。超时、录音器报错、输入设备变化、服务被终止或用户主动停止时，需要重新开启。不会自动重启应用、抢占音频焦点或更改系统电池策略。部分固件可能只返回无声数据，且没有静音标记。此时无法从声音大小判断游戏是否独占麦克风。
+- Quest、手机、按住听写和浏览器收音沿用原来的后台策略。当前仅在手机私有窗口进行了[模拟复验](validation.zh-CN.md#聊天布局和识别)。实机应分别检查游戏不开麦、开麦、释放麦克风、正常关麦和主动停止，确认没有漏发、重复发送或停止后补发。
 
 ## 收集闪退反馈
 

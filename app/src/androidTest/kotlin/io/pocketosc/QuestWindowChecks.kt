@@ -65,12 +65,17 @@ internal object QuestWindowChecks {
             check(it.action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS && it.dataString == "package:org.example.voice")
         })
         check(!AppSettings.open(context, DeviceProfile.QUEST) { throw ActivityNotFoundException() })
+        check(AppSettings.open(context, DeviceProfile.PICO) {
+            check(it.`package` == null)
+            if (it.action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS) throw ActivityNotFoundException()
+            check(it.action == Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
+        })
         check(AppSettings.open(context, DeviceProfile.STANDARD) {
             check(it.`package` == null && it.dataString == "package:" + context.packageName)
         })
     }
 
-    @JvmStatic fun run(test: Instrumentation, settings: String) {
+    @JvmStatic fun run(test: Instrumentation, settings: String, pico: Boolean) {
         val context = test.targetContext
         check(context.packageName == "io.pocketosc.check")
         checkSettingsIntents(context)
@@ -133,26 +138,29 @@ internal object QuestWindowChecks {
             }
         }
         try {
-            // A physical Quest already uses the headset guidance on its very first frame.
-            val initialTitle = if (activity.deviceProfile == DeviceProfile.QUEST) R.string.bg_quest_title
-                else R.string.bg_first_title
+            val initialTitle = when (activity.deviceProfile) {
+                DeviceProfile.QUEST -> R.string.bg_quest_title
+                DeviceProfile.PICO -> R.string.bg_pico_title
+                else -> R.string.bg_first_title
+            }
             await("Missing one-time background guidance") { find(activity.getString(initialTitle)) != null }
             test.runOnMainSync {
                 check(activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
                     "PocketOSC requests an orientation during startup"
                 }
-                activity.deviceProfile = DeviceProfile.QUEST
+                activity.deviceProfile = if (pico) DeviceProfile.PICO else DeviceProfile.QUEST
                 check(!activity.trackingCameraAvailable())
                 // Fit a reduced 2D panel without changing the device's orientation lock or display settings.
                 activity.setContent { Box(Modifier.widthIn(max = 480.dp).heightIn(max = 440.dp)) { ToolboxContent(activity) } }
             }
             await("PocketOSC did not open the text tool") { activity.ui.page == Page.TEXT }
-            await("Missing one-time headset background guidance") { find("Quest 后台运行与权限") != null }
+            val title = activity.getString(if (pico) R.string.bg_pico_title else R.string.bg_quest_title)
+            await("Missing one-time headset background guidance") { find(title) != null }
             await("Could not dismiss background guidance") {
                 generateSequence(find("稍后")) { it.parent }.firstOrNull { it.isClickable }
                     ?.let { it.isEnabled && it.performAction(AccessibilityNodeInfo.ACTION_CLICK) } == true
             }
-            await("Background guidance did not dismiss") { find("Quest 后台运行与权限") == null }
+            await("Background guidance did not dismiss") { find(title) == null }
             check(activity.tools.backgroundSettingsPromptSeen) { "Dismissing the first-run guidance was not saved" }
             for (page in listOf(Page.CAPTIONS, Page.QUEST, Page.SETTINGS, Page.TRACKING, Page.TEXT)) {
                 SystemClock.sleep(400)

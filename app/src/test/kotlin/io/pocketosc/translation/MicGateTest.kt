@@ -9,6 +9,7 @@ import kotlin.concurrent.thread
 
 class MicGateTest {
     private class Frames(private val fallback: AudioFrameClock? = null) : AudioSource {
+        override var inputSilenced = false
         var now = 0L
         var stamp: CaptureTime? = null
         lateinit var frame: ShortArray
@@ -32,6 +33,106 @@ class MicGateTest {
                 now += Segmenter.FRAME_MS
             }
         }
+    }
+
+    @Test fun onlyOptedInCaptureWaitsAndItCannotSwitchToAnotherDevice() {
+        for (wait in listOf(false, true)) {
+            val state = AndroidInputState(wait)
+            assertTrue(state.update(false, 11, false))
+            assertEquals(wait, state.update(true, null, false))
+            if (!wait) {
+                assertFalse(state.update(null, 11, true))
+                continue
+            }
+            assertTrue(state.waiting)
+            repeat(20) { assertTrue(state.update(true, null, true)) }
+            assertTrue(state.update(null, 11, false))
+            assertTrue(state.waiting)
+            assertTrue(state.update(false, 11, false))
+            assertFalse(state.waiting)
+            assertFalse(state.update(true, 12, false))
+            state.reset()
+            assertTrue(state.update(null, 12, false))
+            assertTrue(state.update(false, null, true))
+            assertTrue(state.waiting)
+            assertTrue(state.update(null, 12, false))
+            assertFalse(state.waiting)
+            repeat(3) { assertTrue(state.update(false, 12, true)) }
+            assertFalse(state.update(false, 12, true))
+        }
+    }
+
+    @Test fun onlyPicoCanWaitForTheOriginalRouteAfterTheSystemUnmutes() {
+        val standard = AndroidInputState(false)
+        assertTrue(standard.update(false, 3, false))
+        assertFalse(standard.update(false, null, false))
+        val pico = AndroidInputState(true)
+        assertTrue(pico.update(false, 3, false))
+        repeat(15) { assertTrue(pico.update(true, null, false)) }
+        repeat(3) {
+            assertTrue(pico.update(false, null, false))
+            assertTrue(pico.waiting)
+        }
+        assertTrue(pico.update(false, 3, false))
+        assertFalse(pico.waiting)
+        assertTrue(pico.update(false, null, false))
+        assertFalse(pico.update(false, 4, false))
+        pico.reset()
+        assertTrue(pico.update(false, 4, false))
+        repeat(9) { assertTrue(pico.update(false, null, false)) }
+        assertFalse(pico.update(false, null, false))
+    }
+
+    @Test fun systemSilenceCancelsTheTailAndDrainsTheBufferOnBothEdges() =
+        Frames(AudioFrameClock(4 * Segmenter.FRAME_SAMPLES)).run {
+            gate.start()
+            feed(1100, 12)
+            inputSilenced = true
+            feed(1200, 200)
+            gate.reset() // Manual priority must not resume a silenced recorder.
+            feed(1300, 16)
+            assertTrue(gate.inputSilenced)
+            assertTrue(segments.isEmpty() && boundaries.isEmpty())
+            inputSilenced = false
+            feed(1400, 1)
+            assertFalse(gate.inputSilenced)
+            feed(1500, 5, timed = false)
+            feed(1600, 6, timed = false)
+            feed(0, 16, timed = false)
+            assertEquals(setOf(0, 1600), segments.single().pcm.map(Short::toInt).toSet())
+            assertEquals(3, cancelled.size)
+            for (id in cancelled) assertFalse(gate.deliver(id) { error("Old caption") })
+            inputSilenced = true
+            feed(1700, 2)
+            gate.stop()
+            assertFalse(gate.inputSilenced)
+            assertFalse(gate.read())
+        }
+
+    @Test fun gameMicMustBeReconfirmedAfterSystemSilence() = Frames().run {
+        gate.start(followGameMic = true)
+        gate.observe(false, now)
+        feed(1100, 12)
+        gate.observe(false, now)
+        feed(1200, 4)
+        inputSilenced = true
+        feed(1300, 5)
+        val staleOpen = now
+        gate.observe(false, now)
+        assertEquals(0L, gate.openWindow())
+        feed(1400, 4)
+        inputSilenced = false
+        feed(1500, 3)
+        gate.observe(false, staleOpen)
+        assertEquals(GameMic.WAITING, gate.gameMic)
+        feed(1600, 12)
+        gate.observe(false, now)
+        feed(1700, 10)
+        assertTrue(segments.isEmpty() && boundaries.isEmpty())
+        gate.observe(false, now)
+        gate.observe(true, now)
+        assertEquals(setOf(1700), segments.single().pcm.map(Short::toInt).toSet())
+        gate.stop()
     }
 
     @Test fun gameMicRequiresFreshConfirmationAndFlushesOnlyTheOpenTail() = Frames().run {

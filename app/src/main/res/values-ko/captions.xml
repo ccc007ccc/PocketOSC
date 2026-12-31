@@ -55,4 +55,7 @@
     <string name="cap_game_open">게임 마이크 켜짐 · 인식 중</string>
     <string name="cap_wait_hint">인식을 일시 중지했어요. VRChat에서 OSC를 켜고 자동 검색을 확인하세요. 기기를 찾았는데도 상태를 읽을 수 없으면 OSC를 껐다가 다시 켜 보세요.</string>
     <string name="cap_wait_mic">VRChat 마이크 상태 확인 중</string>
+    <string name="cap_input_wait">마이크 입력 대기 중</string>
+    <string name="cap_input_wait_hint">시스템이 마이크 입력을 일시 중지했습니다. 마이크를 다시 사용할 수 있게 되면 현재 설정으로 공개 자막 전송이 재개됩니다.</string>
+    <string name="cap_pico_hint">PICO에서는 먼저 자막을 시작한 뒤 창을 닫지 말고 게임으로 돌아가세요. 시스템이 마이크 입력을 일시 중지하면 입력 복구 후 현재 설정으로 공개 자막 전송이 재개됩니다.</string>
 </resources>

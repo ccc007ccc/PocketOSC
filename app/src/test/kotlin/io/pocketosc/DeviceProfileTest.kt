@@ -30,7 +30,8 @@ class DeviceProfileTest {
             assertTrue(device.headset)
             assertFalse(device.allowsTrackingCamera(true))
             assertFalse(device.supportsGlass)
-            assertEquals(listOf(Settings.ACTION_APPLICATION_DETAILS_SETTINGS), AppSettings.destinations(device, false))
+            assertEquals(listOf(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS), AppSettings.destinations(device, false))
         }
     }
 

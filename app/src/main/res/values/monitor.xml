@@ -82,4 +82,7 @@
     <string name="heart_wait">等待心率数据，请检查佩戴情况。</string>
     <string name="heart_lost">心率连接中断，请重新查找并连接。</string>
     <string name="quest_gpu_help">ADB 读不到 GPU 占用率时，会在支持 su 的目标设备上尝试一次只读访问。可以拒绝，其他读数不受影响。</string>
+    <string name="bg_pico_title">PICO 后台运行与麦克风</string>
+    <string name="bg_pico_steps">允许 PocketOSC 使用麦克风。若系统提供后台运行或电池设置，请允许后台运行。先在应用内开启字幕，再切回游戏，保留窗口。</string>
+    <string name="bg_pico_permissions">后台运行会增加耗电。游戏独占麦克风时，字幕可能暂停。系统恢复收音后会继续公开发送，可随时在应用内停止。</string>
 </resources>

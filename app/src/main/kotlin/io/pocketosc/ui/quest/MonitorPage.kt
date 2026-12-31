@@ -215,6 +215,7 @@ internal fun BackgroundHelp(adb: Boolean = false) {
             Symbol(Glyph.Info, size = 19.dp, tint = colors.primary)
             Text(stringResource(when {
                 quest && !adb -> R.string.bg_quest_title
+                device == DeviceProfile.PICO && !adb -> R.string.bg_pico_title
                 expanded -> R.string.bg_close
                 adb -> R.string.quest_help
                 else -> R.string.bg_help
@@ -231,6 +232,9 @@ internal fun BackgroundHelp(adb: Boolean = false) {
                 if (quest) {
                     Note(stringResource(R.string.bg_quest_steps))
                     Note(stringResource(R.string.bg_quest_permissions))
+                } else if (device == DeviceProfile.PICO) {
+                    Note(stringResource(R.string.bg_pico_steps))
+                    Note(stringResource(R.string.bg_pico_permissions))
                 } else {
                     val colorOs = Build.MANUFACTURER.lowercase() in setOf("oneplus", "oppo", "realme")
                     Note(stringResource(if (colorOs) R.string.bg_coloros else R.string.bg_allow))

@@ -551,6 +551,17 @@ def check(page, url, receiver, quest, screenshots):
         assert controls and started and all(word in line for word, line in zip(clues[language], labels)), (language, labels)
         assert page.evaluate('''() => {
             try {
+                const voice = {...snapshot.voice, active:true, capturing:false, inputSilenced:true,
+                    followGameMic:true, gameMic:'WAITING'};
+                renderCaptions({...snapshot, voice});
+                return $('voiceCard').dataset.state === 'WAITING' && !$('stopVoice').hidden &&
+                    $('voicePhase').textContent === t('等待麦克风') &&
+                    $('micState').textContent === t('系统已暂停麦克风输入') &&
+                    $('voiceHint').textContent === t('麦克风恢复后，字幕会按当前设置继续公开发送。');
+            } finally { renderCaptions(snapshot) }
+        }''')
+        assert page.evaluate('''() => {
+            try {
                 const states = {OPEN:t('游戏已开麦 · 正在识别'), MUTED:t('游戏已静音 · 暂停接收新语音'),
                     WAITING:t('等待读取游戏麦克风状态')};
                 return Object.entries(states).every(([gameMic, label]) => {
@@ -819,7 +830,8 @@ def check(page, url, receiver, quest, screenshots):
     expect(element('#captions')).to_be_visible()
     expect(element('#stopVoice')).to_be_hidden()
     assert set(initial['voice']) == {'active', 'capturing', 'ticket', 'caption', 'preferences', 'followGameMic',
-                                     'gameMic', 'onlineNotice'}
+                                     'gameMic', 'onlineNotice', 'inputSilenced'}
+    assert initial['voice']['inputSilenced'] is False
     assert initial['voice']['gameMic'] == 'OFF' and not initial['voice']['onlineNotice']
     assert initial['voice']['followGameMic'] is False
     assert initial['voice']['capturing'] is False

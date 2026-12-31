@@ -34,14 +34,20 @@ internal fun BackgroundSetupPrompt(activity: MainActivity, tools: PocketSession)
     PocketAlert(
         onDismissRequest = finish,
         title = {
-            Text(stringResource(if (device == DeviceProfile.QUEST)
-                R.string.bg_quest_title else R.string.bg_first_title))
+            Text(stringResource(when (device) {
+                DeviceProfile.QUEST -> R.string.bg_quest_title
+                DeviceProfile.PICO -> R.string.bg_pico_title
+                else -> R.string.bg_first_title
+            }))
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (device == DeviceProfile.QUEST) {
                     Text(stringResource(R.string.bg_quest_steps))
                     Text(stringResource(R.string.bg_quest_permissions))
+                } else if (device == DeviceProfile.PICO) {
+                    Text(stringResource(R.string.bg_pico_steps))
+                    Text(stringResource(R.string.bg_pico_permissions))
                 } else {
                     Text(stringResource(R.string.bg_first_steps))
                     Text(stringResource(R.string.bg_battery))

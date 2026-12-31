@@ -82,4 +82,7 @@
     <string name="heart_wait">心拍数を待っています。装着状態を確認してください。</string>
     <string name="heart_lost">心拍センサーが切断されました。再度検索して接続してください。</string>
     <string name="quest_gpu_help">ADB で GPU 使用率を取得できない場合、監視先の端末で su が使えれば、読み取りを一度だけ試みます。拒否しても他の測定は続きます。</string>
+    <string name="bg_pico_title">PICO のバックグラウンド動作とマイク</string>
+    <string name="bg_pico_steps">PocketOSC にマイクの使用を許可します。システムやバッテリーの設定に項目があれば、バックグラウンド動作も許可します。字幕を開始してから、ウィンドウを閉じずにゲームに戻ってください。</string>
+    <string name="bg_pico_permissions">バックグラウンドでは消費電力が増えます。ゲームがマイクを占有すると字幕が止まる場合があります。入力が戻ると字幕の公開送信を再開します。アプリでいつでも停止できます。</string>
 </resources>

@@ -82,4 +82,7 @@
     <string name="heart_wait">Waiting for heart rate. Check sensor contact.</string>
     <string name="heart_lost">Sensor disconnected. Find it again to reconnect.</string>
     <string name="quest_gpu_help">If ADB cannot read GPU usage, PocketOSC tries one read-only request using su on the monitored device if available. You can deny it without affecting other readings.</string>
+    <string name="bg_pico_title">PICO background use and microphone</string>
+    <string name="bg_pico_steps">Allow microphone access for PocketOSC. If available, allow background activity in the system or battery settings. Start captions here before switching to the game. Leave the window open.</string>
+    <string name="bg_pico_permissions">Background use consumes more power. Captions may pause if the game has exclusive access to the mic. Public captions resume when input returns. Stop them anytime in the app.</string>
 </resources>

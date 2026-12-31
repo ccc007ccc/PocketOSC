@@ -259,6 +259,7 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
     val listening = active?.captureReady == true
     val titleId = when {
         active == null -> R.string.cap_idle
+        active.inputSilenced -> R.string.cap_input_wait
         !listening -> R.string.cap_starting
         active.gameMic == GameMic.WAITING -> R.string.cap_wait_mic
         active.gameMic == GameMic.MUTED -> R.string.cap_game_muted
@@ -268,6 +269,7 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
     val subline = stringResource(when {
         tools.webMicrophone.captioning && tools.followGameMic -> R.string.web_mic_follow
         tools.webMicrophone.captioning -> R.string.web_mic_captions
+        active?.inputSilenced == true -> R.string.cap_input_wait_hint
         active?.gameMic == GameMic.WAITING -> R.string.cap_wait_hint
         tools.followGameMic -> R.string.cap_follow_hint
         active == null -> R.string.cap_idle_hint
@@ -275,6 +277,7 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
     })
     // Changing recognition status belongs below Stop. Keep the disclosure and button in place.
     val detail = when {
+        active?.inputSilenced == true -> ""
         active != null && !listening -> notice(tools.voiceNotice.ifBlank { active.status })
         active != null && active.status.isNotBlank() -> notice(active.status)
         active?.stream?.phase == VoiceStreamPhase.PARTIAL -> stringResource(R.string.cap_partial)
@@ -296,6 +299,10 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
             CloudNotice(tools, speech = true, translation = true)
             Text(subline, Modifier.padding(top = 5.dp),
                 color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+            if (active == null && LocalDevice.current == DeviceProfile.PICO) {
+                Text(stringResource(R.string.cap_pico_hint), Modifier.padding(top = 5.dp),
+                    color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+            }
             Spacer(Modifier.height(16.dp))
             when {
                 active != null -> PrimaryAction(stringResource(R.string.cap_stop), enabled = visible, icon = Glyph.Stop, stop = true) {

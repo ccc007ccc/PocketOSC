@@ -55,4 +55,7 @@
     <string name="cap_game_open">游戏已开麦 · 正在识别</string>
     <string name="cap_wait_hint">识别已暂停。请开启 VRChat 的 OSC 并检查自动发现。若已找到设备仍读不到状态，可尝试关闭再开启 OSC。</string>
     <string name="cap_wait_mic">等待读取游戏麦克风状态</string>
+    <string name="cap_input_wait">等待麦克风恢复</string>
+    <string name="cap_input_wait_hint">系统已暂停收音。麦克风恢复后，字幕会按当前设置继续公开发送。</string>
+    <string name="cap_pico_hint">在 PICO 上先开启字幕，再切回游戏，保留应用窗口。系统暂停收音后，麦克风恢复时会按当前设置继续公开发送。</string>
 </resources>

@@ -1509,7 +1509,7 @@ function captionPrivacyNote(offline) {
   return route+' '+t('在线任务可能计费。');
 }
 function renderCaptions(s) {
-  const {active, capturing, caption, preferences, followGameMic, gameMic, onlineNotice} = s.voice;
+  const {active, capturing, inputSilenced, caption, preferences, followGameMic, gameMic, onlineNotice} = s.voice;
   const {targets, original, labels} = preferences;
   const {asrCloud, mtCloud, asr, mt, checkingModel} = s.offline;
   const lan = lanModel(s.offline);
@@ -1525,7 +1525,7 @@ function renderCaptions(s) {
     lan ? t('局域网模型') : extension ? t('扩展') : cloud ? t('在线服务') : t('已就绪'));
   set('captionPrivacy', external ? captionPrivacyNote(s.offline) :
     cloud ? serviceUse(s,true,true) : t('可在应用或浏览器中开启字幕。声音在应用所在设备离线处理。'));
-  set('voicePhase', !active ? t('未开启') : capturing ? t('运行中') : t('启动中'));
+  set('voicePhase', !active ? t('未开启') : inputSilenced ? t('等待麦克风') : capturing ? t('运行中') : t('启动中'));
   $('followGameMic').checked = !!followGameMic;
   $('followGameMic').disabled = active;
   const browser = s.microphone.captioning;
@@ -1533,6 +1533,7 @@ function renderCaptions(s) {
     t('手机持续收音。游戏静音或状态未知时不处理新语音。关麦前的最后一句仍会译完发出。')) :
     t('即使在 VRChat 中静音，字幕仍会发送给其他玩家。'));
   set('micState', !active ? t('选择字幕的麦克风') :
+    inputSilenced ? t('系统已暂停麦克风输入') :
     !capturing ? (browser ? t('正在连接语音输入…') : t('正在启动手机麦克风…')) :
     !followGameMic ? (browser ? t('浏览器正在收音和翻译') : t('手机正在持续收音和翻译')) :
     gameMic === 'OPEN' ? t('游戏已开麦 · 正在识别') :
@@ -1540,6 +1541,7 @@ function renderCaptions(s) {
   $('onlineNotice').hidden = !active || !onlineNotice;
   set('onlineNotice', active && onlineNotice || '');
   set('voiceHint', !active && !s.address ? t('先选择运行 VRChat 的设备。') :
+    active && inputSilenced ? t('麦克风恢复后，字幕会按当前设置继续公开发送。') :
     !active && checkingModel ? t('手机正在试运行模型，请稍候。') :
     !active && missing ? (cloud ? t('请在模型中心补齐离线模型。') : t('安装一种语音识别模型和文字翻译模型。')) :
     followGameMic && (!active || gameMic === 'WAITING') ? t('请在 VRChat 中开启 OSC 并确认已发现游戏设备。读不到状态时可尝试重开 OSC。') :
@@ -1548,7 +1550,7 @@ function renderCaptions(s) {
     external ? serviceHint(s) :
     t('使用下方的浏览器麦克风，或在应用内开启本机收音。'));
   $('voiceHint').hidden = !$('voiceHint').textContent;
-  $('voiceCard').dataset.state = !active ? 'OFF' : capturing ? 'ACTIVE' : 'STARTING';
+  $('voiceCard').dataset.state = !active ? 'OFF' : inputSilenced ? 'WAITING' : capturing ? 'ACTIVE' : 'STARTING';
   $('captionResult').hidden = !caption;
   set('captionText', caption);
   $('stopVoice').hidden = $('stopVoiceNote').hidden = !active;

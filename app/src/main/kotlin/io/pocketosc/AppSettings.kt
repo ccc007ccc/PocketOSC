@@ -13,7 +13,7 @@ internal object AppSettings {
     internal fun destinations(device: DeviceProfile, notifications: Boolean): List<String> = buildList {
         if (notifications) add(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
         add(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-        if (device == DeviceProfile.QUEST) add(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
+        if (device == DeviceProfile.QUEST || device == DeviceProfile.PICO) add(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
     }
 
     internal fun intent(device: DeviceProfile, packageName: String, action: String) = Intent(action).apply {

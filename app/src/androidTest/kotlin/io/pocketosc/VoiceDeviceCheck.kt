@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import io.pocketosc.chat.Chatbox
 import io.pocketosc.chat.textProblem
@@ -169,7 +170,14 @@ internal object VoiceDeviceCheck {
         }
     }
 
-    @JvmStatic fun run(test: Instrumentation, settings: String, results: Bundle) {
+    internal fun captionLock(test: Instrumentation): Boolean {
+        val result = test.uiAutomation.executeShellCommand("dumpsys power | grep 'PocketOSC:captions'")
+        return ParcelFileDescriptor.AutoCloseInputStream(result).bufferedReader().useLines { lines ->
+            lines.any { "PARTIAL_WAKE_LOCK" in it && "PocketOSC:captions" in it }
+        }
+    }
+
+    @JvmStatic fun run(test: Instrumentation, settings: String, results: Bundle, pico: Boolean, longRun: Boolean) {
         val app = test.targetContext
         check(app.packageName == "io.pocketosc.check")
         // Android still requires this grant to promote the microphone foreground service.
@@ -190,8 +198,9 @@ internal object VoiceDeviceCheck {
             val prefs = app.getSharedPreferences(settings, Context.MODE_PRIVATE)
             check(prefs.edit().clear().putBoolean("oscAutomatic", false)
                 .putString("address", target.host).putString("port", target.port.toString()).commit())
-            val activity = test.startActivitySync(Intent(app, MainActivity::class.java)
+            fun launchWindow() = test.startActivitySync(Intent(app, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+            var activity = launchWindow()
             val session = activity.tools
             val notice = {
                 ui { session.voiceNotice.ifEmpty { session.voice?.status.orEmpty() } }
@@ -201,6 +210,7 @@ internal object VoiceDeviceCheck {
                 await(90_000, { "Install and verify speech and translation models in .check" }) { ui { session.speechReady } }
                 val voice = ui {
                     check(session.screen === activity && session.osc.target == target && session.voice == null)
+                    if (pico) activity.deviceProfile = DeviceProfile.PICO
                     val choices = TranslationOptions(targets = listOf("zh"), showOriginal = false)
                     check(session.setCaptionOptions(choices))
                     session.ui.page = Page.CAPTIONS
@@ -213,6 +223,10 @@ internal object VoiceDeviceCheck {
                 val ticket = ui {
                     check(session.targetLocked && !session.setTarget(OscTarget()))
                     session.voiceTicket.also { check(it != 0L) }
+                }
+                if (pico) {
+                    ui { activity.finish() }
+                    await(reason = { "Activity is still visible" }) { ui { session.screen == null } }
                 }
                 fun playAndCheck(): Long {
                     check(ui { session.voice === voice && voice.captureReady && session.voiceTicket == ticket }, notice)
@@ -233,13 +247,28 @@ internal object VoiceDeviceCheck {
                 // The socket only receives. No OSC game event or OSCQuery reply ever starts or extends capture.
                 results.putLong("voiceFirstCaptionMs", playAndCheck())
                 val beforeSilence = source.frames.get()
-                val quietMs = (started + 13_000 - SystemClock.elapsedRealtime()).coerceAtLeast(500)
+                // Run past the original 30-minute CPU lock with no window and no further user action.
+                val interval = if (longRun) 31 * 60_000L else 13_000L
+                if (longRun) check(captionLock(test)) { "No active caption wake lock" }
+                val quietMs = (started + interval - SystemClock.elapsedRealtime()).coerceAtLeast(500)
                 check(socket.caption(quietMs) == null) { "Silence produced a duplicate caption" }
                 check(source.frames.get() > beforeSilence) { "Capture stalled during silence" }
                 val secondStart = SystemClock.elapsedRealtime() - started
-                check(secondStart > 12_000)
+                check(secondStart > interval - 1_000L)
+                if (longRun) {
+                    check(captionLock(test)) { "Caption wake lock expired" }
+                    val read = source.frames.get() - beforeSilence
+                    check(read * Segmenter.FRAME_MS >= quietMs * 8 / 10) { "Long pause in synthetic capture" }
+                    results.putString("wakeLockRenewed", "PASS")
+                }
                 results.putLong("voiceSecondStartMs", secondStart)
                 results.putLong("voiceSecondCaptionMs", playAndCheck())
+                if (pico) {
+                    check(ui { session.screen == null && ticket == session.voiceTicket && session.voice === voice })
+                    activity = launchWindow()
+                    await(reason = notice) { ui { session.screen === activity && session.voice === voice } }
+                    results.putString("backgroundOffline", "PASS")
+                }
 
                 // Stop in the middle of a third utterance while it still has unprocessed speech.
                 source.play()
@@ -256,6 +285,7 @@ internal object VoiceDeviceCheck {
                 val frames = source.frames.get()
                 check(socket.caption(5_000) == null) { "A tail caption escaped after stop" }
                 check(source.opens.get() == 1 && source.closes.get() == 1 && source.frames.get() == frames)
+                if (longRun) check(!captionLock(test)) { "Caption wake lock still held after stop" }
                 check(ui { session.voice == null && session.lastVoiceCaption.isEmpty() })
                 results.putInt("voiceReadFrames", frames)
                 // A loopback target has no discovered game. The follow switch must keep even a

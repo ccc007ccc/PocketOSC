@@ -10,11 +10,15 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.LockSupport
 
 /** Used by the caption service and foreground dictation. */
-internal class AndroidAudioSource(private val timestamped: Boolean = true) : AudioSource {
+internal class AndroidAudioSource(
+    private val timestamped: Boolean = true,
+    waitForInput: Boolean = false,
+) : AudioSource {
+    private val state = AndroidInputState(waitForInput)
+    override val inputSilenced get() = state.waiting
     private val recorder = AtomicReference<AudioRecord?>()
     private val timestamp = AudioTimestamp()
     private var framesRead = 0L
-    private var observedDevice: Int? = null
     private var lastStatusFrame = 0L
     private var lastCapture: CaptureTime? = null
     private var clock: AudioFrameClock? = null
@@ -38,7 +42,7 @@ internal class AndroidAudioSource(private val timestamped: Boolean = true) : Aud
             check(next.recordingState == AudioRecord.RECORDSTATE_RECORDING)
             framesRead = 0
             lastStatusFrame = 0
-            observedDevice = null
+            state.reset()
             lastCapture = null
             canQueryTimestamp = true
             // The platform can enlarge our requested buffer. One mono PCM16 frame is two bytes.
@@ -69,20 +73,26 @@ internal class AndroidAudioSource(private val timestamped: Boolean = true) : Aud
         val expires = System.nanoTime() + 250_000_000L
         while (offset < pcm.size) {
             val n = current.read(pcm, offset, pcm.size - offset, AudioRecord.READ_NON_BLOCKING)
-            if (n < 0 || recorder.get() !== current || System.nanoTime() >= expires) return false
-            // Never hold up service teardown waiting for a device to provide a blocking read.
-            if (n == 0) LockSupport.parkNanos(3_000_000L)
+            if (n < 0 || recorder.get() !== current) return false
             offset += n
+            if (System.nanoTime() >= expires) {
+                // A window switch can temporarily stall the device. Mark a discontinuity
+                // instead of passing partial or delayed samples into a later sentence.
+                framesRead += offset
+                lastStatusFrame = framesRead
+                lastCapture = null
+                pcm.fill(0)
+                return checkInput(current, stalled = true)
+            }
+            // Never hold up service teardown waiting for a device to provide a blocking read.
+            if (n == 0) LockSupport.parkNanos(if (inputSilenced) 15_000_000L else 3_000_000L)
         }
         framesRead += pcm.size
         if (start >= lastStatusFrame) {
             lastStatusFrame = start + RATE / 10
-            if (current.recordingState != AudioRecord.RECORDSTATE_RECORDING) return false
-            if (Build.VERSION.SDK_INT >= 29 && current.activeRecordingConfiguration?.isClientSilenced == true) return false
-            val device = current.routedDevice?.id
-            if (observedDevice != null && device != observedDevice) return false
-            observedDevice = device
+            if (!checkInput(current, stalled = false)) return false
         }
+        if (inputSilenced) return true
         // Dictation has a fresh recorder per press. Captions also discard audio older than a reset.
         if (!timestamped) return true
         val status = if (!canQueryTimestamp) AudioRecord.ERROR else try {
@@ -95,6 +105,12 @@ internal class AndroidAudioSource(private val timestamped: Boolean = true) : Aud
         lastCapture = if (status == AudioRecord.SUCCESS)
             audioFrameTime(start, timestamp.framePosition, timestamp.nanoTime, System.nanoTime()) else null
         return true
+    }
+
+    private fun checkInput(current: AudioRecord, stalled: Boolean): Boolean {
+        if (current.recordingState != AudioRecord.RECORDSTATE_RECORDING) return false
+        val silenced = if (Build.VERSION.SDK_INT >= 29) current.activeRecordingConfiguration?.isClientSilenced else null
+        return state.update(silenced, current.routedDevice?.id, stalled)
     }
 
     override fun discardBufferedAudio(earliestMs: Long) { clock?.discardBufferedAudio(earliestMs) }
@@ -111,6 +127,42 @@ internal class AndroidAudioSource(private val timestamped: Boolean = true) : Aud
     }
 
     companion object { const val RATE = 16_000 }
+}
+
+/** Only an explicit system mute permits an indefinite wait. A missing status cannot undo
+ * that mute. A different physical input always requires the user to start a new session. */
+internal class AndroidInputState(private val waitForInput: Boolean) {
+    private var device: Int? = null
+    private var silenced = false
+    private var stalls = 0
+    private var missingRouteChecks = 0
+    val waiting get() = silenced || stalls > 0 || missingRouteChecks > 0
+
+    fun reset() {
+        device = null
+        silenced = false
+        stalls = 0
+        missingRouteChecks = 0
+    }
+
+    fun update(muted: Boolean?, routed: Int?, stalled: Boolean): Boolean {
+        if (!waitForInput && (muted == true || stalled)) return false
+        if (muted != null) silenced = muted
+        // A stalled read is 250 ms. End a dead stream after four consecutive timeouts.
+        stalls = if (stalled && muted != true) stalls + 1 else 0
+        if (stalls >= 4) return false
+        if (device != null && routed == null) {
+            // The system can clear the mute flag before reporting the route again.
+            // Drop every frame until the same device returns. Status is probed at 10 Hz.
+            if (!waitForInput) return false
+            missingRouteChecks = if (silenced) 0 else missingRouteChecks + 1
+            return missingRouteChecks < 10
+        }
+        missingRouteChecks = 0
+        if (device != null && device != routed) return false
+        device = routed
+        return true
+    }
 }
 
 /**

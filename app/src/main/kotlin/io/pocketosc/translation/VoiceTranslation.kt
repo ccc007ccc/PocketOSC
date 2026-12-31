@@ -59,6 +59,8 @@ internal class VoiceTranslation(
     val onlineNotice get() = status.takeIf { it == ONLINE_RETRYING || it == ONLINE_SKIPPED }.orEmpty()
     var captureReady by mutableStateOf(false)
         private set
+    var inputSilenced by mutableStateOf(false)
+        private set
     var gameMic by mutableStateOf(GameMic.OFF)
         private set
     /** Local UI only. Neither microphone levels nor unpublished text leave the phone. */
@@ -172,7 +174,8 @@ internal class VoiceTranslation(
                     gate.expire()
                     gameMic = gate.gameMic
                 }
-                captureReady = sourceReady.get()
+                inputSilenced = gate.inputSilenced
+                captureReady = sourceReady.get() && !inputSilenced
                 level = if (captureReady) meter.level else 0f
                 if (status == STARTING && captureReady) status = ""
                 delay(75)
@@ -225,6 +228,7 @@ internal class VoiceTranslation(
         dropped = null
         level = 0f
         captureReady = false
+        inputSilenced = false
         transcript = ""
         clearCaption()
         status = ""

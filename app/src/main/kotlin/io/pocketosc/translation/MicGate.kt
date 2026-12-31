@@ -4,6 +4,8 @@ package io.pocketosc.translation
 internal fun interface AudioSource {
     /** Remote capture must acknowledge a new OPEN interval before producing eligible audio. */
     val requiresOpenWindow: Boolean get() = false
+    /** The last frame was silenced by Android's capture policy. The recorder is still alive. */
+    val inputSilenced: Boolean get() = false
     fun open() {}
     fun read(): ShortArray?
     /** A finite input may end normally after its user explicitly finishes dictation. */
@@ -46,6 +48,8 @@ internal class MicGate(
     private var confirmedMs = 0L
     @Volatile var gameMic = GameMic.OFF
         private set
+    @Volatile var inputSilenced = false
+        private set
 
     @Synchronized fun start(followGameMic: Boolean = false) {
         check(segmenter == null)
@@ -61,12 +65,17 @@ internal class MicGate(
     /** Drop all unfinished audio, including a pending read and frames buffered by the device. */
     @Synchronized fun reset(): Long? {
         if (segmenter == null) return null
-        stop()
+        cancelGeneration()
         start(gameMic != GameMic.OFF)
         return generation
     }
 
     @Synchronized fun stop() {
+        cancelGeneration()
+        inputSilenced = false
+    }
+
+    private fun cancelGeneration() {
         val active = segmenter ?: return
         segmenter = null
         boundary = false
@@ -82,7 +91,7 @@ internal class MicGate(
     /** Only audio bracketed by fresh OPEN readings may enter VAD, ASR or cloud requests. */
     @Synchronized fun observe(muted: Boolean?, requestedMs: Long) {
         val active = segmenter ?: return
-        if (gameMic == GameMic.OFF || requestedMs < earliestMs) return
+        if (inputSilenced || gameMic == GameMic.OFF || requestedMs < earliestMs) return
         val now = nowMs()
         if (muted == null || now - requestedMs !in 0..MAX_GAP_MS || stale(now)) {
             if (gameMic != GameMic.WAITING) reset()
@@ -141,7 +150,7 @@ internal class MicGate(
 
     // The IO send may beat the next main-thread watchdog tick after a stalled status request.
     @Synchronized fun deliver(expected: Long, send: () -> Boolean) =
-        current(expected) && (gameMic == GameMic.OFF || !stale(nowMs())) && send()
+        current(expected) && !inputSilenced && (gameMic == GameMic.OFF || !stale(nowMs())) && send()
 
     /** False ends capture on a lost input. Frames owned by an earlier generation are discarded. */
     fun read(): Boolean {
@@ -159,9 +168,18 @@ internal class MicGate(
         val pcm = source.read() ?: return false
         try {
             if (pcm.size != Segmenter.FRAME_SAMPLES) return false
-            val time = source.captureTime(started) ?: return true
+            val silenced = source.inputSilenced
+            val time = if (silenced) null else source.captureTime(started)
             synchronized(this) {
-                if (!current(expected) || time.startMs < earliestMs) return segmenter != null
+                if (!current(expected)) return segmenter != null
+                if (inputSilenced != silenced) {
+                    // Discard a cut phrase, queued work and audio buffered across either edge.
+                    // If linked to game mute, require a fresh pair of OPEN observations too.
+                    inputSilenced = silenced
+                    reset()
+                    return segmenter != null
+                }
+                if (time == null || time.startMs < earliestMs) return true
                 when (gameMic) {
                     GameMic.OFF -> push(pcm, time)
                     GameMic.WAITING, GameMic.MUTED -> Unit

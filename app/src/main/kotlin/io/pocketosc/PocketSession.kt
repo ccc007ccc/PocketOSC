@@ -464,7 +464,7 @@ internal class PocketSession internal constructor(
         return voice
     }
 
-    fun startVoice(expectedTarget: OscTarget, choices: TranslationOptions, source: AudioSource = AndroidAudioSource()) {
+    fun startVoice(expectedTarget: OscTarget, choices: TranslationOptions, source: AudioSource? = null) {
         val activity = screen ?: return
         if (voice != null || ui.page != Page.CAPTIONS || choices != captionOptions ||
             !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
@@ -472,10 +472,11 @@ internal class PocketSession internal constructor(
             voiceNotice = "无法开始录音，请检查录音和局域网权限，以及识别和翻译是否可用。"
             return
         }
-        createVoice(expectedTarget, choices, source)
+        val pico = activity.deviceProfile == DeviceProfile.PICO
+        createVoice(expectedTarget, choices, source ?: AndroidAudioSource(waitForInput = pico), pico)
     }
 
-    private fun createVoice(expectedTarget: OscTarget, choices: TranslationOptions, source: AudioSource) {
+    private fun createVoice(expectedTarget: OscTarget, choices: TranslationOptions, source: AudioSource, pico: Boolean = false) {
         if (benchmarkRunning || dictationBusy || chat.locked || chat.live || osc.target != expectedTarget) {
             voiceNotice = "请结束当前发送、实时显示或测速，并确认 VRChat 目标后重试。"
             return
@@ -538,7 +539,8 @@ internal class PocketSession internal constructor(
         }
         startVoiceCapture = begin
         try {
-            app.startForegroundService(Intent(app, VoiceTranslationService::class.java).putExtra(VoiceTranslationService.TICKET, ticket))
+            app.startForegroundService(Intent(app, VoiceTranslationService::class.java)
+                .putExtra(VoiceTranslationService.TICKET, ticket).putExtra(VoiceTranslationService.PICO, pico))
             voiceStartup = scope.launch {
                 delay(4_000)
                 if (voiceTicket == ticket && startVoiceCapture != null) stopVoice("麦克风服务未能启动。")

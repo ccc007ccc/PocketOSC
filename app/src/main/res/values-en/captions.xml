@@ -55,4 +55,7 @@
     <string name="cap_game_open">VRChat mic on · Listening</string>
     <string name="cap_wait_hint">Transcription paused. Enable OSC in VRChat and check discovery. If the device appears but mic status stays unavailable, try turning OSC off and back on.</string>
     <string name="cap_wait_mic">Waiting for VRChat mic status</string>
+    <string name="cap_input_wait">Waiting for microphone input</string>
+    <string name="cap_input_wait_hint">The system paused microphone input. Public captions will resume with your current settings when the mic is available.</string>
+    <string name="cap_pico_hint">On PICO, start captions here, then switch to the game and leave this window open. If the system pauses the mic, public captions resume with your settings when input returns.</string>
 </resources>
