@@ -91,11 +91,13 @@ The web controller can see live readings. After granting Android permissions in 
 
 **To control your phone from the headset**, open [Web control](#web-control) in the Quest browser. No ADB connection is required. When installed on Quest, PocketOSC requests a resizable 1024 × 640 dp landscape panel. The headset layout has larger targets, simpler effects and support for pointer and directional navigation. For body tracking, use a stationary phone facing you. PocketOSC disables the tracking camera on the headset. The initial window size and local VRChat mic status queries were verified on a Quest 3.
 
-The first time PocketOSC opens, it shows a one-time, dismissible background-settings guide. Quest gets the Android app-settings shortcut. Phones and other headsets are only advised to check system limits when needed. The app does not require changing battery settings for ordinary foreground use.
+The first time you open PocketOSC, you can review or skip the background settings guide. Quest and PICO each have their own instructions. Ordinary foreground use requires no battery changes.
 
 **Before switching back to the game on Quest**, go to **Settings → Quest background use and permissions → Open Android app settings**. Under PocketOSC, select **App battery usage → Unrestricted**. If the app list opens, choose PocketOSC first. You only need to change this once. Background use consumes more battery. To use the headset mic, allow it under **Permissions → Microphone** and start captions in PocketOSC before switching to the game. The shortcut is also available on the Captions page.
 
-See the [headset compatibility notes in Chinese](headsets.zh-CN.md) for PICO support. Startup and background recording on PICO remain unverified.
+**On PICO**, select the speech and translation models and the destination in PocketOSC. Choose **This device** if VRChat runs on the headset. Allow microphone access, start captions and check that the mic is working. Switch to the game and leave the PocketOSC window open. If the system offers a background activity or battery setting, allow PocketOSC to run in the background. This uses more power.
+
+When the system gives the game priority, PocketOSC may show **Waiting for microphone input**. It discards the interrupted phrase. **Public captions resume with your current settings when microphone input returns.** Stop captions in the app or notification before private conversations. If the system ends the service, the recorder fails or your input device changes, start captions again in the app. If the game keeps exclusive access to the mic, try running PocketOSC on a phone with the headset as the OSC destination. This behavior still needs testing on PICO hardware. See [headset compatibility notes in Chinese](headsets.zh-CN.md).
 
 **To monitor performance**, enable debugging on your own Android phone or headset. Use the same trusted local network on both devices. The available options depend on the device's firmware.
 
@@ -183,6 +185,8 @@ On your phone, open **Settings → Processing → Online accounts**. Choose Alib
 **Online recognition uploads audio clips. Online translation uploads text**, including transcripts produced by a local recognizer. Live updates and multiple caption languages may incur repeated charges. Cancellation cannot recall data already sent. An authorized web controller can use configured services through the app. It cannot read or modify API keys. Without this permission, it can still sync drafts, send original text and stop live display or captions. A successful catalog lookup does not establish model access or free credit. See [provider setup and privacy (Chinese)](online.zh-CN.md).
 
 Dictation and automatic captions share your speech model. Chat and captions also share your translation model, with separate target languages. For Alibaba Cloud, choose a synchronous speech model such as `qwen-audio-3.1-asr-flash` or `qwen3-asr-flash`. You can pair it with `qwen-mt-flash`. If the service reports an empty clip or a clip length error, captions skip that clip and keep listening. Turn on **Show original** to send speech in the same language as your target.
+
+The model picker filters known models by task. You can still enter private deployment IDs. New Groq accounts start with `openai/gpt-oss-120b`. Existing accounts keep their saved models. If your model has been retired, review pricing and access before changing it, then select the service again.
 
 ## Body tracking
 

@@ -2,7 +2,19 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
-## v0.7.1 百炼字幕复验
+## v0.7.1 再发布复验（版本码 27）
+
+2027 年 1 月 1 日，在 OnePlus PJZ110（Android 16）上使用隔离包和私有显示屏。线上服务均为模拟 HTTPS，语音来自合成 PCM。OSC 仅发往本机。未使用付费账号、真人语音、实体 PICO、实体 Quest 或 VRChat 游戏会话。
+
+- [在线听写和字幕对照](#聊天布局和识别)覆盖 14 组配置，另以相同的百炼账号模拟 PICO 和 Quest。两条入口的正常识别和英译中请求地址、模型、音频及翻译正文一致。表单比较忽略随机的分隔符。每轮两个入口各收到一条中文 OSC 消息。字幕先送一个短音，百炼模拟返回已知的 HTTP 400 空音或时长错误，其他平台模拟空转写。下一段正常语音仍能发送。
+- 模拟 PICO 的应用窗口退出后，同一次字幕会话继续运行。注入系统静音标记并播放非零音频，无新增请求和 OSC 消息。恢复后原录音器继续处理新语音。检查了通知、网页状态、静音期间释放 CPU 唤醒锁、恢复后重新申请和通知停止后的清理。模拟 Quest 在窗口退出后也收到字幕，没有申请这把锁。
+- 隔离包首次准备 QNN 时缺少 ONNX Runtime，按清单补齐依赖后，普通窗口和模拟 PICO 后台分别用 Qwen3-ASR 1.7B QNN 与 Hy-MT3 1.8B Q4 CPU 翻译两句内置样音。模拟 PICO 在第一句之前关闭窗口，第二句在第 13 秒开始，恢复窗口后仍为同一会话。第三句中途停止，随后 5 秒没有发出尾句。无有效游戏开麦状态时也没有发送。
+- 模拟 PICO 和 Quest 均检查了首次提示、系统设置跳转目标、窄窗口、指针和方向键。手机通过字幕网络路由、在线账号、强制停止后恢复模型选择和网页授权检查。网页状态的字段白名单已加入系统静音布尔值，未发布转写和音量仍不外传。
+- 手机布局检查第一次未读到配对弹窗控件，未改动代码或断言，原样复跑通过。Chromium 通过 14 组网页控制、5 组服务与模型及 10 组浏览器语音检查。隔离包从公开目录安装 Vosk，用合成英语验证了听写、字幕和局域网回环。
+- 使用应用的 JSON 解析器和请求生成器在本地回放 OpenRouter 公开目录。397 个聊天模型、39 个转写模型的 ID 和路径均符合预期，含 29 个以 `~` 开头的别名。未筛选的 489 个条目中排除了 92 个异步批处理模型。以上为本次目录快照，未提交真实推理请求。
+- 独立扩展仓库的协议、引擎及 Android 提供方共 34 项测试和两套 Lint 通过。百度短语音用模拟响应检查过短、音质差、空结果和其他错误。主仓按固定提交和摘要复核了 15 个源码文件。
+
+## v0.7.1 百炼字幕复验（版本码 26）
 
 2027 年 1 月 1 日，在 OnePlus PJZ110 的私有测试窗口运行[听写和字幕对照](#聊天布局和识别)。使用合成音频、临时账号、模拟百炼响应和本机 UDP 回环。
 
@@ -510,14 +522,16 @@ su -c 'am instrument -w -e fixtureWindow yes -e routeRestart verify io.pocketosc
 
 ### 聊天、布局和识别
 
-[百炼听写和字幕对照](../app/src/androidTest/kotlin/io/pocketosc/OnlineCaptionChecks.kt)使用同一个临时账号、同一段合成音频和模拟 HTTPS 响应。下方两轮分别使用兼容接口与百炼原生接口，都选 `qwen-mt-flash` 英译中。对比聊天听写和自动字幕的识别、翻译请求。字幕先插入一个返回 HTTP 400 的短音，随后应继续识别。每轮核对 `manualAndCaptionRequests=identical`、`shortAudioRecovery=PASS` 和 `loopbackPosts=2`。两个入口各发一条到本机 UDP 回环。没有调用真实百炼账号、麦克风或游戏。以下命令适用于未授予录音权限的隔离包，临时授权仅用于启动录音前台服务。
+[在线听写和字幕对照](../app/src/androidTest/kotlin/io/pocketosc/OnlineCaptionChecks.kt)使用测试账号、同一段合成音频和模拟 HTTPS 响应。四组百炼北京配置均用 `qwen-mt-flash` 英译中。Kimi 用独立的自定义账号识别。另测新加坡，其余预设和两种自定义协议。每轮核对 `manualAndCaptionRequests=identical`、`shortAudioRecovery=PASS` 和 `loopbackPosts=2`。模拟 PICO 还要核对 `background`、`systemSilenceAndResume` 和 `notificationStopAndPower`。下列命令适用于初始没有录音和通知权限的 Android 13 及以上隔离包。通知检查需要已允许通知，Android 在前台服务启动时检查录音权限。没有使用真实麦克风。
 
 ```sh
 (
     set -e
+    trap 'su -c "pm revoke io.pocketosc.check android.permission.RECORD_AUDIO; pm revoke io.pocketosc.check android.permission.POST_NOTIFICATIONS"' EXIT
     su -c 'pm grant io.pocketosc.check android.permission.RECORD_AUDIO'
-    trap 'su -c "pm revoke io.pocketosc.check android.permission.RECORD_AUDIO"' EXIT
-    for model in qwen3-asr-flash qwen-audio-3.1-asr-flash; do
+    su -c 'pm grant io.pocketosc.check android.permission.POST_NOTIFICATIONS'
+    for model in qwen3-asr-flash qwen-audio-3.0-asr-flash qwen-audio-3.1-asr-flash qwen-audio-4-asr \
+        DASHSCOPE_INTL SILICONFLOW OPENAI DEEPSEEK ZHIPU GROQ OPENROUTER ROUTER_ALIAS MOONSHOT CUSTOM CUSTOM_QWEN pico quest; do
         su -c "am instrument -w -e fixtureWindow yes -e onlineCaptions $model io.pocketosc.check.test/io.pocketosc.DeviceChecks"
     done
 )
@@ -588,8 +602,11 @@ done
     for task in dictation voiceCapture; do
         su -c "am instrument -w -e fixtureWindow yes -e $task yes io.pocketosc.check.test/io.pocketosc.DeviceChecks"
     done
+    su -c 'am instrument -w -e fixtureWindow yes -e voiceCapture pico io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 )
 ```
+
+把最后一条命令中的 `-e voiceCapture pico` 改为 `-e voiceCapture picoLong` 可在模拟 PICO 关闭窗口后持续测试 31 分钟。第二句在首轮唤醒锁超时后才开始。检查 `wakeLockRenewed`、`backgroundOffline`、`unknownGameMic` 和 `voiceCapture` 均为 `PASS`。这项检查使用真实前台服务与本机模型，音频仍由测试输入提供。
 
 下例用 QNN 1.7B 识别和 Hexagon 翻译，需已安装两种模型和依赖。将 `qnnPair` 换为 `qnnPairLite`、`htpPair`、`htpPairFull`、`sensePair` 或 `gpuPair` 可测试[其余组合](offline-benchmark.zh-CN.md#v060-的识别和翻译组合)。`mtCoverage` 和 `mtLightCoverage` 分别检查 Q4 和 Q3 的中英日韩互译、数字和否定句。跨语言样音准备和使用见[设备复验](cpu-asr.zh-CN.md#设备复验)。
 
@@ -682,6 +699,7 @@ su -c 'run-as io.pocketosc.check rm -f files/pose_squats.mp4'
 | --- | --- |
 | `-e screenProtection yes` | 检查纯黑常亮、点按显示解锁环、长按计时与退出后恢复原状态 |
 | `-e questWindow yes` | 在手机和 Quest 的私有显示屏检查首次提示、紧凑窗口、模拟指针和方向键 |
+| `-e picoWindow yes` | 在手机的私有显示屏模拟 PICO，检查专属提示、设置后备入口、紧凑窗口、模拟指针和方向键 |
 | `-e quest <头显 IPv4>` | 连接已开启网络 ADB 的 Quest，需在头显授权。监控数据通过手机本机 OSC 回环检查 |
 | `-e camera yes` | 会打开真实相机、切换镜头与模型。请先在隔离包授权并安装三种追踪模型 |
 
