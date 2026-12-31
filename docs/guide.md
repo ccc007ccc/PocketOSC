@@ -182,6 +182,8 @@ On your phone, open **Settings → Processing → Online accounts**. Choose Alib
 
 **Online recognition uploads audio clips. Online translation uploads text**, including transcripts produced by a local recognizer. Live updates and multiple caption languages may incur repeated charges. Cancellation cannot recall data already sent. An authorized web controller can use configured services through the app. It cannot read or modify API keys. Without this permission, it can still sync drafts, send original text and stop live display or captions. A successful catalog lookup does not establish model access or free credit. See [provider setup and privacy (Chinese)](online.zh-CN.md).
 
+Dictation and automatic captions share your speech model. Chat and captions also share your translation model, with separate target languages. For Alibaba Cloud, choose a synchronous speech model such as `qwen-audio-3.1-asr-flash` or `qwen3-asr-flash`. You can pair it with `qwen-mt-flash`. If the service reports an empty clip or a clip length error, captions skip that clip and keep listening. Turn on **Show original** to send speech in the same language as your target.
+
 ## Body tracking
 
 1. In **Body**, select a pose model. Tap **Open camera** and grant access. Adjust your position and the camera to fit the space. Frame your whole body from head to feet, with room to lift a foot and squat. MediaPipe can miss you if your head is out of view on the first scan. Keep your hips, knees and feet visible as you move. In tight spaces, try a wide-angle lens or raise the phone and tilt it down slightly. The app prefers the rear ultrawide lens. Try 1× if your feet look too small, or add light if they are hard to see.

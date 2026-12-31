@@ -40,6 +40,7 @@
 
 - 在剩余时间内，应用只向原服务重试失败的语音片段或目标语言，最多再试两次。**即使上次的响应没有到达，每次请求也可能单独计费。** 已成功的语言和已发给游戏的消息不会因重试而重发。
 - 头顶字幕继续收音。识别、翻译和发出首页仍共用约 12 秒，过期或重试后仍失败就跳过，下一句自动继续。多语翻译可显示已完成的语种。点 **停止翻译** 可以取消待处理的请求。
+- 百炼同步识别明确返回音频为空或时长不合要求时，字幕会跳过该片段并继续收音，不重试该片段。其他请求参数或模型错误仍会停止字幕。提示中的 **语音识别** 或 **文字翻译** 和 HTTP 状态码可帮助定位问题。字幕停止时会清空识别文字，仅凭没有看到原文无法判断失败发生在哪一步。
 - 键盘实时显示会继续处理下一次编辑。长按听写遇到缺失片段时，松手后请核对已识别的草稿，应用会暂停这次自动发布。
 - 密钥、证书、余额、限流等错误不会自动重试。此时字幕会停止，请按提示处理后重新开启。应用不会自动换账号或切到其他服务商。
 
@@ -58,7 +59,16 @@
 | Groq | `llama-3.3-70b-versatile` | `whisper-large-v3-turbo`，表单 | [文字](https://console.groq.com/docs/quickstart) · [语音](https://console.groq.com/docs/speech-to-text) · [目录](https://console.groq.com/docs/models) |
 | OpenRouter | `openai/gpt-5.4-mini` | `openai/whisper-large-v3`，JSON Base64 | [文字](https://openrouter.ai/docs/quickstart) · [语音与转写目录](https://openrouter.ai/docs/guides/overview/multimodal/stt) · [文字目录](https://openrouter.ai/docs/api-reference/list-available-models) |
 
-百炼也可以填写专用翻译模型 `qwen-mt-flash`、`qwen-mt-plus` 或 `qwen-mt-lite`。这三种模型使用 [Qwen-MT 专用参数](https://help.aliyun.com/zh/model-studio/qwen-mt-api)，只传一条待译文字和自动识别源语言、指定目标语言的要求。
+### 百炼的听写与字幕
+
+应用内按住听写和自动字幕共用当前选择的识别模型。聊天翻译和字幕翻译也共用当前翻译模型，目标语言分别设置。听写可先编辑草稿，字幕按停顿分句并自动发送。若说中文且只选中文，识别结果标明中文时会跳过翻译。要发送同语种字幕，请开启 **显示原文**。
+
+在百炼预设中填写同步识别模型 ID，应用按 ID 选择同一域名下的接口，无需另改账号地址。
+
+- [Qwen-Audio-ASR](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api) 的 `qwen-audio-3.1-asr-flash`、`qwen-audio-3.0-asr-flash` 和 `qwen-audio-4-asr` 使用百炼原生 HTTP 接口。
+- [Qwen3-ASR](https://help.aliyun.com/zh/model-studio/qwen-asr-api-reference) 的 `qwen3-asr-flash` 使用 OpenAI 兼容接口。请勿选择带 `-filetrans`、`-realtime`、`-streaming` 或 `-message` 的其他模式。各地域可用的模型以控制台为准。
+
+翻译可填写专用模型 `qwen-mt-flash`、`qwen-mt-plus` 或 `qwen-mt-lite`。这三种模型使用 [Qwen-MT 专用参数](https://help.aliyun.com/zh/model-studio/qwen-mt-api)，只传一条待译文字和自动识别源语言、指定目标语言的要求。
 
 百炼优先使用控制台列出的同区域业务空间专属地址。北京为 `https://<WorkspaceId>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`，新加坡为 `https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`，请用真实的业务空间 ID 替换占位符。共用域名可点地址栏旁的恢复按钮取回。注意密钥的归属区域。此处使用同步语音识别，不能填写异步文件转写、实时 WebSocket 或语音合成模型。
 

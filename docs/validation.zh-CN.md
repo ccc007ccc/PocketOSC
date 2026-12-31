@@ -2,6 +2,14 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
+## v0.7.1 百炼字幕复验
+
+2027 年 1 月 1 日，在 OnePlus PJZ110 的私有测试窗口运行[听写和字幕对照](#聊天布局和识别)。使用合成音频、临时账号、模拟百炼响应和本机 UDP 回环。
+
+- 基于 `v0.7.0` 的隔离包仅加入测试入口并将提示音增益设为零。选择 `qwen3-asr-flash` 和 `qwen-mt-flash`，手动听写的 1320 毫秒片段成功译成中文并发送。自动字幕先切出 380 毫秒片段，模拟服务返回 HTTP 400 和 `InvalidFile.AudioLengthError`，字幕立即停止并提示检查模型 ID 和接口类型。
+- 修复后分别用 `qwen3-asr-flash` 和 `qwen-audio-3.1-asr-flash` 检查兼容接口和原生接口。模拟短音错误后都继续处理下一段 1320 毫秒的完整语音。每轮正常识别和翻译的请求路径及正文分别与手动一致，回环收到两条中文消息。时长来自本次合成输入，不代表服务商的时长限制。
+- 手机检查了在线账号、重启后恢复模型选择和网页授权。Chromium 以模拟服务验证网页听写、翻译、实时显示和连续字幕。未在 PICO、真实百炼账号或 VRChat 玩家会话上验证。
+
 ## v0.7.0 发布验收
 
 2026 年 12 月 31 日，版本码 25。OnePlus PJZ110（Android 16）和 Quest 3（API 34）使用隔离包、私有窗口和合成语音。
@@ -501,6 +509,19 @@ su -c 'am instrument -w -e fixtureWindow yes -e routeRestart verify io.pocketosc
 ```
 
 ### 聊天、布局和识别
+
+[百炼听写和字幕对照](../app/src/androidTest/kotlin/io/pocketosc/OnlineCaptionChecks.kt)使用同一个临时账号、同一段合成音频和模拟 HTTPS 响应。下方两轮分别使用兼容接口与百炼原生接口，都选 `qwen-mt-flash` 英译中。对比聊天听写和自动字幕的识别、翻译请求。字幕先插入一个返回 HTTP 400 的短音，随后应继续识别。每轮核对 `manualAndCaptionRequests=identical`、`shortAudioRecovery=PASS` 和 `loopbackPosts=2`。两个入口各发一条到本机 UDP 回环。没有调用真实百炼账号、麦克风或游戏。以下命令适用于未授予录音权限的隔离包，临时授权仅用于启动录音前台服务。
+
+```sh
+(
+    set -e
+    su -c 'pm grant io.pocketosc.check android.permission.RECORD_AUDIO'
+    trap 'su -c "pm revoke io.pocketosc.check android.permission.RECORD_AUDIO"' EXIT
+    for model in qwen3-asr-flash qwen-audio-3.1-asr-flash; do
+        su -c "am instrument -w -e fixtureWindow yes -e onlineCaptions $model io.pocketosc.check.test/io.pocketosc.DeviceChecks"
+    done
+)
+```
 
 字幕路由检查需要接入有私有 IPv4 地址的 Wi-Fi 或以太网，无需麦克风、模型或游戏。测试用同一子网的模拟目标选择网络，所有 OSC 包只发给手机自身的局域网地址。可在禁止应用单独绑定 Wi-Fi 的 VPN 下复测，核对手动发送、手填目标字幕和自动发现目标字幕均收到一次。
 
