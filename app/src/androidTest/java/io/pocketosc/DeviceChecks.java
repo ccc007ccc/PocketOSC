@@ -156,9 +156,8 @@ public final class DeviceChecks extends Instrumentation {
             }
             if (webServices) {
                 require(fixtureWindow, "Use the isolated display for service checks");
-                preview = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                WebServiceChecks.run(this);
+                hostedSettings = TEST_SETTINGS + ".services-" + SystemClock.elapsedRealtimeNanos();
+                WebServiceChecks.run(this, hostedSettings);
                 results.putString("result", "PASS");
                 return;
             }

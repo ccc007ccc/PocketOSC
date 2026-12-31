@@ -57,6 +57,22 @@ class DownloadService : LocalizedService(CHANNEL, R.string.download_channel, ID)
             CANCEL_EXTENSION -> PocketSession.current?.extensionPackages?.discard()
         }
         handler.removeCallbacks(refresh)
+        // A short transfer or a quick cancellation can finish before Android
+        // delivers the start. Fulfil the foreground-service contract even then.
+        if (intent?.action == null && progress() == null) {
+            val idle = Notification.Builder(messages, CHANNEL).setSmallIcon(R.drawable.ic_status)
+                .setContentTitle(messages.getString(R.string.download_channel))
+                .setOnlyAlertOnce(true).build()
+            try {
+                if (Build.VERSION.SDK_INT >= 29) startForeground(ID, idle, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                else startForeground(ID, idle)
+            } catch (_: RuntimeException) {
+                library.backgroundLimited = true
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         refresh.run()
         return START_NOT_STICKY
     }

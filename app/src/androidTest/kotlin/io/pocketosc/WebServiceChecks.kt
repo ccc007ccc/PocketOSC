@@ -3,6 +3,7 @@ package io.pocketosc
 import android.app.Application
 import android.app.Instrumentation
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import io.pocketosc.heart.HeartRadio
 import io.pocketosc.network.LOCAL_OSC_HOST
@@ -35,21 +36,27 @@ internal object WebServiceChecks {
         }
     }
 
-    @JvmStatic fun run(test: Instrumentation) = runBlocking {
+    @JvmStatic fun run(test: Instrumentation, name: String) = runBlocking {
         val app = test.targetContext.applicationContext as Application
         check(app.packageName == "io.pocketosc.check")
         val id = UUID.randomUUID()
-        val name = "web-services-$id"
         val calls = AtomicInteger()
         val models = OnlineModels(androidOnlineVault(app, id), OnlineHttp { url ->
             calls.incrementAndGet()
             OnlineChecks.SyntheticConnection(url)
         })
-        val host = withContext(Dispatchers.Main) { PocketSession(app, name, models, Sensors()) }
+        val host = withContext(Dispatchers.Main) {
+            PocketSession.getOrCreate(name) { PocketSession(app, name, models, Sensors()) }
+        }
+        val activity = test.startActivitySync(Intent(app, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         suspend fun <T> ui(action: () -> T) = withContext(Dispatchers.Main) { action() }
         try {
             models.save(fixture, OnlineChecks.TEST_CUSTOM)
-            ui { host.remote.open(InetAddress.getByName(LOCAL_OSC_HOST), 0) }
+            ui {
+                check(activity.tools === host && PocketSession.current === host)
+                host.remote.open(InetAddress.getByName(LOCAL_OSC_HOST), 0)
+            }
             withTimeout(20_000) {
                 while (ui { !host.webInfo.startsWith("http://") || host.components.checking ||
                         host.extensionPackages.busy || !host.routes.editable }) delay(60)
@@ -61,6 +68,29 @@ internal object WebServiceChecks {
                 host.webModelControl = true
                 val state = JSONObject().put("action", "state")
                 fun menu() = host.webRequest(state, true).getJSONObject("services")
+                fun protectedState(secure: Boolean) = host.webRequest(JSONObject().put("action", "state")
+                    .put("detail", "benchmark"), secure)
+                val info = protectedState(true)
+                val modelsOnDisk = info.getJSONObject("offline").getJSONArray("models")
+                val removable = (0 until modelsOnDisk.length()).map(modelsOnDisk::getJSONObject)
+                    .firstOrNull { it.has("removeTicket") }
+                val staleRemoval = removable?.let { JSONObject().put("action", "remove")
+                    .put("offline", it.getString("id")).put("removeTicket", it.getString("removeTicket")) }
+                val staleScore = JSONObject().put("action", "benchmarkControl").put("op", "start")
+                    .put("ticket", info.getJSONObject("services").getJSONObject("benchmark").getString("ticket"))
+                    .put("asr", 0).put("mt", -1)
+                fun denied(secure: Boolean) {
+                    val denied = protectedState(secure)
+                    check(!denied.getJSONObject("services").has("benchmark") && "removeTicket" !in denied.toString())
+                    check(host.webRequest(staleScore, secure).has("error"))
+                    if (staleRemoval != null) check(host.webRequest(staleRemoval, secure).has("error"))
+                }
+                denied(false)
+                host.webModelControl = false
+                denied(true)
+                host.webModelControl = true
+                check(host.webRequest(staleScore, true).has("error"))
+                if (staleRemoval != null) check(host.webRequest(staleRemoval, true).has("error"))
                 val shown = menu()
                 check("fixture.example" !in shown.toString() && OnlineChecks.TEST_CUSTOM !in shown.toString())
                 val untrusted = host.webRequest(state.put("secure", true)).getJSONObject("services")
@@ -100,7 +130,8 @@ internal object WebServiceChecks {
                 check(calls.get() >= 2) { "No browser ASR / MT requests" }
             }
         } finally {
-            ui { host.close() }
+            ui { host.close(); activity.finish() }
+            test.waitForIdleSync()
             models.deleteKey(fixture.provider)
             app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
             app.deleteSharedPreferences(name)

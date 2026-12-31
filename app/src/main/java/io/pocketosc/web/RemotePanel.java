@@ -29,7 +29,7 @@ import java.util.function.Consumer;
 /** Lives only while the user has enabled remote control on the phone. */
 public final class RemotePanel implements AutoCloseable {
     public interface Controller {
-        CompletableFuture<JSONObject> dispatch(String peer, JSONObject request, boolean secure) throws JSONException;
+        CompletableFuture<JSONObject> dispatch(String peer, JSONObject request, boolean secure, byte[] photo) throws JSONException;
     }
 
     public interface Microphone {
@@ -115,7 +115,7 @@ public final class RemotePanel implements AutoCloseable {
             try {
                 var assets = new HashMap<String, byte[]>();
                 for (String name : new String[]{"controller.html", "controller.js", "controller-i18n.js",
-                        "controller-services.js", "controller-mic.js", "controller-pcm.js", "controller.css"}) {
+                        "controller-library.js", "controller-services.js", "controller-mic.js", "controller-pcm.js", "controller.css"}) {
                     try (var stream = context.getAssets().open("web/" + name)) {
                         var bytes = new ByteArrayOutputStream();
                         byte[] buffer = new byte[4096];
@@ -125,7 +125,7 @@ public final class RemotePanel implements AutoCloseable {
                 }
                 var tls = WebTls.create();
                 var created = new ControlServer(ip, port, assets,
-                        (peer, data, secure) -> request(ticket, peer, data, null, -1, -1, null, secure),
+                        (peer, data, secure, photo) -> request(ticket, peer, data, null, -1, -1, photo, secure),
                         tls == null ? null : tls.getFactory(),
                         (peer, stream, sequence, window, audio, command) ->
                                 request(ticket, peer, command, stream, sequence, window, audio, true));
@@ -142,7 +142,7 @@ public final class RemotePanel implements AutoCloseable {
         }, "PocketOSC-bind").start();
     }
 
-    private String request(int ticket, InetAddress peer, String data, String stream, int sequence, long window, byte[] audio, boolean secure) {
+    private String request(int ticket, InetAddress peer, String data, String stream, int sequence, long window, byte[] binary, boolean secure) {
         // The main thread owns session state. The socket worker waits for estimates
         // that also need to inspect partial downloads on the IO dispatcher.
         FutureTask<CompletableFuture<JSONObject>> task = new FutureTask<>(() -> {
@@ -150,9 +150,10 @@ public final class RemotePanel implements AutoCloseable {
             try {
                 if (stream != null) {
                     return CompletableFuture.completedFuture(microphone.dispatch(
-                            stream, sequence, window, audio, data == null ? null : new JSONObject(data)));
+                            stream, sequence, window, binary, data == null ? null : new JSONObject(data)));
                 }
-                return controller.dispatch(peer.getHostAddress(), new JSONObject(data), secure);
+                JSONObject command = binary == null ? new JSONObject(data) : new JSONObject().put("ticket", data);
+                return controller.dispatch(peer.getHostAddress(), command, secure, binary);
             } catch (IllegalArgumentException | JSONException error) {
                 return CompletableFuture.completedFuture(new JSONObject().put("error", "操作或参数无效，请检查设置。"));
             }

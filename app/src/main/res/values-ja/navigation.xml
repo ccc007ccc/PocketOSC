@@ -58,7 +58,7 @@
     <string name="web_mic_active">ブラウザー音声を受信中</string>
     <string name="web_mic_stop">ブラウザー音声を停止</string>
     <string name="web_mic_captions">ブラウザーのマイクを使用中。翻訳字幕は他のプレイヤーにも表示されます。</string>
-    <string name="web_mic_follow">ブラウザーは集音を続けます。ミュートや状態不明の間は認識を休止し、ミュート直前の発話は翻訳して送ります。</string>
+    <string name="web_mic_follow">ブラウザーは集音を続けます。ミュート中や状態が不明な間は新しい音声を処理しません。ミュート直前の発話は翻訳して送信します。</string>
     <string name="web_services_grant">オンラインサービスと LAN 共有を許可</string>
     <string name="web_services_info">今回の安全な接続で設定済みサービスの選択と利用、モデルの接続と共有を許可します。音声やテキストの送信に料金がかかる場合があります。認証情報は端末に残ります。</string>
     <string name="web_heart_grant">Bluetooth 心拍計の操作を許可</string>

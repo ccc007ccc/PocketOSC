@@ -115,7 +115,7 @@ internal fun PocketSession.webRequest(q: JSONObject, secure: Boolean = false): J
         }
         "captionPreferences" -> {
             if (webServices.selection(true, secure) == null || webServices.selection(false, secure) == null)
-                return error(externalControlNotice)
+                return error(WEB_SERVICE_UNAVAILABLE)
             if (q.getJSONObject("previous").captionPreferences() != captionOptions)
                 return error("字幕设置已变化，请确认后重试。")
             if (!setCaptionOptions(q.getJSONObject("preferences").captionPreferences()))
@@ -126,7 +126,7 @@ internal fun PocketSession.webRequest(q: JSONObject, secure: Boolean = false): J
                 return error("字幕会话已变化，请刷新后重试。")
             stopVoice()
         }
-        "selectService", "modelSharing", "heartControl" ->
+        "selectService", "modelSharing", "heartControl", "extensionControl", "benchmarkControl" ->
             webServices.request(action, q, secure)?.let { return error(it) }
         "pauseAllModels", "selectModel", "autoWarm", "warmModel", "speechBackend" ->
             webModelAction(action, q)?.let { return error(it) }
@@ -142,7 +142,7 @@ internal fun PocketSession.webRequest(q: JSONObject, secure: Boolean = false): J
             if (chat.locked || chat.input.telemetry) return error("请先结束发送并切回手动输入。")
             if (chat.composing) return error("请先在手机上完成输入法组字。")
             if (dictationBusy) return error("请先结束手机上的语音输入。")
-            if (translate && !chat.translationReady) return error("请先在手机上安装离线翻译模型。")
+            if (translate && !chat.translationReady) return error("翻译尚未就绪，请检查翻译服务和模型。")
             if (live) {
                 if (!chat.automaticChatAvailable) return error("请先在手机上停止 VRChat 头顶字幕。")
                 if (!lanGranted || target.endpoint == null) return error("请先设置 OSC 目标并允许局域网访问。")
@@ -217,7 +217,7 @@ internal fun PocketSession.webRequest(q: JSONObject, secure: Boolean = false): J
             if (phrase !in phrases.items) return error("这条常用语已修改或删除。")
             phrases.remove(phrase)
         }
-        "download", "pause", "cancel", "remove" -> webTransfer(action, q)?.let { return error(it) }
+        "download", "pause", "cancel", "remove" -> webTransfer(action, q, secure)?.let { return error(it) }
         "model" -> {
             requireNotNull(model)
             if (!models.ready(model)) return error("请先下载该模型。")
@@ -264,7 +264,7 @@ internal fun PocketSession.webRequest(q: JSONObject, secure: Boolean = false): J
         else -> return error("不支持的操作。")
     }
     val knownHistory = if (action == "state") q.optString("knownHistory") else ""
-    return webState(q.optBoolean("full"), knownHistory, uiLanguage, secure)
+    return webState(q.optBoolean("full"), knownHistory, uiLanguage, secure, q.optString("detail"))
 }
 
 // Deliberately omit capture data, ASR results and draft translations. Only the phone
@@ -281,14 +281,14 @@ private fun PocketSession.captionState(language: String): JSONObject {
             .put("original", captionOptions.showOriginal).put("labels", captionOptions.labels))
 }
 
-private fun PocketSession.webState(full: Boolean, knownHistory: String, language: String, secure: Boolean): JSONObject {
+private fun PocketSession.webState(full: Boolean, knownHistory: String, language: String, secure: Boolean, detail: String): JSONObject {
     fun notice(source: String) = statusText(source, language)
     val result = if (ui.cameraOpen) screen?.skeletonState() ?: JSONObject() else JSONObject()
         .put("mask", 0).put("width", 0).put("heightPx", 0).put("front", false).put("joints", JSONArray())
     val sample = monitor.reading
     val rate = heart.bpm
     result.put("https", remote.secureAddress()).put("browserAddress", peer)
-        .put("microphone", webMicrophone.state(secure)).put("services", webServices.state(secure, language))
+        .put("microphone", webMicrophone.state(secure)).put("services", webServices.state(secure, language, detail))
     result.put("address", osc.target.host).put("port", osc.target.port)
         .put("targetLocked", targetLocked).put("targetLockHint", if (targetLocked) notice(targetLockHint) else "")
         .put("oscAutomatic", osc.automatic).put("oscSearching", discovery.searching)
@@ -330,7 +330,7 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
         .put("points", ui.points).put("progress", ui.progress).put("height", ui.height)
         .put("model", ui.model.ordinal).put("lens", ui.lensIndex).put("smoothing", ui.profile.ordinal)
         .put("lenses", JSONArray(ui.lenses.map(::notice)).put(notice("恢复自动选镜")))
-    writeModelState(result, language, full)
+    writeModelState(result, language, full, secure)
     if (full) {
         val resources = webResources(language)
         val bones = JSONArray()

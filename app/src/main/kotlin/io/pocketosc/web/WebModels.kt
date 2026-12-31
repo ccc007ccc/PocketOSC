@@ -17,15 +17,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val offlineModelIds = SpeechBackend.entries.map { it.component } + TextModel.entries.map { it.component }
-internal const val WEB_PHONE_ONLY = "在线服务只能在手机上使用。"
-internal val PocketSession.externalControlNotice get() = when {
-    extensionRoutes.hasSelection -> "请在应用内管理扩展和相关任务。"
-    routes.shared -> "请在应用内管理局域网模型和相关任务。"
-    else -> WEB_PHONE_ONLY
-}
+internal const val WEB_SERVICE_UNAVAILABLE = "请检查网页授权及所选的识别和翻译服务。"
+private const val WEB_SELECT_LOCAL = "请先在「识别与翻译服务」中切回本机模型。"
 internal const val WEB_MODEL_UNAVAILABLE = "模型或运行设备不可用，请检查下载与使用状态。"
 private const val COMPONENT_CHANGED = "组件正在使用或状态已变化，请刷新后重试。"
-private const val MODEL_PERMISSION = "请在手机的网页控制中允许管理离线模型。"
+private const val MODEL_PERMISSION = "请在应用的网页控制中允许管理模型和扩展。"
 private const val ENGINE_FILE = "请在手机的模型中心导入与当前版本匹配的运行库 ZIP。"
 
 // A speech or translation runtime can be requested directly, without naming a model.
@@ -100,7 +96,7 @@ internal fun PocketSession.webModelAction(action: String, q: JSONObject): String
             val id = q.optString("offline")
             if (id !in offlineModelIds || offlineBenchmarkBlocked) return WEB_MODEL_UNAVAILABLE
             val asr = SpeechBackend.entries.find { it.component == id }
-            if (!routes.local(asr != null)) return externalControlNotice
+            if (!routes.local(asr != null)) return WEB_SELECT_LOCAL
             val value = q.optString("device")
             val device = when {
                 asr?.qnn == true && value == "NPU" -> GgufDevice.CPU // NPU is a separate, dedicated graph.
@@ -120,7 +116,7 @@ internal fun PocketSession.webModelAction(action: String, q: JSONObject): String
         }
         "autoWarm", "warmModel" -> {
             val speech = q.opt("speech") as? Boolean ?: return WEB_MODEL_UNAVAILABLE
-            if (!routes.local(speech)) return externalControlNotice
+            if (!routes.local(speech)) return WEB_SELECT_LOCAL
             val model = if (speech) speechBackend.name else offline.textModel.component
             if (offlineBenchmarkBlocked || q.opt("model") != model || q.opt("previous") != offline.autoWarm(speech))
                 return COMPONENT_CHANGED
@@ -129,7 +125,7 @@ internal fun PocketSession.webModelAction(action: String, q: JSONObject): String
             } else if (!offline.warmManually(speech)) return "当前无法预热，请检查手机和模型状态。"
         }
         "speechBackend" -> {
-            if (!routes.local(true)) return externalControlNotice
+            if (!routes.local(true)) return WEB_SELECT_LOCAL
             if (q.optString("previous") != speechBackend.name) return "识别后端已变化，请重新确认。"
             val selected = SpeechBackend.entries.find { it.name == q.optString("backend") }
             if (selected == null || !backendReady(selected) || !selectSpeechBackend(selected))
@@ -142,13 +138,16 @@ internal fun PocketSession.webModelAction(action: String, q: JSONObject): String
 
 // Some tracking downloads share dependencies with speech models. Authorize the exact
 // component plan again at execution time, even if a quote was previously approved.
-internal fun PocketSession.webTransfer(action: String, q: JSONObject): String? {
+internal fun PocketSession.webTransfer(action: String, q: JSONObject, secure: Boolean): String? {
     val ids = webComponents(q)
     if (ids.isEmpty() || (action != "download" && q.has("captionPack"))) return COMPONENT_CHANGED
     if (needsModelGrant(ids)) return MODEL_PERMISSION
     if (action == "download" && needsPhoneFile(ids)) return ENGINE_FILE
     if (action == "download" && !q.matchesWebPlan(components.pendingPlan(ids))) return COMPONENT_CHANGED
-    if (action == "remove" && ids.any { it in offlineModelIds }) return "请在手机上移除语音和翻译模型。"
+    if (action == "remove" && ids.any { it in offlineModelIds }) {
+        if (!secure) return WEB_SECURE
+        return webServices.removal.request(ids.single(), q)
+    }
     val id = ids.first()
     if (action == "remove" && npuRuntimeInUse(id)) return COMPONENT_CHANGED
     if (action == "remove" && ui.cameraOpen && id in components.catalog.plan(ui.model.componentId))
@@ -164,7 +163,7 @@ internal fun PocketSession.webTransfer(action: String, q: JSONObject): String? {
     return null
 }
 
-private fun PocketSession.offlineState(component: (String) -> JSONObject): JSONObject {
+private fun PocketSession.offlineState(component: (String) -> JSONObject, secure: Boolean): JSONObject {
     val asrDevice = if (speechBackend.qnn) "NPU" else offline.speechDevice.name
     fun engine(speech: Boolean): JSONObject {
         val online = routes.forTask(speech)
@@ -202,7 +201,8 @@ private fun PocketSession.offlineState(component: (String) -> JSONObject): JSONO
             val label = if (asr != null) {
                 if (selected) offline.speechLabel else asr.title
             } else if (selected) offline.textLabel else "CPU · " + checkNotNull(mt).title
-            component(id).put("backend", asr?.name ?: "MT").put("engine", label)
+            component(id).also { if (webModelControl && secure) webServices.removal.describe(id, it) }
+                .put("backend", asr?.name ?: "MT").put("engine", label)
                 .put("gguf", asr?.gguf != false).put("selected", selected)
                 .put("recommended", asr == offline.recommended || mt == offline.recommendedText)
                 .put("device", device)
@@ -211,7 +211,7 @@ private fun PocketSession.offlineState(component: (String) -> JSONObject): JSONO
         }))
 }
 
-internal fun PocketSession.writeModelState(result: JSONObject, language: String, full: Boolean) {
+internal fun PocketSession.writeModelState(result: JSONObject, language: String, full: Boolean, secure: Boolean) {
     fun notice(source: String) = statusText(source, language)
     fun component(id: String): JSONObject {
         val state = components[id]
@@ -231,7 +231,7 @@ internal fun PocketSession.writeModelState(result: JSONObject, language: String,
         }
         return result
     }
-    result.put("offline", offlineState(::component))
+    result.put("offline", offlineState(::component, secure))
         .put("downloads", JSONArray(PoseModels.values().map { component(it.componentId) }))
         .put("runtimes", JSONArray(components.runtimes.map { component(it.id) }))
         .put("componentDisk", components.disk)

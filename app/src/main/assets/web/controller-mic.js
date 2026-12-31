@@ -25,7 +25,7 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
       case 'unsupported': return t('此浏览器不支持网页收音。请使用支持麦克风和 AudioWorklet 的新版浏览器。');
       case 'disabled': return t('请在 PocketOSC 的「网页控制」中打开「允许浏览器麦克风」。');
       case 'busy': return t('请先结束已有的语音、发送、实时显示或测速任务。');
-      case 'external': return phoneOnly(state());
+      case 'external': return serviceHint(state());
       case 'models': return t('服务不可用，请检查账号、模型或局域网连接。');
       case 'target': return t('请选择运行 VRChat 的设备，确认 OSC 地址和网络连接。');
       case 'changed': return t('模型、字幕设置或目标已变化，请重新确认。');
@@ -82,7 +82,7 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
       set('micStatus', addressOf(s)+'\n'+languages+(prefs.original ? ' · '+t('显示原文') : '')+
         (prefs.labels ? ' · '+t('语种标签') : ''));
       const rule = s.voice.followGameMic ?
-        t('仅在 VRChat 开麦时识别。浏览器持续收音。静音或状态未知时暂停识别，关麦前的最后一句仍会译完发出。检测有延迟，字幕会公开。') :
+        t('仅在 VRChat 开麦时识别。浏览器持续收音。游戏静音或状态未知时不处理新语音。关麦前的最后一句仍会译完发出。检测有延迟，字幕会公开。') :
         t('浏览器会持续传送语音。字幕对其他玩家可见，即使游戏静音也会发送。');
       set('micHelp',[rule,serviceUse(s,true,true)].join('\n'));
       $('micBackgroundRow').hidden = $('micBackgroundNote').hidden = false;

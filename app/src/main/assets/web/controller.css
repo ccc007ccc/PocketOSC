@@ -295,7 +295,31 @@ nav:not(.dragging,.swiping) button[aria-pressed=true]:is([data-page=text],[data-
 .serviceLinks>button { flex:1 1 auto; min-width:0 }
 #servicesDialog :is(p,a):empty,#sensorPanel .group:empty,#shareDevices:empty { display:none }
 #servicesDialog .card { gap:10px }
-#serviceError { max-height:18dvh; overflow:auto }
+#benchPreview { max-width:100%; max-height:180px; width:auto; height:auto; justify-self:center; border-radius:15px }
+#benchFields .pickerTrigger { max-width:61%; padding-inline:8px; white-space:normal; height:auto; overflow-wrap:anywhere }
+#benchFields .pickerTrigger>span { white-space:normal; text-align:right }
+#benchFields .line>label { min-width:0; overflow-wrap:anywhere }
+#benchResults { overflow-wrap:anywhere }
+#benchResults table { width:100%; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums }
+#benchResults :is(th,td) { padding:6px 3px; text-align:right; border-bottom:1px solid var(--line) }
+#benchResults th { color:var(--muted); font-size:var(--caption); font-weight:500 }
+#benchResults :is(th,td):first-child { text-align:left }
+#benchRounds,#benchDetails { white-space:pre-line; margin-top:5px }
+#benchHint:empty,#benchAccess:empty { display:none }
+#serviceError,.libraryStatus { max-height:22dvh; overflow:auto }
+.libraryStatus:not(:has(button:not([hidden]),p:not(:empty))),.libraryStatus p:empty,#extensionAccess:empty { display:none }
+.libraryStatus progress { display:block; width:100%; margin:6px 0 }
+.libraryStatus button { float:right }
+#extensionsDialog .card { gap:9px; overflow-wrap:anywhere }
+#extensionsDialog .card h3 { font-size:1.05rem }
+#extensionsDialog .card .line { min-height:44px; gap:5px; flex-wrap:wrap }
+#extensionsDialog .card .line button { max-width:100%; min-height:40px; white-space:normal; flex-shrink:1 }
+#extensionsDialog .card small { color:var(--muted) }
+#extensionsDialog details>p { margin-block:6px }
+#extensionsDialog .serviceLinks button:not(.primary,.danger) { background:var(--soft) }
+#extensionsDialog .serviceLinks button[aria-pressed=true] { color:var(--accent); background:var(--tint) }
+#extensionsDialog .sheetBody .card .quiet { color:var(--danger) }
+#extensionsDialog .sheetBody .card .line button:not(.quiet) { background:var(--soft) }
 #serviceHttps { color:var(--accent) }
 .serviceList .line,#sensors .line,#shareDevices .line { width:100%; text-align:start; overflow-wrap:anywhere }
 .serviceList .line>span { flex:1; min-width:0 }

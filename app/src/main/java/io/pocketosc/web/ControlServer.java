@@ -24,7 +24,7 @@ import javax.net.ssl.SSLSocket;
 /** Local controller on one Wi-Fi address and, when available, the phone's loopback address. */
 final class ControlServer implements AutoCloseable {
     interface Control {
-        String request(InetAddress peer, String data, boolean secure);
+        String request(InetAddress peer, String data, boolean secure, byte[] photo);
     }
 
     interface Microphone {
@@ -186,11 +186,16 @@ final class ControlServer implements AutoCloseable {
             return false;
         }
         boolean mic = request.equals("POST /microphone HTTP/1.1");
-        if (!mic && !request.equals("POST /api HTTP/1.1")) { respond(client, 404, null); return false; }
+        boolean photo = request.equals("POST /benchmark-photo HTTP/1.1");
+        if (!mic && !photo && !request.equals("POST /api HTTP/1.1")) { respond(client, 404, null); return false; }
         if (!expected.equals(origin)) { respond(client, 403, null); return false; }
         String stream = headers.getOrDefault("x-pocketosc-stream", "");
         boolean secureRequest = tls || (client.getLocalAddress().isLoopbackAddress() && client.getInetAddress().isLoopbackAddress());
         if (mic && (microphone == null || !stream.matches("[0-9a-f]{32}") || !secureRequest)) {
+            respond(client, 403, null); return false;
+        }
+        String photoTicket = headers.getOrDefault("x-pocketosc-benchmark", "");
+        if (photo && (!secureRequest || !photoTicket.matches("[a-f0-9-]{36}"))) {
             respond(client, 403, null); return false;
         }
         String type = headers.get("content-type");
@@ -198,9 +203,11 @@ final class ControlServer implements AutoCloseable {
         String length = headers.getOrDefault("content-length", "");
         String number = headers.getOrDefault("x-pocketosc-sequence", "");
         String window = headers.get("x-pocketosc-window");
-        if (!length.matches("[0-9]{1,4}") || Integer.parseInt(length) > 6144 ||
+        // The JPEG endpoint has its own size cap. API and audio requests keep the small limit.
+        if (!length.matches(photo ? "[0-9]{1,7}" : "[0-9]{1,4}") ||
+                Integer.parseInt(length) > (photo ? 1_572_864 : 6144) ||
                 (window != null && (!audio || !window.matches("[0-9]{1,12}"))) ||
-                (audio ? !number.matches("[0-9]{1,9}") : !"application/json".equals(type))) {
+                (audio ? !number.matches("[0-9]{1,9}") : !(photo ? "image/jpeg" : "application/json").equals(type))) {
             respond(client, 400, null); return false;
         }
         int bytes = Integer.parseInt(length);
@@ -215,11 +222,13 @@ final class ControlServer implements AutoCloseable {
                 response = microphone.request(client.getInetAddress(), stream, audio ? Integer.parseInt(number) : -1,
                         window == null ? -1L : Long.parseLong(window),
                         audio ? data : null, audio ? null : new String(data, StandardCharsets.UTF_8));
+            } else if (photo) {
+                response = control.request(client.getInetAddress(), photoTicket, true, data);
             } else {
-                response = control.request(client.getInetAddress(), new String(data, StandardCharsets.UTF_8), secureRequest);
+                response = control.request(client.getInetAddress(), new String(data, StandardCharsets.UTF_8), secureRequest, null);
             }
         } finally {
-            if (audio) Arrays.fill(data, (byte) 0);
+            if (audio || photo) Arrays.fill(data, (byte) 0);
         }
         if (response == null) { respond(client, 503, null); return false; }
         // Keep audio batches on a single low-latency connection, avoiding a handshake per packet.

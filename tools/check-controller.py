@@ -178,7 +178,7 @@ def check(page, url, receiver, quest, screenshots):
                 const locked = $('sendManual').disabled && $('live').disabled && !$('translate').disabled &&
                     $('captionPreferences').disabled && $('languageFields').disabled && $('saveLanguage').disabled &&
                     $('captionPrivacy').textContent.includes(t('识别在手机上完成，在线翻译只上传文字。')) &&
-                    $('languageNote').textContent === phoneOnly(snapshot);
+                    $('languageNote').textContent === serviceHint(snapshot);
                 const blocked = [['post',{}], ['configureTranslation',{}], ['edit',{realtime:true}],
                     ['captionPreferences',{}], ['manualOptions',{translate:true,live:true}]];
                 const safe = [['phrase',{}], ['edit',{}], ['post',{telemetry:true}],
@@ -208,7 +208,7 @@ def check(page, url, receiver, quest, screenshots):
                 renderChat(snapshot);
                 renderCaptions(snapshot);
                 const lan = $('captionPreferences').disabled && $('voiceReady').textContent === t('局域网模型') &&
-                    $('translationInfo').textContent === phoneOnly(snapshot) &&
+                    $('translationInfo').textContent === serviceHint(snapshot) &&
                     requiresPhone(snapshot,'configureTranslation',{}) && requiresPhone(snapshot,'post',{telemetry:false}) &&
                     requiresPhone(snapshot,'edit',{realtime:true}) && !requiresPhone(snapshot,'edit',{realtime:false});
                 renderCaptions({...snapshot,offline:{...snapshot.offline,mt:{...snapshot.offline.mt,ready:false}}});
@@ -446,7 +446,7 @@ def check(page, url, receiver, quest, screenshots):
                     !$('confirmInfo').textContent.includes('Qualcomm AI Stack License');
                 extension('MISSING',false);
                 const revoked = () => !$('confirm').open &&
-                    $('modelError').textContent === t('请在手机的网页控制中允许管理离线模型。');
+                    $('modelError').textContent === t('请在应用的网页控制中允许管理模型和扩展。');
                 const grantLost = revoked();
                 extension('MISSING');
                 accel.click();
@@ -551,7 +551,7 @@ def check(page, url, receiver, quest, screenshots):
         assert controls and started and all(word in line for word, line in zip(clues[language], labels)), (language, labels)
         assert page.evaluate('''() => {
             try {
-                const states = {OPEN:t('游戏已开麦 · 正在识别'), MUTED:t('游戏已静音 · 暂停识别'),
+                const states = {OPEN:t('游戏已开麦 · 正在识别'), MUTED:t('游戏已静音 · 暂停接收新语音'),
                     WAITING:t('等待读取游戏麦克风状态')};
                 return Object.entries(states).every(([gameMic, label]) => {
                     renderCaptions({...snapshot, voice:{...snapshot.voice,active:true,capturing:true,

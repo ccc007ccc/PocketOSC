@@ -14,7 +14,7 @@ test_identity = voice['test_identity']
 sample_file = voice['sample_file']
 
 
-def check(page, url, receiver, images):
+def check(page, url, receiver, images, catalog, benchmark, pose, remove):
     errors = []
     page.set_default_timeout(10000)
     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -60,6 +60,142 @@ def check(page, url, receiver, images):
     click('#setTarget')
     expect(item('#destination')).to_have_text(f'127.0.0.1:{port}')
     click('nav [data-page=settings]')
+    if remove:
+        # Only create and delete a previously absent test model. Do not touch
+        # the installed ASR, translation, tracking or extension fixtures.
+        def model():
+            return next(row for row in command({'action':'state'})['offline']['models']
+                        if row['backend']=='SENSE_VOICE')
+        before = model()
+        assert before['phase']=='MISSING' and not before['selected'] and not before['disk'], before['phase']
+        click('#settingsModels')
+        click('#asrTask')
+        card = item('#recognizers .model').filter(has_text='SenseVoice')
+        card.locator('.modelAction').click()
+        click('#accept')
+        page.wait_for_function("""() => !activeRequest && snapshot.offline.models.some(row =>
+            row.backend==='SENSE_VOICE' && ['READY','FAILED'].includes(row.phase))""",timeout=180000)
+        ready = model()
+        assert ready['installed'] and ready['removeTicket'] and not ready['selected'], ready['error']
+        assert 'error' in command({'action':'remove','offline':ready['id'],'removeTicket':'old'})
+        assert model()['installed']
+        card.locator('summary').click()
+        card.locator('.remove').click()
+        expect(item('#confirm')).to_be_visible()
+        shot('removal')
+        click('#accept')
+        page.wait_for_function("""() => !activeRequest && snapshot.offline.models.some(row =>
+            row.backend==='SENSE_VOICE' && row.phase==='MISSING' && !row.disk)""",timeout=30000)
+        assert 'removeTicket' not in model()
+        assert 'error' in command({'action':'remove','offline':ready['id'],'removeTicket':ready['removeTicket']})
+        page.keyboard.press('Escape')
+        expect(item('#modelsDialog')).to_be_hidden()
+        print('PASS installed a fresh SenseVoice, rejected stale confirmation, removed model and rejected reuse')
+    if benchmark:
+        click('#settingsBenchmark')
+        expect(item('#benchStart')).to_be_enabled()
+        wait('snapshot.services.benchmark && !activeRequest')
+        def current():
+            return command({'action':'state','detail':'benchmark'})['services']['benchmark']
+        def completed():
+            page.wait_for_function("""() => snapshot.services.benchmark?.result &&
+                !snapshot.services.benchmark.running && !activeRequest""",timeout=120000)
+            result = current()['result']
+            total = result['total']
+            first,*others = total['rounds']
+            assert len(others)==3 and first==total['first'] and sorted(others)[1]==total['median']
+            assert max(others)==total['max']
+            return result
+        before = current()
+        assert before['asr'] and before['mt']
+        # The installed QNN engine and the CPU MT model are selected in the isolated fixture.
+        shot('benchmark')
+        click('#benchStart')
+        wait('snapshot.services.benchmark.running')
+        assert 'error' in command({'action':'benchmarkControl','op':'cancel','id':'old'})
+        click('#benchStart')
+        page.wait_for_function("""() => !snapshot.services.benchmark.blocked &&
+            snapshot.services.benchmark.status==='cancelled'""",timeout=60000)
+        assert 'error' in command({'action':'benchmarkControl','op':'start','asr':0,'mt':0,'ticket':before['ticket']})
+        click('#benchStart')
+        wait('snapshot.services.benchmark.id && !snapshot.services.benchmark.status')
+        result = completed()
+        assert result['asr'] and result['mt'] and result['audioMs']>0
+        assert len(result['asr']['rounds']) == len(result['mt']['rounds']) == 4
+        assert [k['label'] for k in current()['asr']] == [k['label'] for k in before['asr']]
+        assert not command({'action':'state'})['history']
+        item('#benchTimings').scroll_into_view_if_needed()
+        shot('benchmark-result')
+        print('PASS cancel, stale run IDs, four rounds of local ASR + MT, timings',result['total']['rounds'])
+        if pose:
+            click('#benchTracking')
+            wait('!$("benchPick").disabled')
+            options = current()['pose']
+            fit = next((i for i,v in enumerate(options) if 'Fit1' in v['label']),0)
+            click('#benchPoseButton')
+            click('#choice-'+str(fit))
+            old = current()['id']
+            item('#benchFile').set_input_files(pose)
+            expect(item('#benchPreview')).to_be_visible()
+            expect(item('#benchStart')).to_be_enabled()
+            assert current()['id']==old
+            click('#benchStart')
+            page.wait_for_function('id => snapshot.services.benchmark.id !== id',arg=old)
+            score = completed()
+            assert score['joints'] > 0 and max(score['width'],score['height'])<=1280
+            assert not command({'action':'state'})['cameraOpen']
+            expect(item('#benchPreview')).to_be_hidden()
+            item('#benchTimings').scroll_into_view_if_needed()
+            shot('pose-result')
+            print('PASS explicit photo selection and four pose rounds',score)
+        page.keyboard.press('Escape')
+        expect(item('#benchDialog')).to_be_hidden()
+    if catalog:
+        click('#settingsExtensions')
+        expect(item('#extensionContent')).to_be_visible()
+        wait('!snapshot.services.extensions.loading && !activeRequest')
+        page.wait_for_timeout(450)
+        item('#extensionSources button').filter(has_text='官方目录').click()
+        page.wait_for_function('() => !snapshot.services.extensions.loading && !activeRequest',timeout=60000)
+        def library():
+            result = command({'action':'state','detail':'extensions'})['services']['extensions']
+            assert 'https://' not in json.dumps(result) and 'fixture.example' not in json.dumps(result)
+            return result
+        data = library()
+        assert not data['failed'] and data['entries'], 'No verified catalog'
+        shot('catalog')
+        # Use a known, unconfigured offline package absent when this check started.
+        entries = [e for e in data['entries'] if e['offer']=='INSTALL' and e['engine'] in ('wetype-ctc','vosk')]
+        assert entries, 'Use the isolated APK with one missing official speech extension'
+        title = entries[0]['name']
+        old = data['ticket']
+        listing = item('#extensionCatalog section').filter(has_text=title)
+        if not listing.get_by_role('button',name='安装',exact=True).first.is_visible():
+            listing.locator('summary').last.click()
+        listing.get_by_role('button',name='安装',exact=True).first.click()
+        click('#accept')
+        installed = item('#installedExtensions section').filter(has_text=title)
+        expect(installed).to_be_visible(timeout=150000)
+        wait('!snapshot.services.extensions.busy')
+        assert 'error' in command({'action':'extensionControl','op':'toggle','index':0,'ticket':old,'confirmed':True})
+        for before,after in [('停用','启用'),('启用','停用')]:
+            installed.get_by_role('button',name=before,exact=True).click()
+            click('#accept')
+            expect(installed.get_by_role('button',name=after,exact=True)).to_be_enabled()
+        shot('installed')
+        installed.locator('summary').click()
+        chosen = installed.locator('details .line').filter(has_text='已选用')
+        chosen.get_by_role('button',name='移除',exact=True).click()
+        click('#accept')
+        wait('!snapshot.services.extensions.busy')
+        assert not next(p for p in library()['packages'] if p['name']==title)['ready']
+        installed.locator('.serviceLinks').get_by_role('button',name='移除',exact=True).click()
+        click('#accept')
+        expect(installed).to_have_count(0)
+        wait('!snapshot.services.extensions.busy')
+        assert len(library()['packages']) == len(data['packages'])
+        page.keyboard.press('Escape')
+        print('PASS official catalog, install, stale revision, disable, enable and remove temporary extension')
     click('#settings [data-services]')
     expect(item('#servicesDialog')).to_be_visible()
     shot('services')
@@ -163,6 +299,10 @@ def main():
     parser.add_argument('url')
     parser.add_argument('fingerprint')
     parser.add_argument('--screenshots', type=Path)
+    parser.add_argument('--remove', action='store_true', help='Download, verify and remove a previously absent SenseVoice test model')
+    parser.add_argument('--catalog', action='store_true', help='Use the official catalog to install and remove an offline speech extension and its model')
+    parser.add_argument('--benchmark',action='store_true',help='Run the installed ASR and MT models on the Android fixture')
+    parser.add_argument('--pose',type=Path,help='An optional public full-body test frame for the Android fixture')
     args = parser.parse_args()
     pin = test_identity(args.url, args.fingerprint)
     if args.screenshots:
@@ -176,7 +316,7 @@ def main():
             '--use-file-for-fake-audio-capture=' + str(sample)])
         page = browser.new_page(has_touch=True,locale='zh-CN', viewport={'width':390,'height':844})
         try:
-            check(page,args.url,receiver,args.screenshots)
+            check(page,args.url,receiver,args.screenshots,args.catalog,args.benchmark or args.pose,args.pose,args.remove)
         except Exception:
             print('UI:',page.locator('dialog[open], #error').all_text_contents()[-1][:480], flush=True)
             if args.screenshots:

@@ -34,17 +34,37 @@ internal fun Boolean.extensionTask() = if (this) ExtensionTask.SPEECH else Exten
 internal data class WebEngine(
     val route: ModelRoute, val kind: String, val label: String, val revision: Any?,
 ) {
-    val remote get() = kind in listOf("cloud", "shared", "lan")
+    val remote get() = kind == "cloud" || kind == "shared" || kind == "lan"
     fun summary() = JSONObject().put("kind", kind).put("label", label)
 }
 
 internal class WebServices(private val host: PocketSession, scope: CoroutineScope) {
     private val sharing = WebSharing(host, scope)
     private val sensors = WebHeart(host)
+    private val library = WebExtensions(host, scope)
+    val removal = WebRemoval(host, scope)
+    val benchmarks = WebBenchmarks(host, scope)
     private val manual = WebRevision()
     private val speechOptions = WebRevision()
     private val textOptions = WebRevision()
     private val routes get() = host.routes
+    private var accountsRevision = -1L
+    private var profiles = emptyMap<Boolean, List<io.pocketosc.online.OnlineProfile>>()
+
+    private fun configured(speech: Boolean): List<io.pocketosc.online.OnlineProfile> {
+        if (routes.accounts.editing) return emptyList()
+        if (accountsRevision != routes.accountsRevision) {
+            profiles = listOf(true, false).associateWith(routes::available)
+            accountsRevision = routes.accountsRevision
+        }
+        return profiles[speech].orEmpty()
+    }
+
+    fun routesChanged() {
+        manual.clear()
+        speechOptions.clear()
+        textOptions.clear()
+    }
     var allowed by mutableStateOf(false)
         private set
     var heartAllowed by mutableStateOf(false)
@@ -53,14 +73,22 @@ internal class WebServices(private val host: PocketSession, scope: CoroutineScop
     fun grant(enable: Boolean) {
         if (enable == allowed || enable && !host.remote.enabled()) return
         allowed = enable
-        manual.clear()
-        speechOptions.clear()
-        textOptions.clear()
+        accountsRevision = -1
+        profiles = emptyMap()
+        routesChanged()
         host.webMicrophone.serviceGrantChanged()
         if (!enable) {
             if (routes.cloud(false) || routes.lan(false)) host.chat.revokeWebTranslation()
             sharing.close()
+            library.stopSharing()
         }
+    }
+
+    fun modelGrantChanged() {
+        routesChanged()
+        library.close()
+        removal.close()
+        benchmarks.close()
     }
 
     fun grantHeart(enable: Boolean) {
@@ -72,9 +100,7 @@ internal class WebServices(private val host: PocketSession, scope: CoroutineScop
     fun close() {
         grant(false)
         grantHeart(false)
-        speechOptions.clear()
-        textOptions.clear()
-        manual.clear()
+        routesChanged()
     }
 
     private fun describe(speech: Boolean, route: ModelRoute): WebEngine? = with(host) {
@@ -119,8 +145,9 @@ internal class WebServices(private val host: PocketSession, scope: CoroutineScop
     /** Plain drafts have no upload side effects. A post or a live edit that may
      * leave this host must still match the route the user actually confirmed. */
     fun manualError(q: JSONObject, secure: Boolean, upload: Boolean): String? {
+        if (upload && q.has("serviceTicket") && !routes.cloud(false) && !routes.lan(false)) return WEB_REVIEW
         if (routes.local(false)) return null
-        val engine = selection(false, secure) ?: return host.externalControlNotice
+        val engine = selection(false, secure) ?: return WEB_SERVICE_UNAVAILABLE
         if (upload && engine.remote && (q.opt("serviceConfirmed") != true ||
                 q.opt("serviceTicket") != manualTicket(engine))) return WEB_REVIEW
         return null
@@ -129,7 +156,7 @@ internal class WebServices(private val host: PocketSession, scope: CoroutineScop
     private fun choices(speech: Boolean): List<WebEngine> = buildList {
         add(checkNotNull(describe(speech, ModelRoute.Local)))
         if (allowed) {
-            for (profile in routes.available(speech)) describe(speech, ModelRoute.Cloud(profile))?.let(::add)
+            for (profile in configured(speech)) describe(speech, ModelRoute.Cloud(profile))?.let(::add)
             host.sharing.client?.peer?.takeIf { it.offer.available(speech) }?.let {
                 describe(speech, ModelRoute.Shared(it))?.let(::add)
             }
@@ -170,12 +197,16 @@ internal class WebServices(private val host: PocketSession, scope: CoroutineScop
         return if (accepted) null else WEB_MODEL_UNAVAILABLE
     }
 
-    fun state(secure: Boolean, language: String): JSONObject {
+    fun state(secure: Boolean, language: String, detail: String): JSONObject {
         val json = JSONObject().put("secure", secure).put("allowed", allowed && secure)
             .put("heartAllowed", heartAllowed && secure).put("editable", editable)
             .put("asr", menu(true, secure)).put("mt", menu(false, secure))
         if (secure && allowed) json.put("sharing", sharing.state())
         if (secure && heartAllowed) json.put("heart", sensors.state(language))
+        if (secure && host.webModelControl) {
+            if (detail == "extensions") json.put("extensions", library.state(language))
+            if (detail == "benchmark") json.put("benchmark", benchmarks.state())
+        }
         return json
     }
 
@@ -185,6 +216,8 @@ internal class WebServices(private val host: PocketSession, scope: CoroutineScop
             action == "selectService" && (allowed || host.webModelControl) -> select(q)
             action == "modelSharing" && allowed -> sharing.request(q)
             action == "heartControl" && heartAllowed -> sensors.request(q)
+            action == "extensionControl" && host.webModelControl -> library.request(q)
+            action == "benchmarkControl" && host.webModelControl -> benchmarks.request(q)
             else -> WEB_SECURE
         }
     }

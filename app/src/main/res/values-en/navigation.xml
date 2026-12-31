@@ -58,7 +58,7 @@
     <string name="web_mic_active">Receiving browser audio</string>
     <string name="web_mic_stop">Stop browser audio</string>
     <string name="web_mic_captions">Using the browser microphone. Other players can see translated captions.</string>
-    <string name="web_mic_follow">Browser mic on. Muted or unknown status pauses transcription. The last phrase before mute is still translated and posted.</string>
+    <string name="web_mic_follow">The browser mic stays on. New speech is ignored while muted or when the game mic status is unknown. Your last phrase before muting is still translated and posted.</string>
     <string name="web_services_grant">Allow online services and LAN sharing</string>
     <string name="web_services_info">For this secure session only. The controller can switch and use configured services and connect to or share models. Audio and text may be uploaded and billed. Credentials stay here.</string>
     <string name="web_heart_grant">Allow Bluetooth heart sensor controls</string>

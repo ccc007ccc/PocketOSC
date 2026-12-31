@@ -58,7 +58,7 @@
     <string name="web_mic_active">正在接收浏览器语音</string>
     <string name="web_mic_stop">停止网页语音</string>
     <string name="web_mic_captions">使用浏览器麦克风。翻译字幕对其他玩家可见。</string>
-    <string name="web_mic_follow">浏览器持续收音。静音或状态未知时暂停识别，关麦前的最后一句仍会译完发出。</string>
+    <string name="web_mic_follow">浏览器持续收音。游戏静音或状态未知时不处理新语音。关麦前的最后一句仍会译完发出。</string>
     <string name="web_services_grant">允许在线服务和局域网共享</string>
     <string name="web_services_info">仅本次安全连接。可切换和使用已配置的服务、连接或共享模型。语音和文字可能上传并计费。账号和密钥留在本机。</string>
     <string name="web_heart_grant">允许控制蓝牙心率设备</string>

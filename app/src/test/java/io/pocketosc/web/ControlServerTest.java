@@ -35,7 +35,7 @@ public class ControlServerTest {
         try (var occupied = new java.net.ServerSocket(0, 1, loopback);
              var server = new ControlServer(loopback, occupied.getLocalPort(),
                      java.util.Map.of("controller.html", "PocketOSC".getBytes(StandardCharsets.UTF_8)),
-                     (peer, data, secure) -> data)) {
+                     (peer, data, secure, photo) -> data)) {
             assertNotEquals("127.0.0.1:" + occupied.getLocalPort(), server.host);
             assertTrue(request(server, "GET /", null, "127.0.0.1").endsWith("PocketOSC"));
         }
@@ -48,7 +48,7 @@ public class ControlServerTest {
             var assets = java.util.Map.of("controller.html", "page".getBytes(), "controller.js", "script".getBytes(),
                     "controller.css", "style".getBytes(), "controller-i18n.js", "locale".getBytes());
             try (var server = new ControlServer(InetAddress.getByName(first), 0, assets,
-                    (peer, data, secure) -> { assertTrue(secure); calls.incrementAndGet(); return data; })) {
+                    (peer, data, secure, photo) -> { assertTrue(secure); calls.incrementAndGet(); return data; })) {
                 assertTrue(request(server, "GET /", null, second).endsWith("page"));
                 assertTrue(request(server, "GET /controller.js", null, second).contains("Content-Type: text/javascript"));
                 assertTrue(request(server, "GET /controller-i18n.js", null, second).endsWith("locale"));
@@ -64,11 +64,55 @@ public class ControlServerTest {
         assertEquals(6, calls.get());
     }
 
+    private String photoRequest(ControlServer server, String path, String type, String ticket,
+                                int length, byte[] body) throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", Integer.parseInt(server.host.split(":")[1]))) {
+            socket.setSoTimeout(2000);
+            String message = "POST " + path + " HTTP/1.1\r\nHost: " + server.host + "\r\nOrigin: http://" + server.host
+                    + "\r\nContent-Type: " + type + "\r\nContent-Length: " + length
+                    + (ticket == null ? "" : "\r\nX-PocketOSC-Benchmark: " + ticket) + "\r\n\r\n";
+            socket.getOutputStream().write(message.getBytes(StandardCharsets.US_ASCII));
+            if (body != null) socket.getOutputStream().write(body);
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test public void photoUploadHasSeparateFramingAndClearsRequestBuffer() throws Exception {
+        var image = new byte[8192];
+        java.util.Arrays.fill(image, (byte) 7);
+        var ticket = java.util.UUID.randomUUID().toString();
+        var seen = new java.util.concurrent.atomic.AtomicReference<byte[]>();
+        String path = "/benchmark-photo", jpeg = "image/jpeg";
+        try (var server = new ControlServer(InetAddress.getByName("127.0.0.1"), 0, java.util.Map.of(),
+                (peer, data, secure, photo) -> {
+                    assertTrue(secure);
+                    assertEquals(ticket, data);
+                    assertArrayEquals(image, photo);
+                    assertTrue(seen.compareAndSet(null, photo));
+                    return "{}";
+                })) {
+            for (String invalid : new String[] {null, "", "invalid"}) {
+                assertTrue(photoRequest(server, path, jpeg, invalid, 2, null).startsWith("HTTP/1.1 403"));
+            }
+            for (String type : new String[] {"application/json", "application/octet-stream", "image/png"}) {
+                assertTrue(photoRequest(server, path, type, ticket, 2, null).startsWith("HTTP/1.1 400"));
+            }
+            for (int size : new int[] {0, 1_572_865}) {
+                assertTrue(photoRequest(server, path, jpeg, ticket, size, null).startsWith("HTTP/1.1 400"));
+            }
+            assertTrue(photoRequest(server, "/api", jpeg, ticket, 2, null).startsWith("HTTP/1.1 400"));
+            assertTrue(photoRequest(server, "/microphone", jpeg, ticket, 2, null).startsWith("HTTP/1.1 403"));
+            assertNull(seen.get());
+            assertTrue(photoRequest(server, path, jpeg, ticket, image.length, image).endsWith("{}"));
+            assertArrayEquals(new byte[image.length], seen.get());
+        }
+    }
+
     @Test public void binaryMicUsesSeparateAuthenticatedEndpointAndReusesConnection() throws Exception {
         var first = InetAddress.getByName("127.0.0.1");
         var calls = new AtomicInteger();
         var stream = "decafbad".repeat(4);
-        try (var server = new ControlServer(first, 0, java.util.Map.of(), (peer, text, secure) -> text, null,
+        try (var server = new ControlServer(first, 0, java.util.Map.of(), (peer, text, secure, photo) -> text, null,
                 (peer, id, sequence, window, audio, command) -> {
                     assertEquals(stream, id);
                     assertEquals(calls.getAndIncrement(), sequence);

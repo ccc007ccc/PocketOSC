@@ -37,10 +37,22 @@ internal class PoseBenchmarkImageException : IOException()
  * including its component lease, on one private analyzer thread for its entire lifetime. */
 internal suspend fun benchmarkPose(
     context: Context, model: PoseModels, image: Uri, progress: (Int) -> Unit,
+): PoseBenchmarkResult = runBenchmark(context, model, progress) { decodePhoto(context.contentResolver, image) }
+
+internal suspend fun benchmarkPose(
+    context: Context, model: PoseModels, jpeg: ByteArray, progress: (Int) -> Unit,
+): PoseBenchmarkResult = runBenchmark(context, model, progress) {
+    if (jpeg.size < 3 || jpeg[0] != 0xff.toByte() || jpeg[1] != 0xd8.toByte() || jpeg[2] != 0xff.toByte())
+        throw PoseBenchmarkImageException()
+    decodeImage(ByteBuffer.wrap(jpeg))
+}
+
+private suspend fun runBenchmark(
+    context: Context, model: PoseModels, progress: (Int) -> Unit, load: suspend () -> Bitmap,
 ): PoseBenchmarkResult = Executors.newSingleThreadExecutor { Thread(it, "PocketOSC-pose-test") }
     .asCoroutineDispatcher().use { worker ->
         withContext(worker) {
-            val photo = decodePhoto(context.contentResolver, image)
+            val photo = load()
             try {
                 // Match FrameAnalyzer's fallback when no camera intrinsics are available.
                 val focal = 1.05 * Math.hypot(photo.width.toDouble(), photo.height.toDouble())
@@ -103,7 +115,15 @@ private suspend fun decodePhoto(resolver: ContentResolver, image: Uri): Bitmap =
         file.createInputStream().use { readPoseImage(it, file.length) }
     } ?: throw PoseBenchmarkImageException()
     currentCoroutineContext().ensureActive()
-    // ImageDecoder applies all EXIF rotations and reflections, including transposed images.
+    decodeImage(bytes)
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    throw PoseBenchmarkImageException()
+}
+
+// ImageDecoder applies all EXIF rotations and reflections, including transposed images.
+private fun decodeImage(bytes: ByteBuffer): Bitmap =
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(bytes)) { decoder, info, _ ->
         if (info.isAnimated) throw PoseBenchmarkImageException()
         val (width, height) = poseImageSize(info.size.width, info.size.height)
@@ -111,11 +131,6 @@ private suspend fun decodePhoto(resolver: ContentResolver, image: Uri): Bitmap =
         decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
         decoder.setTargetSize(width, height)
     }
-} catch (cancelled: CancellationException) {
-    throw cancelled
-} catch (_: Exception) {
-    throw PoseBenchmarkImageException()
-}
 
 /** Match the camera's 1280-pixel long edge, keeping the entire frame and its aspect ratio.
  * Bound the encoded dimensions too, since some formats require full-resolution scratch space. */

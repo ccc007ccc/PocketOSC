@@ -398,17 +398,20 @@ internal class OfflineModels(
         return true
     }
 
-    suspend fun removeOfflineModel(id: String): Boolean {
+    fun canRemoveOfflineModel(id: String) =
+        (SpeechBackend.entries.any { it.component == id } || TextModel.entries.any { it.component == id }) &&
+            !offlineBenchmarkBlocked && !(id == mt.model.component && translating() && useText) && components[id].removable
+
+    suspend fun removeOfflineModel(id: String, permitted: () -> Boolean = { true }): Boolean {
+        if (!canRemoveOfflineModel(id) || !permitted()) return false
         val selectedText = id == mt.model.component
-        if (offlineBenchmarkBlocked || selectedText && translating() && useText || !components[id].removable) return false
-        if (SpeechBackend.entries.none { it.component == id } && TextModel.entries.none { it.component == id }) return false
         removing = id
         try {
             if (id == speechBackend.component) asrWarmup.clear()
             if (selectedText) mtWarmup.clear()
             speechEngines.filterKeys { it.model.component == id }.values.forEach { it.unloadAndWait() }
             textEngines.filterKeys { it.model.component == id }.values.forEach { it.unloadAndWait() }
-            return !occupied() && !captioning() && (!selectedText || !translating() || !useText) && components.remove(id)
+            return permitted() && !occupied() && !captioning() && (!selectedText || !translating() || !useText) && components.remove(id)
         } finally {
             removing = null
             reconcileWarmup()

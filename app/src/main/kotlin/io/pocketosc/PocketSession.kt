@@ -73,12 +73,16 @@ internal class PocketSession internal constructor(
         private val voiceTickets = AtomicLong()
         var current: PocketSession? = null
             private set
-        @JvmStatic fun get(context: Context, name: String): PocketSession {
+        @JvmStatic fun get(context: Context, name: String) = getOrCreate(name) {
+            PocketSession(context.applicationContext as Application, name)
+        }
+
+        internal fun getOrCreate(name: String, factory: () -> PocketSession): PocketSession {
             current?.let {
                 if (it.name == name) return it
                 it.close()
             }
-            return PocketSession(context.applicationContext as Application, name).also { current = it }
+            return factory().also { check(it.name == name); current = it }
         }
     }
 
@@ -148,6 +152,7 @@ internal class PocketSession internal constructor(
     }
 
     private fun routesChanged() {
+        webServices.routesChanged()
         chatRetry = OnlineRetry(onlineChime::play)
         offline.localTasks(routes.local(true), routes.local(false))
         if (!extensionSharing.active) extensionPackages.cancelPreparation(unless = extensionRoutes.speech.extensionId)
@@ -249,6 +254,11 @@ internal class PocketSession internal constructor(
             check(!ui.cameraOpen && !ui.active && models.ready(model))
             benchmarkPose(app, model, image, progress)
         }
+    suspend fun benchmarkTracking(model: PoseModels, jpeg: ByteArray, progress: (Int) -> Unit) =
+        offline.withBenchmarkSession {
+            check(!ui.cameraOpen && !ui.active && models.ready(model))
+            benchmarkPose(app, model, jpeg, progress)
+        }
     fun backendReady(backend: SpeechBackend) = offline.backendReady(backend)
     fun backendSupported(backend: SpeechBackend) = offline.backendSupported(backend)
     fun selectSpeechBackend(backend: SpeechBackend) = routes.local(true) && offline.selectSpeechBackend(backend)
@@ -289,7 +299,14 @@ internal class PocketSession internal constructor(
     var peer by mutableStateOf("")
         private set
     // One explicit phone grant per web session. It is never persisted.
-    var webModelControl by mutableStateOf(false)
+    private var modelGrant by mutableStateOf(false)
+    var webModelControl: Boolean
+        get() = modelGrant
+        set(value) {
+            if (modelGrant == value) return
+            modelGrant = value
+            webServices.modelGrantChanged()
+        }
     var followGameMic by mutableStateOf(prefs.getBoolean("followGameMic", false))
         private set
 
@@ -616,9 +633,13 @@ internal class PocketSession internal constructor(
         updateService()
     }
 
-    private fun request(client: String, request: JSONObject, secure: Boolean): CompletableFuture<JSONObject> {
+    private fun request(client: String, request: JSONObject, secure: Boolean, photo: ByteArray?): CompletableFuture<JSONObject> {
         // ControlServer only dispatches requests from the first browser's IP.
         peer = client
+        if (photo != null) {
+            val accepted = secure && webServices.benchmarks.photo(request.getString("ticket"), photo)
+            return CompletableFuture.completedFuture(JSONObject().put("accepted", accepted))
+        }
         return if (request.optString("action") == "estimate") scope.future { webEstimate(request) }
         else CompletableFuture.completedFuture(webRequest(request, secure))
     }

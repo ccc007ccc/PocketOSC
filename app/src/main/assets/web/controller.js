@@ -202,6 +202,7 @@ function schedule(delay) {
 }
 function clearSession() {
   servicePanel.clear();
+  libraryPanel.clear();
   postedDraft = null;
   snapshot = edit = null;
   editorError = '';
@@ -260,11 +261,11 @@ function lockControls(locked) {
 }
 function api(body, signal, keepalive = false) {
   return fetch('/api', {method:'POST', cache:'no-store', signal, keepalive,
-    headers:{'Content-Type':'application/json'}, body:JSON.stringify({...body, uiLanguage:pocketLocale.language})});
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify({detail:libraryPanel.detail(), ...body, uiLanguage:pocketLocale.language})});
 }
 function externalModel(offline,key) { return !!(offline[key+'Cloud'] || offline[key+'Lan'] || offline[key+'Extension']); }
 function lanModel(offline) { return !!(offline.asrLan || offline.mtLan); }
-function phoneOnly(s) {
+function serviceHint(s) {
   if (!s.services.secure) return t('请使用应用显示的 HTTPS 地址。');
   if (!s.services.allowed) return t('请在应用的网页控制中允许在线服务和局域网共享。');
   return t('服务不可用，请检查账号、模型或局域网连接。');
@@ -283,7 +284,7 @@ function requiresPhone(s, action, data) {
 }
 async function request(action, extra = {}, background = false) {
   if (paused || document.hidden || (action !== 'state' && !online)) return;
-  if (action !== 'state' && requiresPhone(snapshot,action,extra)) return warn(phoneOnly(snapshot));
+  if (action !== 'state' && requiresPhone(snapshot,action,extra)) return warn(serviceHint(snapshot));
   if (activeRequest) {
     if (action === 'state') return;
     // Freeze a click (especially Post) behind an in-flight edit, not behind the next keystroke.
@@ -304,6 +305,8 @@ async function request(action, extra = {}, background = false) {
     warn('');
     set('modelError','');
     set('serviceError','');
+    set('extensionError','');
+    set('benchError','');
     lockControls(true);
   }
   let rendering = false;
@@ -324,6 +327,8 @@ async function request(action, extra = {}, background = false) {
       if (action === 'manualOptions' && extra.liveTicket === liveConsent?.ticket && !snapshot.live) leaveLive();
       if ($('phraseDialog').open) { set('phraseIssue', result.error); $('phraseIssue').classList.add('warn') }
       else if ($('servicesDialog').open) set('serviceError',result.error);
+      else if ($('extensionsDialog').open) set('extensionError',result.error);
+      else if ($('benchDialog').open) set('benchError',result.error);
       else if ($('modelsDialog').open) {
         set('modelError', result.error);
         $('modelNotices').scrollTop = $('modelNotices').scrollHeight;
@@ -382,6 +387,7 @@ async function request(action, extra = {}, background = false) {
       const sendingOnce = online && (snapshot.sending || snapshot.busyManual) && !snapshot.publishing;
       const delay = !online ? 1300 : !ticket.ok || sendingOnce ? 100 :
         page === 'tracking' && snapshot.cameraOpen ? 180 :
+        snapshot.services.benchmark?.running || snapshot.services.extensions?.busy ? 320 :
         page === 'captions' && snapshot.voice.active || $('modelsDialog').open && snapshot.downloading >= 0 ? 400 : 850;
       schedule(delay);
       const next = ticket.next;
@@ -739,6 +745,7 @@ function render(s) {
   renderCaptions(s);
   browserVoice.render(s);
   servicePanel.render(s);
+  libraryPanel.render(s);
   if ($('languageDialog').open) updateLanguage();
   if ($('modelsDialog').open) renderModels(s);
   if (page === 'tracking') renderTracking(s);
@@ -1035,7 +1042,7 @@ async function applyManualOptions(next) {
     if (visit !== liveVisit || page !== 'text' || document.hidden || snapshot.telemetry) return;
     next.revision = snapshot.revision;
   }
-  if (next.translate && serviceBlocked(snapshot,'mt')) return warn(phoneOnly(snapshot));
+  if (next.translate && serviceBlocked(snapshot,'mt')) return warn(serviceHint(snapshot));
   if (next.live) {
     const ticket = liveConsent?.ticket || Array.from(crypto.getRandomValues(new Uint8Array(16)),
       value => value.toString(16).padStart(2, '0')).join('');
@@ -1054,9 +1061,9 @@ function toggleManual(option) {
     return request('manualOptions', next);
   }
   if (s.live && !webLive(s)) return;
-  if (next.translate && serviceBlocked(s,'mt')) return warn(phoneOnly(snapshot));
+  if (next.translate && serviceBlocked(s,'mt')) return warn(serviceHint(snapshot));
   if (next.translate && !s.translationReady) return warn(s.offline.checkingModel ?
-    t('手机正在试运行模型，请稍候。') : t('请在手机上安装离线翻译模型并设置语言。'));
+    t('手机正在试运行模型，请稍候。') : t('翻译尚未就绪，请检查翻译服务和模型。'));
   if (!next.live) return applyManualOptions(next);
   if (!s.address) return openTarget();
   const key = liveKey(s), wasLive = s.live;
@@ -1095,9 +1102,9 @@ function problem(s, input, text, finalPost = false) {
   if (text.includes('\0') || /[\ud800-\udfff]/u.test(text)) return t('文字中含无效字符，请重新输入。');
   const manualPost = finalPost && !input.telemetry;
   if (manualPost) {
-    if (s.translate && serviceBlocked(s,'mt')) return phoneOnly(s);
+    if (s.translate && serviceBlocked(s,'mt')) return serviceHint(s);
     if (s.translate && !s.translationReady) return s.offline.checkingModel ?
-      t('手机正在试运行模型，请稍候。') : t('请先在手机上设置离线翻译。');
+      t('手机正在试运行模型，请稍候。') : t('翻译尚未就绪，请检查翻译服务和模型。');
     if (s.translate || s.split) return ''; // The phone validates the final layout, not the source length.
   }
   const overLength = text.length > s.chatLimit;
@@ -1226,7 +1233,7 @@ function renderManualOptions(s, locked) {
   $('liveNote').classList.toggle('warn', s.live);
   set('liveNote', !s.live ? '' : owns ? t('网页输入实时公开至 {0} · 其他玩家可见',addressOf(s)) :
     t('{0}正在实时显示。本页不会自动公开输入，可关闭实时显示。',s.liveWeb ? t('其他网页') : t('手机')));
-  set('translationInfo', cloud ? phoneOnly(s) :
+  set('translationInfo', cloud ? serviceHint(s) :
     !s.translationReady && s.offline.checkingModel ? t('手机正在试运行模型，请稍候。') :
     !s.translationReady ? t('离线翻译未就绪，请检查手机上的模型。') :
     s.translate ? [t('发送时翻译为{0}',translationName(s)), s.services.mt.serviceTicket && serviceUse(s,false,true)].filter(Boolean).join(' · ') : '');
@@ -1419,7 +1426,7 @@ function updateLanguage() {
   const modified = $('manualLanguage').value !== s.translationLanguage || $('manualOriginal').checked !== s.showOriginal;
   $('languageFields').disabled = !!changed || busy || serviceBlocked(s,'mt');
   $('saveLanguage').disabled = $('languageFields').disabled || !modified;
-  set('languageNote', serviceBlocked(s,'mt') ? phoneOnly(s) :
+  set('languageNote', serviceBlocked(s,'mt') ? serviceHint(s) :
     changed ? t('草稿或翻译设置已变化，请关闭后重新打开。') :
     busy ? t('请先完成输入并停止发送和实时显示。') :
     !s.translationReady && s.offline.checkingModel ? t('手机正在试运行模型，请稍候。') :
@@ -1489,14 +1496,14 @@ function renderCaptions(s) {
   $('followGameMic').checked = !!followGameMic;
   $('followGameMic').disabled = active;
   const browser = s.microphone.captioning;
-  set('micRule', followGameMic ? (browser ? t('浏览器持续收音。静音或状态未知时暂停识别，关麦前的最后一句仍会译完发出。') :
-    t('手机持续收音，游戏静音或状态未知时暂停识别。关麦前的最后一句仍会译完发出。')) :
+  set('micRule', followGameMic ? (browser ? t('浏览器持续收音。游戏静音或状态未知时不处理新语音。关麦前的最后一句仍会译完发出。') :
+    t('手机持续收音。游戏静音或状态未知时不处理新语音。关麦前的最后一句仍会译完发出。')) :
     t('即使在 VRChat 中静音，字幕仍会发送给其他玩家。'));
   set('micState', !active ? t('选择字幕的麦克风') :
     !capturing ? (browser ? t('正在连接语音输入…') : t('正在启动手机麦克风…')) :
     !followGameMic ? (browser ? t('浏览器正在收音和翻译') : t('手机正在持续收音和翻译')) :
     gameMic === 'OPEN' ? t('游戏已开麦 · 正在识别') :
-    gameMic === 'MUTED' ? t('游戏已静音 · 暂停识别') : t('等待读取游戏麦克风状态'));
+    gameMic === 'MUTED' ? t('游戏已静音 · 暂停接收新语音') : t('等待读取游戏麦克风状态'));
   $('onlineNotice').hidden = !active || !onlineNotice;
   set('onlineNotice', active && onlineNotice || '');
   set('voiceHint', !active && !s.address ? t('先选择运行 VRChat 的设备。') :
@@ -1505,7 +1512,7 @@ function renderCaptions(s) {
     followGameMic && (!active || gameMic === 'WAITING') ? t('请在 VRChat 中开启 OSC 并确认已发现游戏设备。读不到状态时可尝试重开 OSC。') :
     active ? t('停止翻译后可更改开麦识别设置。') :
     !s.microphone.allowed ? t('请在 PocketOSC 的「网页控制」中打开「允许浏览器麦克风」。') :
-    external ? phoneOnly(s) :
+    external ? serviceHint(s) :
     t('使用下方的浏览器麦克风，或在应用内开启本机收音。'));
   $('voiceHint').hidden = !$('voiceHint').textContent;
   $('voiceCard').dataset.state = !active ? 'OFF' : capturing ? 'ACTIVE' : 'STARTING';
@@ -1514,7 +1521,7 @@ function renderCaptions(s) {
   $('stopVoice').hidden = $('stopVoiceNote').hidden = !active;
   $('browserCaptions').hidden = active;
   $('captionPreferences').disabled = active || external;
-  set('captionHelp', external ? phoneOnly(s) :
+  set('captionHelp', external ? serviceHint(s) :
     active ? t('停止翻译后可调整语言和格式。') : t('可多选，至少保留一种。设置会同步到手机。'));
   $('captionOriginal').checked = original;
   $('captionLabels').checked = labels;
@@ -1788,14 +1795,15 @@ function checkComponentDialog(s, components) {
     key.offline ? s.offline.models.find(r => r.id === key.offline) : s.downloads[key.index];
   const denied = !s.offline.allowed && (key.offline || key.captionPack || row?.inferenceRuntime);
   const changed = key.captionPack ? JSON.stringify(key.captionPack) !== JSON.stringify(s.offline.captionPack) :
-    !row || (action === 'remove' ? !row.removable || row.selected || s.cameraOpen && key.index === s.model :
+    !row || (action === 'remove' ? !row.removable ||
+      (key.offline ? !row.removeTicket || row.removeTicket !== key.removeTicket : row.selected || s.cameraOpen && key.index === s.model) :
       action === 'cancel' ? !row.canPause : !['MISSING','FAILED'].includes(row.phase));
   const stalePlan = plan && components.some(item => Object.hasOwn(plan,item.id) &&
     (item.installed || item.ownBytes < plan[item.id]));
   if (!denied && !changed && !stalePlan) return;
   $('accept').onclick = null;
   $('confirm').close();
-  set('modelError', denied ? t('请在手机的网页控制中允许管理离线模型。') :
+  set('modelError', denied ? t('请在应用的网页控制中允许管理模型和扩展。') :
     t('组件正在使用或状态已变化，请刷新后重试。'));
   $('modelNotices').scrollTop = $('modelNotices').scrollHeight;
 }
@@ -1859,7 +1867,7 @@ function renderModels(s) {
     const phase = engine.ready ? warmStates[engine.state] : offline.checkingModel ? '' : t('模型未就绪');
     set(key+'State', lan ? (engine.ready ? t('已就绪') : t('已断开')) : cloud ? engine.label : [engine.label, phase,
       engine.automatic && t('自动预热')].filter(Boolean).join(' · '));
-    set(key+'Hint', cloud ? (serviceBlocked(s,key) ? phoneOnly(s) : serviceDisclosure(s.services[key],speech)) :
+    set(key+'Hint', cloud ? (serviceBlocked(s,key) ? serviceHint(s) : serviceDisclosure(s.services[key],speech)) :
       !speech ? t('聊天和字幕共用翻译模型。默认选用 Q4，内存有限时可选 Q3。') :
       offline.lowMemory ? t('手机内存有限，建议使用推荐的轻量模型。') :
       t('语音输入只需识别，字幕还需翻译。'));
@@ -1991,12 +1999,13 @@ function renderComponent(s, state, index, kind, extension) {
   label('.transfer',compactTransfer ? '' : transfer);
   label('.dependencies',!ready && state.dependencies ? t('依赖  {0}',state.dependencies) : '');
   label('.dependents',state.requiredBy ? t('依赖方  {0}',state.requiredBy) : '');
-  label('.modelProblem',state.error);
+  label('.modelProblem',state.removeFailed ? t('移除失败，请检查模型占用状态。') : state.removing ? t('移除中…') : state.error);
   label('.more',compactTransfer ? transfer : state.disk ? t('本地 {0}',size(state.disk)) : t('文件明细'));
   label('.inUse',used ? t('相机使用中') : recommended ? t('推荐') : '');
-  remove.hidden = offline || !granted || used || runtime && selected || !state.removable || state.canPause;
+  remove.hidden = offline && !state.removeTicket || !granted || used || runtime && selected || !state.removable || state.canPause;
   label(remove,state.installed ? t('移除') : t('清除进度'));
-  remove.onclick = () => confirmComponent('remove',key,t('移除 {0}？',state.title), '',
+  remove.onclick = () => confirmComponent('remove',offline ? {...key,removeTicket:state.removeTicket} : key,
+    t('移除 {0}？',state.title), '',
     state.inferenceRuntime && state.id !== s.offline.npuDownloadId && s.engineArchive ?
       t('将清除 {0}。再次使用前，请在手机上重新导入配套 ZIP。',size(state.disk)) :
       t('将清除手机上 {0} 的本地文件。需要时可重新下载。',size(state.disk)),
@@ -2111,6 +2120,7 @@ window.visualViewport?.addEventListener('resize',fitComposer);
 // Capture insertion coordinates before the permission prompt. An asynchronous result must
 // never replace another tab's newer draft, an IME composition or a live public edit.
 const servicePanel = createServicePanel();
+const libraryPanel = createLibraryPanel();
 const browserVoice = createBrowserVoice({
   $, t, set, warn, addressOf, state:() => online ? snapshot : null, refresh:() => request('state'),
   selection() {

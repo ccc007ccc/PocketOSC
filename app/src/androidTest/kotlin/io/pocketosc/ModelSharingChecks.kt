@@ -129,7 +129,19 @@ internal object ModelSharingChecks {
                     results.putBoolean("staleRecordRejected", true)
                 }
             }
-            ui { client.joinManual(address) }
+            fun webState() = guest.webRequest(JSONObject().put("action", "state"), secure = true)
+                .getJSONObject("services")
+            ui {
+                if (guestScreen) client.joinManual(address) else {
+                    guest.remote.open(InetAddress.getByName(LOCAL_OSC_HOST), 0)
+                    guest.webServices.grant(true)
+                    val join = JSONObject().put("action", "modelSharing").put("op", "manual")
+                        .put("address", address).put("confirmed", true)
+                        .put("ticket", webState().getJSONObject("sharing").getString("ticket"))
+                    check(guest.webRequest(join).has("error") && !client.active)
+                    check(!guest.webRequest(join, secure = true).has("error"))
+                }
+            }
             waitFor("manual connection") { client.client != null && server.connections == 1 }
             if (!real) results.putBoolean("reconnected", true)
             if (guestScreen) {
@@ -141,9 +153,18 @@ internal object ModelSharingChecks {
                 check(remote.peer.offer == server.hosting)
                 check(!guest.useSharedModels(ModelPeer(remote.peer.offer, address), true, true))
                 if (!guestScreen) {
-                    check(guest.useSharedModels(remote.peer, true, false))
-                    check(guest.dictationReady && guest.routes.local(false))
-                    check(guest.useSharedModels(remote.peer, true, true))
+                    for (speech in listOf(true, false)) {
+                        val task = webState().getJSONObject(if (speech) "asr" else "mt")
+                        val choices = task.getJSONArray("choices")
+                        val index = (0 until choices.length()).single { choices.getJSONObject(it).getString("kind") == "shared" }
+                        val use = JSONObject().put("action", "selectService").put("speech", speech).put("index", index)
+                            .put("ticket", task.getString("ticket")).put("confirmed", true)
+                        check(!guest.webRequest(use, secure = true).has("error"))
+                        check(guest.webRequest(use, secure = true).has("error"))
+                        check(guest.routes.peer(speech) === remote.peer)
+                        if (speech) check(guest.dictationReady && guest.routes.local(false))
+                    }
+                    results.putBoolean("webSelection", true)
                 }
                 check(guest.speechReady && guest.captionPack().isEmpty() && !guest.routes.online)
                 val state = guest.webRequest(JSONObject().put("action", "state"))
@@ -184,6 +205,28 @@ internal object ModelSharingChecks {
             AcceleratorCheck.speech(app, remote)
             AcceleratorCheck.text(remote)
             results.putLong("inferenceMs", android.os.SystemClock.elapsedRealtime() - start)
+            if (!guestScreen) {
+                DatagramSocket(0, InetAddress.getByName(LOCAL_OSC_HOST)).use { receiver ->
+                    ui {
+                        check(guest.setTarget(OscTarget(LOCAL_OSC_HOST, receiver.localPort)))
+                        guest.chat.configureTranslation("zh", false)
+                        guest.chat.enableTranslation(true)
+                        val input = guest.chat.input
+                        val post = JSONObject().put("action", "post").put("revision", guest.chat.revision)
+                            .put("telemetry", false).put("sound", false).put("template", input.template)
+                            .put("seconds", input.seconds).put("plain", OFFLINE_BENCHMARK_REFERENCE)
+                            .put("address", LOCAL_OSC_HOST).put("port", receiver.localPort)
+                        check(guest.webRequest(post, secure = true).has("error"))
+                        post.put("serviceConfirmed", true).put("serviceTicket", webState().getJSONObject("mt")
+                            .getString("serviceTicket"))
+                        check(guest.webRequest(post).has("error"))
+                        check(!guest.webRequest(post, secure = true).has("error"))
+                    }
+                    val line = checkNotNull(receiver.caption(20_000))
+                    check("蓝" in line && "等" in line)
+                    results.putBoolean("webTranslation", true)
+                }
+            }
             if (captions) {
                 val source = VoiceDeviceCheck.FixtureSource(loadOfflineBenchmarkAudio(app))
                 DatagramSocket(0, InetAddress.getByName(LOCAL_OSC_HOST)).use { receiver ->

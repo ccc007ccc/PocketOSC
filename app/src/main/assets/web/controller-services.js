@@ -75,11 +75,16 @@ function createServicePanel() {
     }));
   }
 
+  function clearSharing() {
+    webRows('shareDevices',null,() => []);
+    for (const id of ['sharingInfo','sharingNote']) set(id,'');
+    for (const id of ['findServices','joinModels','shareModels']) $(id).onclick = null;
+  }
   function share(s) {
     const info = s.services.sharing;
     $('sharingPanel').hidden = !info;
     if (!info) {
-      webRows('shareDevices',null,() => []);
+      clearSharing();
       $('shareAddress').value = '';
       return;
     }
@@ -147,6 +152,7 @@ function createServicePanel() {
     $('sensorPanel').hidden = !data;
     if (!data) {
       webRows('sensors',null,() => []);
+      $('sensorAction').onclick = null;
       return;
     }
     const {ticket,devices,scanning,selected,message} = data;
@@ -169,11 +175,23 @@ function createServicePanel() {
   }
 
   function clear() {
-    for (const id of ['sensors','asrServices','mtServices','shareDevices']) webRows(id,null,() => []);
-    for (const id of ['serviceError','sharingInfo','serviceInfo','sharingNote','serviceHttps']) set(id,'');
-    for (const id of ['sensorAction','findServices','joinModels','shareModels']) $(id).onclick = null;
+    clearSharing();
+    for (const id of ['sensors','asrServices','mtServices']) webRows(id,null,() => []);
+    for (const id of ['serviceError','serviceInfo','serviceHttps']) set(id,'');
+    $('sensorAction').onclick = null;
     $('serviceHttps').removeAttribute('href');
     $('shareAddress').value = '';
   }
-  return {clear,render(s) { sensors(s); if (dialog.open) render(s) }};
+  // Drop discovery results and per-service callbacks even if access changes
+  // while the sheet is closed. Rebuild from a fresh state on the next open.
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    clearSharing();
+    for (const id of ['asrServices','mtServices']) webRows(id,null,() => []);
+  });
+  return {clear,render(s) {
+    sensors(s);
+    if (dialog.open) render(s);
+    else if (!s.services.sharing) $('shareAddress').value = '';
+  }};
 }

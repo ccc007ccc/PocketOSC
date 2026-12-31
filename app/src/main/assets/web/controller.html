@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/controller.css">
   <script defer src="/controller-i18n.js"></script>
   <script defer src="/controller-services.js"></script>
+  <script defer src="/controller-library.js"></script>
   <script defer src="/controller-mic.js"></script>
   <script defer src="/controller.js"></script>
 </head>
@@ -322,6 +323,8 @@
                 <button class="line" id="settingsChooseTarget"><svg class="glyph" aria-hidden="true"><use href="#i-target"/></svg>OSC 目标<b id="settingsTarget"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
                 <button class="line" id="settingsModels" data-models="voice"><svg class="glyph" aria-hidden="true"><use href="#i-library"/></svg>模型中心<b id="modelSummary"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
                 <button type="button" class="line" data-services><svg class="glyph" aria-hidden="true"><use href="#i-wave"/></svg>识别与翻译服务<b id="processingMode"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+                <button class="line" id="settingsExtensions" data-extensions><svg class="glyph blue" aria-hidden="true"><use href="#i-plus"/></svg>扩展中心<b></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+                <button class="line" id="settingsBenchmark" data-benchmark="speech"><svg class="glyph orange" aria-hidden="true"><use href="#i-bolt"/></svg>性能测试<b></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
                 <button class="line" id="settingsLanguage"><svg class="glyph orange" aria-hidden="true"><use href="#i-language"/></svg>手动翻译<b id="settingsTargetLanguage"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
               </div>
             </div>
@@ -404,6 +407,8 @@
       </div>
       <div class="serviceLinks">
         <button type="button" data-services>识别与翻译服务</button>
+        <button type="button" data-extensions>扩展中心</button>
+        <button type="button" data-benchmark="speech">性能测试</button>
       </div>
       <p class="engineGuide" id="voiceEngineGuide"></p>
       <p class="modelIntro" id="modelPermission"></p>
@@ -427,9 +432,9 @@
       </div>
       <p class="modelIntro" id="autoWarmHint">自动预热会在手机应用前台空闲时加载本机模型，缩短首次等待并占用内存。设置会保存在手机上。</p>
       <p class="modelIntro" id="deviceGuide"></p>
-      <p class="modelIntro">请在手机上测速或移除语音和翻译模型。</p>
     </section>
     <section id="poseModelsPanel" class="sheetBody" role="tabpanel" tabindex="0" aria-labelledby="poseMode" inert>
+      <button data-benchmark="pose">性能测试</button>
       <p class="modelIntro" id="poseIntro"></p>
       <div id="models" class="modelCards"></div>
     </section>
@@ -439,6 +444,75 @@
       <h3 id="runtimeTitle"></h3>
       <div id="runtimes" class="modelCards"></div>
     </section>
+  </div>
+</dialog>
+<dialog id="benchDialog" class="sheet" aria-labelledby="benchTitle" closedby="any">
+  <div class="sheetHead"><h2 id="benchTitle">性能测试</h2><button data-cancel class="glass round" aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <div class="libraryStatus">
+    <p id="benchError" role="alert" class="warn"></p>
+    <p id="benchStatus" role="status"></p>
+    <progress id="benchProgress" max="4" aria-labelledby="benchStatus" hidden></progress>
+  </div>
+  <div class="sheetBody">
+    <p id="benchAccess"></p>
+    <fieldset id="benchFields" class="stack" hidden>
+      <div class="segments">
+        <button type="button" id="benchSpeech" aria-pressed="true">语音翻译</button>
+        <button type="button" id="benchTracking" aria-pressed="false">身体追踪</button>
+      </div>
+      <div id="benchLanguage" class="stack">
+        <div class="group">
+          <div class="line"><label for="benchAsr">语音识别</label><select id="benchAsr"></select></div>
+          <div class="line"><label for="benchMt">文字翻译</label><select id="benchMt"></select></div>
+        </div>
+        <p>选择一项或两项。应用用内置英文样音或文字测试四轮，不会录音、发消息或改变当前模型。</p>
+      </div>
+      <div id="benchPoseInput" class="stack" hidden>
+        <div class="group">
+          <div class="line"><label for="benchPose">姿态模型</label><select id="benchPose"></select></div>
+        </div>
+        <p>选择一张全身照片。点击传送并测速后，浏览器会把缩小并去除元数据的照片发送给应用。照片只在内存中用于四轮测试。</p>
+        <input type="file" id="benchFile" accept="image/png,image/jpeg,image/webp" hidden>
+        <button id="benchPick" type="button">选择照片</button>
+        <canvas id="benchPreview" width="1" height="1" hidden></canvas>
+      </div>
+      <p id="benchHint"></p>
+    </fieldset>
+    <section id="benchResults" class="card" hidden>
+      <h3 id="benchResultLabel"></h3>
+      <p id="benchDetails"></p>
+      <table>
+        <thead><tr><th>毫秒</th><th>首轮</th><th>后续中位数</th><th>后续最大值</th></tr></thead>
+        <tbody id="benchTimings"></tbody>
+      </table>
+      <details><summary>每轮用时</summary><p id="benchRounds"></p></details>
+    </section>
+  </div>
+  <button id="benchStart" type="button" class="primary block" hidden>开始测速</button>
+</dialog>
+<dialog id="extensionsDialog" class="sheet" aria-labelledby="extensionsTitle" closedby="any">
+  <div class="sheetHead"><h2 id="extensionsTitle">扩展中心</h2><button data-cancel class="glass round" aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <div class="libraryStatus">
+    <p id="extensionError" role="alert" class="warn"></p>
+    <p id="extensionNote" role="status"></p>
+    <progress id="extensionProgress" max="100" aria-labelledby="extensionNote" hidden></progress>
+    <button id="extensionCancel" hidden>取消</button>
+  </div>
+  <div class="sheetBody">
+    <p id="extensionAccess"></p>
+    <div id="extensionContent" class="stack" hidden>
+      <button class="quiet" data-services>识别与翻译服务</button>
+      <section>
+        <h3 class="sectionTitle">已安装</h3>
+        <div id="installedExtensions" class="stack"></div>
+      </section>
+      <section>
+        <h3 class="sectionTitle">扩展目录</h3>
+        <div class="serviceLinks" id="extensionSources"></div>
+        <p class="footnote">仅可使用应用已配置的目录。导入文件、添加来源和填写密钥请在应用中完成。</p>
+      </section>
+      <div id="extensionCatalog" class="stack"></div>
+    </div>
   </div>
 </dialog>
 <dialog id="servicesDialog" class="sheet" aria-labelledby="servicesTitle" closedby="any">

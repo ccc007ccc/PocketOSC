@@ -74,7 +74,7 @@ def game_check(page, url, udp, game):
         page.wait_for_function('() => snapshot.voice.followGameMic')
     page.locator('#browserCaptions').click()
     page.locator('#micStart').click()
-    expect(page.locator('#micState')).to_have_text('游戏已静音 · 暂停识别')
+    expect(page.locator('#micState')).to_have_text('游戏已静音 · 暂停接收新语音')
     page.wait_for_function('() => lastWindow === 0')
     page.evaluate('say()')
     udp.settimeout(4.0)
@@ -91,7 +91,7 @@ def game_check(page, url, udp, game):
     # The sample ends at 2.95 s. Mute while the translation is still being finalized.
     time.sleep(2.95)
     game.muted = True
-    expect(page.locator('#micState')).to_have_text('游戏已静音 · 暂停识别')
+    expect(page.locator('#micState')).to_have_text('游戏已静音 · 暂停接收新语音')
     page.wait_for_function('() => lastWindow === 0')
     udp.settimeout(25)
     packet = udp.recv(4096)
@@ -113,7 +113,11 @@ def game_check(page, url, udp, game):
         pass
     page.evaluate('say()')
     udp.settimeout(20)
-    assert b'blue portal' in udp.recv(4096).lower()
+    fresh = udp.recv(4096)
+    assert fresh.startswith(b'/chatbox/input\x00\x00,sTF\x00')
+    spoken = fresh[24:].split(b'\0',1)[0].decode('utf-8')
+    print('Reopened mic received', repr(spoken), flush=True)
+    assert 'blue portal' in spoken.lower(), spoken
     stats = page.evaluate('counts')
     assert stats['invalid'] == 0 and stats['silent'] > 0 and stats['audible'] > 0, stats
     assert game.readings > 8

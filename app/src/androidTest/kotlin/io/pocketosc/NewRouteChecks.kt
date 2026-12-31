@@ -34,8 +34,8 @@ internal object NewRouteChecks {
     private const val TOKEN = "synthetic-route-check-only"
     private const val ORIGINAL = "synthetic-original"
     private const val TICKET = "0123456789abcdef0123456789abcdef"
-    private const val PHONE_ONLY = "在线服务只能在手机上使用。"
-    private const val NO_GRANT = "请在手机的网页控制中允许管理离线模型。"
+    private const val NO_SERVICE = "请检查网页授权及所选的识别和翻译服务。"
+    private const val NO_GRANT = "请在应用的网页控制中允许管理模型和扩展。"
     private val profile = OnlineProfile(OnlineProvider.CUSTOM, "https://$HOST/private-fixture/v1",
         "synthetic-mt", "synthetic-asr", SpeechApi.TRANSCRIPTIONS)
 
@@ -228,7 +228,7 @@ internal object NewRouteChecks {
 
         fun checkUnavailableExtension(manifest: ExtensionManifest) {
             val id = manifest.id
-            val reason = "请在应用内管理扩展和相关任务。"
+            val reason = NO_SERVICE
             val offline = request("state", JSONObject().put("full", true)).getJSONObject("offline")
             check(offline.getBoolean("mtExtension") && !offline.getBoolean("mtCloud"))
             check(session.extensions.put(ExtensionRecord(manifest.copy(runtimes = setOf(ExtensionRuntime.CLOUD)))))
@@ -301,7 +301,7 @@ internal object NewRouteChecks {
             val previous = state(asr = false, mt = false)
             check(routes.select(true, profile))
             state(asr = true, mt = false)
-            request("captionPreferences", preferences(previous), PHONE_ONLY)
+            request("captionPreferences", preferences(previous), NO_SERVICE)
             // Online ASR alone must not lock settings for local manual translation.
             request("configureTranslation", target().put("language", "ko").put("showOriginal", false))
             check(chat.translationLanguage == "ko")
@@ -317,7 +317,7 @@ internal object NewRouteChecks {
             for (language in listOf("zh", "en", "ja", "ko")) state(asr = true, mt = true, language = language)
             for (granted in listOf(false, true)) {
                 session.webModelControl = granted
-                val reason = if (granted) PHONE_ONLY else NO_GRANT
+                val reason = if (granted) "请先在「识别与翻译服务」中切回本机模型。" else NO_GRANT
                 val backend = session.speechBackend
                 request("speechBackend", JSONObject().put("previous", backend.name).put("backend", backend.name), reason)
                 for (speech in listOf(false, true)) {
@@ -327,10 +327,10 @@ internal object NewRouteChecks {
                     request("selectModel", JSONObject().put("offline", id).put("device", device), reason)
                     request("warmModel", JSONObject().put("speech", speech).put("previous", backend.name), reason)
                 }
-                request("captionPreferences", preferences(previous), PHONE_ONLY)
-                request("configureTranslation", target().put("language", "ja").put("showOriginal", true), PHONE_ONLY)
-                request("manualOptions", options(live = false, translate = true), PHONE_ONLY)
-                request("manualOptions", options(live = true, translate = true), PHONE_ONLY)
+                request("captionPreferences", preferences(previous), NO_SERVICE)
+                request("configureTranslation", target().put("language", "ja").put("showOriginal", true), NO_SERVICE)
+                request("manualOptions", options(live = false, translate = true), NO_SERVICE)
+                request("manualOptions", options(live = true, translate = true), NO_SERVICE)
                 check(!chat.translate && !chat.live && !chat.showOriginal && chat.translationLanguage == "ko")
                 check(session.captionOptions == TranslationOptions() && routes.speech == profile && routes.translation == profile)
             }
@@ -338,7 +338,7 @@ internal object NewRouteChecks {
             check(session.voice == null && session.dictation == null)
             check(routes.select(true, null))
             state(asr = false, mt = true)
-            request("captionPreferences", preferences(previous), PHONE_ONLY)
+            request("captionPreferences", preferences(previous), NO_SERVICE)
         }
 
         fun webLive() {
@@ -347,8 +347,8 @@ internal object NewRouteChecks {
             check(chat.liveWeb && chat.ownsWebLive(TICKET))
             chat.enableTranslation(true)
             check(chat.translate && chat.liveWeb)
-            request("edit", text("blocked-web-live").put("realtime", true).put("liveTicket", TICKET), PHONE_ONLY)
-            request("post", text("blocked-web-post"), PHONE_ONLY)
+            request("edit", text("blocked-web-live").put("realtime", true).put("liveTicket", TICKET), NO_SERVICE)
+            request("post", text("blocked-web-post"), NO_SERVICE)
             request("stopWebLive", JSONObject().put("liveTicket", TICKET).put("liveEpoch", chat.webLiveEpoch))
             check(!chat.live && !chat.ownsWebLive(TICKET))
         }
@@ -356,14 +356,14 @@ internal object NewRouteChecks {
         fun phoneLive() {
             // The phone alone opted into cloud translation. A web edit may save a draft, never submit it.
             check(chat.translate && chat.input.plain.isEmpty())
-            request("post", text("blocked-post"), PHONE_ONLY)
+            request("post", text("blocked-post"), NO_SERVICE)
             check(chat.input.plain.isEmpty() && !chat.locked)
             chat.setLive(true)
             check(chat.live && !chat.liveWeb)
             request("edit", text("saved-draft"))
             val revision = chat.revision
-            request("edit", text("blocked-live").put("realtime", true).put("liveTicket", TICKET), PHONE_ONLY)
-            request("post", text("blocked-live-post"), PHONE_ONLY)
+            request("edit", text("blocked-live").put("realtime", true).put("liveTicket", TICKET), NO_SERVICE)
+            request("post", text("blocked-live-post"), NO_SERVICE)
             for (action in listOf("draft", "repeat")) {
                 request(action, text("blocked-original"), "草稿和广播需要单页原文，请先关闭实时显示和翻译。")
             }
@@ -372,11 +372,11 @@ internal object NewRouteChecks {
 
         fun stopAndSendOriginal() {
             check(chat.live && !chat.liveWeb && chat.livePreview.isEmpty() && !chat.locked)
-            request("manualOptions", options(live = false, translate = true, split = !chat.split), PHONE_ONLY)
+            request("manualOptions", options(live = false, translate = true, split = !chat.split), NO_SERVICE)
             check(chat.live)
             request("manualOptions", options(live = false, translate = true))
             check(!chat.live && chat.translate && chat.input.plain == "saved-draft")
-            request("post", text("still-blocked"), PHONE_ONLY)
+            request("post", text("still-blocked"), NO_SERVICE)
             request("manualOptions", options(live = false, translate = false))
             check(!chat.translate && routes.translation == profile)
             request("post", text(ORIGINAL))

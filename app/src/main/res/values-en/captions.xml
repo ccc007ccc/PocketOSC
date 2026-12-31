@@ -48,10 +48,10 @@
     <string name="cap_follow">Only transcribe when unmuted in VRChat</string>
     <string name="cap_follow_cloud">Selected online services receive audio or text and may charge a fee.</string>
     <string name="cap_follow_consent">Your phone keeps listening. Speech detected while unmuted is transcribed, translated and posted to nearby players. The last phrase may post after muting. Short mic changes can be missed.</string>
-    <string name="cap_follow_hint">The phone mic stays on. Transcription pauses when muted or status is unknown. The last phrase before muting can still be posted.</string>
+    <string name="cap_follow_hint">The phone mic stays on. New speech is ignored while muted or when the game mic status is unknown. Your last phrase before muting is still translated and posted.</string>
     <string name="cap_follow_local">Speech recognition and translation run on your phone.</string>
-    <string name="cap_follow_notice">Phone mic on. Transcribing while unmuted in VRChat. The last phrase may post after muting.</string>
-    <string name="cap_game_muted">VRChat muted · Transcription paused</string>
+    <string name="cap_follow_notice">Phone mic on. Only speech from unmuted intervals is processed. Your last phrase is still translated and posted after muting.</string>
+    <string name="cap_game_muted">VRChat muted · No new speech</string>
     <string name="cap_game_open">VRChat mic on · Listening</string>
     <string name="cap_wait_hint">Transcription paused. Enable OSC in VRChat and check discovery. If the device appears but mic status stays unavailable, try turning OSC off and back on.</string>
     <string name="cap_wait_mic">Waiting for VRChat mic status</string>

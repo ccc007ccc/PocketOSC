@@ -48,10 +48,10 @@
     <string name="cap_follow">VRChat 마이크가 켜져 있을 때만 인식</string>
     <string name="cap_follow_cloud">선택한 온라인 서비스에 음성 또는 텍스트를 전송하며 요금이 부과될 수 있습니다.</string>
     <string name="cap_follow_consent">휴대폰이 계속 녹음하며 게임 마이크가 켜진 것으로 감지된 음성만 인식하고 번역해 주변에 공개합니다. 음소거 직전의 말도 전송합니다. 감지가 지연되어 빠른 전환은 놓칠 수 있습니다.</string>
-    <string name="cap_follow_hint">휴대폰은 계속 녹음합니다. 음소거 중이거나 상태를 모르면 인식을 멈춥니다. 음소거 직전의 말은 번역해 전송합니다.</string>
+    <string name="cap_follow_hint">휴대폰은 계속 수음합니다. 음소거 중이거나 상태를 모르면 새 음성은 처리하지 않습니다. 음소거 직전의 말은 번역해 전송합니다.</string>
     <string name="cap_follow_local">음성 인식과 번역은 휴대폰에서 처리합니다.</string>
-    <string name="cap_follow_notice">휴대폰 녹음 중입니다. 게임 마이크가 켜진 동안만 인식하고 음소거 후 마지막 말이 전송될 수 있습니다.</string>
-    <string name="cap_game_muted">게임 음소거 · 인식 일시 중지</string>
+    <string name="cap_follow_notice">휴대폰 수음 중입니다. 마이크가 켜진 동안의 음성만 처리합니다. 음소거 직전의 말은 번역해 전송합니다.</string>
+    <string name="cap_game_muted">게임 음소거 · 새 음성 입력 일시 중지</string>
     <string name="cap_game_open">게임 마이크 켜짐 · 인식 중</string>
     <string name="cap_wait_hint">인식을 일시 중지했어요. VRChat에서 OSC를 켜고 자동 검색을 확인하세요. 기기를 찾았는데도 상태를 읽을 수 없으면 OSC를 껐다가 다시 켜 보세요.</string>
     <string name="cap_wait_mic">VRChat 마이크 상태 확인 중</string>

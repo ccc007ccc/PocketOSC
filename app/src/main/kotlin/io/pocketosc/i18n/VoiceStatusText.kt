@@ -10,14 +10,14 @@ internal fun StatusMessages.voiceMessages() {
     text("扩展识别中…", "Transcribing with the extension…", "拡張機能で音声認識中…", "확장에서 음성 인식 중…")
     text("扩展翻译中…", "Translating with the extension…", "拡張機能で翻訳中…", "확장에서 번역 중…")
     text("局域网翻译中…", "Translating on the LAN device…", "LAN 端末で翻訳中…", "LAN 기기에서 번역 중…")
-    text("请在应用内管理局域网模型和相关任务。", "Manage LAN models and their tasks in the app.",
-        "LAN モデルとその処理はアプリで管理してください。", "LAN 모델과 관련 작업은 앱에서 관리하세요.")
     text("局域网模型已断开，请重新连接或选择其他模型。", "LAN model disconnected. Reconnect or choose another model.",
         "LAN モデルが切断されました。再接続するか別のモデルを選んでください。", "LAN 모델 연결이 끊겼습니다. 다시 연결하거나 다른 모델을 선택하세요.")
     text("局域网模型处理失败，请检查共享设备。", "LAN inference failed. Check the sharing device.",
         "LAN モデルでの処理に失敗しました。共有端末を確認してください。", "LAN 모델 처리 실패. 공유 기기를 확인하세요.")
-    text("请在应用内管理扩展和相关任务。", "Manage extensions and their tasks in the app.", "拡張機能とその処理はアプリで管理してください。", "확장과 관련 작업은 앱에서 관리하세요.")
-    text("在线服务只能在手机上使用。", "Only the phone can use online services.", "オンラインサービスは端末でのみ利用できます。", "온라인 서비스는 휴대폰에서만 사용할 수 있습니다.")
+    text("请先在「识别与翻译服务」中切回本机模型。", "Choose a local model in Speech and translation first.", "「音声認識と翻訳サービス」で端末のモデルに切り替えてください。", "먼저 음성 인식 및 번역 서비스에서 기기 내 모델로 전환하세요.")
+    text("翻译尚未就绪，请检查翻译服务和模型。", "Translation is not ready. Check the translation service and model.", "翻訳の準備ができていません。翻訳サービスとモデルを確認してください。", "번역이 준비되지 않았습니다. 번역 서비스와 모델을 확인하세요.")
+    text("请检查网页授权及所选的识别和翻译服务。", "Check web access and the selected speech and translation services.", "ウェブ操作の権限と、選択した音声認識と翻訳サービスを確認してください。", "웹 제어 권한과 선택한 음성 인식 및 번역 서비스를 확인하세요.")
+    text("请在应用的网页控制中允许管理模型和扩展。", "Allow model and extension management in Web control in the app.", "アプリのウェブ操作でモデルと拡張機能の管理を許可してください。", "앱의 웹 제어에서 모델 및 확장 관리를 허용하세요.")
     text("模型或运行设备不可用，请检查下载与使用状态。", "The model or device is unavailable. Check downloads and active tasks.", "モデルや実行デバイスが利用できません。ダウンロードと使用状況を確認してください。", "모델 또는 실행 장치를 사용할 수 없습니다. 다운로드와 실행 상태를 확인하세요.")
     text("在线服务认证失败，请检查密钥、区域和权限。", "Online authentication failed. Check your key, region and permissions.", "オンライン認証に失敗しました。キー、リージョン、権限を確認してください。", "인증에 실패했습니다. 키, 리전, 권한을 확인하세요.")
     text("在线服务余额不足，请检查账号或改用本机模型。", "Insufficient credit. Check your account or switch to a local model.",
