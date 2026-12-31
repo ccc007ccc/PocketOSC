@@ -1473,11 +1473,14 @@ function renderCaptions(s) {
   set('voicePhase', !active ? t('未开启') : capturing ? t('运行中') : t('启动中'));
   $('followGameMic').checked = !!followGameMic;
   $('followGameMic').disabled = active;
-  set('micRule', followGameMic ? t('手机持续收音，游戏静音或状态未知时暂停识别。关麦前的最后一句仍可能发出。') :
+  const browser = s.microphone.captioning;
+  set('micRule', followGameMic ? (browser ? t('浏览器持续收音。静音或状态未知时暂停识别，关麦前的最后一句仍会译完发出。') :
+    t('手机持续收音，游戏静音或状态未知时暂停识别。关麦前的最后一句仍可能发出。')) :
     t('即使在 VRChat 中静音，字幕仍会发送给其他玩家。'));
-  set('micState', s.microphone.captioning ? (capturing ? t('浏览器正在收音和翻译') : t('正在连接语音输入…')) :
-    !active ? t('选择字幕的麦克风') : !capturing ? t('正在启动手机麦克风…') :
-    !followGameMic ? t('手机正在持续收音和翻译') : gameMic === 'OPEN' ? t('游戏已开麦 · 正在识别') :
+  set('micState', !active ? t('选择字幕的麦克风') :
+    !capturing ? (browser ? t('正在连接语音输入…') : t('正在启动手机麦克风…')) :
+    !followGameMic ? (browser ? t('浏览器正在收音和翻译') : t('手机正在持续收音和翻译')) :
+    gameMic === 'OPEN' ? t('游戏已开麦 · 正在识别') :
     gameMic === 'MUTED' ? t('游戏已静音 · 暂停识别') : t('等待读取游戏麦克风状态'));
   $('onlineNotice').hidden = !active || !onlineNotice;
   set('onlineNotice', active && onlineNotice || '');

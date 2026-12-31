@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 internal const val ONLINE_TRANSLATING = "云端翻译中…"
 
-/** One explicitly started phone recording. UI state and worker queues share the session dispatcher. */
+/** One explicitly started caption source. UI state and worker queues share the session dispatcher. */
 internal class VoiceTranslation(
     private val scope: CoroutineScope,
     private val source: AudioSource,
@@ -109,6 +109,8 @@ internal class VoiceTranslation(
     private var recognitionGeneration = 0L
     private var transcriptGeneration = 0L
     private var statusGeneration = 0L
+
+    fun openWindow() = gate.openWindow()
 
     /** On main after foreground service promotion; the blocking capture operations run on IO. */
     fun start(readGameMute: (suspend () -> Boolean?)? = null) {

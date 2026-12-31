@@ -25,7 +25,7 @@ import javax.net.ssl.SSLSocket;
 /** Local controller on one Wi-Fi address and, when available, the phone's loopback address. */
 final class ControlServer implements AutoCloseable {
     interface Microphone {
-        String request(InetAddress peer, String stream, int sequence, byte[] audio, String command);
+        String request(InetAddress peer, String stream, int sequence, long window, byte[] audio, String command);
     }
 
     private final ServerSocket server = new ServerSocket();
@@ -194,7 +194,9 @@ final class ControlServer implements AutoCloseable {
         boolean audio = mic && "application/octet-stream".equals(type);
         String length = headers.getOrDefault("content-length", "");
         String number = headers.getOrDefault("x-pocketosc-sequence", "");
+        String window = headers.get("x-pocketosc-window");
         if (!length.matches("[0-9]{1,4}") || Integer.parseInt(length) > 6144 ||
+                (window != null && (!audio || !window.matches("[0-9]{1,12}"))) ||
                 (audio ? !number.matches("[0-9]{1,9}") : !"application/json".equals(type))) {
             respond(client, 400, null); return false;
         }
@@ -208,6 +210,7 @@ final class ControlServer implements AutoCloseable {
             if (!claim(client.getInetAddress())) { respond(client, 409, null); return false; }
             if (mic) {
                 response = microphone.request(client.getInetAddress(), stream, audio ? Integer.parseInt(number) : -1,
+                        window == null ? -1L : Long.parseLong(window),
                         audio ? data : null, audio ? null : new String(data, StandardCharsets.UTF_8));
             } else {
                 response = control.apply(client.getInetAddress(), new String(data, StandardCharsets.UTF_8));

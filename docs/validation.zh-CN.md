@@ -602,6 +602,13 @@ export PLAYWRIGHT_BROWSERS_PATH="$PWD/.local/osc/web/browsers"
 
 检查拒绝权限、授权途中取消、会话所有权和超时、私有听写、目标变化时撤销公开确认、字幕中英输出、切换可见性及停止后的资源释放。系统是否允许接受自签名证书、后台标签页和游戏共享麦克风的实际表现，仍须用对应系统和浏览器验收。
 
+可选的开麦联测使用同机 Wi-Fi 接口和上面的隔离仪器，先重新启动一次仪器。脚本会临时发布一个名为 `VRChat-Client-PocketTest-…` 的 OSCQuery 测试服务，只回应本机请求。请在自己的测试网络运行，结束后注销。合成音频进入真实 AudioWorklet，应用自动发现服务并读取 `MuteSelf`，所有 OSC 发往脚本的回环端口。确认静音无消息、正常关麦前的尾句译完发出、未知状态不发布、重开麦只识别新语音。
+
+```sh
+.local/osc/web/venv/bin/python -m pip install zeroconf==0.154.1
+.local/osc/web/venv/bin/python tools/check-browser-game-mic.py 'https://127.0.0.1:<端口>' '<SHA-256 指纹>' --interface wlan0
+```
+
 ### 公开样片
 
 在 Ubuntu chroot 内执行 `bash tools/prepare-replay.sh`。[准备脚本](../tools/prepare-replay.sh)会下载 TensorFlow.js 仓库的[公开深蹲样片](#公开深蹲样片)。脚本和测试包分别在本地核对同一个 SHA-256。只在隔离包里放入该公开文件。安装 Full、Lite 和 Fit1 后，从 Termux 执行整段回放和第 22 帧静图测试。静图通过测试包专用的临时文件选择回调交付，另外检查取消选择、损坏文件和无人黑图。相机与相册均不参与。

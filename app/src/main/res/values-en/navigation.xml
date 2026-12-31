@@ -58,4 +58,5 @@
     <string name="web_mic_active">Receiving browser audio</string>
     <string name="web_mic_stop">Stop browser audio</string>
     <string name="web_mic_captions">Using the browser microphone. Other players can see translated captions.</string>
+    <string name="web_mic_follow">Browser mic on. Muted or unknown status pauses transcription. The last phrase before mute is still translated and posted.</string>
 </resources>

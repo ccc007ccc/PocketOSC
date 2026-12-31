@@ -16,9 +16,12 @@ import org.json.JSONObject
 /** Main-thread controller for browser-owned input. The ordinary JSON API never carries audio
  * or the per-tab stream ID. Results are returned only to the tab that supplied the audio. */
 internal class WebMicrophone(private val host: PocketSession, private val scope: CoroutineScope) : RemotePanel.Microphone {
-    private class Take(val stream: String, val captions: Boolean) {
-        val source = BrowserAudio()
+    private class Take(val stream: String, val captions: Boolean, follow: Boolean) {
+        val source = BrowserAudio(requiresOpenWindow = captions && follow)
         var captionSession: VoiceTranslation? = null
+        fun acknowledgement() = JSONObject().put("ok", true).also {
+            if (source.requiresOpenWindow) it.put("window", captionSession?.openWindow() ?: 0L)
+        }
         var dictation: VoiceDictation? = null
         var finishing = false
         var lastPoll = 0L
@@ -92,7 +95,7 @@ internal class WebMicrophone(private val host: PocketSession, private val scope:
 
     private fun error(code: String) = JSONObject().put("error", code)
 
-    override fun dispatch(stream: String, sequence: Int, audio: ByteArray?, command: JSONObject?): JSONObject {
+    override fun dispatch(stream: String, sequence: Int, window: Long, audio: ByteArray?, command: JSONObject?): JSONObject {
         if (!allowed || !host.remote.enabled()) return error("disabled")
         val action = command?.optString("action")
         if (action == "start") return start(stream, command)
@@ -105,7 +108,7 @@ internal class WebMicrophone(private val host: PocketSession, private val scope:
         }
         if (current == null || current.stream != stream) return error("ended")
         when {
-            audio != null -> if (current.finishing || !current.source.accept(sequence, audio)) {
+            audio != null -> if (current.finishing || !current.source.accept(sequence, audio, window)) {
                 stop()
                 return error("interrupted")
             }
@@ -120,7 +123,7 @@ internal class WebMicrophone(private val host: PocketSession, private val scope:
             action != "result" || !current.finishing -> return error("ended")
         }
         current.lastPoll = SystemClock.elapsedRealtime()
-        val dictation = current.dictation ?: return JSONObject().put("ok", true)
+        val dictation = current.dictation ?: return current.acknowledgement()
         val result = JSONObject()
         if (dictation.stage == VoiceDictation.Stage.FAILED || dictation.incomplete) {
             result.put("error", "recognition")
@@ -145,12 +148,12 @@ internal class WebMicrophone(private val host: PocketSession, private val scope:
         if (!host.lanGranted || !policy.optBoolean("asrReady") || captions && !policy.optBoolean("mtReady"))
             return error("models")
         if (captions) {
-            if (host.followGameMic) return error("follow")
+            if (command.optBoolean("followGameMic") != host.followGameMic) return error("changed")
             if (!command.optBoolean("confirmed") || host.osc.target.endpoint == null ||
                 command.optString("address") != host.osc.target.host || command.optInt("port") != host.osc.target.port)
                 return error("changed")
         }
-        val current = Take(stream, captions)
+        val current = Take(stream, captions, host.followGameMic)
         resetConsent()
         take = current
         try {
@@ -177,7 +180,7 @@ internal class WebMicrophone(private val host: PocketSession, private val scope:
             }
         }
         host.webInputChanged()
-        return if (current === take) JSONObject().put("ok", true) else error("ended")
+        return if (current === take) current.acknowledgement() else error("ended")
     }
 
     fun captionStopped(voice: VoiceTranslation) {

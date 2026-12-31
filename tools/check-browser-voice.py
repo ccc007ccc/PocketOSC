@@ -199,8 +199,22 @@ def check(page, url, receiver, images):
     page.wait_for_function('() => snapshot.voice.followGameMic')
     click('#browserCaptions')
     expect(item('#micHelp')).to_contain_text('仅在 VRChat 开麦时识别')
-    expect(item('#micStart')).to_be_hidden()
-    click('#micDismiss')
+    expect(item('#micStart')).to_be_visible()
+    click('#micStart')
+    expect(item('#micState')).to_have_text('等待读取游戏麦克风状态')
+    expect(item('#followGameMic')).to_be_disabled()
+    capture('waiting')
+    assert command({'action':'state'})['voice']['gameMic'] == 'WAITING'
+    receiver.settimeout(4.5)
+    try:
+        receiver.recv(2048)
+        raise AssertionError('Published without a game mic reading')
+    except TimeoutError:
+        pass
+    expect(item('#captionResult')).to_be_hidden()
+    click('#stopVoice')
+    idle()
+    print('PASS browser follows the app mic policy and stays silent without OSCQuery', flush=True)
     click('#followGameMic')
     page.wait_for_function('() => !snapshot.voice.followGameMic')
     click('#browserCaptions')

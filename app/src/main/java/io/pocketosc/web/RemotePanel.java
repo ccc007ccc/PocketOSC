@@ -33,7 +33,7 @@ public final class RemotePanel implements AutoCloseable {
     }
 
     public interface Microphone {
-        JSONObject dispatch(String stream, int sequence, byte[] audio, JSONObject command) throws JSONException;
+        JSONObject dispatch(String stream, int sequence, long window, byte[] audio, JSONObject command) throws JSONException;
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -125,9 +125,10 @@ public final class RemotePanel implements AutoCloseable {
                 }
                 var tls = WebTls.create();
                 var created = new ControlServer(ip, port, assets,
-                        (peer, data) -> request(ticket, peer, data, null, -1, null),
+                        (peer, data) -> request(ticket, peer, data, null, -1, -1, null),
                         tls == null ? null : tls.getFactory(),
-                        (peer, stream, sequence, audio, command) -> request(ticket, peer, command, stream, sequence, audio));
+                        (peer, stream, sequence, window, audio, command) ->
+                                request(ticket, peer, command, stream, sequence, window, audio));
                 main.post(() -> {
                     if (generation != ticket) { created.close(); return; }
                     server = created;
@@ -141,7 +142,7 @@ public final class RemotePanel implements AutoCloseable {
         }, "PocketOSC-bind").start();
     }
 
-    private String request(int ticket, InetAddress peer, String data, String stream, int sequence, byte[] audio) {
+    private String request(int ticket, InetAddress peer, String data, String stream, int sequence, long window, byte[] audio) {
         // The main thread owns session state. The socket worker waits for estimates
         // that also need to inspect partial downloads on the IO dispatcher.
         FutureTask<CompletableFuture<JSONObject>> task = new FutureTask<>(() -> {
@@ -149,7 +150,7 @@ public final class RemotePanel implements AutoCloseable {
             try {
                 if (stream != null) {
                     return CompletableFuture.completedFuture(microphone.dispatch(
-                            stream, sequence, audio, data == null ? null : new JSONObject(data)));
+                            stream, sequence, window, audio, data == null ? null : new JSONObject(data)));
                 }
                 return controller.dispatch(peer.getHostAddress(), new JSONObject(data));
             } catch (IllegalArgumentException | JSONException error) {

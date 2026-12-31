@@ -12,9 +12,12 @@ import java.util.concurrent.TimeUnit
  * A single browser microphone. One producer on the main thread and one capture worker.
  * Sequence numbers count 20 ms frames. A gap, an overrun or a timeout ends the take.
  */
-internal class BrowserAudio(private val now: () -> Long = { System.nanoTime() / 1_000_000L }) : AudioSource {
-    private class Frame(val pcm: ShortArray, val start: Long)
-    private val end = Frame(shortArrayOf(), 0)
+internal class BrowserAudio(
+    override val requiresOpenWindow: Boolean = false,
+    private val now: () -> Long = { System.nanoTime() / 1_000_000L },
+) : AudioSource {
+    private class Frame(val pcm: ShortArray, val time: CaptureTime)
+    private val end = Frame(shortArrayOf(), CaptureTime(0, 0))
     private val pending = ArrayBlockingQueue<Frame>(41) // 800 ms and one end marker.
     private var next = 0
     private var origin = 0L
@@ -26,9 +29,10 @@ internal class BrowserAudio(private val now: () -> Long = { System.nanoTime() / 
 
     @Synchronized fun alive(): Boolean = !closed && !finishing && now() - received < TIMEOUT_MS
 
-    @Synchronized fun accept(sequence: Int, data: ByteArray): Boolean {
+    @Synchronized fun accept(sequence: Int, data: ByteArray, window: Long = -1L): Boolean {
         val frames = data.size / FRAME_BYTES
         val arrival = now()
+        if (requiresOpenWindow != (window >= 0)) return false
         if (!alive() || sequence != next || frames !in 1..9 || data.size % FRAME_BYTES != 0 ||
             pending.remainingCapacity() <= frames) return false
         if (sequence == 0) origin = maxOf(received, arrival - frames * Segmenter.FRAME_MS)
@@ -39,7 +43,13 @@ internal class BrowserAudio(private val now: () -> Long = { System.nanoTime() / 
         repeat(frames) { index ->
             val pcm = ShortArray(Segmenter.FRAME_SAMPLES)
             samples.get(pcm)
-            pending.add(Frame(pcm, start + index * Segmenter.FRAME_MS))
+            val at = start + index * Segmenter.FRAME_MS
+            val until = at + Segmenter.FRAME_MS
+            // The sample clock gives pacing, not proof that the game mic was still open.
+            // Require a confirmation requested after receipt of the whole remote batch.
+            val time = if (requiresOpenWindow) CaptureTime(at, maxOf(until, arrival + 1L), window)
+                else CaptureTime(at, until)
+            pending.add(Frame(pcm, time))
         }
         next += frames
         received = arrival
@@ -61,11 +71,11 @@ internal class BrowserAudio(private val now: () -> Long = { System.nanoTime() / 
             drained = !closed
             return null
         }
-        if (closed || now() - frame.start > 1_500L) {
+        if (closed || now() - frame.time.startMs > 1_500L) {
             frame.pcm.fill(0)
             return null
         }
-        capture = CaptureTime(frame.start, frame.start + Segmenter.FRAME_MS)
+        capture = frame.time
         return frame.pcm
     }
 
@@ -75,7 +85,7 @@ internal class BrowserAudio(private val now: () -> Long = { System.nanoTime() / 
     override fun discardBufferedAudio(earliestMs: Long) {
         while (true) {
             val frame = pending.peek() ?: return
-            if (frame === end || frame.start >= earliestMs) return
+            if (frame === end || frame.time.startMs >= earliestMs) return
             if (pending.remove(frame)) frame.pcm.fill(0)
         }
     }

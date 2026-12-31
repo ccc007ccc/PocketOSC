@@ -17,7 +17,6 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
     if (!mic.asrLocal || captions && !mic.mtLocal) return 'external';
     if (!mic.asrReady || captions && !mic.mtReady) return 'models';
     if (captions && !s.address) return 'target';
-    if (captions && s.voice.followGameMic) return 'follow';
     return '';
   }
   function explain(code) {
@@ -29,7 +28,6 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
       case 'external': return t('浏览器语音仅使用应用所在设备的离线模型。请在应用内切换模型或选择离线扩展。');
       case 'models': return t('请先在应用内准备好离线识别模型。字幕还需要离线翻译模型。');
       case 'target': return t('请选择运行 VRChat 的设备，确认 OSC 地址和网络连接。');
-      case 'follow': return t('浏览器无法同步游戏开麦状态。请先关闭「仅在 VRChat 开麦时识别」。');
       case 'changed': return t('模型、字幕设置或目标已变化，请重新确认。');
       case 'denied': return t('浏览器没有麦克风权限。请检查此网站和系统的麦克风设置。');
       case 'device': return t('找不到可用麦克风，请检查输入设备或关闭其他录音应用。');
@@ -82,7 +80,9 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
       const languages = prefs.targets.map(key => names[key]).join(' · ');
       set('micStatus', addressOf(s)+'\n'+languages+(prefs.original ? ' · '+t('显示原文') : '')+
         (prefs.labels ? ' · '+t('语种标签') : ''));
-      set('micHelp', t('浏览器会持续向应用传送语音并离线翻译。字幕对其他玩家可见，即使游戏静音也会发送。'));
+      set('micHelp', s.voice.followGameMic ?
+        t('仅在 VRChat 开麦时识别。浏览器持续收音。静音或状态未知时暂停识别，关麦前的最后一句仍会译完发出。检测有延迟，字幕会公开。') :
+        t('浏览器会持续向应用传送语音并离线翻译。字幕对其他玩家可见，即使游戏静音也会发送。'));
       $('micBackgroundRow').hidden = $('micBackgroundNote').hidden = false;
     } else {
       set('micStatus',t('语音输入'));
@@ -107,13 +107,21 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
   async function send(take, command, packet) {
     const h = headers(take,!!packet);
     if (packet) h['X-PocketOSC-Sequence'] = String(take.sequence);
+    if (packet && take.follow) h['X-PocketOSC-Window'] = String(packet.window);
     const timeout = setTimeout(() => take.abort.abort(), 2600);
     try {
       const response = await fetch(endpoint,{method:'POST',cache:'no-store',signal:take.abort.signal,
-        headers:h,body:packet || JSON.stringify(command)});
+        headers:h,body:packet ? packet.data : JSON.stringify(command)});
       if (!response.ok) throw Error('interrupted');
       const result = await response.json();
       if (result.error) throw Error(result.error);
+      if (take.follow && take === active) {
+        if (!Number.isSafeInteger(result.window) || result.window < 0) throw Error('interrupted');
+        if (result.window !== take.window) {
+          take.window = result.window;
+          take.node.port.postMessage({window:take.window});
+        }
+      }
       return result;
     } finally {
       clearTimeout(timeout);
@@ -144,7 +152,7 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
     clearTimeout(take.flush);
     take.abort.abort();
     releaseAudio(take);
-    for (const item of take.queue) new Uint8Array(item).fill(0);
+    for (const item of take.queue) new Uint8Array(item.data).fill(0);
     take.queue.length = 0;
     if (cancel && take.requested) {
       // Independent of any aborted audio POST. The server also expires abandoned sessions.
@@ -205,12 +213,12 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
     take.sending = true;
     try {
       while (take.queue.length && take === active) {
-        const data = take.queue.shift();
+        const packet = take.queue.shift();
         let answer;
-        try { answer = await send(take,null,data) }
-        finally { new Uint8Array(data).fill(0) }
+        try { answer = await send(take,null,packet) }
+        finally { new Uint8Array(packet.data).fill(0) }
         if (take !== active) return;
-        take.sequence += data.byteLength / 640;
+        take.sequence += packet.data.byteLength / 640;
         if (!take.captions && answer.partial) {
           set('micPartial',answer.partial);
           $('micPartial').hidden = false;
@@ -242,7 +250,7 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
       if (take.queue.length >= 8 || take.context.currentTime - packet.time > .75)
         return fail(take,Error('interrupted'));
       heartbeat(take);
-      take.queue.push(packet.data);
+      take.queue.push(packet);
       if (!take.captions) {
         $('micLevel').value = Math.sqrt(packet.peak);
         const seconds = Math.floor((performance.now() - take.started)/1000);
@@ -257,7 +265,8 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
     if (active || !s || !prompt || document.hidden) return;
     const {captions,consent} = prompt;
     if (prompt.blocked || issue(s,captions) || s.microphone.consent !== consent) return showPrompt(s);
-    const take = active = {captions,consent,background:captions && $('micBackground').checked,
+    const take = active = {captions,consent,follow:captions && s.voice.followGameMic,
+      background:captions && $('micBackground').checked,
       selection:captions ? null : selection(),abort:new AbortController(),sequence:0,queue:[],
       stream:Array.from(crypto.getRandomValues(new Uint8Array(16)),b => b.toString(16).padStart(2,'0')).join('')};
     prompt = null;
@@ -292,12 +301,12 @@ function createBrowserVoice({$, t, set, state, refresh, warn, selection, insert,
       await take.context.audioWorklet.addModule('/controller-pcm.js');
       if (active !== take) return;
       const node = take.node = new AudioWorkletNode(take.context,'pocket-pcm',
-        {channelCount:1,channelCountMode:'explicit',outputChannelCount:[1]});
+        {channelCount:1,channelCountMode:'explicit',outputChannelCount:[1],processorOptions:{follow:take.follow}});
       node.onprocessorerror = () => fail(take, Error('interrupted'));
       node.port.onmessage = event => receive(take,event.data);
       take.requested = true;
       await send(take,{action:'start',mode:captions?'captions':'dictation',consent,confirmed:captions,
-        address:s.address,port:s.port});
+        address:s.address,port:s.port,followGameMic:take.follow});
       if (active !== take) return;
       take.started = performance.now();
       take.input.connect(node).connect(take.context.destination);

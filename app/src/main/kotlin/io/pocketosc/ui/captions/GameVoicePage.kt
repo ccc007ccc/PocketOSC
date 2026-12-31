@@ -266,6 +266,7 @@ private fun CaptionHero(tools: PocketSession, visit: CaptionVisit, openTarget: (
         else -> R.string.cap_listening
     }
     val subline = stringResource(when {
+        tools.webMicrophone.captioning && tools.followGameMic -> R.string.web_mic_follow
         tools.webMicrophone.captioning -> R.string.web_mic_captions
         active?.gameMic == GameMic.WAITING -> R.string.cap_wait_hint
         tools.followGameMic -> R.string.cap_follow_hint

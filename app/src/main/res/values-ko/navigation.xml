@@ -58,4 +58,5 @@
     <string name="web_mic_active">브라우저 음성 수신 중</string>
     <string name="web_mic_stop">웹 음성 중지</string>
     <string name="web_mic_captions">브라우저 마이크를 사용 중이에요. 다른 플레이어에게 번역 자막이 표시돼요.</string>
+    <string name="web_mic_follow">브라우저가 계속 수음합니다. 음소거 중이거나 상태를 모르면 인식을 멈춥니다. 음소거 직전의 말은 번역해 전송합니다.</string>
 </resources>

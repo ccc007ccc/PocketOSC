@@ -437,7 +437,8 @@ internal class PocketSession internal constructor(
     }
 
     fun startBrowserCaptions(source: BrowserAudio): VoiceTranslation? {
-        check(webMicrophone.captioning && webMicrophone.mayConfigureCaptions && !followGameMic && voice == null)
+        check(webMicrophone.captioning && webMicrophone.mayConfigureCaptions &&
+            source.requiresOpenWindow == followGameMic && voice == null)
         createVoice(osc.target, captionOptions, source)
         return voice
     }
@@ -501,19 +502,20 @@ internal class PocketSession internal constructor(
         voiceNotice = "正在启动麦克风服务…"
         voiceTicket = ticket
         voice = run
-        if (source is BrowserAudio) {
-            // Web control already owns the connected-device service. Never start a phone recorder.
-            voiceNotice = ""
-            run.start(null)
-            return
-        }
-        startVoiceCapture = {
+        val begin = {
             voiceNotice = ""
             val readMute: (suspend () -> Boolean?)? = if (followGameMic) {
                 { connection.readMuted(expectedTarget) { discovery.devices } }
             } else null
             run.start(readMute)
         }
+        if (source is BrowserAudio) {
+            // Web control already owns the service. Use the same game connection, without
+            // acquiring the Android microphone or requesting its foreground permission.
+            begin()
+            return
+        }
+        startVoiceCapture = begin
         try {
             app.startForegroundService(Intent(app, VoiceTranslationService::class.java).putExtra(VoiceTranslationService.TICKET, ticket))
             voiceStartup = scope.launch {

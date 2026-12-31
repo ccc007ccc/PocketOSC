@@ -30,7 +30,7 @@ PocketOSC runs on ARM64 devices with Android 9 or later. The app and web control
 | [Monitor performance and heart rate](docs/guide.md#monitoring-and-broadcasts) | Monitor → Device | Connect Android devices via ADB or use a Bluetooth heart rate sensor independently. Choose which readings to share |
 | [Track your body](docs/guide.md#body-tracking) | Body → Open camera | Mount your phone with your head and feet in view. Try MediaPipe Full first |
 
-**Captions are public. By default, they appear even when muted in VRChat.** For the app microphone, you can enable **Only transcribe when unmuted in VRChat** before starting. Detection can lag, and the last phrase may post after muting. Browser microphones cannot follow the game mic. Stop captions before a private conversation. Plain HTTP control and OSC are unencrypted. Use a trusted network and turn off web control when done.
+**Captions are public. By default, they appear even when muted in VRChat.** Before starting either microphone, you can enable **Only transcribe when unmuted in VRChat**. Detection can lag. The last confirmed phrase still gets translated and posted after muting. Stop captions before a private conversation. Plain HTTP control and OSC are unencrypted. Use a trusted network and turn off web control when done.
 
 ## Models and updates
 

@@ -2,6 +2,8 @@ package io.pocketosc.translation
 
 /** Each read transfers an owned 20ms mono PCM16 frame to the caller. Null means capture was lost. */
 internal fun interface AudioSource {
+    /** Remote capture must acknowledge a new OPEN interval before producing eligible audio. */
+    val requiresOpenWindow: Boolean get() = false
     fun open() {}
     fun read(): ShortArray?
     /** A finite input may end normally after its user explicitly finishes dictation. */
@@ -14,7 +16,7 @@ internal fun interface AudioSource {
 
 internal enum class GameMic { OFF, WAITING, OPEN, MUTED }
 
-internal data class CaptureTime(val startMs: Long, val endMs: Long)
+internal data class CaptureTime(val startMs: Long, val endMs: Long, val window: Long? = null)
 
 /**
  * Serializes stop, manual chat priority and the final socket write. The capture worker owns
@@ -31,6 +33,9 @@ internal class MicGate(
     private val preferPauses: Boolean = false,
 ) {
     private var generation = 0L
+    // An OPEN interval changes on every unmute. The recognition generation survives a
+    // normal mute so the confirmed last phrase may finish and be posted afterwards.
+    private var window = 0L
     private var segmenter: Segmenter? = null
     private var earliestMs = 0L
     private var boundary = false
@@ -44,6 +49,7 @@ internal class MicGate(
 
     @Synchronized fun start(followGameMic: Boolean = false) {
         check(segmenter == null)
+        check(!source.requiresOpenWindow || followGameMic)
         gameMic = if (followGameMic) GameMic.WAITING else GameMic.OFF
         generation++
         earliestMs = nowMs()
@@ -96,6 +102,7 @@ internal class MicGate(
                 if (segmenter === active) onSilence(generation)
             }
         } else if (gameMic != GameMic.OPEN) {
+            window++
             gameMic = GameMic.OPEN
             earliestMs = now
             pendingBoundary = now
@@ -128,6 +135,10 @@ internal class MicGate(
 
     @Synchronized fun current(expected: Long) = segmenter != null && generation == expected
 
+    /** Returned only to the capturing tab. Zero requests silence until the next OPEN. */
+    @Synchronized fun openWindow(): Long =
+        if (segmenter != null && gameMic == GameMic.OPEN && !stale(nowMs())) window else 0L
+
     // The IO send may beat the next main-thread watchdog tick after a stalled status request.
     @Synchronized fun deliver(expected: Long, send: () -> Boolean) =
         current(expected) && (gameMic == GameMic.OFF || !stale(nowMs())) && send()
@@ -155,6 +166,7 @@ internal class MicGate(
                     GameMic.OFF -> push(pcm, time)
                     GameMic.WAITING, GameMic.MUTED -> Unit
                     GameMic.OPEN -> when {
+                        source.requiresOpenWindow && time.window != window -> Unit
                         stale(nowMs()) || pending.size >= MAX_FRAMES -> reset()
                         time.endMs <= confirmedMs && pending.isEmpty() -> push(pcm, time)
                         else -> pending.addLast(PendingFrame(time, pcm.copyOf()))

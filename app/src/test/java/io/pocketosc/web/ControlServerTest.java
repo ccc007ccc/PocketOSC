@@ -69,9 +69,10 @@ public class ControlServerTest {
         var calls = new AtomicInteger();
         var stream = "decafbad".repeat(4);
         try (var server = new ControlServer(first, 0, java.util.Map.of(), (peer, text) -> text, null,
-                (peer, id, sequence, audio, command) -> {
+                (peer, id, sequence, window, audio, command) -> {
                     assertEquals(stream, id);
                     assertEquals(calls.getAndIncrement(), sequence);
+                    assertEquals(sequence == 0 ? -1L : 42L, window);
                     assertArrayEquals(new byte[640], audio);
                     assertNull(command);
                     return "{}";
@@ -87,7 +88,8 @@ public class ControlServerTest {
                     int length = i == 2 ? 639 : 640;
                     String headers = "POST /microphone HTTP/1.1\r\nHost: " + server.host + "\r\nOrigin: http://" + server.host
                             + "\r\nContent-Type: application/octet-stream\r\nContent-Length: " + length
-                            + "\r\nX-PocketOSC-Stream: " + stream + "\r\nX-PocketOSC-Sequence: " + i + "\r\n\r\n";
+                            + "\r\nX-PocketOSC-Stream: " + stream + "\r\nX-PocketOSC-Sequence: " + i
+                            + (i == 1 ? "\r\nX-PocketOSC-Window: 42" : "") + "\r\n\r\n";
                     out.write(headers.getBytes(StandardCharsets.US_ASCII));
                     if (i < 2) out.write(new byte[length]);
                     String status = reader.readLine();
