@@ -37,7 +37,8 @@ internal class OnlineModels(
     suspend fun save(profile: OnlineProfile, apiKey: String = "", invalidate: (OnlineProvider) -> Unit = {}) {
         val value = profile.normalized()
         if (!value.hasTask) failOnline(OnlineError.INVALID_MODEL)
-        value.checkSpeechMode()
+        if (value.configuredFor(true)) value.checkModel(speech = true)
+        if (value.configuredFor(false)) value.checkModel(speech = false)
         change(value.provider, invalidate) { vault.save(value, apiKey) }
     }
 
@@ -59,7 +60,7 @@ internal class OnlineModels(
     }
 
     /** A successful catalog read does not imply permission to run any given model. No prompt or audio. */
-    suspend fun listModels(profile: OnlineProfile, apiKey: String = "", speech: Boolean = false): List<String> = withContext(Dispatchers.IO) {
+    suspend fun listModels(profile: OnlineProfile, apiKey: String = "", speech: Boolean = false) = withContext(Dispatchers.IO) {
         val selected = profile.copy(baseUrl = profile.address())
         val auth = vault.authorization(selected, apiKey)
         withTimeoutOrNull(20_000L) {
@@ -67,12 +68,15 @@ internal class OnlineModels(
             var page = 1
             while (true) {
                 ensureActive()
-                val catalog = http.execute(selected.catalogRequest(page, speech), auth).modelPage()
+                val catalog = http.execute(selected.catalogRequest(page, speech), auth).modelPage(selected.provider)
                 catalog.models.forEach(auth::checkPublic)
                 val newModels = ids.addAll(catalog.models)
                 if (!selected.provider.dashScope || !catalog.more || !newModels || ++page > 12) break
             }
-            ids.filter { selected.provider.supportsCatalogId(it, speech) }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+            // A shared /models response populates both pickers with one authenticated GET.
+            val sorted = ids.sortedWith(String.CASE_INSENSITIVE_ORDER)
+            val tasks = if (selected.provider.taskCatalogs) listOf(speech) else listOf(false, true)
+            tasks.associateWith { task -> sorted.filter { selected.provider.supportsCatalogId(it, task) } }
         } ?: failOnline(OnlineError.TIMEOUT)
     }
 
@@ -98,7 +102,9 @@ internal class OnlineModels(
                 ensureActive()
                 val request = selected.speechRequest(segment)
                 val response = http.execute(request, auth)
-                response.transcript(selected.speechApi, request.dashScopeAsr).also { auth.checkPublic(it.text) }
+                val senseVoice = selected.provider == OnlineProvider.SILICONFLOW &&
+                    selected.speechModel == "FunAudioLLM/SenseVoiceSmall"
+                response.transcript(selected.speechApi, request.dashScopeAsr, senseVoice).also { auth.checkPublic(it.text) }
             }
         }
     }

@@ -1,9 +1,9 @@
 {
-  "revision": "74f0f337edfa8e2a704dc1524bed5444a75cbbfb",
+  "revision": "2036e55fd15c0e25d70252046da9f09bdf3e4364",
   "files": {
     "engine/src/main/kotlin/io/pocketosc/extension/lan/SpeechServer.kt": "b38ece9cc02fbb5c124931ee4c623f091ba6be769c3304d69841e219e3746c75",
     "engine/src/main/kotlin/io/pocketosc/extension/runtime/Engine.kt": "fc6576a262938b2e5fb7c481445e457139838bd16195b23a7e3d66d33bf7a80d",
-    "providers/src/main/kotlin/io/pocketosc/extension/baidu/BaiduSpeech.kt": "7b4ef3d5073b787ba8fe07b455d7bbc43aa5166e746253fe6302373d3c2931e8",
+    "providers/src/main/kotlin/io/pocketosc/extension/baidu/BaiduSpeech.kt": "7f2bd501b0e5902590d0ba0951a1fc6af58e4add5a74689d46492cd4d6630808",
     "providers/src/main/kotlin/io/pocketosc/extension/cloud/Accounts.kt": "b7b9827f931b6e8f4cf5ed8bd8bcedb4c504e043b76a89488b4deaf83f207521",
     "providers/src/main/kotlin/io/pocketosc/extension/cloud/ProviderHttp.kt": "742fc031b867d985eb37adc8f769a1ff8eba90bf9988d9382c6bca52d13de5e7",
     "providers/src/main/kotlin/io/pocketosc/extension/deepl/DeepLTranslation.kt": "62cbb870ba647af76f984a07a0f43acb0f2e84ba2bc3b3de8a23c2cabff9d89a",

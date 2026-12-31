@@ -23,7 +23,8 @@ internal enum class OnlineProvider(
     DEEPSEEK("DeepSeek", "https://api.deepseek.com", "deepseek-flash", "asr"),
     MOONSHOT("Moonshot · Kimi", "https://api.moonshot.cn/v1", "kimi-k3.1-pro"),
     ZHIPU("Zhipu · GLM", "https://open.bigmodel.cn/api/paas/v4", "glm-4.7-flash", "glm-asr-2512"),
-    GROQ("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "whisper-large-v3-turbo"),
+    // https://console.groq.com/docs/deprecations — the old Llama default now requires enterprise access.
+    GROQ("Groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "whisper-large-v3-turbo"),
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-5.4-mini", "openai/whisper-large-v3"),
     CUSTOM("OpenAI compatible", "", "");
 
@@ -50,8 +51,12 @@ internal enum class OnlineError {
 }
 
 /** Never retain the URL, request, response, platform exception or any authorization material. */
-internal class OnlineException(val reason: OnlineError, val httpStatus: Int? = null) :
-    IOException(reason.name)
+internal class OnlineException(
+    val reason: OnlineError,
+    val httpStatus: Int? = null,
+    /** Null forbids replay of this request. Later utterances are independent. */
+    val retryAfterMs: Long? = 0L,
+) : IOException(reason.name)
 
 internal fun failOnline(reason: OnlineError): Nothing = throw OnlineException(reason)
 
@@ -74,7 +79,7 @@ internal data class OnlineProfile(
         val asr = if (speechApi == SpeechApi.NONE) "" else speechModel.trim()
         if (provider != OnlineProvider.CUSTOM && speechApi != provider.speechApi ||
             provider.fixedSpeechModel && asr != provider.speechModel ||
-            mt.isNotEmpty() && !validModel(mt) || asr.isNotEmpty() && !validModel(asr)) {
+            mt.isNotEmpty() && !provider.validModel(mt) || asr.isNotEmpty() && !provider.validModel(asr)) {
             failOnline(OnlineError.INVALID_MODEL)
         }
         return copy(baseUrl = url, translationModel = mt, speechModel = asr)
@@ -91,6 +96,8 @@ internal data class OnlineProfile(
 
 private val WORKSPACE = Regex("[a-z0-9][a-z0-9-]{0,61}[a-z0-9]")
 private val MODEL = Regex("[a-zA-Z0-9_][a-zA-Z0-9._:/+@~-]{0,191}")
+// https://openrouter.ai/docs/quickstart — latest aliases retain the leading tilde in requests.
+private val ROUTER_ALIAS = Regex("~[a-zA-Z0-9_][a-zA-Z0-9._-]*/[a-zA-Z0-9_][a-zA-Z0-9._:+@~-]*")
 private val PATH = Regex("[a-zA-Z0-9._~-]+")
 private val ENDPOINTS = listOf("/chat/completions", "/audio/transcriptions", "/models", "/responses", "/tools/asr")
 
@@ -99,7 +106,11 @@ private val ENDPOINTS = listOf("/chat/completions", "/audio/transcriptions", "/m
 private fun looksLikeKey(value: String) = value.startsWith("sk-", true) ||
     value.length >= 24 && (value.startsWith("pk-", true) || value.startsWith("gsk_", true))
 
-internal fun validModel(id: String) = MODEL.matches(id) && id.split('/').none(::looksLikeKey)
+internal fun OnlineProvider.validModel(id: String): Boolean {
+    if (id.length > 192 || !(MODEL.matches(id) || this == OnlineProvider.OPENROUTER && ROUTER_ALIAS.matches(id)))
+        return false
+    return id.removePrefix("~").split('/').none(::looksLikeKey)
+}
 
 private fun normalizeAddress(value: String): String {
     val raw = value.trim()

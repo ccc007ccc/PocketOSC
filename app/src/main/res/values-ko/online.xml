@@ -60,7 +60,7 @@
     <string name="online_error_auth">인증에 실패했습니다. 키, 리전 및 모델 권한을 확인하세요.</string>
     <string name="online_error_rate">요청 제한 또는 할당량에 도달했습니다. 잠시 기다리거나 한도를 확인하세요.</string>
     <string name="online_error_missing">API 또는 모델을 찾을 수 없습니다. 주소와 모델 ID를 확인하세요.</string>
-    <string name="online_error_rejected">요청이 거부되었습니다. 모델 유형, 잔액 및 사용 제한을 확인하세요.</string>
+    <string name="online_error_rejected">요청이 거부되었습니다. 모델 권한과 콘텐츠 제한을 확인하세요.</string>
     <string name="online_error_server">현재 서비스를 이용할 수 없습니다. 잠시 후 다시 시도하세요.</string>
     <string name="online_error_response">응답을 처리할 수 없습니다. 모델과 API 형식을 확인하세요.</string>
     <string name="online_error_incomplete">결과가 불완전하거나 추론 내용이 있어 전송을 중지했습니다.</string>
@@ -70,8 +70,9 @@
     <string name="online_account_need_task">모델 ID를 하나 이상 입력하세요.</string>
     <string name="online_account_task_note">선택한 목록만 조회하며 대화나 녹음은 보내지 않습니다. ID를 직접 입력해도 됩니다.</string>
     <string name="online_error_parameters">요청 형식이 올바르지 않습니다. 모델 ID와 API 유형을 확인하세요.</string>
-    <string name="online_error_payment">잔액이 부족합니다. 계정을 확인하거나 기기 내 모델로 전환하세요.</string>
+    <string name="online_error_payment">온라인 서비스 결제가 제한되었습니다. 청구 내역, 잔액 및 지출 한도를 확인하세요.</string>
     <string name="online_error_too_large">요청이 너무 큽니다. 텍스트나 오디오 길이를 줄이세요.</string>
     <string name="online_account_silicon_cost">무료 모델도 본인 인증이 필요할 수 있습니다. SiliconFlow 모델 목록에서 요금과 권한을 확인하세요.</string>
     <string name="online_account_qwen_hint">동기식 음성 인식에는 qwen-audio-3.1-asr-flash 또는 qwen3-asr-flash를, 번역에는 qwen-mt-flash를 사용할 수 있습니다.</string>
+    <string name="online_account_groq_hint">Groq 무료 및 개발자 계정은 더 이상 Llama 3.3을 사용할 수 없습니다. 요금과 권한을 확인한 뒤 openai/gpt-oss-120b를 선택하세요.</string>
 </resources>

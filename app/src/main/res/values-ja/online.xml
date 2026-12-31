@@ -60,7 +60,7 @@
     <string name="online_error_auth">認証に失敗しました。キー、地域、モデルの権限を確認してください。</string>
     <string name="online_error_rate">利用上限に達しました。しばらく待つか、利用枠を確認してください。</string>
     <string name="online_error_missing">API またはモデルが見つかりません。URL と ID を確認してください。</string>
-    <string name="online_error_rejected">リクエストが拒否されました。モデル種別、残高、利用制限を確認してください。</string>
+    <string name="online_error_rejected">リクエストが拒否されました。モデルの権限とコンテンツ制限を確認してください。</string>
     <string name="online_error_server">現在サービスを利用できません。後でもう一度お試しください。</string>
     <string name="online_error_response">応答を読み取れません。モデルと API 形式を確認してください。</string>
     <string name="online_error_incomplete">結果が不完全か思考内容を含むため、送信を停止しました。</string>
@@ -70,8 +70,9 @@
     <string name="online_account_need_task">モデル ID を 1 つ以上入力してください。</string>
     <string name="online_account_task_note">選択した一覧のみ取得し、文章や音声は送りません。ID の手入力も可能です。</string>
     <string name="online_error_parameters">リクエストの形式が正しくありません。モデル ID と API の種類を確認してください。</string>
-    <string name="online_error_payment">残高が不足しています。アカウントを確認するか、端末のモデルに切り替えてください。</string>
+    <string name="online_error_payment">オンラインサービスの課金が制限されました。請求状況、残高、利用金額の上限を確認してください。</string>
     <string name="online_error_too_large">リクエストが大きすぎます。文章や音声を短くしてください。</string>
     <string name="online_account_silicon_cost">無料モデルでも本人確認が必要な場合があります。SiliconFlow のモデル一覧で料金と利用条件を確認してください。</string>
     <string name="online_account_qwen_hint">同期音声認識には qwen-audio-3.1-asr-flash または qwen3-asr-flash、翻訳には qwen-mt-flash を指定できます。</string>
+    <string name="online_account_groq_hint">Groq は無料・開発者向けの Llama 3.3 の提供を終了しました。料金と権限を確認のうえ、必要に応じて openai/gpt-oss-120b を選択してください。</string>
 </resources>

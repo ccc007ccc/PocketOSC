@@ -144,7 +144,7 @@ internal fun OnlineProfile.model(recognition: Boolean) = if (recognition) speech
 internal fun OnlineException.notice(recognition: Boolean = false): String = when (reason) {
     OnlineError.KEY_REQUIRED, OnlineError.INVALID_KEY, OnlineError.AUTH, OnlineError.STORAGE ->
         "在线服务认证失败，请检查密钥、区域和权限。"
-    OnlineError.PAYMENT -> "在线服务余额不足，请检查账号或改用本机模型。"
+    OnlineError.PAYMENT -> "在线服务计费受限，请检查账单、余额和消费上限。"
     OnlineError.PARAMETERS -> when {
         httpStatus == null -> "在线请求格式不匹配，请检查模型 ID 和接口类型。"
         recognition -> "语音识别请求被拒绝（HTTP $httpStatus）。请检查音频格式和识别接口。"
@@ -152,7 +152,7 @@ internal fun OnlineException.notice(recognition: Boolean = false): String = when
     }
     OnlineError.TOO_LARGE -> "在线请求过大，请缩短文字或语音片段。"
     OnlineError.RATE_LIMIT -> "在线请求过于频繁或超出配额，请稍后重试。"
-    OnlineError.REJECTED -> "在线请求受限，请检查账号额度和模型权限。"
+    OnlineError.REJECTED -> "服务商拒绝了请求，请检查模型权限和内容限制。"
     OnlineError.TLS, OnlineError.REDIRECT -> "无法确认在线服务地址，请检查域名和证书。"
     OnlineError.NETWORK, OnlineError.TIMEOUT, OnlineError.SERVER -> "在线服务连接失败或超时，请稍后重试。"
     OnlineError.NO_SPEECH -> "未识别出语音，或识别超时。"

@@ -48,15 +48,19 @@ internal class OnlineHttp(
                     Result.failure(when (e) {
                         is OnlineException -> e
                         is HttpRetryException -> statusError(e.responseCode())
-                        is SocketTimeoutException -> OnlineException(OnlineError.TIMEOUT)
                         is SSLException -> OnlineException(OnlineError.TLS)
-                        else -> OnlineException(OnlineError.NETWORK)
+                        // A response body can fail after a paid POST was already accepted.
+                        else -> attempt.deadlineFailure ?: if (e is SocketTimeoutException)
+                            OnlineException(OnlineError.TIMEOUT) else OnlineException(OnlineError.NETWORK)
                     })
                 } finally {
                     request.payload?.fill(0)
-                    active.getAndSet(null)?.let(::close)
                 }
-                if (continuation.isActive) continuation.resumeWith(result)
+                // A slow TLS disconnect cannot consume the caller's remaining caption budget.
+                val connection = active.getAndSet(null)
+                try {
+                    if (continuation.isActive) continuation.resumeWith(result)
+                } finally { connection?.let(::close) }
             }
         }
 
@@ -100,20 +104,41 @@ internal class OnlineHttp(
         }
         checkActive()
         val status = connection.responseCode
-        if (status == 200) return onlineResponse { connection.readJsonResponse(request.responseLimit, checkActive = checkActive) }
-        val failure = statusError(status)
-        if (!failure.temporary) attempt.rejected = failure
-        if (status == 400 && request.dashScopeAsr != null) {
-            // Never turn an unreadable 400 into a network failure (which would retry a paid request).
-            val empty = try {
-                connection.readJsonResponse(8_192, errorBody = true, checkActive = checkActive).isEmptyDashScopeAudio()
+        if (status == 200) {
+            if (request.payload != null) attempt.deadlineFailure = OnlineException(OnlineError.TIMEOUT, retryAfterMs = null)
+            return onlineResponse { connection.readJsonResponse(request.responseLimit, checkActive = checkActive) }
+        }
+        var failure = statusError(status)
+        if (failure.temporary) {
+            val retry = connection.retryDelay()
+            if (retry != 0L) failure = OnlineException(failure.reason, status, retry)
+        }
+        if (!failure.temporary || failure.retryAfterMs != 0L) attempt.deadlineFailure = failure
+        if (request.hasErrorDetails(status)) {
+            // Preserve the known rejection even if the error body stalls, breaks or exceeds the cap.
+            val reason = try {
+                val body = connection.readJsonResponse(8_192, errorBody = true, checkActive = checkActive)
+                request.errorDetails(status, body)
             } catch (_: Exception) {
                 checkActive()
-                false
+                null
             }
-            if (empty) throw OnlineException(OnlineError.NO_SPEECH, status)
+            if (reason != null) {
+                failure = OnlineException(reason, status)
+                attempt.deadlineFailure = failure
+            }
         }
         throw failure
+    }
+
+    private fun HttpsURLConnection.retryDelay(): Long? {
+        // Retry-After can also be a date. If no bounded delay can be established, skip this replay.
+        return try {
+            if (getHeaderField("x-should-retry")?.trim().equals("false", ignoreCase = true)) return null
+            val header = getHeaderField("Retry-After") ?: return 0L
+            val seconds = header.trim().toLongOrNull() ?: return null
+            if (seconds in 0..(Long.MAX_VALUE / 1000)) seconds * 1000 else null
+        } catch (_: Exception) { null }
     }
 
     private fun statusError(status: Int): OnlineException {

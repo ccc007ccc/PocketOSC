@@ -97,7 +97,7 @@ private class AccountDraft(val initial: OnlineProfile, val saved: Boolean) {
     val changed get() = profile != initial || key.text.isNotEmpty()
     val sameAddress get() = try { profile.address() == initial.baseUrl } catch (_: OnlineException) { false }
     val hasSpeechPicker get() = profile.speechApi != SpeechApi.NONE && !provider.fixedSpeechModel
-    fun catalog(speech: Boolean) = catalogs[provider.taskCatalogs && speech]
+    fun catalog(speech: Boolean) = catalogs[speech]
 
     fun change(value: OnlineProfile) {
         if (writing || lookup != null) return
@@ -299,12 +299,15 @@ private fun ColumnScope.AccountEditor(
         focus.clearFocus()
         draft.error = null
         draft.lookupSpeech = speech
-        draft.catalogs = draft.catalogs - speech
+        draft.catalogs = if (draft.provider.taskCatalogs) draft.catalogs - speech else emptyMap()
         draft.lookup = scope.launch {
             try {
-                val ids = models.listModels(current, draft.key.text.toString(), speech)
-                draft.catalogs = draft.catalogs + (speech to ids)
-                if (ids.isNotEmpty()) draft.pickingSpeech = speech
+                val catalogs = models.listModels(current, draft.key.text.toString(), speech)
+                draft.catalogs = draft.catalogs + catalogs
+                val pickSpeech = speech || catalogs[false].isNullOrEmpty() && draft.hasSpeechPicker &&
+                    !catalogs[true].isNullOrEmpty()
+                draft.lookupSpeech = pickSpeech
+                if (!catalogs[pickSpeech].isNullOrEmpty()) draft.pickingSpeech = pickSpeech
             } catch (e: OnlineException) {
                 draft.error = e.reason
             } finally {
@@ -382,6 +385,8 @@ private fun ColumnScope.AccountEditor(
         SectionTitle(stringResource(R.string.online_account_models))
         Panel {
             if (draft.provider.dashScope) Note(stringResource(R.string.online_account_qwen_hint))
+            if (draft.provider == OnlineProvider.GROQ && current.translationModel.trim() == "llama-3.3-70b-versatile")
+                Note(stringResource(R.string.online_account_groq_hint))
             ModelId(draft, editable, speech = false)
             if (draft.provider == OnlineProvider.CUSTOM) {
                 Text(stringResource(R.string.online_account_asr_api), style = MaterialTheme.typography.labelLarge)

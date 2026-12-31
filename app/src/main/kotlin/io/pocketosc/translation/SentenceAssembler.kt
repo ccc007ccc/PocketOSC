@@ -69,32 +69,37 @@ private const val MAX_OVERLAP = 16
 // Strip only protocol tokens and labelled sound events, never arbitrary bracketed names or spoken words.
 private const val SOUND = "(?:music|bgm|background[ _]music|noise|background[ _]noise|silence|blank_audio|" +
     "no[ _]?speech|laughter|applause|cry|cough|sneeze|breath|音乐|音楽|背景音乐|噪声|噪音|杂音|静音|笑声|掌声)"
+private const val SENSE_VOICE = "zh|en|yue|ja|ko|speech|speech_noise|sing|gbg|withitn|woitn|event_unk|emo_unknown|" +
+    "neutral|happy|sad|angry|disgusted|fearful|surprised|nospeech|bgm|applause|laughter|cry|sneeze|breath|cough"
+private val senseVoiceAnnotation = Regex("""<\|(?:$SENSE_VOICE)\|>""", RegexOption.IGNORE_CASE)
 private val asrAnnotation = Regex(
-    """<\|(?:zh|en|yue|ja|ko|speech|withitn|woitn|event_unk|emo_unknown|""" +
-        """neutral|happy|sad|angry|disgusted|fearful|surprised|other|im_end|endoftext|""" +
+    """<\|(?:$SENSE_VOICE|other|im_end|endoftext|""" +
         """startoftranscript|transcribe|notimestamps|$SOUND)\|>|""" +
         """\[$SOUND\]|【$SOUND】|\($SOUND\)|（$SOUND）|<$SOUND>""",
     RegexOption.IGNORE_CASE
 )
 private val asrHeader = Regex("""^(?:language +[a-z -]{1,40})?<asr_text>""", RegexOption.IGNORE_CASE)
 
-internal fun cleanTranscript(text: String): String {
-    val transcript = buildString {
-        var start = 0
-        for (tag in asrAnnotation.findAll(text)) {
-            appendRange(text, start, tag.range.first)
-            start = tag.range.last + 1
-            // Don't leave a double space in "go [noise] now" or join "go[noise]now".
-            if (lastOrNull() == ' ') {
-                while (text.getOrNull(start) == ' ') start++
-            } else if (lastOrNull()?.isNamePart() == true && text.getOrNull(start)?.isNamePart() == true) {
-                append(' ')
-            }
+internal fun cleanTranscript(text: String): String =
+    asrHeader.replaceFirst(removeAnnotations(text, asrAnnotation), "").trimStart()
+
+/** Online results must still reject control tokens used by local decoder protocols. */
+internal fun cleanSenseVoice(text: String) = removeAnnotations(text, senseVoiceAnnotation)
+
+private fun removeAnnotations(text: String, annotations: Regex): String = buildString {
+    var start = 0
+    for (tag in annotations.findAll(text)) {
+        appendRange(text, start, tag.range.first)
+        start = tag.range.last + 1
+        // Don't leave a double space in "go [noise] now" or join "go[noise]now".
+        if (lastOrNull() == ' ') {
+            while (text.getOrNull(start) == ' ') start++
+        } else if (lastOrNull()?.isNamePart() == true && text.getOrNull(start)?.isNamePart() == true) {
+            append(' ')
         }
-        appendRange(text, start, text.length)
     }
-    return asrHeader.replaceFirst(transcript.trim(), "").trimStart()
-}
+    appendRange(text, start, text.length)
+}.trim()
 
 private const val STOPS = ".!?。．！？｡…؟।"
 private const val CLOSERS = "\"'”’»」』）】》〉)]}"

@@ -11,13 +11,13 @@ import kotlin.coroutines.CoroutineContext
 internal val OnlineException.temporary: Boolean
     get() = reason == OnlineError.NETWORK || reason == OnlineError.TIMEOUT || reason == OnlineError.SERVER
 
-/** The transport and the caller can both expire while reading a rejection body.
- * Keep the known failure for this attempt only, so neither deadline retries it. */
+/** The transport and the caller can both expire after a server has answered.
+ * Keep the disposition for this attempt only, so neither deadline replays it. */
 internal class OnlineAttempt : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<OnlineAttempt>
-    @Volatile var rejected: OnlineException? = null
+    @Volatile var deadlineFailure: OnlineException? = null
 
-    fun timedOut(): Nothing = throw (rejected ?: OnlineException(OnlineError.TIMEOUT))
+    fun timedOut(): Nothing = throw (deadlineFailure ?: OnlineException(OnlineError.TIMEOUT))
 }
 
 /** One model task on the session dispatcher. Ring once until that task recovers.
@@ -57,8 +57,9 @@ internal class OnlineRetry(private val alert: () -> Unit) {
                 if (!failing) alert()
                 failing = true
                 if (!failure.temporary) throw failure
-                val wait = BACKOFF_MS.getOrNull(attempt) ?: throw failure
-                if (left() < wait + 1_000L) throw failure
+                val backoff = BACKOFF_MS.getOrNull(attempt) ?: throw failure
+                val wait = maxOf(backoff, failure.retryAfterMs ?: throw failure)
+                if (wait > left() - 1_000L) throw failure
                 retrying()
                 delay(wait)
                 attempt++

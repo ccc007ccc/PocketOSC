@@ -61,7 +61,7 @@
     <string name="online_error_auth">Access denied. Check your key, region and model permissions.</string>
     <string name="online_error_rate">Rate limit or quota reached. Wait or check your plan.</string>
     <string name="online_error_missing">Endpoint or model unavailable. Check the address and model ID.</string>
-    <string name="online_error_rejected">Request declined. Check the model type, account balance and usage limits.</string>
+    <string name="online_error_rejected">Request declined. Check model access and content restrictions.</string>
     <string name="online_error_server">The provider is temporarily unavailable. Try again later.</string>
     <string name="online_error_response">Unexpected response. Check your model and API format.</string>
     <string name="online_error_incomplete">The result was incomplete or contained reasoning. Nothing was posted.</string>
@@ -71,8 +71,9 @@
     <string name="online_account_need_task">Enter at least one model ID.</string>
     <string name="online_account_task_note">Lists the selected models without sending any text or audio. You can also type an ID.</string>
     <string name="online_error_parameters">Invalid request format. Check the model ID and API type.</string>
-    <string name="online_error_payment">Insufficient credit. Check your account or switch to a local model.</string>
+    <string name="online_error_payment">Billing limit reached. Check your bill, credit balance and spending caps.</string>
     <string name="online_error_too_large">Request too large. Shorten the text or audio clip.</string>
     <string name="online_account_silicon_cost">Even free models may require identity verification. Check prices and access in the SiliconFlow model catalog.</string>
     <string name="online_account_qwen_hint">For synchronous speech recognition, try qwen-audio-3.1-asr-flash or qwen3-asr-flash. For translation, try qwen-mt-flash.</string>
+    <string name="online_account_groq_hint">Groq retired Llama 3.3 for free and developer accounts. Check pricing and access before selecting openai/gpt-oss-120b.</string>
 </resources>

@@ -2,6 +2,7 @@ package io.pocketosc.online
 
 import io.pocketosc.network.InvalidJsonResponse
 import io.pocketosc.translation.TranslationLine
+import io.pocketosc.translation.cleanSenseVoice
 import org.json.JSONObject
 
 private fun unexpected(): Nothing = failOnline(OnlineError.UNEXPECTED_RESPONSE)
@@ -18,14 +19,14 @@ internal inline fun onlineResponse(read: () -> JSONObject): JSONObject {
 
 internal data class CatalogPage(val models: List<String>, val more: Boolean)
 
-internal fun JSONObject.modelPage(): CatalogPage {
+internal fun JSONObject.modelPage(provider: OnlineProvider): CatalogPage {
     val output = optJSONObject("output")
     val data = output?.optJSONArray("models") ?: optJSONArray("data") ?: unexpected()
     val ids = buildList {
         for (i in 0 until data.length()) {
             val entry = data.optJSONObject(i) ?: continue
             val id = (entry.opt("id") as? String) ?: (entry.opt("model") as? String) ?: continue
-            if (validModel(id)) add(id)
+            if (provider.validModel(id)) add(id)
         }
     }
     if (ids.isEmpty() && data.length() != 0) unexpected()
@@ -39,7 +40,7 @@ internal fun JSONObject.modelPage(): CatalogPage {
 
 internal fun JSONObject.translation(): String = assistantMessage().result("content")
 
-internal fun JSONObject.transcript(api: SpeechApi, dashScopeAsr: DashScopeAsr? = null): TranslationLine {
+internal fun JSONObject.transcript(api: SpeechApi, dashScopeAsr: DashScopeAsr? = null, senseVoice: Boolean = false): TranslationLine {
     if (dashScopeAsr == DashScopeAsr.AUDIO_3 || dashScopeAsr == DashScopeAsr.AUDIO_4) {
         if (!isNull("code")) failOnline(OnlineError.REJECTED)
         val output = if (dashScopeAsr == DashScopeAsr.AUDIO_3) optJSONObject("output") ?: unexpected() else this
@@ -56,7 +57,7 @@ internal fun JSONObject.transcript(api: SpeechApi, dashScopeAsr: DashScopeAsr? =
         text = message.result("content", speech = true)
         language = message.optJSONArray("annotations")?.optJSONObject(0)?.opt("language") as? String
     } else {
-        text = result("text", speech = true)
+        text = result("text", speech = true, senseVoice = senseVoice)
         val languages = optJSONArray("languages")
         language = opt("language") as? String ?: if (languages?.length() == 1)
             languages.optJSONObject(0)?.opt("code") as? String else null
@@ -100,11 +101,14 @@ private fun JSONObject.assistantMessage(): JSONObject {
 private val INTERNAL_TAG = Regex("""<\s*/?\s*(?:think(?:ing)?|analysis|reasoning|reflection|thought)\b|<\||<｜""",
     RegexOption.IGNORE_CASE)
 
-private fun JSONObject.result(field: String, speech: Boolean = false): String {
-    val text = (opt(field) as? String)?.trim() ?: unexpected()
+private fun JSONObject.result(field: String, speech: Boolean = false, senseVoice: Boolean = false): String {
+    val raw = (opt(field) as? String)?.trim() ?: unexpected()
+    if (raw.length > 4096 || raw.any { it < ' ' && it !in "\n\r\t" }) failOnline(OnlineError.INCOMPLETE)
+    // A raw SenseVoice result can include language, event and emotion markers.
+    // Keep the usual block on any remaining control or reasoning tokens.
+    val text = if (senseVoice && "<|" in raw) cleanSenseVoice(raw) else raw
     if (text.isEmpty() && speech) failOnline(OnlineError.NO_SPEECH)
-    if (text.isEmpty() || text.length > 4096 || text.any { it < ' ' && it !in "\n\r\t" } ||
-        INTERNAL_TAG.containsMatchIn(text)) failOnline(OnlineError.INCOMPLETE)
+    if (text.isEmpty() || INTERNAL_TAG.containsMatchIn(text)) failOnline(OnlineError.INCOMPLETE)
     // JSON escapes may produce unmatched surrogate code units despite valid UTF-8 on the wire.
     try {
         text.encodeToByteArray(throwOnInvalidSequence = true)

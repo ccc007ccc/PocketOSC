@@ -55,9 +55,109 @@ class OnlineProtocolTest {
         assertEquals("https://api.siliconflow.cn/v1/models?sub_type=chat", silicon.catalogRequest(1).url)
         assertEquals("https://api.siliconflow.cn/v1/models?sub_type=speech-to-text", silicon.catalogRequest(1, true).url)
         val router = OnlineProfile(OnlineProvider.OPENROUTER)
-        assertEquals("https://openrouter.ai/api/v1/models", router.catalogRequest(1).url)
+        assertEquals("https://openrouter.ai/api/v1/models?endpoints=/api/v1/chat/completions", router.catalogRequest(1).url)
         assertEquals("https://openrouter.ai/api/v1/audio/transcriptions/models", router.catalogRequest(1, true).url)
         assertEquals(custom.catalogRequest(1).url, custom.catalogRequest(1, true).url)
+    }
+
+    @Test fun sharedCatalogsExcludeLiveOnlyMediaAndWrongTaskModels() {
+        for ((provider, ids) in mapOf(
+            OnlineProvider.OPENAI to listOf("gpt-transcribe", "gpt-4o-transcribe", "whisper-1",
+                "gpt-4o-mini-transcribe-2025-12-15", "gpt-4o-transcribe-diarize"),
+            OnlineProvider.GROQ to listOf("whisper-large-v3", "whisper-large-v3-turbo"),
+            OnlineProvider.ZHIPU to listOf("glm-asr-2512"),
+        )) {
+            assertTrue(provider.supportsCatalogId(provider.translationModel, false))
+            assertFalse(provider.supportsCatalogId(provider.translationModel, true))
+            for (id in ids) {
+                assertTrue(id, provider.supportsCatalogId(id, true))
+                assertFalse(id, provider.supportsCatalogId(id, false))
+            }
+        }
+        for ((provider, ids) in mapOf(
+            OnlineProvider.OPENAI to listOf("gpt-live-transcribe", "gpt-realtime", "gpt-4o-mini-tts",
+                "gpt-image-1", "text-embedding-3-small", "gpt-5.4-pro", "gpt-5.5-pro", "gpt-5.2-codex",
+                "omni-moderation-latest"),
+            OnlineProvider.GROQ to listOf("canopylabs/orpheus-v1-english", "meta-llama/llama-prompt-guard-2-22m"),
+            OnlineProvider.ZHIPU to listOf("glm-realtime", "glm-tts", "embedding-3", "cogview-4"),
+            OnlineProvider.OPENROUTER to listOf("openai/gpt-5.4-mini:batch"),
+        )) for (id in ids) {
+            for (speech in listOf(true, false)) {
+                assertFalse(id, provider.supportsCatalogId(id, speech))
+                assertTrue(id, OnlineProvider.CUSTOM.supportsCatalogId(id, speech))
+            }
+        }
+        assertTrue(OnlineProvider.OPENROUTER.supportsCatalogId("qwen/qwen-audio-3.1-asr-flash-filetrans", true))
+        assertTrue(OnlineProvider.OPENROUTER.supportsCatalogId("openai/gpt-oss-20b:free", false))
+    }
+
+    @Test fun rejectKnownMismatchesBeforeUploadWithoutInvalidatingTheOtherTask() {
+        val text = TranslationLine("en", "Hello")
+        for (provider in OnlineProvider.entries.filter { it.speechModel.isNotEmpty() && !it.fixedSpeechModel }) {
+            val profile = OnlineProfile(provider)
+            val badSpeech = profile.copy(speechModel = profile.translationModel).normalized()
+            val badText = profile.copy(translationModel = profile.speechModel).normalized()
+            expect(OnlineError.INVALID_MODEL) { badSpeech.speechRequest(segment) }
+            expect(OnlineError.INVALID_MODEL) { badText.translationRequest(text, "zh") }
+            assertNotNull(badSpeech.translationRequest(text, "zh").payload)
+            assertNotNull(badText.speechRequest(segment).payload)
+            assertNotNull(profile.copy(speechModel = "dept/asr-v2").speechRequest(segment).payload)
+            assertNotNull(profile.copy(translationModel = "dept/text-v2").translationRequest(text, "zh").payload)
+        }
+        val batch = OnlineProfile(OnlineProvider.OPENROUTER, translationModel = "openai/gpt-5.4-mini:batch")
+        expect(OnlineError.INVALID_MODEL) { batch.translationRequest(text, "zh") }
+        val live = OnlineProfile(OnlineProvider.OPENAI, speechModel = "gpt-live-transcribe")
+        expect(OnlineError.INVALID_MODEL) { live.speechRequest(segment) }
+        assertNotNull(custom.copy(speechApi = SpeechApi.TRANSCRIPTIONS,
+            speechModel = "gpt-live-transcribe").speechRequest(segment).payload)
+    }
+
+    @Test fun groqUsesAPublicProductionModelForNewAccountsAndPreservesExistingOnes() {
+        val provider = OnlineProvider.GROQ
+        assertEquals("openai/gpt-oss-120b", provider.translationModel)
+        for (id in listOf("llama-3.3-70b-versatile", "openai/gpt-oss-20b", "openai/gpt-oss-120b")) {
+            val saved = OnlineProfile(provider, translationModel = id).normalized()
+            val body = json(saved.translationRequest(TranslationLine("en", "Good morning."), "zh").payload!!.decodeToString())
+            assertEquals(id, body.getString("model"))
+            assertEquals(id.startsWith("openai/gpt-oss-"), body.has("reasoning_effort"))
+            if (body.has("reasoning_effort")) assertEquals("low", body.getString("reasoning_effort"))
+        }
+    }
+
+    @Test fun aPrivateAsrNameMayShareAPrefixWithAChatModel() {
+        for ((provider, model) in mapOf(OnlineProvider.OPENAI to "gpt-4o-dept-transcriber",
+            OnlineProvider.ZHIPU to "glm-5-group-ASR", OnlineProvider.GROQ to "qwen/qwen3-asr",
+            OnlineProvider.DASHSCOPE to "qwen-plus-private-asr")) {
+            assertNotNull(OnlineProfile(provider, speechModel = model).speechRequest(segment).payload)
+        }
+    }
+
+    @Test fun openAiUsesDeveloperMessagesOnlyForNewerModels() {
+        for ((id, role) in mapOf("gpt-3.5-turbo" to "system", "gpt-4.1-mini" to "system", "gpt-4o" to "system",
+            "gpt-5.4-mini" to "developer", "gpt-6-luna" to "developer", "o3" to "developer", "private" to "system")) {
+            val profile = OnlineProfile(OnlineProvider.OPENAI, translationModel = id)
+            val body = json(profile.translationRequest(TranslationLine("en", "Hello."), "zh").payload!!.decodeToString())
+            assertEquals(role, body.getJSONArray("messages").getJSONObject(0).getString("role"))
+        }
+    }
+
+    @Test fun zhipuReasoningOptionsAreSpecificToTheModel() {
+        fun request(id: String) = json(OnlineProfile(OnlineProvider.ZHIPU, translationModel = id)
+            .translationRequest(TranslationLine("en", "Hello"), "zh").payload!!.decodeToString())
+        for (id in listOf("glm-5.4", "GLM-5.3", "glm-5.3-flash")) {
+            val body = request(id)
+            assertFalse(body.has("thinking"))
+            assertEquals("low", body.getString("reasoning_effort"))
+        }
+        for (id in listOf("glm-4.7-flash", "glm-5.2", "glm-4.5-air")) {
+            val body = request(id)
+            assertEquals("disabled", body.getJSONObject("thinking").getString("type"))
+            assertFalse(body.has("reasoning_effort"))
+        }
+        for (id in listOf("glm-4.1v-thinking-flashx", "glm-4-flash", "private-v5.3")) {
+            val body = request(id)
+            assertFalse(body.has("thinking") || body.has("reasoning_effort"))
+        }
     }
 
     @Test fun avoidSavingCredentialShapedTextInPublicProfileFields() {
@@ -67,7 +167,7 @@ class OnlineProtocolTest {
             expect(OnlineError.INVALID_MODEL) { custom.copy(translationModel = "vendor/$pasted").normalized() }
             expect(OnlineError.INVALID_BASE_URL) { custom.copy(baseUrl = custom.baseUrl + "/" + pasted).address() }
         }
-        assertTrue(validModel("owner/pk-small"))
+        assertTrue(custom.provider.validModel("owner/pk-small"))
     }
 
     @Test fun isolateByCanonicalAddressIncludingApiPrefix() {
@@ -125,12 +225,21 @@ class OnlineProtocolTest {
                     assertEquals(setOf("thinking"), extras)
                     assertEquals("disabled", body.getJSONObject("thinking").getString("type"))
                 }
-                OnlineProvider.MOONSHOT -> {
+                OnlineProvider.MOONSHOT, OnlineProvider.GROQ -> {
                     assertEquals(setOf("reasoning_effort"), extras)
                     assertEquals("low", body.getString("reasoning_effort"))
                 }
                 else -> assertTrue(extras.isEmpty())
             }
+        }
+    }
+
+    @Test fun doNotDisableMandatoryReasoningOrSetThinkingOnOlderGlmModels() {
+        for (id in listOf("glm-4.1v-thinking-flash", "glm-4.7-flash", "glm-5.2", "glm-5.3-flash", "glm-5.4")) {
+            val profile = OnlineProfile(OnlineProvider.ZHIPU, translationModel = id)
+            val body = json(profile.translationRequest(TranslationLine("en", "Hi."), "zh").payload!!.decodeToString())
+            assertEquals(id == "glm-4.7-flash" || id == "glm-5.2", body.has("thinking"))
+            assertEquals(id == "glm-5.3-flash" || id == "glm-5.4", body.has("reasoning_effort"))
         }
     }
 
@@ -272,10 +381,11 @@ class OnlineProtocolTest {
     }
 
     @Test fun modelCatalogSupportsOpenAIAndPagedDashScope() {
-        val first = json("""{"data":[{"id":"voice/v2"},{"id":"chat:small"},{"id":"bad\nname"}]}""").modelPage()
+        val first = json("""{"data":[{"id":"voice/v2"},{"id":"chat:small"},{"id":"bad\nname"}]}""")
+            .modelPage(OnlineProvider.OPENAI)
         assertEquals(CatalogPage(listOf("voice/v2", "chat:small"), false), first)
         val second = json("""{"success":true,"output":{"models":[{"model":"text"}],"total":2,"page_size":1,"page_no":1}}""")
-        assertEquals(CatalogPage(listOf("text"), true), second.modelPage())
-        expect(OnlineError.UNEXPECTED_RESPONSE) { json("""{"data":[{"id":"bad name"}]}""").modelPage() }
+        assertEquals(CatalogPage(listOf("text"), true), second.modelPage(OnlineProvider.DASHSCOPE))
+        expect(OnlineError.UNEXPECTED_RESPONSE) { json("""{"data":[{"id":"bad name"}]}""").modelPage(OnlineProvider.CUSTOM) }
     }
 }

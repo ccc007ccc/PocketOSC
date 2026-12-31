@@ -20,8 +20,8 @@ internal fun StatusMessages.voiceMessages() {
     text("请在应用的网页控制中允许管理模型和扩展。", "Allow model and extension management in Web control in the app.", "アプリのウェブ操作でモデルと拡張機能の管理を許可してください。", "앱의 웹 제어에서 모델 및 확장 관리를 허용하세요.")
     text("模型或运行设备不可用，请检查下载与使用状态。", "The model or device is unavailable. Check downloads and active tasks.", "モデルや実行デバイスが利用できません。ダウンロードと使用状況を確認してください。", "모델 또는 실행 장치를 사용할 수 없습니다. 다운로드와 실행 상태를 확인하세요.")
     text("在线服务认证失败，请检查密钥、区域和权限。", "Online authentication failed. Check your key, region and permissions.", "オンライン認証に失敗しました。キー、リージョン、権限を確認してください。", "인증에 실패했습니다. 키, 리전, 권한을 확인하세요.")
-    text("在线服务余额不足，请检查账号或改用本机模型。", "Insufficient credit. Check your account or switch to a local model.",
-        "オンラインサービスの残高が不足しています。アカウントを確認するか、端末のモデルに切り替えてください。", "잔액이 부족합니다. 계정을 확인하거나 기기 내 모델로 전환하세요.")
+    text("在线服务计费受限，请检查账单、余额和消费上限。", "Billing limit reached. Check your bill, credit balance and spending caps.",
+        "オンラインサービスの課金が制限されました。請求状況、残高、利用金額の上限を確認してください。", "온라인 서비스 결제가 제한되었습니다. 청구 내역, 잔액 및 지출 한도를 확인하세요.")
     text("在线请求格式不匹配，请检查模型 ID 和接口类型。", "Invalid request format. Check the model ID and API type.",
         "リクエストの形式が正しくありません。モデル ID と API の種類を確認してください。", "요청 형식이 올바르지 않습니다. 모델 ID와 API 유형을 확인하세요.")
     text("语音识别请求被拒绝（HTTP #）。请检查音频格式和识别接口。",
@@ -48,7 +48,8 @@ internal fun StatusMessages.voiceMessages() {
         "リクエスト頻度または利用枠の上限に達しました。しばらくしてからお試しください。", "요청 빈도 또는 할당량 한도에 도달했습니다. 잠시 후 다시 시도하세요.")
     text("无法确认在线服务地址，请检查域名和证书。", "Could not verify the service. Check its domain and certificate.",
         "サービスのアドレスを確認できません。ドメインと証明書を確認してください。", "서비스 주소를 확인할 수 없습니다. 도메인과 인증서를 확인하세요.")
-    text("在线请求受限，请检查账号额度和模型权限。", "Request denied. Check your quota and model access.", "オンライン要求が制限されました。利用枠とモデルの権限を確認してください。", "요청이 제한되었습니다. 잔여 한도와 모델 권한을 확인하세요.")
+    text("服务商拒绝了请求，请检查模型权限和内容限制。", "Request declined. Check model access and content restrictions.",
+        "リクエストが拒否されました。モデルの権限とコンテンツ制限を確認してください。", "요청이 거부되었습니다. 모델 권한과 콘텐츠 제한을 확인하세요.")
     text("在线服务连接失败或超时，请稍后重试。", "The service is unreachable or timed out. Try again later.", "接続できないか、時間切れになりました。後でお試しください。", "온라인 연결에 실패했거나 시간 초과되었습니다. 나중에 다시 시도하세요.")
     text("在线服务连接不稳，正在重试…", "Connection interrupted. Retrying…",
         "接続が不安定です。再試行中…", "연결이 불안정해요. 다시 시도 중…")

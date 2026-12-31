@@ -123,7 +123,8 @@ internal object OnlineChecks {
                 }
                 check(prefs.all.values.none { it.toString().contains(TEST_CUSTOM) || it.toString().contains(TEST_SECOND) })
                 val restored = reopen()
-                check(restored.listModels(custom) == listOf("fixture-asr", "fixture-text-v2"))
+                val catalog = restored.listModels(custom)
+                check(catalog[false] == listOf("fixture-asr", "fixture-text-v2") && catalog[true] == catalog[false])
                 val firstText = TranslationLine("zh", "你好")
                 val translated = restored.translator(custom).translate(firstText, "en")
                 check(translated == "Hello")
@@ -230,7 +231,9 @@ internal object OnlineChecks {
             if (name == "Authorization") {
                 val expected = when (url.host) {
                     "fixture.example" -> TEST_CUSTOM
-                    "dashscope.aliyuncs.com" -> TEST_SECOND
+                    "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "api.siliconflow.cn",
+                    "api.openai.com", "api.deepseek.com", "api.moonshot.cn", "open.bigmodel.cn",
+                    "api.groq.com", "openrouter.ai" -> TEST_SECOND
                     else -> error("Unexpected fixture host")
                 }
                 authorized = value == "Bearer $expected"

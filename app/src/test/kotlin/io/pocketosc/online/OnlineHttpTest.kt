@@ -73,7 +73,7 @@ class OnlineHttpTest {
         val retry = OnlineRetry { alerts++ }
         assertEquals("Hello", retry.run { adapter.translate(line, "en") })
         assertEquals(2, seen.size)
-        assertTrue(seen.all { it.posted.toString().contains(line.text) && it.closed.count == 0L })
+        assertTrue(seen.all { it.posted.toString().contains(line.text) && it.closed.await(2, TimeUnit.SECONDS) })
         assertArrayEquals(seen.first().posted.toByteArray(), seen.last().posted.toByteArray())
         val waiting = CompletableDeferred<Unit>()
         val changing = launch { waiting.await(); service.deleteKey(draft.provider) }
@@ -95,7 +95,7 @@ class OnlineHttpTest {
         assertFalse(service.hasKey(draft))
         expect(OnlineError.KEY_REQUIRED) { adapter.translate(TranslationLine("und", "draft"), "en") }
         assertTrue(seen.isEmpty())
-        assertEquals(listOf("text", "voice"), service.listModels(draft, sample))
+        assertEquals(listOf("text", "voice"), service.listModels(draft, sample)[false])
         assertFalse(service.hasKey(draft))
         val request = seen.single()
         assertEquals("https://test.example/v1/models", request.url.toString())
@@ -105,7 +105,7 @@ class OnlineHttpTest {
         assertEquals("PocketOSC", request.getRequestProperty("User-Agent"))
         assertEquals(0, request.posted.size())
         assertTrue(request.getRequestProperty("Authorization") == "Bearer $sample")
-        assertEquals(0L, request.closed.count)
+        assertTrue(request.closed.await(2, TimeUnit.SECONDS))
     }
 
     @Test fun presetsDoNotSendKeysOrDataToOtherOriginsOrAfterDeletion() = runBlocking {
@@ -139,7 +139,7 @@ class OnlineHttpTest {
     @Test fun emptyDraftMayBrowseButCannotBeSavedUntilItHasAUsableTask() = runBlocking {
         val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { Fixture(it, catalog) })
         val blank = draft.copy(translationModel = "", speechModel = "   ")
-        assertEquals(listOf("text", "voice"), service.listModels(blank, sample))
+        assertEquals(listOf("text", "voice"), service.listModels(blank, sample)[false])
         for (profile in listOf(blank, blank.copy(speechApi = SpeechApi.NONE, speechModel = "unused"))) {
             expect(OnlineError.INVALID_MODEL) { service.save(profile, sample) }
         }
@@ -177,12 +177,54 @@ class OnlineHttpTest {
         val response = """{"success":true,"output":{"models":[{"model":"qwen3-asr-flash"},
             {"model":"qwen3-asr-flash-filetrans"},{"model":"qwen3-asr-flash-realtime"}],"total":3}}"""
         val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { Fixture(it, response).also { entry -> seen += entry } })
-        assertEquals(listOf("qwen3-asr-flash"), service.listModels(profile, sample, speech = true))
+        assertEquals(mapOf(true to listOf("qwen3-asr-flash")), service.listModels(profile, sample, speech = true))
         val request = seen.single()
         assertEquals("GET", request.requestMethod)
         assertEquals("page_size=100&page_no=1&capabilities=ASR", request.url.query)
         assertEquals(0, request.posted.size())
         assertFalse(service.hasKey(profile))
+    }
+
+    @Test fun oneSharedGetPopulatesTwoDistinctPickersWithoutProbingModels() = runBlocking {
+        for (provider in listOf(OnlineProvider.OPENAI, OnlineProvider.GROQ, OnlineProvider.ZHIPU)) {
+            val seen = mutableListOf<Fixture>()
+            val profile = OnlineProfile(provider)
+            val response = """{"data":[{"id":"${profile.speechModel}"},{"id":"${profile.translationModel}"}]}"""
+            val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { Fixture(it, response).also(seen::add) })
+            val models = service.listModels(profile, sample)
+            assertEquals(listOf(profile.speechModel), models[true])
+            assertEquals(listOf(profile.translationModel), models[false])
+            assertEquals("GET", seen.single().requestMethod)
+            assertEquals(0, seen.single().posted.size())
+            expect(OnlineError.INVALID_MODEL) { service.save(profile.copy(speechModel = profile.translationModel), sample) }
+            expect(OnlineError.INVALID_MODEL) { service.save(profile.copy(translationModel = profile.speechModel), sample) }
+            assertFalse(service.hasKey(profile))
+            assertEquals(1, seen.size)
+        }
+    }
+
+    @Test fun openRouterLatestAliasesSurviveListingSavingAndTranslation() = runBlocking {
+        val id = "~deepseek/deepseek-flash-latest:tee"
+        val profile = OnlineProfile(OnlineProvider.OPENROUTER, translationModel = id)
+        val models = """{"data":[{"id":"$id"},{"id":"~openai/gpt-sol-latest"},{"id":"~vendor/bad:batch"},{"id":"~sk-invalid/model"}]}"""
+        val seen = mutableListOf<Fixture>()
+        val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp {
+            val response = if (it.path.endsWith("/models")) models else """{"choices":[{"message":{"content":"Hello"}}]}"""
+            Fixture(it, response).also(seen::add)
+        })
+        assertEquals(listOf(id, "~openai/gpt-sol-latest"), service.listModels(profile, sample)[false])
+        service.save(profile, sample)
+        val restored = service.profile(profile.provider)
+        assertEquals(profile, restored)
+        assertEquals("Hello", service.translator(restored).translate(TranslationLine("zh", "你好"), "en"))
+        assertEquals(2, seen.size)
+        assertEquals(id, org.json.JSONObject(seen.last().posted.toString()).getString("model"))
+        for (bad in listOf("~", "~~vendor/model", "~vendor/", "~/model", "~vendor/sk-invalid",
+                "~sk-invalid/model", "~vendor/" + "x".repeat(185))) {
+            expect(OnlineError.INVALID_MODEL) { service.save(profile.copy(translationModel = bad), sample) }
+        }
+        expect(OnlineError.INVALID_MODEL) { service.save(qwen.copy(translationModel = id), sample) }
+        assertEquals(2, seen.size)
     }
 
     @Test fun nativeDashScopeReturnsOnlyTheCompleteTranscriptForTheSelectedModel() = runBlocking {
@@ -240,6 +282,146 @@ class OnlineHttpTest {
             val error = expect(OnlineError.PARAMETERS) { recognize.recognize(clip) }
             assertEquals(400, error.httpStatus)
             assertFalse(error.notice().contains(sample))
+        }
+    }
+
+    @Test fun onlyKnownSenseVoiceAnnotationsMayPrecedeAnOnlineTranscript() = runBlocking {
+        var response = "<|zh|><|NEUTRAL|><|Speech|><|woitn|>你好。"
+        val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp {
+            Fixture(it, """{"text":"$response"}""")
+        })
+        val sense = OnlineProfile(OnlineProvider.SILICONFLOW)
+        service.save(sense, sample)
+        service.save(draft, sample)
+        val recognizer = service.recognizer(sense)
+        assertEquals("你好。", recognizer.recognize(clip).text)
+        expect(OnlineError.INCOMPLETE) { service.recognizer(draft).recognize(clip) }
+        response = "<|nospeech|><|EMO_UNKNOWN|><|Event_UNK|><|withitn|>"
+        expect(OnlineError.NO_SPEECH) { recognizer.recognize(clip) }
+        response = "<|en|><|Speech_Noise|><|Sing|><|GBG|>Good<|Breath|>morning."
+        assertEquals("Good morning.", recognizer.recognize(clip).text)
+        for (bad in listOf("<|zh|><|unknown|>bad", "<|en|><think>hidden</think>", "<|zh|><|channel|>analysis",
+            "<|en|>hello<|im_end|>", "<|zh|><|endoftext|>hello", "bad<|startoftranscript|>")) {
+            response = bad
+            expect(OnlineError.INCOMPLETE) { recognizer.recognize(clip) }
+        }
+        response = "Good morning."
+        assertEquals("Good morning.", recognizer.recognize(clip).text)
+    }
+
+    @Test fun providerErrorsNeverEscapeTheirProfileStatusOrCauseAnExtraCharge() = runBlocking {
+        suspend fun check(provider: OnlineProvider, status: Int, problem: String, expected: OnlineError) {
+            val profile = if (provider == OnlineProvider.CUSTOM) draft else OnlineProfile(provider)
+            var requests = 0
+            val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { url ->
+                requests++
+                object : Fixture(url, "", status) {
+                    override fun getErrorStream() = problem.byteInputStream()
+                }
+            })
+            service.save(profile, sample)
+            val retry = OnlineRetry {}
+            val source = TranslationLine("en", "Morning.")
+            val failure = expect(expected) { retry.run { service.translator(profile).translate(source, "zh") } }
+            assertEquals(status, failure.httpStatus)
+            assertFalse(failure.notice().contains(sample))
+            assertEquals(1, requests)
+            if (profile.configuredFor(true)) {
+                expect(expected) { retry.run { service.recognizer(profile).recognize(clip) } }
+                assertEquals(2, requests)
+            }
+        }
+        val sf = """{"code":20012,"message":"$sample"}"""
+        for (provider in listOf(OnlineProvider.DASHSCOPE, OnlineProvider.DASHSCOPE_INTL)) {
+            check(provider, 403, """{"error":{"code":"Arrearage"}}""", OnlineError.PAYMENT)
+            check(provider, 403, """{"code":"Arrearage"}""", OnlineError.PAYMENT)
+            check(provider, 403, """{"code":"AccessDenied"}""", OnlineError.AUTH)
+            check(provider, 401, """{"code":"Arrearage"}""", OnlineError.AUTH)
+        }
+        check(OnlineProvider.SILICONFLOW, 400, sf, OnlineError.NOT_FOUND)
+        check(OnlineProvider.CUSTOM, 400, sf, OnlineError.PARAMETERS)
+        check(OnlineProvider.ZHIPU, 400, """{"error":{"code":"1211"}}""", OnlineError.NOT_FOUND)
+        check(OnlineProvider.ZHIPU, 400, """{"error":{"code":"1210"}}""", OnlineError.PARAMETERS)
+        check(OnlineProvider.ZHIPU, 429, """{"error":{"code":"1113"}}""", OnlineError.PAYMENT)
+        check(OnlineProvider.ZHIPU, 429, """{"error":{"code":1113}}""", OnlineError.PAYMENT)
+        check(OnlineProvider.ZHIPU, 429, """{"error":{"code":1320}}""", OnlineError.PAYMENT)
+        check(OnlineProvider.ZHIPU, 400, """{"error":{"code":1222}}""", OnlineError.NOT_FOUND)
+        check(OnlineProvider.ZHIPU, 400, """{"error":{"code":1301}}""", OnlineError.REJECTED)
+        check(OnlineProvider.ZHIPU, 429, """{"error":{"code":1314}}""", OnlineError.AUTH)
+        check(OnlineProvider.ZHIPU, 400, """{"error":{"code":1113}}""", OnlineError.PARAMETERS)
+        check(OnlineProvider.ZHIPU, 429, """{"error":{"code":"1302"}}""", OnlineError.RATE_LIMIT)
+        check(OnlineProvider.MOONSHOT, 429, """{"error":{"type":"exceeded_current_quota_error"}}""", OnlineError.PAYMENT)
+        val limit = """{"error":{"code":"credit_balance_exhausted","message":"$sample"}}"""
+        check(OnlineProvider.OPENAI, 429, limit, OnlineError.PAYMENT)
+        check(OnlineProvider.OPENAI, 400, limit, OnlineError.PARAMETERS)
+        check(OnlineProvider.OPENAI, 429, """{"error":{"code":"slow_down"}}""", OnlineError.RATE_LIMIT)
+        check(OnlineProvider.OPENAI, 429, limit + " ".repeat(8_192), OnlineError.RATE_LIMIT)
+        check(OnlineProvider.OPENROUTER, 403,
+            """{"error":{"metadata":{"limit_source":"openrouter_key_limit"}}}""", OnlineError.PAYMENT)
+        check(OnlineProvider.OPENROUTER, 403, """{"error":{"code":403}}""", OnlineError.AUTH)
+        for (provider in listOf(OnlineProvider.DEEPSEEK, OnlineProvider.CUSTOM, OnlineProvider.GROQ)) {
+            check(provider, 429, limit, OnlineError.RATE_LIMIT)
+            check(provider, 400, """{"code":"InvalidFile.AudioLengthError"}""", OnlineError.PARAMETERS)
+        }
+    }
+
+    @Test fun serverRetryRestrictionsCannotResubmitAPaidRequestDuringTheCaptionWindow() = runBlocking {
+        for ((header, value) in listOf("x-should-retry" to " FaLsE ", "Retry-After" to "60",
+            "Retry-After" to "9223372036854775807", "Retry-After" to "-1",
+            "Retry-After" to "Wed, 21 Oct 2037 07:28:00 GMT")) {
+            var calls = 0
+            val service = OnlineModels(OnlineVaultTest.ephemeralVault(), OnlineHttp { url ->
+                calls++
+                object : Fixture(url, "", 503) {
+                    override fun getHeaderField(name: String?) = value.takeIf { header.equals(name, true) }
+                }
+            })
+            val profile = OnlineProfile(OnlineProvider.OPENAI)
+            service.save(profile, sample)
+            val failure = expect(OnlineError.SERVER) {
+                OnlineRetry {}.run { service.recognizer(profile).recognize(clip) }
+            }
+            assertTrue(failure.temporary)
+            assertEquals(1, calls)
+        }
+    }
+
+    @Test fun slowDisconnectCannotTurnACompletedPostIntoAnotherCharge() = runBlocking {
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val fixture = object : Fixture(URL(draft.baseUrl), """{"text":"Hello."}""") {
+            override fun disconnect() {
+                release.await(4, TimeUnit.SECONDS)
+                super.disconnect()
+            }
+        }
+        val http = OnlineHttp(timeoutMs = 400) { calls.incrementAndGet(); fixture }
+        try {
+            val result = OnlineRetry {}.run(budgetMs = 2_500) { http.execute(draft.speechRequest(clip), auth) }
+            assertEquals("Hello.", result.getString("text"))
+            assertEquals(1, calls.get())
+        } finally { release.countDown() }
+        assertTrue(fixture.closed.await(2, TimeUnit.SECONDS))
+    }
+
+    @Test fun neverReplayAnAcceptedPostEvenIfReadingTheResultTimesOut() = runBlocking {
+        for (socket in listOf(true, false)) {
+            val calls = AtomicInteger()
+            val http = OnlineHttp(timeoutMs = 400) { url ->
+                calls.incrementAndGet()
+                object : Fixture(url, "") {
+                    override fun getInputStream(): InputStream {
+                        if (!socket) closed.await(4, TimeUnit.SECONDS)
+                        throw SocketTimeoutException(sample)
+                    }
+                }
+            }
+            val error = expect(OnlineError.TIMEOUT) {
+                OnlineRetry {}.run(budgetMs = 2_500) { http.execute(draft.speechRequest(clip), auth) }
+            }
+            assertTrue(error.temporary)
+            assertNull(error.retryAfterMs)
+            assertEquals(1, calls.get())
         }
     }
 
