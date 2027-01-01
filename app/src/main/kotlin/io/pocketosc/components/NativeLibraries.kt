@@ -10,8 +10,9 @@ internal object NativeLibraries {
     // acquire() verifies every native digest against the signed catalog, under a private lease.
     // An absolute path prevents Android from substituting a same-named system library.
     @SuppressLint("UnsafeDynamicallyLoadedCode")
-    @Synchronized fun prepare(files: ComponentFiles) {
+    @Synchronized fun prepare(files: ComponentFiles, include: (String) -> Boolean = { true }) {
         for (runtime in files.runtimes) {
+            if (!include(runtime.id)) continue
             val dir = files.directory(runtime.id)
             for (file in runtime.files) {
                 if (file.name in runtime.deferredLibraries) continue

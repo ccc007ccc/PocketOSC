@@ -11,6 +11,7 @@ import org.json.JSONObject
 
 internal const val VRC_OSC_PORT = 9000
 private const val MUTE_PATH = "/avatar/parameters/MuteSelf"
+private const val AVATAR_FACE_PATH = "/avatar/avatarfullfacetracking"
 
 /** A VRChat HOST_INFO response can override its UDP port. Other transports are unusable here. */
 internal fun vrchatOscPort(info: JSONObject): Int? {
@@ -31,10 +32,19 @@ internal fun oscQueryPort(address: Inet4Address, queryPort: Int, bind: (Socket) 
 }
 
 /** VRChat may report TYPE T for both states. Only an actual boolean VALUE is authoritative. */
-internal fun gameMuted(node: JSONObject): Boolean? {
-    if (node.has("FULL_PATH") && node.optString("FULL_PATH") != MUTE_PATH) return null
+private fun booleanValue(node: JSONObject, path: String): Boolean? {
+    if (node.has("FULL_PATH") && node.optString("FULL_PATH") != path) return null
     return node.optJSONArray("VALUE")?.takeIf { it.length() == 1 }?.opt(0) as? Boolean
 }
+
+internal fun gameMuted(node: JSONObject): Boolean? = booleanValue(node, MUTE_PATH)
+
+/** Read only the descriptor capability, never the avatar ID, parameters or identity. */
+internal fun queryAvatarFace(address: Inet4Address, port: Int, bind: (Socket) -> Unit): Boolean? = try {
+    readQuery(address, port, "$AVATAR_FACE_PATH?VALUE", bind)?.let { booleanValue(it, AVATAR_FACE_PATH) }
+} catch (_: IOException) { null }
+catch (_: JSONException) { null }
+catch (_: SecurityException) { null }
 
 internal fun queryGameMuted(address: Inet4Address, port: Int, bind: (Socket) -> Unit): Boolean? = try {
     readQuery(address, port, "$MUTE_PATH?VALUE", bind)?.let(::gameMuted)

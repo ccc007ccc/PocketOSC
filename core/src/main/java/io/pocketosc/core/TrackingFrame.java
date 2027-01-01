@@ -2,8 +2,14 @@ package io.pocketosc.core;
 
 /** Optional trackers never change slot when a neighbour drops out. IDs correspond to OSC paths. */
 public record TrackingFrame(long timestampNanos, Tracker waist, Tracker leftFoot, Tracker rightFoot,
-                            Tracker leftKnee, Tracker rightKnee, Tracker chest) {
-    public static final int MAX_POINTS = 6;
+                            Tracker leftKnee, Tracker rightKnee, Tracker chest,
+                            Tracker leftElbow, Tracker rightElbow) {
+    public static final int MAX_POINTS = 8;
+
+    public TrackingFrame(long time, Tracker waist, Tracker leftFoot, Tracker rightFoot,
+                         Tracker leftKnee, Tracker rightKnee, Tracker chest) {
+        this(time, waist, leftFoot, rightFoot, leftKnee, rightKnee, chest, null, null);
+    }
 
     public TrackingFrame(long time, Tracker waist, Tracker leftFoot, Tracker rightFoot) {
         this(time, waist, leftFoot, rightFoot, null, null, null);
@@ -17,6 +23,8 @@ public record TrackingFrame(long timestampNanos, Tracker waist, Tracker leftFoot
             case 4 -> leftKnee;
             case 5 -> rightKnee;
             case 6 -> chest;
+            case 7 -> leftElbow;
+            case 8 -> rightElbow;
             default -> throw new IllegalArgumentException("Invalid tracker ID");
         };
     }

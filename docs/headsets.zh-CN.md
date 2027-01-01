@@ -21,6 +21,14 @@
 - [主界面](../app/src/main/java/io/pocketosc/MainActivity.java)按需创建相机预览，仅在相机打开时订阅显示变化。系统无法提供 DNS-SD 服务时，保留手动地址输入。上述改动均为预防措施。
 - Quest 的负载监控和 [Android 设置入口](../app/src/main/kotlin/io/pocketosc/AppSettings.kt)有特定平台条件。PICO 使用系统默认设置入口，无法打开应用详情时再试应用列表。PICO 上的后台麦克风、与游戏同时运行、服务发现和设备驱动均待实测。
 
+## Quest 3 的肘部追踪
+
+Quest 3 支持上半身追踪。[Meta Movement SDK](https://developers.meta.com/horizon/documentation/unity/move-body-tracking/) 说明，高精度的 Inside-Out Body Tracking（IOBT）可提供肘部和更准确的脊柱位置。系统负载较高时可能退回低精度，即使骨架接口可用，也可能缺少这些能力。
+
+**在 VRChat 占用 XR 输入焦点时，没有找到公开、受支持的接口让另一个普通 Android 二维应用持续取得这套关节数据。** [XR_FB_body_tracking](https://raw.githubusercontent.com/KhronosGroup/OpenXR-Docs/main/specification/sources/chapters/extensions/fb/fb_body_tracking.adoc) 创建身体追踪器需要 `XrSession`。失去输入焦点时，`xrLocateBodyJointsFB` 可以返回 `isActive = false`，此时位置和旋转均无效。[OpenXR 的会话规范](https://registry.khronos.org/OpenXR/specs/1.1/man/html/XrSessionState.html)规定同一时刻只有一个会话能获得 XR 输入焦点。即使应用有身体追踪权限，或用前台服务维持进程，也无法借此取得另一个应用的 XR 会话。
+
+[VRChat 的 OSC 追踪器接口](https://docs.vrchat.com/docs/osc-trackers)可以接收最多八个追踪器，包含双侧上臂。它没有说明每个客户端版本是否直接使用 Quest 的 IOBT。[全身追踪](guide.zh-CN.md#身体追踪) 的替代数据源是外部手机相机。只想补双肘时，选择自定义 7、8，保留肩、肘和髋部在画面中。在游戏内重新校准并检查角色。以上结论来自公开接口和本机回环，尚未实测 Quest 3 与 VRChat 同时运行时的骨架读取和角色表现。
+
 ## PICO 游戏后台字幕
 
 2027 年 1 月 1 日核对了 [PICO 麦克风设计指南](https://developer-cn.picoxr.com/document/pico-unity-pico-xr-guide/improve-microphone-related-designs/)、Android 的[麦克风前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types#microphone)、[音频输入共享规则](https://developer.android.com/media/platform/sharing-audio-input)和[系统静音标记](https://developer.android.com/reference/android/media/AudioRecordingConfiguration#isClientSilenced())。PICO 指南强调由用户开启、提示收音状态和提供停止入口。Android 允许已获得权限的应用在窗口可见时启动麦克风前台服务。两个普通应用争用麦克风时，系统可能只给其中一个提供声音。没有查到普通侧载应用可保证持续收音的 PICO 接口。

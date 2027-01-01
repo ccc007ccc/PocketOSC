@@ -27,14 +27,20 @@ record Lens(String cameraId, String physicalId, Kind kind, float zoom, Optics op
 
     /** Preserve a saved preference across a temporary failure. Try each candidate at most once. */
     static int choose(List<Lens> options, String preferred, Set<Integer> failed) {
+        return choose(options, preferred, failed, false);
+    }
+
+    static int choose(List<Lens> options, String preferred, Set<Integer> failed, boolean preferFront) {
         int best = -1;
+        int front = -1;
         for (int i = 0; i < options.size(); i++) {
             if (failed.contains(i)) continue;
             Lens lens = options.get(i);
             if (lens.key().equals(preferred)) return i;
+            if (lens.kind == Kind.FRONT && front < 0) front = i;
             if (best == -1 || lens.kind.compareTo(options.get(best).kind) < 0) best = i;
         }
-        return best;
+        return preferFront && front >= 0 ? front : best;
     }
 
     /** Focal length in units of the active sensor's width and height, respectively. */

@@ -2,6 +2,56 @@
 
 [使用指南](../README.zh-CN.md) · [组件管理](components.zh-CN.md) · [离线测速](offline-benchmark.zh-CN.md) · [复验步骤](#复验)
 
+## v0.8.0 设备检查（版本码 28）
+
+2027 年 1 月 1 日，在 OnePlus PJZ110（Android 16）与 Quest 3（API 34）上使用隔离包和私有显示屏。手机原版本为 0.7.1（27），头显原版本为 0.7.0（25）。
+
+- 两台设备均通过头显窗口交互及网页控制授权与路由检查。手机另通过全身追踪选点、面部捕捉、可选运行库的下载确认与取消、模拟 PICO 窗口检查。
+- 手机分别在简体中文、英文、日文和韩文下检查各页的明暗主题、窄窗口及增强面部捕捉界面。首页实图仅显示测试窗口和示例配置。
+- 下列模型回放和处理器数据取自发布前的追踪测试包。使用公开样片，未进行真人相机或游戏角色实测。Quest 3 的窗口检查不涉及同时运行 VRChat 时读取头显骨架。
+
+### 面部捕捉手动选择（追踪测试包）
+
+2027 年 1 月 1 日，在 OnePlus PJZ110（Android 16，SM8750，HTP V79）上用隔离包、私有显示屏和[公开样片](#公开样片)复验。只向本机 UDP 回环发送 OSC。未用真人摄像头、实体头显或游戏角色验证。
+
+- 核心库 69 项、协议 3 项、应用 533 项 JVM 测试均通过，无跳过。Debug、未签名 Release、两套 Lint、工程结构、网页语法、运行库清单和 APK 对齐检查通过。交付包沿用 `io.pocketosc.debug` 及 0.7.1（27）。签名与上次追踪测试包及手机已安装的调试包一致。去除签名条目后，与普通 Debug 比较的 614 个条目中仅 `resources.arsc` 内容不同。没有覆盖安装用户的测试版或正式版。
+- Android 界面检查了仅腰部、自定义双肘、轻量与增强共用 Holistic、两项选择独立保存、取消 NPU 下载后保持原值、选用 NPU 后对运行库的卸载保护及改回 GPU 后解锁。GLR 在 CPU 和 GPU 上均无需安装 ONNX Runtime 或 QNN。
+- Chromium 分别在空组件目录、只装好增强模型及其必需组件、额外装好 QNN 与 ONNX Runtime 三种情况下通过 14 组检查。覆盖下载清单、手机和网页同步、追踪页和模型卡联动、过期或无效请求、发送和正视校准期间锁定。未安装离线翻译模型，跳过可选的中译英检查。
+- 用[四段表情样片](#增强面捕)分别回放六种组合，每组 400 帧。每组报告的处理器都与指定值一致，四段吐舌达到 0.25 的帧依次为 17/19、12/13、19/19 和 13/16。标注区间外 333 帧均未达到阈值。各组都核对了原生 OSC、VRCFT v2 和停止回零。
+- Holistic GPU、GLR NPU 对[手语片段](#公开样片)的 120 帧均识别到脸和上身，118 帧识别到左手，119 帧识别到右手，117 帧同时识别到两只手。吐舌峰值为零。原生张嘴有 31 个不同字节值，丢脸回中和恢复通过。轻量模式三张照片及全开时 90 个 OSC 地址的复验通过。
+
+下表来自各一次独立仪器回放。每段略过开头两帧，统计 392 帧从输入位图到解算完毕的时间，单位为毫秒。没有计入解码、相机、联网和游戏显示。应用启动时直接加载已选处理器。
+
+| Holistic | GLR | 检测到脸的帧数 | 中位耗时 | 第 95 百分位 |
+| --- | --- | ---: | ---: | ---: |
+| GPU | GPU | 400 | 36.6 | 57.7 |
+| GPU | CPU | 400 | 113.1 | 136.9 |
+| GPU | NPU | 400 | 25.8 | 36.6 |
+| CPU | GPU | 399 | 58.2 | 75.1 |
+| CPU | CPU | 399 | 143.0 | 166.8 |
+| CPU | NPU | 399 | 46.8 | 60.1 |
+
+### 全身追踪与轻量面部捕捉（追踪测试包）
+
+2027 年 1 月 1 日，OnePlus PJZ110（Android 16）。在隔离包和私有显示屏中使用[公开样片](#公开样片)，同机 Chromium 控制网页，OSC 只发往 UDP 回环。没有打开真实相机、录音或连接玩家的角色。以下结果不代表 Quest 3 已开放二维应用读取骨架，也不能证明 VRChat 已正确分配任意追踪器组合。
+
+- 核心库 69 项、协议 3 项、应用 532 项 JVM 测试全部通过，无跳过。Debug、未签名 Release 构建及对应 Lint 通过。复核工程结构、网页语法、运行库清单、APK 资源与 16 KiB 对齐。公开运行库 ZIP 整包、两个 HTTP 206 范围及续传摘要通过。仅在本地调试包覆盖四语应用名称，保持 `io.pocketosc.debug` 和基础版本 0.7.1（27）。未使用正式签名。
+- JVM 检查了全部 255 种非空选点、单侧肘部丢失与恢复、前伸旋转、镜头偏好、正视校准、关闭与丢失后的回中、眼部双浮点及原生面捕数据。OSCQuery 测试核对角色支持标志的读取路径和类型，地址或端口不匹配、来源不唯一时不查询。
+- Full、Lite 和 Fit1 各用同一批 65 帧公开深蹲，先重复第 22 帧做 12 次校准输入。分别测试仅腰、单左肘、右脚加右肘、双肘和八点。三种模型均收到 65 组腰部单点的位置与旋转。Full 有 3 帧缺左肘，双肘共收到 127 组，八点共 517 组。Lite 和 Fit1 的双肘均为 130 组，八点均为 520 组。缺点时其他追踪器保持原编号。首轮额外的头部对齐消息不计入组数。
+- 原有完整回放、遮挡、头部出画、静止抖动和单图测速通过。三个模型在校准后遮住下肢的 20 帧里仍能输出腰部。Full 和 Lite 在头从一开始就没有入镜时无法完成该组测试的校准，故建议先全身入镜。
+- 组件中心下载并校验 Holistic。在 `male_full_height_hands.jpg` 同一帧检测到脸、双手与上身，得到 87 个控制量。四组输出全开时，回环共收到 90 个不同地址，包含原生面捕、眼部、VRCFT 布尔开关、兼容表情和自定义参数。`/tracking/face/v1` 消息共 132 字节，核对了 102 字节数据、张嘴、左眼闭合和末尾对齐。其他两张图覆盖单手或脸部缺失。
+- [手语视频](#公开样片)用 [MediaCodec 顺序解码](../app/src/androidTest/kotlin/io/pocketosc/FaceClip.kt)得到 120 张不同画面。120 帧检测到脸、左手和上身，118 帧同时检测到两只手。沿脸部纵轴测量内唇间距并按眼角距离归一化后，张嘴值的极差由 0.003 增至 0.156。回环核对 120 个原生面捕包的张嘴和左眼数值，其中张嘴出现 31 个不同字节值。注入丢脸后回中，再次发送可恢复。这些数字描述该片段的检测和控制值变化，未测量人体动作误差或相机帧率。
+- 在手机检查仅腰、禁用空选择、双肘、切预设后恢复自定义、取消修改、面捕开关和网页状态同步。完整布局检查第一次未读到配对弹窗，未改动断言，原样复跑通过。Chromium 网页控制通过 14 组检查，包含自定义选择、过期请求、面捕预览、校准、角色支持状态与多语言窄窗。隔离包未装离线翻译模型，跳过离线中译英分支。
+- 另用本地临时仪器把公开手部照片作为图像帧送入 `MainActivity.onFrame`。隔离包未授予相机权限。预览阶段不发送，网页请求开始后首个新帧按默认开关发出 29 条 OSC 消息。手机停止后收到回中数据，注入 300 毫秒延迟的画面被丢弃，持续断流自动停止。恢复预览后用网页切换分页，预览关闭，面捕值清空。
+
+### 增强面部捕捉的前期实机记录
+
+- 在同一手机（SM8750，HTP V79）下载并核验 Google GLR v4 Small、Holistic 和所需运行库。LiteRT 读取原始文件。QNN 从相同文件在内存中构图，禁用 ONNX Runtime 的 CPU 后备执行。用独立 ARM64 验证程序检查相同转换图，462 个节点全部由 QNN 接管。与原始 FP32 输出相比，在 448 像素的人脸裁剪中，关键点偏差中位数约 0.32 像素。这个差值描述后端一致性，不能作为实际定位精度。
+- 以下数据来自手动选择功能加入前的独立对比试验，仅供 SM8750 选设备时参考。Holistic 的单帧中位耗时为 GPU 23.4 ms、CPU 47.4 ms。GLR 为 NPU 4.8 ms、GPU 10.0 ms、CPU 88.5 ms。GLR 的 CPU 线程上限为 4，在独立试验中优于默认值和 8 线程。手动版直接加载用户指定的处理器。
+- [公开表情回放](#增强面捕)共 400 帧，均检测到脸。使用 Holistic GPU 和 GLR NPU 时，四段中吐舌值达到 0.25 的帧分别为 17/19、12/13、19/19、13/16，其他 333 帧无越线。固定 GLR 为 GPU 和 CPU 的复验得到相同计数。对 392 个计时帧（每段略去头两帧）的一次回放，分析时间中位数 29.0 ms，第 95 百分位 48.0 ms。多次回放中位数约 26–42 ms，受设备负载和温度影响。计时从输入位图到解算出控制量，未包含相机、解码、网络和游戏显示。增强模式的 120 帧手语样片同时识别双手 117 帧，全部帧的吐舌值为 0。
+- 回环接收并核对原生索引 86–90、兼容参数 `v2/TongueOut`、`v2/TongueX`、`v2/TongueY` 及回零。另用本地临时测试把第一段第 0 和 40 帧（从零开始）经 `ImageProxy` 送入 `MainActivity.onFrame`。未授予相机权限。预览期间不发送，网页开始发送后，第 86 个索引的字节由 0 升至 255 再回到 0，与预览条一致。发送时锁定模式，停止回中、过期丢帧、停滞自动停止及切换页面后清空均通过。
+- 空组件目录下用 Chromium 核对增强模式下载清单包含 Holistic、缺失的运行库和适用的许可提示。14 组网页检查通过。隔离包没有离线翻译模型，跳过该可选测试。重载后等待语言切换改由测试端读取页面状态，保留网页原有的内容安全策略。未安装或覆盖手机上的正式版和原追踪测试版。
+
 ## v0.7.1 再发布复验（版本码 27）
 
 2027 年 1 月 1 日，在 OnePlus PJZ110（Android 16）上使用隔离包和私有显示屏。在线推理使用模拟 HTTPS，语音来自合成 PCM。OSC 仅发往本机。未使用付费账号、真人语音、实体 PICO、实体 Quest 或 VRChat 游戏会话。
@@ -703,7 +753,50 @@ export PLAYWRIGHT_BROWSERS_PATH="$PWD/.local/osc/web/browsers"
 su -c 'run-as io.pocketosc.check sh -c "mkdir -p files && cat >files/pose_squats.mp4"' < .local/pose_squats.mp4
 su -c 'am instrument -w -e fixtureWindow yes -e foreground yes -e replay yes -e partial yes -e headless yes -e stability yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 su -c 'am instrument -w -e fixtureWindow yes -e benchmark tracking io.pocketosc.check.test/io.pocketosc.DeviceChecks'
+su -c 'am instrument -w -e fixtureWindow yes -e trackerReplay yes io.pocketosc.check.test/io.pocketosc.DeviceChecks'
 su -c 'run-as io.pocketosc.check rm -f files/pose_squats.mp4'
+```
+
+`trackerReplay` 按固定编号逐组接收位置、旋转和首次头部对齐消息，检查未选点没有输出。`trackingUi` 可单独运行，不需要样片或相机授权。它操作手机上的选点弹窗和面捕分页，检查两端设置与错误输入。
+
+在 Ubuntu chroot 的仓库根目录运行 `bash tools/prepare-face-replay.sh`。加 `--glr` 可同时获取下方的增强面捕样片。[准备脚本](../tools/prepare-face-replay.sh)将 Google MediaPipe 的 [portrait](https://storage.googleapis.com/mediapipe-assets/portrait.jpg)、[male_full_height_hands](https://storage.googleapis.com/mediapipe-assets/male_full_height_hands.jpg)、[pose](https://storage.googleapis.com/mediapipe-assets/pose.jpg) 和 CDC 的[公共领域手语视频](https://commons.wikimedia.org/wiki/File:COVID-19_Prevention_Tips_in_ASL.webm)放到 `.local/face-replay`。应用与脚本各自核对原文件 SHA-256。[面捕检查](../app/src/androidTest/kotlin/io/pocketosc/FaceChecks.kt)在组件缺失时会从公开来源下载 Holistic 及其依赖。
+
+在 Termux 的仓库根目录运行以下命令。静图重复输入用于检查模型和协议。动态测试从第 62 秒起隔帧取 120 张 960 × 540 画面，用原始时间间隔解算。取帧和本机收包分别执行，耗时不可当作相机实时帧率。
+
+```sh
+(
+    set -e
+    runner=io.pocketosc.check.test/io.pocketosc.DeviceChecks
+    su -c "am instrument -w -e fixtureWindow yes -e trackingUi yes $runner"
+    su -c 'run-as io.pocketosc.check mkdir -p files'
+    for name in portrait.jpg male_full_height_hands.jpg pose.jpg asl.webm; do
+        su -c "run-as io.pocketosc.check sh -c 'cat >files/$name'" < ".local/face-replay/$name"
+    done
+    su -c "am instrument -w -e fixtureWindow yes -e faceReplay yes $runner"
+    su -c "am instrument -w -e fixtureWindow yes -e faceReplay motion $runner"
+    su -c 'run-as io.pocketosc.check rm -f files/portrait.jpg files/male_full_height_hands.jpg files/pose.jpg files/asl.webm'
+)
+```
+
+#### 增强面捕
+
+运行 `bash tools/prepare-face-replay.sh --glr` 会额外下载 [Google GNM 的四段公开表情样片](https://github.com/google/GNM/tree/aa3c1150a8b0ab75304cd8784a840accb5a47f0c/gnm/prediction/fitter/sample_data/video)，取 `set_01` 至 `set_04` 中的 `clip_01.mp4`。脚本和[设备端检查](../app/src/androidTest/kotlin/io/pocketosc/GlrChecks.kt)分别验证每段原文件的 SHA-256。样片每段 100 帧。根据逐帧画面人工划定舌头明显伸出的近似区间，按零起点、含两端依次为 31–49、50–62、51–69、45–60。判断时采用 `v2/TongueOut ≥ 0.25`。此阈值用于回放统计，实际控制值连续变化。它们是调试样例，无法代表不同人或环境下的总体准确率。
+
+在 Termux 的仓库根目录执行。第一次需要下载增强模型及其缺失依赖。`gpu`、`cpu`、`npu` 分别指定 GLR 的处理器，Holistic 选 GPU。`holisticCpu` 仅将 Holistic 改为 CPU，`bothCpu` 则两项都选 CPU。`hands` 用双 GPU 回放手语，`handsCpu` 将 Holistic 改为 CPU。支持 HTP V79 的设备可另跑 `npu`、`cpuNpu` 和 `handsNpu`，首次需另装 QNN 运行库。其中 `cpuNpu` 组合使用 Holistic CPU 和 GLR NPU。所选处理器不可用时应报告失败。测试不会打开真实相机。
+
+```sh
+(
+    set -e
+    runner=io.pocketosc.check.test/io.pocketosc.DeviceChecks
+    su -c 'run-as io.pocketosc.check mkdir -p files'
+    for name in glr1.mp4 glr2.mp4 glr3.mp4 glr4.mp4 asl.webm; do
+        su -c "run-as io.pocketosc.check sh -c 'cat >files/$name'" < ".local/face-replay/$name"
+    done
+    for mode in gpu cpu holisticCpu bothCpu hands; do
+        su -c "am instrument -w -e fixtureWindow yes -e glrReplay $mode $runner"
+    done
+    su -c 'run-as io.pocketosc.check rm -f files/glr1.mp4 files/glr2.mp4 files/glr3.mp4 files/glr4.mp4 files/asl.webm'
+)
 ```
 
 ### 可选的前台检查
@@ -719,6 +812,9 @@ su -c 'run-as io.pocketosc.check rm -f files/pose_squats.mp4'
 | `-e camera yes` | 会打开真实相机、切换镜头与模型。请先在隔离包授权并安装三种追踪模型 |
 
 ## 仍需实机验收
+
+- 在 PC 桌面模式按[面捕调试步骤](face-tracking.zh-CN.md#验证一个动作)比较启用与未启用原生面捕的角色。核对双眼方向、换装时的只读提示、遮挡回中、前摄镜像及旧版参数开关，在已绑定参数的角色上确认手指和手臂动画。检查相机权限弹窗期间更换分页、退到后台再返回，以及拒绝权限后的恢复。
+- 在 PC VR 和 Quest 一体机中分别验证腰部单点、双肘与其他组合的游戏分配和校准。先检查手机是否只发送所选的编号，再查看 VRChat 中虚拟追踪器左右、朝向与绑定位置。单独记录追踪器和游戏 IK 是否实际生效。
 
 - 0.7.0 的局域网模型已在手机和 Quest 3 上用合成音频验证。仍需手机锁屏共享，头显切到 VRChat，检查真实麦克风占用、持续字幕、延迟和续航。再测路由器禁用多播时的手输地址、切换网络、断开后重连，核对没有自动调用本地模型或付费账号。
 

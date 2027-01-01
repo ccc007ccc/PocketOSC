@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import io.pocketosc.TrackingSession
+import io.pocketosc.core.TrackerSelection
 
 internal const val LOCAL_OSC_HOST = "127.0.0.1"
 
@@ -16,6 +17,8 @@ internal data class OscTarget(val host: String = "", val port: Int = VRC_OSC_POR
     val label get() = if (endpoint == null) "未设置" else "$host:$port"
 
     fun tracking(height: Int, points: Int) = TrackingSession.Settings(height, host, port, points)
+
+    fun tracking(height: Int, selection: TrackerSelection) = TrackingSession.Settings(height, host, port, selection)
 
     companion object {
         // Preserve an explicitly selected tracker, otherwise use the former chatbox pair.

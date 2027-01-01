@@ -72,4 +72,13 @@ public final class LensTest {
         assertEquals(0, new Optics(0.4, Double.NaN).pixels(1280, 720, 1), 0);
         assertEquals(0, MAIN_OPTICS.pixels(1280, 720, Float.NaN), 0);
     }
+
+    @Test public void desktopDefaultsToFrontWhileBodyKeepsItsOwnPreference() {
+        var lenses = List.of(WIDE, MAIN, FRONT);
+        assertEquals(2, Lens.choose(lenses, null, Set.of(), true));
+        assertEquals(0, Lens.choose(lenses, null, Set.of(), false));
+        assertEquals(1, Lens.choose(lenses, MAIN.key(), Set.of(), true));
+        assertEquals(0, Lens.choose(lenses, FRONT.key(), Set.of(2), true));
+        assertEquals(-1, Lens.choose(lenses, null, Set.of(0, 1, 2), true));
+    }
 }

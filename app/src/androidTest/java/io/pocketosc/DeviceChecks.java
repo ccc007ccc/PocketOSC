@@ -29,6 +29,8 @@ import io.pocketosc.components.Phase;
 
 /** On-device checks. Camera use requires the explicit -e camera yes instrumentation argument. */
 public final class DeviceChecks extends Instrumentation {
+    private String glrReplay;
+    private boolean faceReplay, faceMotion, trackingUi, trackerReplay;
     private boolean camera, replay, stability, partial, foreground, controller, screenOff, layout, notifications, components;
     private int screenSeconds;
     private String review, quest, downloads, acceleration, engineSetup, benchmark, gameMic, routeRestart;
@@ -58,6 +60,11 @@ public final class DeviceChecks extends Instrumentation {
         releaseArchive = arguments != null && "archive".equals(arguments.getString("releaseCheck"));
         engineSetup = arguments == null ? null : arguments.getString("engineSetup");
         benchmark = arguments == null ? null : arguments.getString("benchmark");
+        trackingUi = arguments != null && "yes".equals(arguments.getString("trackingUi"));
+        trackerReplay = arguments != null && "yes".equals(arguments.getString("trackerReplay"));
+        faceMotion = arguments != null && "motion".equals(arguments.getString("faceReplay"));
+        glrReplay = arguments == null ? null : arguments.getString("glrReplay");
+        faceReplay = glrReplay != null || faceMotion || arguments != null && "yes".equals(arguments.getString("faceReplay"));
         camera = arguments != null && "yes".equals(arguments.getString("camera"));
         motion = arguments != null && "yes".equals(arguments.getString("motion"));
         shallow = arguments != null && "yes".equals(arguments.getString("shallow"));
@@ -128,6 +135,25 @@ public final class DeviceChecks extends Instrumentation {
             if (fixtureWindow) {
                 require(!camera && !screenOff && !notifications, "Only in-app fixture windows");
                 display = new FixtureDisplay(this, landscape, shallow, "localized".equals(benchmark) || modelSharing != null || extensionLayout && !landscape);
+            }
+            require(!trackingUi || fixtureWindow, "Tracking layout requires the private display");
+            if (trackerReplay) {
+                require(fixtureWindow, "Tracker replay requires the private display");
+                preview = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                var library = ((MainActivity) preview).models;
+                waitUntil(() -> !readUi(library::getChecking), "Model scan");
+                ReplayChecks.selections(getTargetContext(), results);
+                results.putString("result", "PASS");
+                return;
+            }
+            if (faceReplay) {
+                require(fixtureWindow, "Face replay requires the private display");
+                preview = startActivitySync(new Intent(getTargetContext(), MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                FaceChecks.run(this, (MainActivity) preview, results, faceMotion, glrReplay);
+                results.putString("result", "PASS");
+                return;
             }
             if ("hosted".equals(engineSetup) || "htp".equals(engineSetup)) {
                 require(fixtureWindow, "Hosted runtime checks require the isolated fixture window");
@@ -269,13 +295,13 @@ public final class DeviceChecks extends Instrumentation {
                 results.putString("result", "PASS");
                 return;
             }
-            if (extensionLayout || benchmark != null || releaseCheck || engineSetup != null || modelDevices || gallery || layout || translationOnly || motion || glass) {
+            if (trackingUi || extensionLayout || benchmark != null || releaseCheck || engineSetup != null || modelDevices || gallery || layout || translationOnly || motion || glass) {
                 require(engineSetup == null || fixtureWindow && ("empty".equals(engineSetup) ||
                         "install".equals(engineSetup) || "online".equals(engineSetup) || "qnn".equals(engineSetup)),
                         "Engine setup uses the isolated fixture window only");
                 require(benchmark == null || fixtureWindow, "Benchmark UI uses the isolated fixture window only");
                 LayoutChecks.run(this, TEST_SETTINGS, translationOnly, gallery, motion, glass, landscape,
-                        modelDevices, engineSetup, releaseCheck, benchmark, extensionLayout, extensionInstall);
+                        modelDevices, engineSetup, releaseCheck, benchmark, extensionLayout, extensionInstall, trackingUi);
                 results.putString("result", "PASS");
                 return;
             }

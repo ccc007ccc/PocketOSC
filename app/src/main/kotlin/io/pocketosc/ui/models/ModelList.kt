@@ -118,17 +118,42 @@ internal fun ModelList(activity: MainActivity, category: ModelSection, scroll: L
                 item("body-info") {
                     Intro(stringResource(if (activity.ui.active) R.string.models_tracking else R.string.models_storage))
                 }
+                fun selectTracking(pose: PoseModels?, enhanced: Boolean = false): (() -> Unit)? {
+                    if (activity.ui.active) return null
+                    return {
+                        val ready = if (pose == null) activity.models.faceReady(enhanced, activity.ui.faceDevices) else activity.models.ready(pose)
+                        if (!ready || activity.ui.active) unavailable()
+                        else {
+                            activity.setFaceMode(pose == null)
+                            if (pose != null) activity.selectModel(pose) else activity.selectFaceModel(enhanced)
+                            dismiss()
+                        }
+                    }
+                }
+                fun faceCards() {
+                    for (enhanced in listOf(activity.ui.enhancedFace, !activity.ui.enhancedFace)) {
+                        val id = if (enhanced) GLR_MODEL else FACE_MODEL
+                        val selected = activity.ui.faceMode && activity.ui.enhancedFace == enhanced
+                        item(id) {
+                            ComponentCard(library, id, Glyph.Camera, stringResource(
+                                if (enhanced) R.string.face_glr_summary else R.string.face_model_summary),
+                                request, selected = selected, deviceChoice = {
+                                    FaceDeviceButtons(tools, enhanced, Modifier.padding(top = 10.dp))
+                                },
+                                inUse = activity.ui.faceMode && activity.ui.cameraOpen && (selected || !enhanced),
+                                select = selectTracking(null, enhanced))
+                        }
+                    }
+                }
+                if (activity.ui.faceMode) faceCards()
                 items(PoseModels.values().toList(), key = { it.componentId }) { pose ->
-                    val selected = activity.ui.model == pose
+                    val selected = !activity.ui.faceMode && activity.ui.model == pose
                     ComponentCard(library, pose.componentId, Glyph.Body, notice(pose.description),
                         request, selected = selected, extra = notice(pose.hardwareNotice),
-                        inUse = selected && activity.ui.cameraOpen, benchmark = { test = TrackingTest(pose) }, select = {
-                            if (activity.models.ready(pose)) {
-                                activity.selectModel(pose)
-                                dismiss()
-                            } else unavailable()
-                        })
+                        inUse = selected && activity.ui.cameraOpen, benchmark = { test = TrackingTest(pose) },
+                        select = selectTracking(pose))
                 }
+                if (!activity.ui.faceMode) faceCards()
             }
             ModelSection.RUNTIMES -> {
                 item("runtime-info") { Intro(stringResource(R.string.models_usage_note)) }

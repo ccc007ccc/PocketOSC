@@ -8,7 +8,7 @@
     <string name="heading_chat">聊天</string>
     <string name="heading_voice">头顶字幕</string>
     <string name="heading_monitor">设备监控</string>
-    <string name="heading_tracking">身体追踪</string>
+    <string name="heading_tracking">追踪</string>
     <string name="heading_settings">设置</string>
     <string name="models_center">模型中心</string>
     <string name="web_control">网页控制</string>

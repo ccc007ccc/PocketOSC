@@ -14,6 +14,8 @@ final class FrameWatchdog {
         return now + MAX_AGE_NS - Math.max(0, Math.min(MAX_AGE_NS, delivery));
     }
 
+    static long capturedAt(long deadline) { return deadline - MAX_AGE_NS; }
+
     static boolean expired(long now, long deadline) { return now - deadline >= 0; }
 
     void reset() { state = State.IDLE; }

@@ -2,6 +2,7 @@
 :root {
   color-scheme:light;
   --bg:#f3f4f8; --card:#fff; --text:#172028; --muted:#626d79; --line:#1826371c;
+  --model-track:#eff1f5; --model-ink:#fff;
   --accent:#007963; --soft:#eff1f5; --control:#e9edf2; --tint:#dff5ee; --danger:#b32b32; --danger-bg:#ffe7e9;
   --prominent:#007963; --lens:#d3f5e9; --frost:#ffffffab;
   --gleam:#ffffffed; --edge:#1e26330d; --drop:0 6px 26px #192b4214,0 1px 4px #192b420a;
@@ -16,6 +17,7 @@
 :root.dark {
   color-scheme:dark;
   --bg:#0b0d10; --card:#1b1e23; --text:#f4f6fa; --muted:#a8b0bc; --line:#ffffff25;
+  --model-track:#282c32; --model-ink:#092d25;
   --accent:#66e6bb; --soft:#282c32; --control:#30353c; --tint:#153f37; --danger:#ff9093; --danger-bg:#4f2329;
   --prominent:#007963; --lens:#143e34; --frost:#262a31b8;
   --gleam:#ffffff2a; --edge:#ffffff0f; --drop:0 6px 26px #0004,0 1px 4px #0002;
@@ -134,7 +136,7 @@ header {
 }
 .titleStack h1 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .outgoingTitle { position:absolute; inset:var(--travel) 0; pointer-events:none; opacity:0 }
-#modePicker { width:min(48%,302px) }
+:is(#modePicker,#trackingModes) { width:min(48%,302px) }
 #console::after {
   content:""; position:fixed; inset:auto 0 0; height:var(--bottom); z-index:2; pointer-events:none;
   background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg) 84%,transparent));
@@ -189,7 +191,7 @@ nav:not(.dragging,.swiping) button[aria-pressed=true]:is([data-page=text],[data-
 #i-quest .inset { fill:none }
 .segments { --inset:3px; position:relative; isolation:isolate; border-radius:999px; gap:0; background:var(--control); padding:var(--inset) }
 .segments::before { width:calc((100% - 2 * var(--inset))/3); background:var(--lens); box-shadow:0 1px 5px #18232b18 }
-#modePicker::before { width:calc((100% - 2 * var(--inset))/2) }
+:is(#modePicker,#trackingModes,#faceProfiles)::before { width:calc((100% - 2 * var(--inset))/2) }
 .segments[data-mode=telemetry]::before,.segments[data-mode=pose]::before,.segments[data-mode="1"]::before { transform:translateX(100%) }
 .segments[data-mode=runtime]::before,.segments[data-mode="2"]::before { transform:translateX(200%) }
 .segments button { flex:1; font-size:.86rem; background:transparent; padding:6px 3px; min-height:34px; font-weight:500; white-space:nowrap }
@@ -399,10 +401,10 @@ details p { margin-top:6px }
   border-radius:19px; overflow:hidden; background:radial-gradient(ellipse at 50% 0%,#174743,#0e252b 84%);
 }
 #skeleton[data-camera=false] #stage { min-height:0; background:none; border-radius:0 }
-#skeleton[data-camera=false] :is(#view,#empty svg,.key,.readout),#skeleton[data-camera=true] #bodyArt { display:none }
+#skeleton[data-camera=false] :is(#view,#empty svg,.key,.readout),#skeleton[data-camera=true] :is(#bodyArt,#faceArt) { display:none }
 #skeleton[data-camera=false] #empty { padding:13px 0 0; color:var(--text) }
 #skeleton[data-camera=false] #empty button { margin-top:11px; background:var(--prominent); color:white }
-#bodyArt {
+:is(#bodyArt,#faceArt) {
   --mint:#009c79; --pearl:#fff;
   color:#126b64; width:100%; height:clamp(165px,29dvh,260px); border-radius:19px;
   background:radial-gradient(circle,#009c792e,transparent 69%),linear-gradient(135deg,#daf3f6,#c6f4e5,#daebfd);
@@ -410,9 +412,20 @@ details p { margin-top:6px }
 .pearl { fill:var(--pearl) }
 .mint { fill:var(--mint) }
 .tracked { stroke:var(--pearl) }
-#bodyArt .knees,#bodyArt .chest { transition:opacity .24s ease-out }
-#bodyArt[data-points="3"] .knees,#bodyArt:not([data-points="6"]) .chest { opacity:0 }
-.dark #bodyArt {
+[data-tracker] { transition:opacity .2s ease-out }
+#skeleton[data-camera=true] #faceArt { display:none }
+#faceLevels label { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-block:5px }
+#faceLevels progress { width:60% }
+.faceDevices { display:grid; gap:7px; container-type:inline-size }
+.model .faceDevices { margin-block:10px 4px }
+.faceProcessor { display:grid; grid-template-columns:4.6rem 1fr; align-items:center; gap:6px; font-size:.9rem; font-weight:600 }
+.faceProcessor .modelDevices button { flex:1 1 0 }
+@container (width < 17rem) {
+  .faceProcessor { grid-template-columns:1fr; gap:3px }
+}
+#editPoints b { overflow-wrap:anywhere; font-size:var(--caption) }
+#skeleton[data-face=true] .readout { grid-template-columns:repeat(2,1fr) }
+.dark :is(#bodyArt,#faceArt) {
   --mint:#50ffcd; --pearl:#154c44;
   color:#87e7d2;
   background:radial-gradient(circle,#50ffcd2e,transparent 69%),linear-gradient(135deg,#112c31,#144239,#152c46);
@@ -621,6 +634,8 @@ body:has(#modelsDialog[open]) #languageDialog::backdrop {
 }
 #modelStack .sheetBody[inert][data-side=before] { transform:translateX(-17%) }
 #modelStack .sheetBody:focus-visible { outline-offset:-3px; border-radius:16px }
+#models.faceFirst > :nth-last-child(-n+2) { order:-1 }
+#models.faceFirst > :nth-last-child(-n+2).current { order:-2 }
 .modelCards { display:grid; gap:11px; grid-template-columns:minmax(0,1fr) }
 .modelIntro { margin:2px 5px 13px; line-height:1.5; font-size:var(--caption); color:var(--muted) }
 #voiceModels .modelIntro { margin:10px 5px 2px }
@@ -677,18 +692,18 @@ body:has(#modelsDialog[open]) #languageDialog::backdrop {
 #translationModels .modelFiles p:not(:empty) { margin-bottom:8px }
 #translationModels summary { min-height:40px; font-size:var(--caption); color:var(--muted) }
 #translationModels summary:hover,#translationModels details[open] summary { color:var(--accent) }
-#translationModels .modelDevices {
+#translationModels .modelDevices,.faceDevices .modelDevices {
   display:flex; flex:none; gap:2px; border-radius:28px; padding:3px;
   background:var(--model-track);
 }
-#modelsDialog .modelDevices button {
+:is(#modelsDialog,#faceDevices) .modelDevices button {
   padding:5px 9px; min-width:44px; min-height:42px; background:transparent;
   color:var(--accent); font-size:.85rem; font-weight:635;
 }
-#modelsDialog .modelDevices button:enabled:hover { background:var(--card) }
-#modelsDialog .modelDevices button:disabled { opacity:1; color:var(--muted) }
-#modelsDialog .modelDevices button[aria-pressed=true] { background:var(--accent); color:var(--model-ink) }
-#modelsDialog .modelDevices button.needDownload { gap:4px }
+:is(#modelsDialog,#faceDevices) .modelDevices button:enabled:hover { background:var(--card) }
+:is(#modelsDialog,#faceDevices) .modelDevices button:disabled { opacity:1; color:var(--muted) }
+:is(#modelsDialog,#faceDevices) .modelDevices button[aria-pressed=true] { background:var(--accent); color:var(--model-ink) }
+:is(#modelsDialog,#faceDevices) .modelDevices button.needDownload { gap:4px }
 .modelDevices button svg { display:none; width:15px; height:15px }
 .modelDevices button.needDownload svg { display:block }
 #translationModels .modelNotice { color:var(--accent); font-weight:560; text-wrap:pretty }
@@ -771,7 +786,7 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   /* Keep the model name readable alongside a full row of touch targets. */
   #translationModels .modelRow { flex-wrap:wrap }
   #translationModels .modelDevices { flex:1 0 100% }
-  #modelsDialog .modelDevices button { flex:1 1 0 }
+  :is(#modelsDialog,#faceDevices) .modelDevices button { flex:1 1 0 }
 }
 @media (max-width:380px) {
   #modelsDialog { --pad-model:11px; border-radius:29px }
@@ -787,7 +802,7 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   #modelTasks svg { height:15px; width:15px }
   #translationModels .model { padding-inline:11px }
   #translationModels .modelRow>svg { display:none }
-  #modelsDialog .modelDevices button { padding-inline:6px; font-size:.81rem }
+  :is(#modelsDialog,#faceDevices) .modelDevices button { padding-inline:6px; font-size:.81rem }
   #modelHeader { gap:9px }
 }
 @media (max-width:350px) {
@@ -816,7 +831,7 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   .brand { gap:6px }
   .logo { width:35px; height:35px }
   .pageHead { min-height:58px; padding-bottom:12px }
-  #modePicker { width:min(62%,270px) }
+  :is(#modePicker,#trackingModes) { width:min(62%,270px) }
   .card,.group { border-radius:23px }
   #text.manual { height:calc(100dvh - var(--top) - var(--bottom) - 58px); gap:7px }
   .manual #writing { padding:8px 14px; border-radius:25px }
@@ -863,7 +878,7 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   .pair,.row,#composer { gap:6px }
   input,select,button { padding-inline:9px }
   .pageHead h1 { font-size:1.75rem }
-  #modePicker { width:65% }
+  :is(#modePicker,#trackingModes) { width:65% }
   .segments button { font-size:.82rem }
   .compact-options { gap:5px }
   .compact-switch span,.compact-action { padding-inline:8px }
@@ -937,7 +952,7 @@ progress { display:block; width:100%; height:9px; accent-color:var(--accent) }
   #settings .line { min-height:46px; padding-block:1px }
   #settings .line :is(select,.pickerTrigger) { min-height:40px }
   #settings .sectionTitle { margin-bottom:4px }
-  #bodyArt { height:155px }
+  :is(#bodyArt,#faceArt) { height:155px }
   #tracking .card { gap:7px }
   #tracking :is(input,select,.pickerTrigger) { margin-top:3px }
   #empty { padding:9px }

@@ -76,6 +76,7 @@ public final class CameraController implements AutoCloseable {
     private final PreviewView preview;
     private final Listener listener;
     private final SharedPreferences preferences;
+    private final boolean preferFront;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService analysisThread = Executors.newSingleThreadExecutor(
             task -> new Thread(task, "PocketOSC-analysis"));
@@ -105,6 +106,12 @@ public final class CameraController implements AutoCloseable {
 
     public CameraController(ComponentActivity owner, PreviewView preview, Listener listener,
                             SharedPreferences preferences) {
+        this(owner, preview, listener, preferences, false);
+    }
+
+    public CameraController(ComponentActivity owner, PreviewView preview, Listener listener,
+                            SharedPreferences preferences, boolean preferFront) {
+        this.preferFront = preferFront;
         this.owner = owner;
         this.preview = preview;
         this.listener = listener;
@@ -146,7 +153,7 @@ public final class CameraController implements AutoCloseable {
         if (!active() || current != null) return;
         failed.clear();
         String saved = preferences.getString(PREFERENCE, null);
-        int index = Lens.choose(catalog.lenses, saved, failed);
+        int index = Lens.choose(catalog.lenses, saved, failed, preferFront);
         boolean missing = saved != null && index >= 0 && !catalog.lenses.get(index).key().equals(saved);
         open(index, false, missing ? "上次镜头不可用，改用" : "");
     }
@@ -162,7 +169,7 @@ public final class CameraController implements AutoCloseable {
         preferences.edit().remove(PREFERENCE).apply();
         if (!active()) return;
         failed.clear();
-        open(Lens.choose(catalog.lenses, null, failed), false, "");
+        open(Lens.choose(catalog.lenses, null, failed, preferFront), false, "");
     }
 
     public boolean isFrontFacing() {
@@ -331,7 +338,7 @@ public final class CameraController implements AutoCloseable {
             main.post(() -> {
                 if (current != this || !active()) return;
                 failed.add(index);
-                open(Lens.choose(catalog.lenses, null, failed), false, message + "，改用");
+                open(Lens.choose(catalog.lenses, null, failed, preferFront), false, message + "，改用");
             });
         }
 

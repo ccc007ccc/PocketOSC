@@ -115,6 +115,14 @@ flowchart TD
     P --> F
     P --> K[PoseSolver / TrackerOutput]
     K --> G
+    T --> HF[HolisticEngine]
+    HF --> F
+    HF --> HS[HolisticSession]
+    HF --> GLR[GlrEngine / GlrRuntime]
+    GLR --> FD[FaceDetail]
+    HS --> FO[FaceSolver / FaceCalibration / FaceOutput]
+    FD --> FO
+    FO --> G
 ```
 
 | 场景 | 状态归属与职责 | 复验入口 |
@@ -124,7 +132,7 @@ flowchart TD
 | 扩展中心 | [ExtensionHost](../app/src/main/kotlin/io/pocketosc/extensions/ExtensionHost.kt) 管理已验证的数据包、按需发现和请求客户端。[ExtensionInstallations](../app/src/main/kotlin/io/pocketosc/extensions/ExtensionInstallations.kt) 串行恢复与提交安装状态，[ExtensionWorker](../app/src/main/kotlin/io/pocketosc/extensions/ExtensionWorker.kt) 在应用私有进程执行推理。[ExtensionIndexRepository](../app/src/main/kotlin/io/pocketosc/extensions/ExtensionIndex.kt) 管理独立目录和条件缓存。引擎实现在[独立扩展工程](https://github.com/ccc007ccc/PocketOSC-extensions) | [扩展中心](validation.zh-CN.md#扩展中心) |
 | 局域网模型 | [ModelSharing](../app/src/main/kotlin/io/pocketosc/sharing/ModelSharing.kt) 管理发现、直连和前台服务状态。[ModelChannel](../app/src/main/kotlin/io/pocketosc/sharing/ModelChannel.kt) 负责收发结果、取消和保活。共享期间，同一子网内的客户端可访问指定的本机适配器 | [局域网模型复验](validation.zh-CN.md#局域网模型复验) |
 | 模型与下载 | [ModelRouting](../app/src/main/kotlin/io/pocketosc/online/ModelRouting.kt) 分开选择识别和翻译。[OfflineModels](../app/src/main/kotlin/io/pocketosc/translation/OfflineModels.kt) 管理设备、预热和释放。下载前端共享清单，[ComponentQueue](../app/src/main/kotlin/io/pocketosc/components/ComponentQueue.kt) 串行更新状态，存储和校验在 IO 线程执行 | [轻量安装](validation.zh-CN.md#轻量安装和检查更新) |
-| 监控与追踪 | [QuestMonitor](../app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) 采集 Android 设备负载。[HeartMonitor](../app/src/main/kotlin/io/pocketosc/heart/HeartMonitor.kt) 独立管理标准蓝牙心率服务。两者按模板字段分别决定是否可以发送。[MainActivity](../app/src/main/java/io/pocketosc/MainActivity.java) 管理相机权限与生命周期。[PoseEngine](../app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt) 输出关键点，由 [PoseSolver](../core/src/main/java/io/pocketosc/solve/PoseSolver.java) 解算，[TrackerOutput](../core/src/main/java/io/pocketosc/osc/TrackerOutput.java) 编码 | [公开回放](validation.zh-CN.md#公开样片) |
+| 监控与追踪 | [QuestMonitor](../app/src/main/kotlin/io/pocketosc/quest/QuestMonitor.kt) 采集 Android 设备负载。[HeartMonitor](../app/src/main/kotlin/io/pocketosc/heart/HeartMonitor.kt) 独立管理标准蓝牙心率服务。两者按模板字段分别决定是否可以发送。[MainActivity](../app/src/main/java/io/pocketosc/MainActivity.java) 管理相机权限与生命周期。[PoseEngine](../app/src/main/kotlin/io/pocketosc/pose/PoseEngine.kt) 输出关键点，由 [PoseSolver](../core/src/main/java/io/pocketosc/solve/PoseSolver.java) 解算，[TrackerOutput](../core/src/main/java/io/pocketosc/osc/TrackerOutput.java) 编码。面捕用 [HolisticEngine](../app/src/main/kotlin/io/pocketosc/pose/HolisticEngine.kt) 提取同帧信号，由 [FaceSolver](../core/src/main/java/io/pocketosc/solve/FaceSolver.java) 解算，[FaceOutput](../core/src/main/java/io/pocketosc/osc/FaceOutput.java) 按勾选分组发送 | [公开回放](validation.zh-CN.md#公开样片) |
 | 版本检查 | [ReleaseWatcher](../app/src/main/kotlin/io/pocketosc/updates/ReleaseWatcher.kt) 在会话中共享一次自动检查结果，设置页也可手动重试。[ReleaseCheck](../app/src/main/kotlin/io/pocketosc/updates/ReleaseCheck.kt) 和在线推理共用[有长度限制的 JSON 读取器](../app/src/main/kotlin/io/pocketosc/network/JsonResponse.kt)，各自处理响应字段和错误。GitHub 请求不带账号或凭据 | [版本比较与限流](../app/src/test/kotlin/io/pocketosc/updates/ReleaseCheckTest.kt) |
 
 ## 代码边界
@@ -144,6 +152,9 @@ flowchart TD
 - 独立局域网扩展使用 `_pocketosc-ext._tcp.` 和明文 TCP，按用户选择的服务及实例 ID 匹配。它和上面的模型共享服务分别发现、连接、取消和停止。索引只收录验证后的正式包，校验工具、Schema 和模板变更需要与[正式索引](https://github.com/ccc007ccc/PocketOSC-extension-index)一起复验。
 - [在线账号](online.zh-CN.md)由手机管理，分别保存用户确认的语音和文字服务选择。重启时核对账号和任务是否可用，只恢复选择。录音、聊天翻译和实时发送仍需在本次会话中由用户开启。[WebServices](../app/src/main/kotlin/io/pocketosc/web/WebServices.kt) 在 HTTPS 或双端回环上核验在线和局域网授权。选择服务和首次传输数据分别确认，文字、语音和字幕绑定任务、服务版本与相关设置。账号、服务、授权或会话变化后不能沿用旧确认。网页不能改账号、读取密钥或启动应用端麦克风。网络适配测试应使用合成请求及模拟服务，检查异常信息、日志和网页状态不含凭据或服务商返回的原始错误。
 - [WebExtensions](../app/src/main/kotlin/io/pocketosc/web/WebExtensions.kt) 只列出应用已配置的目录，复核索引、安装状态和临时选择后复用应用的安装逻辑。[WebRemoval](../app/src/main/kotlin/io/pocketosc/web/WebRemoval.kt) 在引擎卸载后再次核对授权。[WebBenchmarks](../app/src/main/kotlin/io/pocketosc/web/WebBenchmarks.kt) 与应用共用离线测速流程。浏览器上传选中的测速照片使用独立的 `/benchmark-photo` 路径，限安全连接、单次测试选择、JPEG 和 1.5 MiB。原始上传缓冲区在请求结束时清空，任务副本在完成或取消后清空。
+- [全身追踪](guide.zh-CN.md#身体追踪)与[面捕](face-tracking.zh-CN.md)共用相机、目标和时效检查。全身模式用 `TrackerSelection` 保持固定 OSC 编号，0 个预设点表示读取单独的自定义配置，空掩码无效。面捕按镜头持有 Holistic 或 GLR 与 Holistic 的组合租约。正视校准仅留在内存，关闭或切换镜头时释放。相机、局部脸部轮廓、手部坐标及全部控制参数不能进入网页状态。网页只读取简化骨架、检测指示、处理器选择与指定的预览值。修改映射时复验 [OSC 测试](../core/src/test/java/io/pocketosc/osc/FaceOutputTest.java)和公开样片。
+- [FaceDevices](../app/src/main/kotlin/io/pocketosc/pose/FaceDevices.kt) 保存 Holistic 和 GLR 各自的处理器选择，默认 GPU。[HolisticSession](../app/src/main/kotlin/io/pocketosc/pose/HolisticSession.kt)直接加载指定的 CPU 或 GPU。[GlrRuntime](../app/src/main/kotlin/io/pocketosc/pose/GlrRuntime.kt)按选择创建一个 LiteRT 或 QNN 会话。仅增强模式且 GLR 选择 NPU 时额外申请 QNN 租约。QNN 禁用 CPU 后备执行。手机和网页共用选择与锁定逻辑，下载运行库后保持原选择。修改处理器设置时核对保存恢复、错误提示、过期请求拒绝及回环收包。
+- [GlrGraph](../app/src/main/kotlin/io/pocketosc/pose/GlrGraph.kt)按已固定摘要的 GLR Small 原件结构在内存中转换推理图，使用指定算子序号、输出及归一化方式。只对已验证的文件调用。变更模型必须重新检查输入布局、采样点、数值一致性及运行库兼容性。GLR 裁剪与 Holistic 共用当前未镜像画面，`MPImage` 保持到取样结束。切换模型和镜头后不得复用旧的脸部数据。
 - 模型与可选运行库由组件中心按需获取、验证、租用和释放。变更版本时核对来源、许可证、摘要和依赖，更新签名清单与测试。合成测速样音的内容固定，设备录音、照片、视频、模型文件、外部 SDK 和构建产物不得入库。
 - [公开回放](validation.zh-CN.md#公开样片)只放在 `.local` 和隔离包的私有目录。不得将个人素材、截帧、原始转写或可识别个人的测试输出放入 Git、APK 或运行库 ZIP。文档中的两张界面预览使用隔离包的模拟数据，更新前逐张检查内容。
 - Git 忽略规则不影响 Android 的资源收集。工程检查、`:app:checkMediaInputs` 和 [APK 校验](../tools/verify-apk.py)共用[媒体扩展名清单](../tools/media-extensions.txt)。增补格式时同步更新 `.gitignore`。构建前检查应用和核心库的资源目录，唯一允许的样音按长度和摘要核对。正式包校验还会用 AAPT2 将压缩后的图片文件名映射回资源名，核对仅保留 AppCompat 控件图片。

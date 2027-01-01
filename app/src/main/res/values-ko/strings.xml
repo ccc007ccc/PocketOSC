@@ -3,7 +3,7 @@
     <string name="app_name">PocketOSC</string>
     <string name="locale_system">시스템 설정 사용</string>
     <string name="tracker_separator">", "</string>
-    <string name="intro">먼저 전신을 화면에 담고 움직일 때도 골반, 무릎, 발이 보이게 하세요. 공간이 좁다면 광각 렌즈를 쓰거나 휴대폰을 높이 놓고 살짝 아래로 기울여 보세요.</string>
+    <string name="intro">먼저 전신을 비춘 뒤 움직일 때 골반과 선택한 부위가 보이게 하세요. 공간이 좁으면 광각 렌즈를 사용하거나 휴대폰을 높이 놓고 살짝 아래로 기울이세요.</string>
     <string name="open">카메라 열기</string>
     <string name="close">카메라 닫기</string>
     <string name="setup">카메라 영상은 휴대폰에서 처리됩니다. MediaPipe는 사용 및 성능 통계를 Google에 전송합니다.</string>
@@ -20,11 +20,11 @@
     <string name="status_line">%1$d × %2$d · %3$d FPS · 분석 %4$d ms</string>
     <string name="expired">지연이 큰 프레임을 건너뛰었습니다.</string>
     <string name="delivery">" · 전달 %1$d ms"</string>
-    <string name="valid">" · 허리와 양발 %1$d FPS"</string>
+    <string name="valid">" · 선택한 점 %1$d FPS"</string>
     <string name="calibrating">보정 중 %1$d%% · 움직이지 마세요</string>
     <string name="sending">OSC 전송 중 · %1$s:%2$d</string>
     <string name="tracking">로컬 트래킹 중</string>
-    <string name="lost">허리가 보이지 않아 출력을 일시 중지했습니다. 화면 가운데로 돌아와 주세요.</string>
+    <string name="lost">출력이 일시 중지되었습니다. 골반과 선택한 부위가 카메라에 보이게 하세요.</string>
     <string name="detected">허리와 양발이 감지되었습니다. 보정을 시작할 수 있습니다.</string>
     <string name="empty">전신이 보이게 해 주세요. 공간이 좁다면 광각 렌즈를 쓰거나 휴대폰을 높이 놓고 살짝 아래로 기울여 보세요.</string>
     <string name="local_permission">로컬 네트워크 권한이 없습니다. 이 기기를 OSC 대상으로 선택할 수 있습니다.</string>
@@ -66,11 +66,15 @@
         <item>왼쪽 무릎</item>
         <item>오른쪽 무릎</item>
         <item>가슴</item>
+        <item>왼쪽 팔꿈치</item>
+        <item>오른쪽 팔꿈치</item>
     </string-array>
     <string-array name="point_modes">
+        <item>허리만 · 1개</item>
         <item>3개 · 허리와 양발</item>
         <item>5개 · 양쪽 무릎 추가 (권장)</item>
         <item>6개 · 가슴 추가. 양쪽 어깨가 보여야 합니다.</item>
+        <item>직접 선택</item>
     </string-array>
     <string name="point_label">트래커 %1$d개</string>
     <string name="point_title">트래커 수 · 변경 후 게임에서 다시 보정하세요</string>

@@ -69,7 +69,7 @@ import kotlinx.coroutines.cancel
 internal object LayoutChecks {
     @JvmStatic fun run(test: Instrumentation, settings: String, translationOnly: Boolean, gallery: Boolean, motion: Boolean,
                        glass: Boolean, landscapeOnly: Boolean, modelDevices: Boolean, engineSetup: String?, releaseCheck: Boolean,
-                       benchmark: String?, extensionLayout: Boolean, extensionInstall: Boolean) {
+                       benchmark: String?, extensionLayout: Boolean, extensionInstall: Boolean, trackingUi: Boolean) {
         check(Build.VERSION.SDK_INT >= 29 && test.targetContext.packageName == "io.pocketosc.check")
         val context = test.targetContext
         val prefs = context.getSharedPreferences(settings, Context.MODE_PRIVATE)
@@ -1244,6 +1244,186 @@ internal object LayoutChecks {
                 }
                 return
             }
+            if (trackingUi) {
+                await("Visible window") { root.hasWindowFocus() && root.height > root.width }
+                await("Tracking inventory", timeoutMs = 90_000) { !activity.tools.components.checking }
+                test.runOnMainSync { check(activity.setOscTarget(OscTarget())) }
+                page(Page.TRACKING)
+                val ui = activity.ui
+                val modes = activity.resources.getStringArray(R.array.point_modes)
+                val names = activity.resources.getStringArray(R.array.tracker_names)
+                fun choosePoints(index: Int) {
+                    repeat(2) { if (button("追踪点", true) == null) scrollContent(true) }
+                    click("追踪点", true)
+                    await("Missing tracker selector") { !root.hasWindowFocus() && button(modes[index], true) != null }
+                    settle()
+                    tapModal(modes[index])
+                    await("Tracker choice") {
+                        if (index == 4) find("自定义追踪点", exact = true) != null else root.hasWindowFocus()
+                    }
+                    settle()
+                }
+                check(names.size == 8 && modes.size == 5 && ui.points == 5)
+                choosePoints(0)
+                check(ui.points == 1 && ui.selection.mask() == 1 && !ui.cameraOpen)
+                capture("tracking-waist").recycle()
+                choosePoints(4)
+                fun toggle(id: Int, before: Boolean) {
+                    val label = "$id  ·  ${names[id - 1]}"
+                    checkCompactSwitch(label, before)
+                    click(label, true)
+                    checkCompactSwitch(label, !before)
+                }
+                for (id in 1..5) toggle(id, true)
+                await("An empty mask must be rejected") { button("保存选择")?.isEnabled == false }
+                toggle(7, false)
+                toggle(8, false)
+                await("Elbows unavailable") { button("保存选择 · 2 点")?.isEnabled == true }
+                settle()
+                capture("tracking-elbows", true).recycle()
+                tapModal("保存选择 · 2 点")
+                await("Elbows not saved") { root.hasWindowFocus() && ui.points == 0 && ui.customMask == 192 }
+                settle()
+                check(prefs.getString("trackingPoints", "") == "0" && prefs.getInt("trackerMask", 0) == 192)
+                choosePoints(3)
+                check(ui.points == 6 && ui.customMask == 192)
+                choosePoints(4)
+                toggle(8, true)
+                closeSheet()
+                check(ui.points == 6 && ui.customMask == 192)
+                choosePoints(4)
+                click("保存选择 · 2 点")
+                await("Saved custom selection not restored") { root.hasWindowFocus() && ui.selection.mask() == 192 }
+                settle()
+                capture("tracking-custom").recycle()
+                click("面部捕捉", true)
+                await("Face mode not saved") { ui.faceMode && prefs.getBoolean("faceMode", false) }
+                settle()
+                await("Holistic device picker missing", timeoutMs = 15_000) { button("Holistic · CPU", true) != null }
+                check(find("GLR · GPU") == null && find("Holistic · NPU") == null)
+                click("Holistic · CPU", true)
+                await("Basic device not saved") { prefs.getString("holisticDevice", null) == "CPU" }
+                settle()
+                capture("tracking-face").recycle()
+                check(!ui.enhancedFace)
+                click("增强 · 吐舌", true)
+                await("Enhanced mode not selected") {
+                    ui.enhancedFace && prefs.getBoolean("enhancedFace", false) && ui.cameraModel == "face-glr"
+                }
+                settle()
+                click("GLR · CPU", true)
+                await("GLR device not saved") { prefs.getString("glrDevice", null) == "CPU" }
+                click("Holistic · GPU", true)
+                await("Changing Holistic disturbed GLR") {
+                    prefs.getString("holisticDevice", null) == "GPU" && prefs.getString("glrDevice", null) == "CPU"
+                }
+                settle()
+                capture("tracking-glr").recycle()
+                test.runOnMainSync {
+                    val state = activity.tools.webRequest(org.json.JSONObject().put("action", "state"))
+                    check(state.getBoolean("enhancedFace") && state.getInt("model") == 4)
+                    check(state.getString("holisticDevice") == "GPU" && state.getString("glrDevice") == "CPU")
+                    check(!state.has("faceSpeed") && state.getBoolean("glrNpu") == activity.models.glrNpu)
+                    val change = org.json.JSONObject().put("action", "faceDevice").put("faceMode", true)
+                        .put("enhancedFace", true).put("model", "face-glr").put("previous", "CPU").put("device", "GPU")
+                    check(!activity.tools.webRequest(change).has("error"))
+                    check(prefs.getString("glrDevice", null) == "GPU")
+                    check(runCatching { activity.tools.webRequest(change) }.exceptionOrNull() is IllegalArgumentException)
+                    check(state.getJSONArray("downloads").getJSONObject(4).getString("id") == "face-glr")
+                    check(!ui.cameraOpen && ui.faceBackend.isEmpty())
+                }
+                if (activity.models.glrNpu) {
+                    check(button("GLR · NPU", true) != null)
+                    if (activity.models.glrNpuReady) {
+                        click("GLR · NPU", true)
+                        await("NPU was not selected") {
+                            prefs.getString("glrDevice", null) == "NPU" && prefs.getString("holisticDevice", null) == "GPU"
+                        }
+                        settle()
+                        capture("tracking-glr-npu").recycle()
+                        test.runOnMainSync {
+                            val state = activity.tools.webRequest(org.json.JSONObject().put("action", "state"))
+                            check(state.getBoolean("glrNpuReady") && state.getString("glrDevice") == "NPU")
+                            if (activity.models.glr.installed) check(activity.tools.npuRuntimeInUse("qnn"))
+                        }
+                    } else if (activity.tools.components["qnn"].canDownload) {
+                        click("GLR · NPU", true)
+                        await("No download confirmation") { !root.hasWindowFocus() }
+                        settle()
+                        capture("tracking-optional-qnn", true).recycle()
+                        click("返回", true)
+                        await("Download review changed device") {
+                            root.hasWindowFocus() && prefs.getString("glrDevice", null) == "GPU"
+                        }
+                    }
+                } else check(find("GLR · NPU") == null)
+                click("轻量", true)
+                await("Basic mode not restored") { !ui.enhancedFace && !prefs.getBoolean("enhancedFace", true) }
+                settle()
+                check(ui.nativeFace && !ui.expressions)
+                if (activity.models.glrNpuReady) {
+                    check(prefs.getString("glrDevice", null) == "NPU" && find("GLR · NPU") == null)
+                    click("增强 · 吐舌", true)
+                    await("GLR preference lost on profile change") {
+                        ui.enhancedFace && ui.faceDevices.glr == io.pocketosc.pose.FaceDevice.NPU
+                    }
+                    click("GLR · GPU", true)
+                    await("NPU runtime still pinned after switching to GPU") {
+                        prefs.getString("glrDevice", null) == "GPU" && !activity.tools.npuRuntimeInUse("qnn")
+                    }
+                    click("轻量", true)
+                    await("Basic mode not restored after NPU check") { !ui.enhancedFace }
+                    settle()
+                }
+                click("VRChat 原生面部捕捉", true)
+                await("Native group was not disabled") { !ui.nativeFace && !prefs.getBoolean("nativeFace", true) }
+                click("VRCFT v2 兼容", true)
+                await("Legacy group was not enabled") { ui.expressions && prefs.getBoolean("faceExpressions", false) }
+                click("手指弯曲和握拳", true)
+                await("Face preference was lost") { !ui.faceHands && !prefs.getBoolean("faceHands", true) }
+                test.runOnMainSync {
+                    fun state() = activity.tools.webRequest(org.json.JSONObject().put("action", "state"))
+                    val face = state()
+                    check(face.getBoolean("faceMode") && !face.getBoolean("hands") && face.getBoolean("expressions"))
+                    check(!face.getBoolean("nativeFace"))
+                    check(face.getInt("faceVisible") == 0 && face.getJSONArray("faceMeters").length() == 8)
+                    check(face.getString("neutral") == "OFF" && !face.getBoolean("cameraOpen"))
+                    fun reject(request: String) {
+                        val failure = runCatching { activity.tools.webRequest(org.json.JSONObject(request)) }.exceptionOrNull()
+                        check(failure is IllegalArgumentException) { "Expected rejection for $request, got $failure" }
+                    }
+                    reject("""{"action":"points","points":1}""")
+                    reject("""{"action":"faceNeutral","previous":"OFF"}""")
+                    reject("""{"action":"faceProfile","previous":true,"enhancedFace":true}""")
+                    reject("""{"action":"faceProfile","previous":false,"enhancedFace":3}""")
+                    reject("""{"action":"faceDevice","faceMode":true,"model":"face-holistic","previous":"GPU","device":"VULKAN"}""")
+                    reject("""{"action":"faceDevice","faceMode":true,"model":"face-glr","previous":"GPU","device":"CPU"}""")
+                    reject("""{"action":"faceDevice","faceMode":true,"model":"other","previous":"GPU","device":"CPU"}""")
+                    val removed = activity.tools.webRequest(org.json.JSONObject().put("action", "faceSpeed"))
+                    check(removed.has("error"))
+                    reject("""{"action":"trackingMode","faceMode":false,"previous":false}""")
+                    check(ui.faceMode && !ui.cameraOpen && !ui.active)
+                    dark.value = true
+                    narrow.value = true
+                }
+                settle()
+                capture("tracking-face-dark-narrow").recycle()
+                click("全身追踪", true)
+                await("Body mode missing") { !ui.faceMode && ui.selection.mask() == 192 }
+                settle()
+                capture("tracking-custom-dark-narrow").recycle()
+                test.runOnMainSync {
+                    for (mask in listOf(0, -1, 256, 1.5, "1", true)) {
+                        val q = org.json.JSONObject().put("action", "points").put("points", 0).put("mask", mask)
+                        val thrown = runCatching { activity.tools.webRequest(q) }.exceptionOrNull()
+                        check(thrown is IllegalArgumentException) { "Invalid mask $mask" }
+                    }
+                    val state = activity.tools.webRequest(org.json.JSONObject().put("action", "state"))
+                    check(state.getInt("selectedMask") == 192 && !state.getBoolean("faceMode") && !state.getBoolean("hands"))
+                    check(!ui.cameraOpen && !ui.active && !prefs.getBoolean("faceMode", true))
+                }
+                return
+            }
             if (gallery) {
                 await("Visible window") { root.hasWindowFocus() && root.height > root.width }
                 await("Gallery inventory", timeoutMs = 90_000) { !activity.tools.components.checking }
@@ -1256,6 +1436,18 @@ internal object LayoutChecks {
                         SystemClock.sleep(730)
                         await("Gallery selection $page in $theme") { selected(page) }
                         capture(theme + "-" + page.name.lowercase()).recycle()
+                        if (page == Page.TRACKING) {
+                            test.runOnMainSync {
+                                activity.setFaceMode(true)
+                                activity.selectFaceModel(true)
+                            }
+                            await("Enhanced face page missing in $theme") {
+                                find("GLR · GPU", exact = true) != null && button("GLR · CPU", exact = true) != null
+                            }
+                            settle()
+                            capture("$theme-face").recycle()
+                            test.runOnMainSync { activity.setFaceMode(false) }
+                        }
                     }
                     test.runOnMainSync { check(activity.setOscTarget(OscTarget(LOCAL_OSC_HOST))) }
                 }

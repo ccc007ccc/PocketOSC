@@ -4,16 +4,20 @@ import java.util.function.Consumer;
 
 import io.pocketosc.core.Observation;
 import io.pocketosc.core.TrackingFrame;
+import io.pocketosc.core.TrackerSelection;
 import io.pocketosc.osc.OscSender;
 import io.pocketosc.osc.TrackerOutput;
 import io.pocketosc.solve.PoseSolver;
 
 /** One explicit calibration attempt. Only the analyzer updates the solver. */
 public final class TrackingSession implements AutoCloseable {
-    public record Settings(int heightCm, String address, int port, int points) {
+    public record Settings(int heightCm, String address, int port, TrackerSelection selection) {
+        public Settings(int heightCm, String address, int port, int points) {
+            this(heightCm, address, port, TrackerSelection.preset(points));
+        }
         Settings(int heightCm, String address, int port) { this(heightCm, address, port, 5); }
         public Settings {
-            if (points != 3 && points != 5 && points != 6) throw new IllegalArgumentException("请选择 3、5 或 6 点");
+            java.util.Objects.requireNonNull(selection);
             if (heightCm < 50 || heightCm > 300) throw new IllegalArgumentException("身高应在 50 到 300 厘米之间");
             if (port < 1 || port > 65535) throw new IllegalArgumentException("端口应在 1 到 65535 之间");
             address = address.trim();
@@ -41,7 +45,7 @@ public final class TrackingSession implements AutoCloseable {
 
     TrackingSession(Settings settings, Consumer<String> onError) {
         this.settings = settings;
-        solver = new PoseSolver(settings.heightCm() / 100.0, settings.points());
+        solver = new PoseSolver(settings.heightCm() / 100.0, settings.selection());
         output = settings.local() ? null : new TrackerOutput(settings.address(), settings.port(), onError);
     }
 

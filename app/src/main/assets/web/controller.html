@@ -92,6 +92,10 @@
           <button id="monitor" aria-pressed="true">设备监控</button>
           <button id="telemetry" aria-pressed="false">广播模板</button>
         </div>
+        <div id="trackingModes" class="segments" role="group" aria-label="追踪" data-mode="0" hidden>
+          <button id="bodyMode" aria-pressed="true">全身追踪</button>
+          <button id="faceMode" aria-pressed="false">面部捕捉</button>
+        </div>
       </div>
       <div class="layout">
         <div class="stack" id="quest" hidden>
@@ -265,7 +269,7 @@
                   <path d="M12 4 16 38 21 72 31 76" stroke-width="4.2"/>
                   <use href="#joint" x="19" y="-37"/><use href="#joint" x="34" y="-15"/>
                   <use href="#joint" x="50" y="1"/><use href="#joint" x="12" y="4"/>
-                  <use href="#joint" x="16" y="38"/><use href="#marker" x="21" y="72"/>
+                  <use href="#joint" x="16" y="38"/><use href="#joint" x="21" y="72"/>
                 </g>
               </defs>
               <g opacity=".09" stroke-width="1"><circle r="61"/><circle r="91"/><circle r="121"/></g>
@@ -277,9 +281,24 @@
               <path d="M0-53V4" stroke-width="3.8"/>
               <use href="#limb"/><use href="#limb" transform="scale(-1 1)"/>
               <circle class="pearl" cy="-62" r="11.5" stroke-width="3.4"/>
-              <use href="#marker" y="4"/><use href="#joint" y="-25"/>
-              <g class="knees"><use href="#marker" x="-16" y="38"/><use href="#marker" x="16" y="38"/></g>
-              <use href="#marker" class="chest" y="-25"/>
+              <use href="#joint" y="4"/><use href="#joint" y="-25"/>
+              <use href="#marker" data-tracker="1" y="4"/>
+              <use href="#marker" data-tracker="2" x="21" y="72"/>
+              <use href="#marker" data-tracker="3" x="-21" y="72"/>
+              <use href="#marker" data-tracker="4" x="16" y="38"/>
+              <use href="#marker" data-tracker="5" x="-16" y="38"/>
+              <use href="#marker" data-tracker="6" y="-25"/>
+              <use href="#marker" data-tracker="7" x="34" y="-15"/>
+              <use href="#marker" data-tracker="8" x="-34" y="-15"/>
+            </svg>
+            <svg id="faceArt" viewBox="-170 -98 340 196" aria-hidden="true" hidden>
+              <circle r="65" opacity=".12"/><circle r="88" opacity=".12"/><circle r="112" opacity=".12"/>
+              <g stroke-width="3.4">
+                <ellipse cy="-10" rx="38" ry="46"/>
+                <circle cx="15" cy="-17" r="3"/><circle cx="-15" cy="-17" r="3"/>
+                <path d="M-13 4Q0 18 13 4 M-15 35V48L-51 62M15 35V48L51 62"/>
+                <path d="M-91-43V-64H-70M91-43V-64H70M-91 43V64H-70M91 43V64H70"/>
+              </g>
             </svg>
             <canvas id="view" aria-label="实时骨架预览"></canvas>
             <div id="empty">
@@ -297,14 +316,60 @@
             <h2 id="trackingTitle">追踪设置</h2>
             <p id="status" role="status"></p><progress id="meter" max="100" value="0" hidden></progress>
             <div class="row" id="actions"><button id="start" class="primary">开始校准</button><button id="restart" hidden>重新校准</button><button class="danger" id="stop" hidden>停止追踪</button></div>
-            <div class="pair"><div class="selectField"><label for="points">追踪点</label><select id="points"><option value="3">3 点 · 腰和双脚</option><option value="5">5 点 · 加双膝</option><option value="6">6 点 · 再加胸口</option></select></div>
+            <div class="pair" id="bodyFields"><div class="selectField"><label for="points">追踪点</label><select id="points"><option value="1">仅腰部 · 1 点</option><option value="3">3 点 · 腰和双脚</option><option value="5">5 点 · 加双膝</option><option value="6">6 点 · 再加胸口</option><option value="0">自定义</option></select></div>
               <label>身高 cm<input id="height" maxlength="3" inputmode="numeric" placeholder="50–300"></label></div>
+            <button id="editPoints" class="line" hidden>自定义追踪点<b id="selectedPoints"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+            <div id="faceFields" class="stack" hidden>
+              <div id="faceProfiles" class="segments" data-mode="0">
+                <button id="basicFace" aria-pressed="true">轻量</button>
+                <button id="enhancedFace" aria-pressed="false">增强 · 吐舌</button>
+              </div>
+              <div id="faceDevices" class="faceDevices">
+                <div class="faceProcessor" data-model="face-holistic">
+                  <span>Holistic</span>
+                  <div class="modelDevices" role="group" aria-label="Holistic">
+                    <button type="button" data-device="CPU">CPU</button>
+                    <button type="button" data-device="GPU">GPU</button>
+                  </div>
+                </div>
+                <div class="faceProcessor" data-model="face-glr" hidden>
+                  <span>GLR</span>
+                  <div class="modelDevices" role="group" aria-label="GLR">
+                    <button type="button" data-device="CPU">CPU</button>
+                    <button type="button" data-device="GPU">GPU</button>
+                    <button type="button" data-device="NPU" hidden><svg aria-hidden="true"><use href="#i-down"/></svg>NPU</button>
+                  </div>
+                </div>
+              </div>
+              <p id="avatarFace" role="status" hidden></p>
+              <div id="faceLevels" hidden>
+                <label>眨眼<progress max="1" value="0"></progress></label>
+                <label>张嘴<progress max="1" value="0"></progress></label>
+                <label>微笑<progress max="1" value="0"></progress></label>
+                <label data-group="hands">左手握拳<progress max="1" value="0"></progress></label>
+                <label data-group="hands">右手握拳<progress max="1" value="0"></progress></label>
+                <label data-group="upper">左臂抬高<progress max="1" value="0"></progress></label>
+                <label data-group="upper">右臂抬高<progress max="1" value="0"></progress></label>
+                <label data-group="enhancedFace">吐舌<progress max="1" value="0"></progress></label>
+              </div>
+              <div id="neutralControls" class="stack" hidden>
+                <p id="neutralTip" role="status"></p>
+                <progress id="neutralProgress" max="100" value="0" hidden></progress>
+                <button id="faceNeutral">校准正视</button>
+              </div>
+              <div class="group">
+                <label class="switch line">VRChat 原生面部捕捉<input id="nativeFace" type="checkbox" role="switch"><span></span></label>
+                <label class="switch line">VRCFT v2 兼容<input id="expressions" type="checkbox" role="switch"><span></span></label>
+                <label class="switch line">手指弯曲和握拳<input id="hands" type="checkbox" role="switch"><span></span></label>
+                <label class="switch line">上半身和手臂<input id="upper" type="checkbox" role="switch"><span></span></label>
+              </div>
+            </div>
             <div class="between" id="heightActions" hidden><small id="heightTip"></small><button id="saveHeight" class="quiet">保存身高</button></div>
             <div class="selectField"><label for="lens">镜头</label><select id="lens"></select></div>
             <div><p>防抖强度</p><div class="segments" id="profiles"></div></div>
           </section>
           <div class="group">
-            <button class="line" data-models="pose" id="poseModels"><svg class="glyph" aria-hidden="true"><use href="#i-pose"/></svg>姿态模型<b id="currentModel"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
+            <button class="line" data-models="pose" id="poseModels"><svg class="glyph" aria-hidden="true"><use href="#i-pose"/></svg><span id="trackingModelName">姿态模型</span><b id="currentModel"></b><svg class="chevron" aria-hidden="true"><use href="#i-more"/></svg></button>
           </div>
           <p class="footnote" id="trackingNote"></p>
         </div>
@@ -374,6 +439,16 @@
     </fieldset>
   </div>
 </main>
+<dialog id="trackersDialog" class="sheet" aria-labelledby="trackersTitle" closedby="any">
+  <div class="sheetHead"><h2 id="trackersTitle">自定义追踪点</h2>
+    <button class="glass round" id="dismissTrackers" aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="sheetBody">
+    <p>至少选一个部位。编号与 OSC 追踪器一致，左右按你自己身体的方向。更改后请在游戏里重新校准。</p>
+    <div class="group" id="trackerSwitches"></div>
+  </div>
+  <div class="dialogActions"><button id="cancelTrackers">取消</button><button id="saveTrackers" class="primary">保存选择</button></div>
+</dialog>
 <dialog id="modelsDialog" class="sheet" aria-labelledby="modelsTitle" closedby="any">
   <div id="modelGrip" aria-hidden="true"></div>
   <div id="modelHeader">

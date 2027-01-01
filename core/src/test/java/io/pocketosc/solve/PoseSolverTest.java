@@ -4,6 +4,7 @@ import io.pocketosc.core.Joint;
 import io.pocketosc.core.Landmark;
 import io.pocketosc.core.Observation;
 import io.pocketosc.core.TrackingFrame;
+import io.pocketosc.core.TrackerSelection;
 import io.pocketosc.core.Vec3;
 import java.util.EnumMap;
 import java.util.Map;
@@ -371,5 +372,92 @@ public class PoseSolverTest {
         assertTrue(step.leftFoot().rotation().rotate(FORWARD).x() > 0.96);
         solver.setSmoothing(PoseSolver.Smoothing.RESPONSIVE);
         assertNotNull(solver.update(image(77)));
+    }
+
+    private void arms() {
+        room.put(LEFT_ELBOW, room.get(LEFT_SHOULDER).add(new Vec3(-.08, -.29, .04)));
+        room.put(RIGHT_ELBOW, room.get(RIGHT_SHOULDER).add(new Vec3(.06, -.30, .08)));
+    }
+
+    @Test public void everyNonemptyMaskUsesFixedIdsAndTheSameBodyReference() {
+        arms();
+        Observation[] images = new Observation[26];
+        for (int i = 0; i <= 25; ++i) images[i] = image(i);
+        TrackingFrame all = null;
+        for (int mask = 255; mask > 0; --mask) {
+            var layout = new TrackerSelection(mask);
+            var capture = new PoseSolver(HEIGHT, layout);
+            TrackingFrame frame = null;
+            for (var input : images) frame = capture.update(input);
+            assertNotNull("mask=" + mask, frame);
+            assertEquals(mask, frame.mask());
+            if (all == null) all = frame;
+            for (int id = 1; id <= 8; ++id) {
+                assertEquals((mask & 1 << (id - 1)) != 0, layout.includes(id));
+                assertEquals(layout.includes(id) ? all.tracker(id) : null, frame.tracker(id));
+            }
+            assertFalse(layout.includes(0));
+            assertFalse(layout.includes(9));
+        }
+        for (int count : new int[]{1, 3, 5, 6})
+            assertEquals((1 << count) - 1, TrackerSelection.preset(count).mask());
+        for (int count : new int[]{0, 2, 4, 7, 8, -1})
+            assertThrows(IllegalArgumentException.class, () -> TrackerSelection.preset(count));
+        for (int mask : new int[]{0, -1, 256, 512, Integer.MIN_VALUE})
+            assertThrows(IllegalArgumentException.class, () -> new TrackerSelection(mask));
+    }
+
+    @Test public void elbowCuffsAreAboveTheJointAndDoNotHoldOccludedArms() {
+        arms();
+        var capture = new PoseSolver(HEIGHT, new TrackerSelection(192));
+        for (int i = 0; i < 25; ++i) capture.update(image(i));
+        var frame = capture.update(image(25));
+        assertEquals(192, frame.mask());
+        assertNull(frame.waist());
+        Vec3 upper = room.get(LEFT_SHOULDER).subtract(room.get(LEFT_ELBOW));
+        near(room.get(LEFT_ELBOW).add(upper.scale(.16)), frame.leftElbow().position(), 1e-6);
+        near(upper.normalized(), frame.leftElbow().rotation().rotate(new Vec3(0, 1, 0)), 1e-6);
+        room.remove(LEFT_ELBOW);
+        assertEquals(128, capture.update(image(26)).mask());
+        room.put(RIGHT_ELBOW, room.get(RIGHT_SHOULDER));
+        assertNull(capture.update(image(27)));
+        arms();
+        assertEquals(192, capture.update(image(28)).mask());
+        capture.reset();
+        assertNull(capture.update(image(29)));
+    }
+
+    @Test public void waistOnlySurvivesLowerLegLossAfterCalibration() {
+        var capture = new PoseSolver(HEIGHT, 1);
+        for (int i = 0; i <= 25; ++i) capture.update(image(i));
+        room.keySet().removeIf(j -> j != LEFT_HIP && j != RIGHT_HIP && j != LEFT_SHOULDER && j != RIGHT_SHOULDER);
+        assertEquals(1, capture.update(image(26)).mask());
+        var partial = image(27);
+        var joints = new EnumMap<>(partial.joints());
+        joints.remove(LEFT_HIP);
+        assertNull(capture.update(new Observation(partial.timestampNanos(), 1280, 960, 840, joints)));
+    }
+
+    @Test public void lateralAndForwardUpperArmsHaveFiniteRotations() {
+        var capture = new PoseSolver(HEIGHT, new TrackerSelection(192));
+        room.put(LEFT_ELBOW, room.get(LEFT_SHOULDER).add(new Vec3(-.29, 0, 0)));
+        room.put(RIGHT_ELBOW, room.get(RIGHT_SHOULDER).add(new Vec3(0, 0, .31)));
+        for (int i = 0; i < 25; ++i) capture.update(image(i));
+        var frame = capture.update(image(25));
+        near(new Vec3(1,0,0), frame.leftElbow().rotation().rotate(new Vec3(0,1,0)), 1e-6);
+        near(new Vec3(0,0,-1), frame.rightElbow().rotation().rotate(new Vec3(0,1,0)), 1e-6);
+    }
+
+    @Test public void elbowDoesNotFlipWhilePointingForward() {
+        var capture = new PoseSolver(HEIGHT, new TrackerSelection(128));
+        arms();
+        for (int i = 0; i < 25; ++i) capture.update(image(i));
+        for (int i = 0; i <= 60; i++) {
+            double angle = Math.toRadians(60 + i);
+            Vec3 arm = new Vec3(0, -.3 * Math.cos(angle), .3 * Math.sin(angle));
+            room.put(RIGHT_ELBOW, room.get(RIGHT_SHOULDER).add(arm));
+            var rotation = capture.update(image(25 + i)).rightElbow().rotation();
+            assertTrue(rotation.rotate(new Vec3(1, 0, 0)).x() > .99);
+        }
     }
 }

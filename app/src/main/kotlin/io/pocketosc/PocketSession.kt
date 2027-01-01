@@ -5,9 +5,14 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.*
+import io.pocketosc.core.TrackerSelection
+import io.pocketosc.pose.FaceDevice
+import io.pocketosc.pose.FaceDevices
+import io.pocketosc.pose.GLR_MODEL
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -22,6 +27,10 @@ import io.pocketosc.extensions.ExtensionTask
 import io.pocketosc.extensions.SharedPreferencesExtensionRouteStore
 import io.pocketosc.i18n.LocalePreferences
 import io.pocketosc.network.CaptionRoute
+import io.pocketosc.network.bindLan
+import io.pocketosc.network.faceQueryDevice
+import io.pocketosc.network.queryAvatarFace
+import io.pocketosc.network.selectLink
 import io.pocketosc.network.OscDevice
 import io.pocketosc.network.OscDiscovery
 import io.pocketosc.network.OscSettings
@@ -100,10 +109,24 @@ internal class PocketSession internal constructor(
     val releaseWatcher = ReleaseWatcher(scope, { LocalePreferences.language(app) }) {
         settingsNotices.set(UPDATE_NOTICE, it)
     }
+    val components = ComponentLibrary.get(app)
+    val models = ModelLibrary(components)
     val ui = TrackingState().apply {
         height = prefs.getString("height", "").orEmpty()
+        faceMode = prefs.getBoolean("faceMode", false)
+        enhancedFace = prefs.getBoolean("enhancedFace", false)
+        faceDevices = FaceDevices.restore(prefs.getString("holisticDevice", null),
+            prefs.getString("glrDevice", null), models.glrNpu)
+        faceHands = prefs.getBoolean("faceHands", true)
+        faceUpper = prefs.getBoolean("faceUpper", true)
+        nativeFace = prefs.getBoolean("nativeFace", true)
+        expressions = prefs.getBoolean("faceExpressions", false)
         model = PoseModels.values().find { it.name == prefs.getString("model", "") } ?: PoseModels.FULL
-        points = prefs.getString("trackingPoints", "5")?.toIntOrNull()?.takeIf { it in listOf(3, 5, 6) } ?: 5
+        val savedMask = prefs.getInt("trackerMask", 0).takeIf { it in 1..TrackerSelection.ALL }
+        points = prefs.getString("trackingPoints", "5")?.toIntOrNull()?.takeIf {
+            it in listOf(1, 3, 5, 6) || (it == 0 && savedMask != null)
+        } ?: 5
+        customMask = savedMask ?: TrackerSelection.preset(points).mask()
         profile = Smoothing.values().find { it.name == prefs.getString("smoothing", "") } ?: Smoothing.STABLE
     }
     var appearance by mutableStateOf(prefs.getString("appearance", "system").orEmpty())
@@ -120,8 +143,6 @@ internal class PocketSession internal constructor(
     val profiles get() = LocalePreferences.localized(app).resources.getStringArray(R.array.profiles).toList()
     val trackers get() = LocalePreferences.localized(app).resources.getStringArray(R.array.tracker_names).toList()
     internal fun webResources(language: String) = LocalePreferences.forLanguage(app, language).resources
-    val components = ComponentLibrary.get(app)
-    val models = ModelLibrary(components)
     /** External engines are registered and routed independently from official models. */
     val extensionHost: ExtensionHost = ExtensionHost(app, prefs, scope,
         { extensionRoutes.removed(it) }, ::updateService, ::lostExtension) { lanGranted }
@@ -236,8 +257,20 @@ internal class PocketSession internal constructor(
     }
     val speechBackend get() = offline.speechBackend
     /** The optional NPU extension is selected independently of a model's required files. */
-    fun npuRuntimeInUse(id: String) = id == offline.npuDownloadId &&
-        (offline.npuSelected || offline.switching || benchmarkRunning)
+    fun npuRuntimeInUse(id: String) = when (id) {
+        "qnn" -> ui.faceDevices.glr == FaceDevice.NPU && models.glr.installed
+        else -> id == offline.npuDownloadId && (offline.npuSelected || offline.switching || benchmarkRunning)
+    }
+
+    fun selectFaceDevice(model: String, device: FaceDevice): Boolean {
+        if (ui.active || benchmarkRunning || ui.neutral == io.pocketosc.solve.FaceCalibration.State.SAMPLING) return false
+        val selected = ui.faceDevices.select(model, device, models.glrNpuReady) ?: return false
+        if (selected == ui.faceDevices) return true
+        ui.faceDevices = selected
+        saveTracking()
+        if (ui.faceMode && (model != GLR_MODEL || ui.enhancedFace)) screen?.reloadFaceDevice()
+        return true
+    }
     /** Install only the selected recognizer and translator, skipping already verified files. */
     fun captionPack(pair: ModelPair? = null): List<String> {
         val ids = pair?.ids ?: buildList {
@@ -366,7 +399,36 @@ internal class PocketSession internal constructor(
     private var lastStatus = 0
     private var stopping = false
 
+    private fun faceDevice(): OscDevice? {
+        if (!ui.active || !ui.faceMode || !ui.nativeFace) return null
+        return faceQueryDevice(discovery.devices, osc.target)
+    }
+
+    private suspend fun avatarSupport(device: OscDevice): Boolean? = withContext(Dispatchers.IO) {
+        val peer = device.target.endpoint?.address as? Inet4Address ?: return@withContext null
+        val port = device.queryPort ?: return@withContext null
+        val manager = app.getSystemService(ConnectivityManager::class.java)
+        val link = manager.selectLink(peer, device.network) ?: return@withContext null
+        queryAvatarFace(peer, port) { socket ->
+            manager.bindLan(link.network, peer, link) { it.bindSocket(socket) }
+        }
+    }
+
     init {
+        // Query only a discovered VRChat game while the user is sending native face tracking.
+        // Its read-only support flag can change with the avatar. Never infer support from UDP.
+        scope.launch {
+            snapshotFlow { faceDevice() }.collectLatest { device ->
+                ui.avatarFace = null
+                if (device == null) return@collectLatest
+                while (isActive && faceDevice() == device) {
+                    val supported = avatarSupport(device)
+                    if (faceDevice() != device) break
+                    ui.avatarFace = supported
+                    delay(if (supported == null) 10_000L else 5_000L)
+                }
+            }
+        }
         scope.launch {
             snapshotFlow { targetLocked }.collect { if (!it) applyDiscoveredTarget() }
         }
@@ -602,7 +664,16 @@ internal class PocketSession internal constructor(
 
     fun saveTracking() = prefs.edit {
         putString("height", ui.height)
+        putBoolean("faceMode", ui.faceMode)
+        putBoolean("enhancedFace", ui.enhancedFace)
+        putString("holisticDevice", ui.faceDevices.holistic.name)
+        putString("glrDevice", ui.faceDevices.glr.name)
+        putBoolean("faceHands", ui.faceHands)
+        putBoolean("faceUpper", ui.faceUpper)
+        putBoolean("nativeFace", ui.nativeFace)
+        putBoolean("faceExpressions", ui.expressions)
         putString("trackingPoints", ui.points.toString())
+        putInt("trackerMask", ui.customMask)
         putString("model", ui.model.name)
         putString("smoothing", ui.profile.name)
     }

@@ -12,6 +12,8 @@
 | 按住说话转成草稿 | 一种语音识别模型。只需听写时，可以跳过翻译模型 |
 | 语音翻译、头顶字幕 | 识别与翻译各一种。**补齐字幕模型**只下载当前选择缺少的本机组件 |
 | MediaPipe Full 或 Lite | 所选的姿态模型、MediaPipe 和 LiteRT。先装 Full，再装 Lite 只需补下载约 5.5 MiB |
+| MediaPipe Holistic | [面捕](guide.zh-CN.md#面部捕捉)同时识别脸、手和上身。模型约 13.1 MiB，复用 MediaPipe 和 LiteRT。首次含依赖约 22.5 MiB。可以单独安装，无需身体模型 |
+| Google GLR v4 Small + Holistic | **增强 · 吐舌** 依赖 Holistic。新增 31.8 MiB 模型，含依赖首次约 54.3 MiB。GLR 选 CPU、GPU 时无需 QNN。支持 HTP V79 的手机可选装 ONNX Runtime 和 QNN（约 57.3 MiB），安装后再点 NPU 启用 |
 | Fit1 | 检测器、姿态主图、身体图、MediaPipe、LiteRT、ONNX Runtime 和 QNN HTP V79。[仅限非商业使用](../app/src/main/assets/FIT1-NOTICES.md) |
 
 **语音翻译** 顶部显示识别和翻译各自的模型、运行方式和就绪状态。点本机任务可以直接跳到对应卡片。也可在 **运行方式 → 本机模型组合** 先下载一套，再点 **使用**。下载组合会跳过已有文件。切换组合保留其他已安装的模型。

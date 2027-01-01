@@ -643,7 +643,7 @@ def check(page, url, receiver, quest, screenshots):
             expect(element('nav.swiping .preview')).to_have_attribute('data-page','tracking')
             expect(element('nav')).to_have_attribute('data-current','quest')
             expect(element('#pageTitle')).to_have_text('监控')
-            expect(element('.outgoingTitle')).to_have_text('身体追踪')
+            expect(element('.outgoingTitle')).to_have_text('追踪')
             expect(element('#tracking')).to_be_hidden()
             cursor = lens()
             assert 2.5 < cursor['x'] < 2.9 and cursor['width'] == cursor['height'] == 1, cursor
@@ -794,6 +794,13 @@ def check(page, url, receiver, quest, screenshots):
     def command(body):
         return page.evaluate('''body => fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'},
               body:JSON.stringify(body)}).then(r => r.json())''', body)
+
+    def wait_for_language(code):
+        # After a reload the page policy may block wait_for_function's in-page eval.
+        deadline = monotonic() + 8
+        while page.evaluate('() => snapshot.uiLanguage') != code:
+            assert monotonic() < deadline, f'Controller language did not settle on {code}'
+            page.wait_for_timeout(50)
 
     def wait_for_state(predicate, timeout=5):
         deadline = monotonic() + timeout
@@ -1202,7 +1209,9 @@ def check(page, url, receiver, quest, screenshots):
     framing_preview('zh')
     click('#poseModels')
     expect(element('#modelsDialog')).to_be_visible()
-    expect(element('#models .model')).to_have_count(3)
+    expect(element('#models .model')).to_have_count(5)
+    expect(element('#models')).to_contain_text('Google GLR v4 Small')
+    expect(element('#models')).to_contain_text('MediaPipe Holistic')
     expect(element('#models')).to_contain_text('Fit1')
     expect(element('#runtimes .model')).to_have_count(len(before['runtimes']))
     capture('pose-models')
@@ -1301,10 +1310,16 @@ def check(page, url, receiver, quest, screenshots):
         return False
 
     def check_download_plan(estimate, root):
-        missing = set(estimate['runtimes'])
+        missing = set(estimate['dependencies'])
+        assert root['id'] not in missing
+        assert set(estimate['runtimes']) == missing.intersection(r['id'] for r in shared['runtimes'])
+        if root['id'] == 'face-glr':
+            base = next(row for row in shared['downloads'] if row['id'] == 'face-holistic')
+            assert ('face-holistic' in missing) == (not base['installed'])
+            assert missing.isdisjoint({'qnn','onnx'}), 'GLR requested the optional NPU runtime'
         if not root['installed']:
             missing.add(root['id'])
-        data = {item['id']:item['ownBytes'] for item in [*shared['runtimes'],root]}
+        data = {item['id']:item['ownBytes'] for item in [*shared['runtimes'],*shared['downloads'],root]}
         assert estimate['plan'] == {key:data[key] for key in missing}
 
     for i, runtime in enumerate(shared['runtimes']):
@@ -1404,8 +1419,162 @@ def check(page, url, receiver, quest, screenshots):
     assert 'error' not in command({'action':'points','points':changed_points})
     expect(element('#picker')).to_be_hidden()
     expect(element('#points')).to_have_value(str(changed_points))
+    choose('points','1')
+    expect(element('.readout span')).to_have_text(['腰'])
+    expect(element('#bodyArt [data-tracker="1"]')).to_have_css('opacity','1')
+    expect(element('#bodyArt [data-tracker="2"]')).to_have_css('opacity','0')
+    open_picker('points')
+    click('#choice-4')
+    expect(element('#trackersDialog')).to_be_visible()
+    switches = element('#trackerSwitches input')
+    expect(switches).to_have_count(8)
+    for i in range(8):
+        if switches.nth(i).is_checked():
+            switches.nth(i).click()
+    expect(element('#saveTrackers')).to_be_disabled()
+    switches.nth(7).click()
+    switches.nth(2).click()
+    capture('tracker-selection')
+    click('#saveTrackers')
+    expect(element('#points')).to_have_value('0')
+    expect(element('.readout span')).to_have_text(['右脚','右肘'])
+    assert command({'action':'state'})['selectedMask'] == 132
+    expect(element('#bodyArt [data-tracker="1"]')).to_have_css('opacity','0')
+    expect(element('#bodyArt [data-tracker="8"]')).to_have_css('opacity','1')
+    click('#editPoints')
+    switches.nth(3).click()
+    click('#cancelTrackers')
+    assert command({'action':'state'})['selectedMask'] == 132
     choose('points','6')
     expect(element('.readout span')).to_have_count(6)
+    assert command({'action':'state'})['customMask'] == 132
+    click('#faceMode')
+    expect(element('#faceProfiles')).to_be_visible()
+    click('#enhancedFace')
+    wait_for_state(lambda s: s['enhancedFace'] and s['model'] == 4)
+    expect(element('#faceMode')).to_have_text('面部捕捉')
+    holistic = '#faceDevices [data-model=face-holistic] '
+    glr = '#faceDevices [data-model=face-glr] '
+    state = command({'action':'state'})
+    expect(element(holistic+'button')).to_have_count(2)
+    expect(element(glr+'button:visible')).to_have_count(3 if state['glrNpu'] else 2)
+    assert 'faceSpeed' not in state
+    npu = glr+'[data-device=NPU]'
+    qnn = next((r for r in state['runtimes'] if r['id'] == 'qnn'), None)
+    if state['glrNpu'] and not state['glrNpuReady'] and qnn and qnn['phase'] in ('MISSING','FAILED'):
+        click(npu)
+        expect(element('#confirm')).to_be_visible()
+        expect(element('#confirmTitle')).to_contain_text(qnn['title'])
+        expect(element('#confirmInfo')).to_contain_text('当前设置保持不变')
+        click('#confirm [data-cancel]')
+        click('#modelsDialog [data-cancel]')
+        assert command({'action':'state'})['glrDevice'] == state['glrDevice']
+    if state['glrNpuReady'] and state['glrDevice'] != 'NPU':
+        click(npu)
+        wait_for_state(lambda s: s['glrDevice'] == 'NPU')
+        expect(element(npu)).to_have_attribute('aria-pressed','true')
+        if state['downloads'][4]['phase'] == 'READY':
+            click('#poseModels')
+            group = '#models [data-component=face-glr] .faceDevices '
+            expect(element(group+'[data-device=NPU]')).to_have_attribute('aria-pressed','true')
+            expect(element(group+'[data-model=face-holistic] button:visible')).to_have_count(2)
+            click('#modelsDialog [data-cancel]')
+        click(glr+f'[data-device={state["glrDevice"]}]')
+        wait_for_state(lambda s: s['glrDevice'] == state['glrDevice'])
+    for prefix, key in [(holistic,'holisticDevice'),(glr,'glrDevice')]:
+        original = state[key]
+        changed = 'GPU' if original == 'CPU' else 'CPU'
+        click(prefix+f'[data-device={changed}]')
+        wait_for_state(lambda s: s[key] == changed)
+        expect(element(prefix+'[aria-pressed=true]')).to_have_text(changed)
+        body = {'action':'faceDevice', 'faceMode':True, 'enhancedFace':True,
+                'model':'face-glr' if prefix == glr else 'face-holistic', 'previous':original, 'device':original}
+        assert 'error' in command(body)
+        for invalid in ['HEXAGON','VULKAN','auto',True,None]:
+            assert 'error' in command({**body, 'previous':changed, 'device':invalid})
+        if prefix == holistic or not state['glrNpuReady']:
+            assert 'error' in command({**body, 'previous':changed, 'device':'NPU'})
+        assert command({'action':'state'})[key] == changed
+    capture('desktop-glr')
+    click('#basicFace')
+    wait_for_state(lambda s: not s['enhancedFace'] and s['model'] == 3)
+    expect(element(glr+'button:visible')).to_have_count(0)
+    click('#enhancedFace')
+    wait_for_state(lambda s: s['enhancedFace'] and s['holisticDevice'] != state['holisticDevice']
+                   and s['glrDevice'] != state['glrDevice'])
+    for prefix, key in [(holistic,'holisticDevice'),(glr,'glrDevice')]:
+        click(prefix+f'[data-device={state[key]}]')
+        wait_for_state(lambda s: s[key] == state[key])
+    click('#basicFace')
+    wait_for_state(lambda s: not s['enhancedFace'] and s['model'] == 3)
+    expect(element('#faceFields')).to_be_visible()
+    expect(element('#bodyFields')).to_be_hidden()
+    expect(element('#faceArt')).to_be_visible()
+    expect(element('#bodyArt')).to_be_hidden()
+    expect(element('#neutralControls')).to_be_hidden()
+    expect(element('#nativeFace')).to_be_checked()
+    expect(element('#expressions')).not_to_be_checked()
+    click('#nativeFace')
+    wait_for_state(lambda s: not s['nativeFace'] and not s['expressions'])
+    click('#expressions')
+    wait_for_state(lambda s: s['expressions'] and not s['nativeFace'])
+    click('#nativeFace')
+    wait_for_state(lambda s: s['nativeFace'] and s['expressions'])
+    # Simulate the eight meters and processor choices in this tab. No camera or app state changes.
+    assert page.evaluate('''() => {
+        const base = {...snapshot, cameraOpen:true, ready:true, faceVisible:15, faceMode:true,
+            faceMeters:[.1,.2,.3,.4,.5,.6,.7,.8], hands:true, upper:true, neutralProgress:33};
+        try {
+            renderTracking({...base, neutral:'SAMPLING'});
+            if ($('neutralControls').hidden || $('neutralProgress').hidden || !$('start').disabled ||
+                $('neutralProgress').value !== 33 || $('faceNeutral').textContent !== '取消校准') return false;
+            const meters = [...document.querySelectorAll('#faceLevels progress')];
+            if (meters.length !== 8 || meters.some((p,i) => p.value !== base.faceMeters[i])) return false;
+            if (!meters[7].parentNode.hidden) return false;
+            const enhanced = {...base, enhancedFace:true, holisticDevice:'CPU', glrDevice:'NPU',
+                glrNpu:true, glrNpuReady:true, neutral:'OFF'};
+            const control = (model,device) =>
+                document.querySelector(`#faceDevices [data-model=face-${model}] [data-device=${device}]`);
+            const gpu = control('holistic','GPU'), npu = control('glr','NPU');
+            renderTracking(enhanced);
+            if (meters[7].parentNode.hidden || npu.hidden || gpu.disabled ||
+                npu.getAttribute('aria-pressed') !== 'true' || control('holistic','NPU')) return false;
+            for (const update of [{active:true}, {neutral:'SAMPLING'}, {benchmarkRunning:true}]) {
+                renderTracking({...enhanced,...update});
+                if (!gpu.disabled || !control('glr','CPU').disabled || !$('basicFace').disabled) return false;
+            }
+            renderTracking({...enhanced, glrNpu:false, glrDevice:'GPU', glrNpuReady:false});
+            if (!npu.hidden || gpu.disabled) return false;
+            renderTracking({...enhanced, glrDevice:'GPU', glrNpuReady:false,
+                runtimes:[{id:'qnn',phase:'MISSING',total:1024,bytes:0}]});
+            if (npu.disabled || !npu.classList.contains('needDownload') ||
+                control('glr','GPU').getAttribute('aria-pressed') !== 'true') return false;
+            renderTracking({...base, enhancedFace:false, neutral:'OFF'});
+            if (!meters[7].parentNode.hidden || !npu.closest('.faceProcessor').hidden) return false;
+            renderTracking({...base, neutral:'READY', hands:false});
+            if (!$('neutralProgress').hidden || $('start').disabled || $('faceNeutral').textContent !== '清除校准' ||
+                !meters[3].parentNode.hidden || meters[5].parentNode.hidden) return false;
+            renderTracking({...base, neutral:'OFF', faceVisible:8});
+            if (!$('faceNeutral').disabled) return false;
+            renderTracking({...base, neutral:'READY', active:true, avatarFace:false});
+            if ($('avatarFace').hidden || !$('avatarFace').textContent.includes('未开启')) return false;
+            renderTracking({...base, neutral:'READY', active:true, avatarFace:true});
+            if ($('avatarFace').hidden || !$('avatarFace').textContent.includes('已启用')) return false;
+            renderTracking({...base, neutral:'READY', active:true, avatarFace:null});
+            return $('avatarFace').hidden && $('neutralControls').hidden && $('faceMode').disabled && $('bodyMode').disabled && $('enhancedFace').disabled &&
+                !$('stop').hidden && $('nativeFace').disabled && $('hands').disabled && $('upper').disabled && $('expressions').disabled;
+        } finally { renderTracking(snapshot) }
+    }''')
+    click('#hands')
+    wait_for_state(lambda s: s['faceMode'] and not s['hands'])
+    capture('desktop-face')
+    click('#hands')
+    wait_for_state(lambda s: s['hands'])
+    click('#bodyMode')
+    expect(element('#bodyFields')).to_be_visible()
+    expect(element('#faceFields')).to_be_hidden()
+    expect(element('#points')).to_have_value('6')
+    print('PASS waist only, sparse OSC IDs, canceled edits, remembered selection and face device controls', flush=True)
     click('#profiles button:nth-child(2)')
     expect(element('#profiles button:nth-child(2)')).to_have_attribute('aria-pressed','true')
     state = command({'action':'state'})
@@ -1421,6 +1590,9 @@ def check(page, url, receiver, quest, screenshots):
             expect(element('#confirmTitle')).to_contain_text(estimate['title'])
             expect(element('#confirmInfo')).to_contain_text('手机可用')
             info = element('#confirmInfo').inner_text()
+            for component in [*shared['runtimes'], *shared['downloads']]:
+                if component['id'] in estimate['dependencies']:
+                    assert component['title'] in info, (component['id'], info)
             assert ('Qualcomm AI Stack License' in info) == estimate['qnnLicense'], (estimate, info)
             expect(element('#confirmPreview')).to_contain_text('还需下载')
             click('#confirm [data-cancel]')
@@ -1434,9 +1606,16 @@ def check(page, url, receiver, quest, screenshots):
         row = element('#models .model').nth(i)
         row.locator('summary').click()
         expect(row.locator('.modelFiles a')).to_be_visible()
-        row.locator('.remove').click()
-        click('#confirm [data-cancel]')
+        if model['requiredBy']:
+            expect(row.locator('.remove')).to_be_hidden()
+            expect(row.locator('.dependents')).to_contain_text(model['requiredBy'])
+        else:
+            row.locator('.remove').click()
+            click('#confirm [data-cancel]')
     click('#modelsDialog [data-cancel]')
+    if command({'action':'state'})['faceMode']:
+        click('#bodyMode')
+        expect(element('#bodyFields')).to_be_visible()
     capture('tracking')
     tab('text')
     element('#editor').fill('未同步的网页草稿')
@@ -1678,10 +1857,10 @@ def check(page, url, receiver, quest, screenshots):
     scheme('light')
     for language, labels in [('ja',['チャット','字幕','モニター','追跡','設定']),
                              ('ko',['채팅','자막','모니터','트래킹','설정']),
-                             ('en',['Chat','Captions','Monitor','Body','Settings'])]:
+                             ('en',['Chat','Captions','Monitor','Tracking','Settings'])]:
         choose('interfaceLanguage',language)
         expect(element('html')).to_have_attribute('lang', language)
-        page.wait_for_function('code => snapshot.uiLanguage === code', arg=language)
+        wait_for_language(language)
         assert element('nav button').all_text_contents() == labels
         assert element('#destination').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
         expect(element('#savedPhrases')).to_contain_text(phrase)
@@ -1764,7 +1943,7 @@ def check(page, url, receiver, quest, screenshots):
     tab('settings')
     choose('interfaceLanguage','')
     expect(element('html')).to_have_attribute('lang', 'zh-CN')
-    page.wait_for_function("snapshot.uiLanguage === 'zh'")
+    wait_for_language('zh')
     page.reload()
     expect(element('#console')).to_be_visible()
     print('PASS persistent theme, reduced transparency, system changes, locale and multilingual 320px layout', flush=True)

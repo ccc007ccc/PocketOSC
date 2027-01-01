@@ -5,6 +5,7 @@ import io.pocketosc.core.Observation;
 import io.pocketosc.core.Quat;
 import io.pocketosc.core.Tracker;
 import io.pocketosc.core.TrackingFrame;
+import io.pocketosc.core.TrackerSelection;
 import io.pocketosc.core.Vec3;
 
 import static io.pocketosc.core.Joint.*;
@@ -22,7 +23,9 @@ public final class PoseSolver {
     private final TrackerFilter leftKnee = new TrackerFilter();
     private final TrackerFilter rightKnee = new TrackerFilter();
     private final TrackerFilter chest = new TrackerFilter();
-    private final int points;
+    private final TrackerFilter leftElbow = new TrackerFilter();
+    private final TrackerFilter rightElbow = new TrackerFilter();
+    private final TrackerSelection selection;
     private final double height;
 
     public enum Smoothing {
@@ -49,8 +52,11 @@ public final class PoseSolver {
     public PoseSolver(double heightMeters) { this(heightMeters, 5); }
 
     public PoseSolver(double heightMeters, int points) {
-        if (points != 3 && points != 5 && points != 6) throw new IllegalArgumentException("Use 3, 5 or 6 points");
-        this.points = points;
+        this(heightMeters, TrackerSelection.preset(points));
+    }
+
+    public PoseSolver(double heightMeters, TrackerSelection selection) {
+        this.selection = java.util.Objects.requireNonNull(selection);
         height = heightMeters;
         if (!(heightMeters > 0 && heightMeters <= 3)) throw new IllegalArgumentException("Invalid height in metres");
         calibration = new StandingCalibration(heightMeters);
@@ -107,12 +113,40 @@ public final class PoseSolver {
         Quat pelvis = Quat.fromBasis(x, z.cross(x), z);
         Smoothing mode = smoothing;
         lastOutput = time;
-        return new TrackingFrame(time, waist.apply(hips, pelvis, time, 0, mode),
-                foot(pose, l, LEFT_HEEL, LEFT_TOE, left, pelvis, mode),
-                foot(pose, r, RIGHT_HEEL, RIGHT_TOE, right, pelvis, mode),
-                points >= 5 ? knee(pose, LEFT_HIP, LEFT_KNEE, leftKnee, x, mode) : null,
-                points >= 5 ? knee(pose, RIGHT_HIP, RIGHT_KNEE, rightKnee, x, mode) : null,
-                points == 6 ? chest(pose, hips, mode) : null);
+        // Keep the waist and both feet as internal references for swap detection even
+        // in sparse layouts. A hidden reference must never reach the OSC sender.
+        Tracker center = waist.apply(hips, pelvis, time, 0, mode);
+        Tracker leftFoot = foot(pose, l, LEFT_HEEL, LEFT_TOE, left, pelvis, mode);
+        Tracker rightFoot = foot(pose, r, RIGHT_HEEL, RIGHT_TOE, right, pelvis, mode);
+        var frame = new TrackingFrame(time, selection.includes(1) ? center : null,
+                selection.includes(2) ? leftFoot : null, selection.includes(3) ? rightFoot : null,
+                selection.includes(4) ? knee(pose, LEFT_HIP, LEFT_KNEE, leftKnee, x, mode) : null,
+                selection.includes(5) ? knee(pose, RIGHT_HIP, RIGHT_KNEE, rightKnee, x, mode) : null,
+                selection.includes(6) ? chest(pose, hips, mode) : null,
+                selection.includes(7) ? elbow(pose, LEFT_SHOULDER, LEFT_ELBOW, leftElbow, x, mode) : null,
+                selection.includes(8) ? elbow(pose, RIGHT_SHOULDER, RIGHT_ELBOW, rightElbow, x, mode) : null);
+        return frame.mask() == 0 ? null : frame;
+    }
+
+    // VRChat attaches an elbow tracker to the upper arm. Transport the cuff's
+    // right axis along the shortest rotation from vertical to the upper arm.
+    private Tracker elbow(CameraPose pose, Joint shoulder, Joint joint, TrackerFilter filter,
+                          Vec3 side, Smoothing mode) {
+        if (pose.point(shoulder) == null || pose.point(joint) == null) return filter.missing();
+        Vec3 position = calibration.room(pose.point(joint));
+        Vec3 arm = calibration.room(pose.point(shoulder)).subtract(position);
+        if (arm.length() < 0.08 * height || arm.length() > 0.30 * height) return filter.missing();
+        // A virtual cuff sits on the upper arm just above the joint.
+        position = position.add(arm.scale(0.16));
+        Vec3 y = arm.normalized();
+        Vec3 lateral = new Vec3(side.x(), 0, side.z()).normalized();
+        if (y.y() > -.98) {
+            // No sudden flip when a bent arm passes directly in front of the camera.
+            lateral = lateral.subtract(UP.add(y).scale(lateral.dot(y) / (1 + y.y())));
+        } else if (filter.previous != null) {
+            lateral = filter.previous.rotation().rotate(RIGHT);
+        }
+        return segment(filter, position, arm, lateral, mode);
     }
 
     // A tracker just above the knee is attached to the thigh. Derive the long axis from
@@ -176,6 +210,8 @@ public final class PoseSolver {
         leftKnee.clear();
         rightKnee.clear();
         chest.clear();
+        leftElbow.clear();
+        rightElbow.clear();
     }
 
     private boolean looksSwapped(Vec3 across, Vec3 l, Vec3 r) {

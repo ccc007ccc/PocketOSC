@@ -31,8 +31,8 @@ android {
         minSdk = 28
         targetSdk = 37
         testInstrumentationRunner = 'io.pocketosc.DeviceChecks'
-        versionCode = 27
-        versionName = '0.7.1'
+        versionCode = 28
+        versionName = '0.8.0'
         ndk { abiFilters 'arm64-v8a' }
     }
     signingConfigs {
@@ -101,6 +101,8 @@ dependencies {
     implementation "androidx.camera:camera-lifecycle:$camera"
     implementation "androidx.camera:camera-view:$camera"
     implementation 'com.google.mediapipe:tasks-vision:1.5.0'
+    implementation 'com.google.protobuf:protobuf-javalite:4.26.1'
+    implementation 'com.google.ai.edge.litert:litert:2.4.2'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20250517'
 }
@@ -151,7 +153,10 @@ apply from: 'runtimes.gradle'
 abstract class BindingLoader implements AsmClassVisitorFactory<InstrumentationParameters.None> {
     @Override boolean isInstrumentable(ClassData data) {
         return data.className in ['ai.onnxruntime.OnnxRuntime',
+            'com.google.ai.edge.litert.CompiledModel', 'com.google.ai.edge.litert.Environment',
+            'com.google.ai.edge.litert.TensorBuffer',
             'com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker',
+            'com.google.mediapipe.tasks.vision.holisticlandmarker.HolisticLandmarker',
             'com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector']
     }
     @Override ClassVisitor createClassVisitor(ClassContext context, ClassVisitor next) {

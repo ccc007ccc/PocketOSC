@@ -45,7 +45,7 @@
     <string name="models_dependencies">依赖 %1$s</string>
     <string name="models_dependents">使用方 %1$s</string>
     <string name="models_source">来源与许可</string>
-    <string name="models_tracking">切换模型会结束追踪，需要重新校准。</string>
+    <string name="models_tracking">请先停止追踪，再切换模型。</string>
     <string name="models_background">系统限制了后台下载，请保持应用在前台。中断后可继续。</string>
     <string name="models_calculating">正在计算下载量和可用空间…</string>
     <string name="models_insufficient">空间不足，请清理后重试。</string>

@@ -6,6 +6,7 @@ import io.pocketosc.BuildConfig
 import io.pocketosc.Page
 import io.pocketosc.PocketSession
 import io.pocketosc.PoseOverlay
+import io.pocketosc.core.TrackerSelection
 import io.pocketosc.R
 import io.pocketosc.chat.CHAT_LIMIT
 import io.pocketosc.chat.ChatText
@@ -22,7 +23,15 @@ import io.pocketosc.chat.splitIntervals
 import io.pocketosc.chat.textProblem
 import io.pocketosc.i18n.statusText
 import io.pocketosc.network.OscTarget
+import io.pocketosc.pose.FACE_LABEL
+import io.pocketosc.pose.FACE_MODEL
+import io.pocketosc.pose.GLR_MODEL
+import io.pocketosc.pose.FaceDevice
+import io.pocketosc.pose.GLR_LABEL
 import io.pocketosc.pose.PoseModels
+import io.pocketosc.solve.FaceSolver
+import io.pocketosc.solve.FaceCalibration
+import io.pocketosc.core.FaceFrame
 import io.pocketosc.pose.description
 import io.pocketosc.pose.hardwareNotice
 import io.pocketosc.solve.PoseSolver.Smoothing
@@ -48,10 +57,26 @@ internal fun PocketSession.webRequest(q: JSONObject, secure: Boolean = false): J
     fun error(message: String) = JSONObject().put("error", statusText(message, uiLanguage))
     val action = q.getString("action")
     if (benchmarkRunning && (action == "camera" || action == "start" || action == "restart" ||
-            action == "model" || action == "remove")) return error(WEB_MODEL_UNAVAILABLE)
+            action == "model" || action == "faceProfile" || action == "faceDevice" || action == "trackingMode" || action == "remove")) return error(WEB_MODEL_UNAVAILABLE)
     val index = q.optInt("index", -1)
     val owner = screen
     val target = osc.target
+    fun changeMode(face: Boolean) {
+        require(!ui.active)
+        if (owner != null) owner.setFaceMode(face) else {
+            ui.faceMode = face
+            saveTracking()
+        }
+    }
+    fun changeFaceProfile(enhanced: Boolean) {
+        require(ui.faceMode && !ui.active && ui.neutral != FaceCalibration.State.SAMPLING)
+        if (owner != null) owner.selectFaceModel(enhanced) else {
+            ui.enhancedFace = enhanced
+            saveTracking()
+        }
+    }
+    fun sameMode() = (q.opt("faceMode") ?: false) == ui.faceMode &&
+        (!ui.faceMode || (q.opt("enhancedFace") ?: false) == ui.enhancedFace)
     val model = PoseModels.values().getOrNull(index)
     fun sameTarget() = q.has("address") && q.has("port") &&
         q.getString("address") == target.host && q.getInt("port") == target.port
@@ -219,14 +244,69 @@ internal fun PocketSession.webRequest(q: JSONObject, secure: Boolean = false): J
         }
         "download", "pause", "cancel", "remove" -> webTransfer(action, q, secure)?.let { return error(it) }
         "model" -> {
-            requireNotNull(model)
-            if (!models.ready(model)) return error("请先下载该模型。")
-            if (owner != null) owner.selectModel(model) else { ui.model = model; saveTracking() }
+            require(!ui.active)
+            if (index == PoseModels.values().size || index == PoseModels.values().size + 1) {
+                val enhanced = index != PoseModels.values().size
+                if (!models.faceReady(enhanced, ui.faceDevices)) return error("请先下载该模型。")
+                changeMode(true)
+                changeFaceProfile(enhanced)
+            } else {
+                requireNotNull(model)
+                if (!models.ready(model)) return error("请先下载该模型。")
+                changeMode(false)
+                if (owner != null) owner.selectModel(model) else { ui.model = model; saveTracking() }
+            }
+        }
+        "trackingMode" -> {
+            require(q.opt("previous") == ui.faceMode)
+            changeMode(requireNotNull(q.opt("faceMode") as? Boolean))
+        }
+        "faceProfile" -> {
+            require(q.opt("previous") == ui.enhancedFace)
+            changeFaceProfile(requireNotNull(q.opt("enhancedFace") as? Boolean))
+        }
+        "faceDevice" -> {
+            require(ui.faceMode && sameMode())
+            val id = requireNotNull(q.opt("model") as? String)
+            val current = when (id) {
+                FACE_MODEL -> ui.faceDevices.holistic
+                GLR_MODEL -> { require(ui.enhancedFace); ui.faceDevices.glr }
+                else -> throw IllegalArgumentException("Unknown face model")
+            }
+            require(q.opt("previous") == current.name)
+            val device = requireNotNull(FaceDevice.entries.find { it.name == q.opt("device") })
+            if (!selectFaceDevice(id, device)) return error(WEB_MODEL_UNAVAILABLE)
+        }
+        "faceNeutral" -> {
+            require(owner != null && ui.faceMode && ui.cameraOpen && !ui.active)
+            require(q.opt("previous") == ui.neutral.name)
+            require(ui.neutral == FaceCalibration.State.READY || ui.neutral == FaceCalibration.State.SAMPLING ||
+                ui.ready && ui.faceFrame.detected(FaceFrame.FACE))
+            owner.adjustNeutral()
+        }
+        "faceOptions" -> {
+            require(ui.faceMode && !ui.active)
+            val previous = q.getJSONObject("previous")
+            require(previous.opt("nativeFace") == ui.nativeFace &&
+                previous.opt("hands") == ui.faceHands && previous.opt("upper") == ui.faceUpper &&
+                previous.opt("expressions") == ui.expressions)
+            val nativeFace = requireNotNull(q.opt("nativeFace") as? Boolean)
+            val hands = requireNotNull(q.opt("hands") as? Boolean)
+            val upper = requireNotNull(q.opt("upper") as? Boolean)
+            val expressions = requireNotNull(q.opt("expressions") as? Boolean)
+            if (owner != null) owner.faceOptions(nativeFace, expressions, hands, upper) else {
+                ui.nativeFace = nativeFace
+                ui.expressions = expressions
+                ui.faceHands = hands
+                ui.faceUpper = upper
+                saveTracking()
+            }
         }
         "camera" -> {
             if (owner == null) return error("请将 PocketOSC 切到前台再开相机。")
             if (!owner.trackingCameraAvailable()) return error("这台设备不能拍摄全身。请在手机上开启身体追踪。")
-            if (!models.ready(ui.model)) return error("请先选择并下载一个模型。")
+            require(sameMode())
+            if (!owner.trackingModelReady()) return error("请先选择并下载一个模型。")
             if (owner.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
                 return error("首次使用请在手机上点击打开相机并授权。")
             ui.page = Page.TRACKING
@@ -234,24 +314,46 @@ internal fun PocketSession.webRequest(q: JSONObject, secure: Boolean = false): J
         }
         "closeCamera" -> owner?.closeCamera()
         "height" -> {
-            require(!ui.active)
+            require(!ui.faceMode && !ui.active)
             ui.height = q.getInt("height").also { require(it in 50..300) }.toString()
             saveTracking()
         }
         "start", "restart" -> {
             require(owner != null && ui.ready && ui.active == (action == "restart"))
             if (!sameTarget()) return error("OSC 目标已变化，请重新确认。")
-            val cm = if (action == "restart") ui.height.toInt() else q.getInt("height")
-            target.tracking(cm, ui.points)
-            ui.height = cm.toString()
+            require(sameMode())
+            if (ui.faceMode) {
+                require(ui.neutral != FaceCalibration.State.SAMPLING && q.opt("neutral") == ui.neutral.name)
+                require(action == "start" && q.opt("nativeFace") == ui.nativeFace &&
+                    q.opt("hands") == ui.faceHands && q.opt("upper") == ui.faceUpper &&
+                    q.opt("expressions") == ui.expressions)
+            } else {
+                require(!q.has("selectedMask") || q.opt("selectedMask") == ui.selection.mask())
+                val cm = if (action == "restart") ui.height.toInt() else q.getInt("height")
+                target.tracking(cm, ui.selection)
+                ui.height = cm.toString()
+            }
             if (ui.active) owner.endTracking()
             owner.startTracking()
         }
         "stop" -> owner?.endTracking()
         "points" -> {
-            val count = q.getInt("points")
-            require(!ui.active && count in listOf(3, 5, 6))
-            if (owner != null) owner.setPoints(count) else { ui.points = count; saveTracking() }
+            require(!ui.active && !ui.faceMode)
+            require(!q.has("previousCustom") || q.opt("previousCustom") == ui.customMask)
+            require(!q.has("previousPoints") || q.opt("previousPoints") == ui.points)
+            val count = requireNotNull(q.get("points") as? Int)
+            if (count == 0) {
+                val mask = requireNotNull(q.get("mask") as? Int)
+                require(mask in 1..TrackerSelection.ALL)
+                if (owner != null) owner.setCustomPoints(mask) else {
+                    ui.customMask = mask
+                    ui.points = 0
+                    saveTracking()
+                }
+            } else {
+                require(count in listOf(1, 3, 5, 6))
+                if (owner != null) owner.setPoints(count) else { ui.points = count; saveTracking() }
+            }
         }
         "lens" -> {
             require(owner != null && ui.cameraOpen && ui.lenses.isNotEmpty() && index in 0..ui.lenses.size)
@@ -328,8 +430,22 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
         .put("ready", ui.ready).put("active", ui.active)
         .put("stats", notice(screen?.trackingStats(language) ?: ui.stats))
         .put("status", notice(screen?.trackingStatus(language) ?: ui.status))
-        .put("points", ui.points).put("progress", ui.progress).put("height", ui.height)
-        .put("model", ui.model.ordinal).put("lens", ui.lensIndex).put("smoothing", ui.profile.ordinal)
+        .put("points", ui.points).put("selectedMask", ui.selection.mask()).put("customMask", ui.customMask)
+        .put("progress", ui.progress).put("height", ui.height)
+        .put("enhancedFace", ui.enhancedFace).put("faceBackend", ui.faceBackend)
+        .put("holisticDevice", ui.faceDevices.holistic.name).put("glrDevice", ui.faceDevices.glr.name)
+        .put("glrNpu", models.glrNpu).put("glrNpuReady", models.glrNpuReady)
+        .put("benchmarkRunning", benchmarkRunning)
+        .put("faceMode", ui.faceMode).put("nativeFace", ui.nativeFace).put("expressions", ui.expressions)
+        .put("hands", ui.faceHands).put("upper", ui.faceUpper)
+        .put("faceVisible", ui.faceFrame.visible()).put("avatarFace", ui.avatarFace ?: JSONObject.NULL)
+        .put("neutral", ui.neutral.name).put("neutralProgress", ui.neutralProgress)
+        .put("faceMeters", JSONArray(listOf(ui.faceFrame.value(FaceSolver.BLINK), ui.faceFrame.value("v2/JawOpen"),
+            maxOf(ui.faceFrame.value("v2/MouthSmileLeft"), ui.faceFrame.value("v2/MouthSmileRight")),
+            ui.faceFrame.value("PocketOSC/Hand/Left/Grip"), ui.faceFrame.value("PocketOSC/Hand/Right/Grip"),
+            ui.faceFrame.value("PocketOSC/Upper/Left/Raise"), ui.faceFrame.value("PocketOSC/Upper/Right/Raise"),
+            ui.faceFrame.value("v2/TongueOut"))))
+        .put("model", if (ui.faceMode) PoseModels.values().size + (if (ui.enhancedFace) 1 else 0) else ui.model.ordinal).put("lens", ui.lensIndex).put("smoothing", ui.profile.ordinal)
         .put("lenses", JSONArray(ui.lenses.map(::notice)).put(notice("恢复自动选镜")))
     writeModelState(result, language, full, secure)
     if (full) {
@@ -337,17 +453,19 @@ private fun PocketSession.webState(full: Boolean, knownHistory: String, language
         val bones = JSONArray()
         for (edge in PoseOverlay.bones()) bones.put(JSONArray().put(edge[0].ordinal).put(edge[1].ordinal)
             .put(edge[0].name.startsWith("RIGHT_")))
+        val faceDescriptions = listOf(resources.getString(R.string.face_model_summary),
+            resources.getString(R.string.face_glr_summary))
         result.put("bones", bones).put("uiLanguage", language)
-            .put("poseDescriptions", JSONArray(PoseModels.values().map { notice(it.description) }))
-            .put("poseNotices", JSONArray(PoseModels.values().map { notice(it.hardwareNotice) }))
+            .put("poseDescriptions", JSONArray(PoseModels.values().map { notice(it.description) } + faceDescriptions))
+            .put("poseNotices", JSONArray(PoseModels.values().map { notice(it.hardwareNotice) } + listOf("", "")))
             .put("profiles", JSONArray(resources.getStringArray(R.array.profiles).toList()))
             .put("names", JSONArray(resources.getStringArray(R.array.tracker_names).toList()))
-            .put("models", JSONArray(PoseModels.values().map { it.label }))
+            .put("models", JSONArray(PoseModels.values().map { it.label } + listOf(FACE_LABEL, GLR_LABEL)))
             .put("modelNotes", JSONArray(PoseModels.values().map {
                 listOf(it.description, it.hardwareNotice).filter(String::isNotEmpty)
                     .joinToString(if (language == "zh") "。" else " ", transform = ::notice)
-            }))
-            .put("sizes", JSONArray(PoseModels.values().map { models[it].total }))
+            } + faceDescriptions))
+            .put("sizes", JSONArray(PoseModels.values().map { models[it].total } + listOf(models.face.total, models.glr.total)))
             .put("languages", JSONArray(mtLanguages.map { JSONArray().put(it.key).put(notice(it.value)) }))
             .put("tokens", JSONArray(fields.map { JSONArray().put(it.key).put(notice(it.value)) }))
             .put("chatLimit", CHAT_LIMIT).put("editorLimit", EDITOR_LIMIT).put("lineLimit", LINE_LIMIT)

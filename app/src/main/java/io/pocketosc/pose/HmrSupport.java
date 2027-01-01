@@ -6,10 +6,8 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.system.Os;
 import android.util.Log;
 
-import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -22,7 +20,6 @@ import ai.onnxruntime.OnnxJavaType;
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
-import ai.onnxruntime.OrtHardwareDevice;
 import ai.onnxruntime.OrtSession;
 import io.pocketosc.BuildConfig;
 import io.pocketosc.components.ComponentFiles;
@@ -35,8 +32,6 @@ import io.pocketosc.core.Vec3;
 public final class HmrSupport implements PoseEstimator.Profiled {
     private static final int SIDE = 288;
     private static final Joint[] JOINTS = Joint.values();
-    private static final String PROVIDER = "QNNExecutionProvider";
-    private static boolean registered;
     private final Bitmap crop = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888);
     private final Canvas canvas = new Canvas(crop);
     private final Matrix transform = new Matrix();
@@ -69,25 +64,6 @@ public final class HmrSupport implements PoseEstimator.Profiled {
         return ByteBuffer.allocateDirect(4*n).order(ByteOrder.nativeOrder()).asFloatBuffer();
     }
 
-    private static synchronized void configure(OrtEnvironment env, OrtSession.SessionOptions options,
-                                               String directory) throws Exception {
-        if (!registered) {
-            Os.setenv("ADSP_LIBRARY_PATH", directory + ";/vendor/lib/rfsa/adsp;/vendor/dsp", true);
-            env.registerExecutionProviderLibrary(PROVIDER, new File(directory, "libonnxruntime_providers_qnn.so").getPath());
-            registered = true;
-        }
-        for (var ep : env.getEpDevices()) {
-            if (!PROVIDER.equals(ep.getEpName()) || ep.getDevice().getType() != OrtHardwareDevice.OrtHardwareDeviceType.NPU) continue;
-            options.addConfigEntry("session.disable_cpu_ep_fallback", "1");
-            Map<String, String> settings = new HashMap<>();
-            settings.put("backend_path", new File(directory, "libQnnHtp.so").getPath());
-            settings.put("htp_performance_mode", "burst");
-            options.addExecutionProvider(Collections.singletonList(ep), settings);
-            return;
-        }
-        throw new IllegalStateException("QNN NPU unavailable");
-    }
-
     private void initialize(Context context, ComponentFiles files, boolean npu) throws Exception {
         var env = OrtEnvironment.getEnvironment();
         env.setTelemetry(false);
@@ -96,7 +72,7 @@ public final class HmrSupport implements PoseEstimator.Profiled {
         networkBytes = files.map(id, PoseCatalog.FIT1);
         bodyBytes = files.map(id, PoseCatalog.BODY);
         try (var options = new OrtSession.SessionOptions()) {
-            if (npu) configure(env, options, files.directory("qnn").getAbsolutePath());
+            if (npu) QnnHtp.configure(env, options, files.directory("qnn").getAbsolutePath());
             fit = env.createSession(networkBytes, options);
         }
         try (var options = new OrtSession.SessionOptions()) {

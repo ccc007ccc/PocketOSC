@@ -31,7 +31,7 @@ final class CameraPose {
         double weight = 0, sumA = 0, sumB = 0, sumX = 0, sumY = 0;
         double sumRays = 0, sumProducts = 0, sumSquares = 0;
         for (Joint joint : JOINTS) {
-            // Arms and nose are preview-only. A headset or controller may obscure them.
+            // Never let arm motion perturb the common camera fit.
             if (joint == NOSE || joint == LEFT_ELBOW || joint == RIGHT_ELBOW
                     || joint == LEFT_WRIST || joint == RIGHT_WRIST) continue;
             Landmark mark = input.get(joint);
@@ -77,6 +77,15 @@ final class CameraPose {
             if (!p.finite() || p.z() <= 0.05 || p.z() > 15) return null;
             pose.points[i] = p;
         }
+        pose.armPoint(input, LEFT_ELBOW, offset);
+        pose.armPoint(input, RIGHT_ELBOW, offset);
         return pose;
+    }
+
+    private void armPoint(Observation input, Joint joint, Vec3 offset) {
+        Landmark mark = input.get(joint);
+        if (mark == null || !mark.visible()) return;
+        Vec3 p = mark.point().add(offset);
+        if (p.finite() && p.z() > 0.05 && p.z() <= 15) points[joint.ordinal()] = p;
     }
 }

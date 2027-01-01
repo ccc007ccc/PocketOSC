@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.util.AttributeSet;
 import android.view.View;
 
+import io.pocketosc.pose.FaceAnalysis;
 import io.pocketosc.core.Joint;
 import io.pocketosc.core.Observation;
 
@@ -38,6 +39,7 @@ public final class PoseOverlay extends View {
     private final RectF bounds = new RectF();
     final Skeleton skeleton = new Skeleton();
     private final float dp;
+    private float[] outline, leftHand, rightHand;
 
     public PoseOverlay(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -46,6 +48,7 @@ public final class PoseOverlay extends View {
     }
 
     void clear() {
+        outline = leftHand = rightHand = null;
         mapped = false;
         skeleton.clear();
         invalidate();
@@ -54,6 +57,11 @@ public final class PoseOverlay extends View {
     // Preview and analysis share a FIT_CENTER viewport. CameraX already rotated the
     // crop rectangle with its pixels. Apply front-camera mirroring only for display.
     void show(Observation pose, RectF crop, boolean front) {
+        show(pose, crop, front, null);
+    }
+
+    void show(Observation pose, RectF crop, boolean front, FaceAnalysis face) {
+        outline = leftHand = rightHand = null;
         skeleton.update(pose);
         bounds.set(0, 0, getWidth(), getHeight());
         if (bounds.isEmpty() || crop.isEmpty()) { mapped = false; invalidate(); return; }
@@ -66,6 +74,14 @@ public final class PoseOverlay extends View {
             xy[i*2+1] = skeleton.y(joint) * pose.height();
         }
         imageToView.mapPoints(xy);
+        if (face != null) {
+            outline = face.getOutline().clone();
+            leftHand = face.getLeft().clone();
+            rightHand = face.getRight().clone();
+            imageToView.mapPoints(outline);
+            imageToView.mapPoints(leftHand);
+            imageToView.mapPoints(rightHand);
+        }
         mapped = true;
         invalidate();
     }
@@ -73,6 +89,18 @@ public final class PoseOverlay extends View {
     private boolean mapped;
 
     Matrix previewTransform() { return mapped ? new Matrix(imageToView) : null; }
+
+    private void hand(Canvas canvas, float[] points, int color) {
+        if (points.length != 42) return;
+        paint.setColor(color);
+        paint.setStrokeWidth(dp * 1.6f);
+        for (int i = 1; i < 21; ++i) {
+            int j = (i - 1) % 4 == 0 ? 0 : i - 1;
+            canvas.drawLine(points[2*j], points[2*j+1], points[2*i], points[2*i+1], paint);
+        }
+        paint.setStrokeWidth(dp * 3);
+        canvas.drawPoints(points, paint);
+    }
 
     @Override protected void onDraw(Canvas canvas) {
         if (!mapped) return;
@@ -90,6 +118,13 @@ public final class PoseOverlay extends View {
             for (int i = 0; i < JOINTS.length; i++) {
                 if (skeleton.visible(JOINTS[i])) canvas.drawCircle(xy[2*i], xy[2*i+1], dp * (pass == 0 ? 5 : 3), paint);
             }
+        }
+        if (outline != null) {
+            paint.setStrokeWidth(dp * 2.5f);
+            paint.setColor(0xffffffff);
+            canvas.drawPoints(outline, paint);
+            hand(canvas, leftHand, 0xff67ffda);
+            hand(canvas, rightHand, 0xffffbd87);
         }
     }
 }

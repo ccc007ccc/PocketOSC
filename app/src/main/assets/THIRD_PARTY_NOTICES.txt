@@ -115,12 +115,27 @@ The Apache license covers Glasmio code. Its upstream notices identify
 artwork and sample resources subject to separate terms.
 
 
-MediaPipe Tasks for Android 1.5.0 and Pose Landmarker
+MediaPipe Tasks for Android 1.5.0, Pose Landmarker and Holistic Landmarker
 
 The MediaPipe Authors / Google
 https://github.com/google-ai-edge/mediapipe
 https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker
 https://github.com/google-ai-edge/mediapipe#privacy-notice
+
+Face tracking uses the original Holistic Landmarker float16 v1 bundle from Google,
+downloaded on request. The model cards specify the Apache License 2.0.
+https://ai.google.dev/edge/mediapipe/solutions/vision/holistic_landmarker
+https://storage.googleapis.com/mediapipe-models/holistic_landmarker/holistic_landmarker/float16/1/holistic_landmarker.task
+https://huggingface.co/litert-community/MediaPipe-HolisticLandmarker
+
+Google GLR (GNM Landmark Regressor) v4.0 Small
+Google, Apache License 2.0
+https://huggingface.co/google/glr-v4/blob/e7139c988ea7c1c6f0fc481fc0a5d7198f0f217a/README.md
+https://github.com/google/GNM
+The original TFLite model is downloaded on request for enhanced face tracking.
+PocketOSC runs it with LiteRT or converts the graph in memory for ONNX Runtime
+and Qualcomm QNN, with output decoding performed by PocketOSC. No model weights
+are bundled with this application.
 
 Full and Lite use the unmodified float16 v1 model bundles available from Google.
 https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task

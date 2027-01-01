@@ -40,6 +40,10 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import io.pocketosc.camera.CameraController;
 import io.pocketosc.pose.PoseModels;
+import io.pocketosc.core.TrackerSelection;
+import io.pocketosc.core.FaceFrame;
+import io.pocketosc.osc.FaceOutput;
+import io.pocketosc.solve.FaceCalibration;
 
 public final class MainActivity extends ComponentActivity implements CameraController.Listener {
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -57,8 +61,16 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     private volatile FrameAnalyzer.Source source;
     private volatile TrackingSession session;
     private boolean stickyStatus;
+    private FaceOutput faceOutput;
+    private OscTarget faceTarget;
+    private long faceRun, faceStarted;
+    private final FaceCalibration neutral = new FaceCalibration();
+    // A browser may switch tabs or change the output while Android is showing a permission dialog.
+    private record StartRequest(FrameAnalyzer.Source source, OscTarget target, FaceOutput.Options face,
+                                FaceCalibration.State calibration, TrackerSelection selection, String height) {}
+    private StartRequest localRequest;
+    private String cameraRequestModel, resumeModel;
     private final FrameWatchdog frames = new FrameWatchdog();
-    private boolean resumeCamera;
     private long nextStats;
     private String[] trackerNames;
     String[] profiles;
@@ -82,6 +94,9 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     private final Runnable checkFrames = () -> updatePreview(null);
     private final androidx.activity.result.ActivityResultLauncher<String> requestCamera =
             registerForActivityResult(new RequestPermission(), granted -> {
+                String requested = cameraRequestModel;
+                cameraRequestModel = null;
+                if (ui.getPage() != Page.TRACKING || !ui.getCameraModel().equals(requested)) return;
                 if (granted) openCamera();
                 else {
                     ui.setIntro(getString(R.string.permission));
@@ -90,8 +105,11 @@ public final class MainActivity extends ComponentActivity implements CameraContr
             });
     private final androidx.activity.result.ActivityResultLauncher<String> requestLocal =
             registerForActivityResult(new RequestPermission(), granted -> {
-                if (granted && camera != null) begin();
-                else if (!granted) showError(context -> context.getString(R.string.local_permission));
+                boolean current = camera != null && source != null && localRequest != null
+                        && source == localRequest.source() && localRequest.equals(startRequest());
+                localRequest = null;
+                if (current && granted) begin();
+                else if (current) showError(context -> context.getString(R.string.local_permission));
             });
 
     @Override protected void attachBaseContext(Context base) {
@@ -115,7 +133,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         ui.setIntro(getString(R.string.intro));
         status(R.string.setup);
         analyzer = new FrameAnalyzer(this);
-        resumeCamera = state != null && state.getBoolean("camera");
+        resumeModel = state == null ? null : state.getString("cameraModel");
         controls();
         ToolboxKt.installToolbox(this);
     }
@@ -146,24 +164,61 @@ public final class MainActivity extends ComponentActivity implements CameraContr
 
     public void onModelsChanged() {
         if (models.getChecking()) return;
-        if (!models.ready(ui.getModel())) {
+        if (!ui.getFaceMode() && !models.ready(ui.getModel())) {
             for (var model : PoseModels.values()) {
                 if (models.ready(model)) { selectModel(model); break; }
             }
         }
-        if (resumeCamera && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) openCamera();
+        if (getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) resumePreview();
+    }
+
+    public boolean trackingModelReady() {
+        return ui.getFaceMode() ? models.faceReady(ui.getEnhancedFace(), ui.getFaceDevices()) : models.ready(ui.getModel());
+    }
+
+    public void setFaceMode(boolean face) {
+        if (ui.getActive() || face == ui.getFaceMode()) return;
+        closeCamera();
+        ui.setFaceMode(face);
+        tools.saveTracking();
+        onModelsChanged();
+    }
+
+    public void selectFaceModel(boolean enhanced) {
+        if (ui.getActive() || !ui.getFaceMode() || ui.getEnhancedFace() == enhanced) return;
+        if (!models.faceReady(enhanced, ui.getFaceDevices()) || camera == null) closeCamera();
+        ui.setEnhancedFace(enhanced);
+        if (camera != null) resumeModel = ui.getCameraModel();
+        tools.saveTracking();
+        if (source != null) onLensChanged(source.generation());
+    }
+
+    public void reloadFaceDevice() {
+        if (source != null && ui.getFaceMode() && !ui.getActive()) onLensChanged(source.generation());
+    }
+
+    public void faceOptions(boolean nativeFace, boolean expressions, boolean hands, boolean upper) {
+        if (ui.getActive() || !ui.getFaceMode()) return;
+        ui.setNativeFace(nativeFace);
+        ui.setExpressions(expressions);
+        ui.setFaceHands(hands);
+        ui.setFaceUpper(upper);
+        tools.saveTracking();
     }
 
     public void requestPreview() {
-        if (tools.getBenchmarkRunning() || !trackingCameraAvailable() || !models.ready(ui.getModel())) return;
+        if (tools.getBenchmarkRunning() || !trackingCameraAvailable() || !trackingModelReady()) return;
         if (granted(Manifest.permission.CAMERA)) openCamera();
         else if (ui.getSettingsNeeded()) AppSettings.show(this, deviceProfile);
-        else requestCamera.launch(Manifest.permission.CAMERA);
+        else if (cameraRequestModel == null) {
+            cameraRequestModel = ui.getCameraModel();
+            requestCamera.launch(Manifest.permission.CAMERA);
+        }
     }
 
     public void toggleTracking() {
-        if (session == null) begin();
-        else { stopTracking(); status(R.string.instruction); }
+        if (!ui.getActive()) begin();
+        else { stopTracking(); status(ui.getFaceMode() ? R.string.face_preview : R.string.instruction); }
     }
 
     @Override protected void onStart() {
@@ -178,7 +233,8 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     private void rotationChanged() {
-        if (camera != null && camera.updateRotation()) status(R.string.rotation_note);
+        if (camera != null && camera.updateRotation())
+            status(ui.getFaceMode() ? R.string.loading : R.string.rotation_note);
     }
 
     public boolean trackingCameraAvailable() {
@@ -187,8 +243,16 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     public void setPoints(int count) {
-        if (session != null || (count != 3 && count != 5 && count != 6)) throw new IllegalArgumentException();
+        if (ui.getActive()) return;
+        TrackerSelection.preset(count);
         ui.setPoints(count);
+        tools.saveTracking();
+    }
+
+    public void setCustomPoints(int mask) {
+        if (ui.getActive()) return;
+        ui.setCustomMask(new TrackerSelection(mask).mask());
+        ui.setPoints(0);
         tools.saveTracking();
     }
 
@@ -211,11 +275,11 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         ui.setStatus(text.render(this));
     }
 
-    private String labels(Context context, int mask, int points) {
+    private String labels(Context context, int mask) {
         String[] labels = context == this ? trackerNames : context.getResources().getStringArray(R.array.tracker_names);
         String separator = context.getString(R.string.tracker_separator);
         StringBuilder names = new StringBuilder();
-        for (int i = 0; i < points; i++) {
+        for (int i = 0; i < labels.length; i++) {
             if ((mask & (1 << i)) == 0) continue;
             if (names.length() > 0) names.append(separator);
             names.append(labels[i]);
@@ -225,6 +289,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
 
     public void smooth(Smoothing mode) {
         if (session != null) session.setSmoothing(mode);
+        analyzer.smoothing = mode;
         ui.setProfile(mode);
         tools.saveTracking();
     }
@@ -233,11 +298,20 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
 
+    private void resumePreview() {
+        if (camera != null || resumeModel == null) return;
+        if (resumeModel.equals(ui.getCameraModel())) openCamera();
+        else resumeModel = null;
+    }
+
     private void openCamera() {
-        if (tools.getBenchmarkRunning() || camera != null || !trackingCameraAvailable() || !models.ready(ui.getModel()) || !granted(Manifest.permission.CAMERA)) return;
-        resumeCamera = true;
+        if (tools.getBenchmarkRunning() || camera != null || !trackingCameraAvailable() || !trackingModelReady() || !granted(Manifest.permission.CAMERA)) return;
+        resumeModel = ui.getCameraModel();
         status(R.string.loading);
-        camera = new CameraController(this, getPreview(), this, getSharedPreferences(settingsName + ".camera", MODE_PRIVATE));
+        analyzer.smoothing = ui.getProfile();
+        String suffix = ui.getFaceMode() ? ".faceCamera" : ".camera";
+        camera = new CameraController(this, getPreview(), this,
+                getSharedPreferences(settingsName + suffix, MODE_PRIVATE), ui.getFaceMode());
         cameraDisplays = getSystemService(DisplayManager.class);
         if (cameraDisplays != null) cameraDisplays.registerDisplayListener(displayListener, main);
         controls();
@@ -246,7 +320,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     public void closeCamera() {
-        resumeCamera = false;
+        cameraRequestModel = resumeModel = null;
         if (camera == null) return;
         var old = camera;
         camera = null;
@@ -265,8 +339,9 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     public void selectModel(PoseModels next) {
-        if (ui.getModel() == next || !models.ready(next)) return;
+        if (ui.getFaceMode() || ui.getActive() || ui.getModel() == next || !models.ready(next)) return;
         ui.setModel(next);
+        if (camera != null) resumeModel = ui.getCameraModel();
         tools.saveTracking();
         if (source != null) onLensChanged(source.generation());
     }
@@ -286,17 +361,59 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         catch (NumberFormatException e) { return 0; }
     }
 
+    private void neutralState() {
+        ui.setNeutral(neutral.state());
+        ui.setNeutralProgress(neutral.progress());
+    }
+
+    public void adjustNeutral() {
+        if (ui.getActive() || !ui.getFaceMode() || camera == null) return;
+        if (neutral.state() == FaceCalibration.State.SAMPLING || neutral.state() == FaceCalibration.State.READY) {
+            neutral.clear();
+        } else {
+            if (!frames.ready(System.nanoTime()) || !ui.getFaceFrame().detected(FaceFrame.FACE)) return;
+            neutral.start(System.nanoTime());
+        }
+        neutralState();
+    }
+
+    private StartRequest startRequest() {
+        var options = ui.getFaceMode() ? new FaceOutput.Options(ui.getNativeFace(), ui.getExpressions(),
+                ui.getFaceHands(), ui.getFaceUpper()) : null;
+        return new StartRequest(source, osc.getTarget(), options, neutral.state(), ui.getSelection(), ui.getHeight());
+    }
+
     private void begin() {
-        if (tools.getBenchmarkRunning() || !frames.ready(System.nanoTime()) || session != null ||
+        if (neutral.state() == FaceCalibration.State.SAMPLING) return;
+        if (tools.getBenchmarkRunning() || !frames.ready(System.nanoTime()) || ui.getActive() || source == null ||
                 !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) return;
         try {
-            var settings = osc.getTarget().tracking(number(ui.getHeight()), ui.getPoints());
-            if (!settings.local() && Build.VERSION.SDK_INT >= 37 && !granted(Manifest.permission.ACCESS_LOCAL_NETWORK)) {
+            var request = startRequest();
+            var target = request.target();
+            if (target.getEndpoint() != null && Build.VERSION.SDK_INT >= 37 && !granted(Manifest.permission.ACCESS_LOCAL_NETWORK)) {
+                if (localRequest != null) return;
+                localRequest = request;
                 requestLocal.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
                 return;
             }
             tools.saveTracking();
             stickyStatus = false;
+            if (ui.getFaceMode()) {
+                long run = ++faceRun;
+                if (target.getEndpoint() != null) {
+                    faceOutput = new FaceOutput(target.getHost(), target.getPort(), request.face(), message -> main.post(() -> {
+                        if (run != faceRun) return;
+                        stopTracking();
+                        showError(context -> context.getString(R.string.send_error, message));
+                    }));
+                }
+                faceStarted = System.nanoTime();
+                faceTarget = target;
+                controls();
+                faceStatus(ui.getFaceFrame());
+                return;
+            }
+            var settings = target.tracking(number(request.height()), request.selection());
             session = new TrackingSession(settings, message -> main.post(() -> {
                 if (session == null || session.settings != settings) return;
                 stopTracking();
@@ -316,7 +433,28 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         status(message);
     }
 
+    private void faceStatus(FaceFrame frame) {
+        if (stickyStatus) return;
+        if (frame.visible() == 0) status(R.string.face_lost);
+        else if (!frame.detected(FaceFrame.FACE) && !(ui.getFaceHands() &&
+                frame.detected(FaceFrame.LEFT | FaceFrame.RIGHT)) &&
+                !(ui.getFaceUpper() && frame.detected(FaceFrame.UPPER))) status(R.string.face_waiting);
+        else if (faceTarget == null) status(R.string.face_preview);
+        else if (faceOutput == null) status(R.string.tracking);
+        else {
+            String host = faceTarget.getHost();
+            int port = faceTarget.getPort();
+            status(context -> context.getString(R.string.sending, host, port));
+        }
+    }
+
     private void stopTracking() {
+        localRequest = null;
+        faceRun++;
+        faceTarget = null;
+        ui.setAvatarFace(null);
+        if (faceOutput != null) faceOutput.close();
+        faceOutput = null;
         var old = session;
         session = null;
         if (old != null) old.close();
@@ -328,7 +466,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     private void controls() {
         ui.setCameraOpen(camera != null);
         ui.setReady(frames.state() == FrameWatchdog.State.FRESH);
-        ui.setActive(session != null);
+        ui.setActive(session != null || faceTarget != null);
         ui.setLenses(lenses);
         ui.setLensIndex(selected);
     }
@@ -341,15 +479,17 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     @Override public void onStatus(String message) {
-        if (!lenses.contains(message) || ui.getModel() != PoseModels.FIT1) status(context -> message);
+        if (ui.getFaceMode() || !lenses.contains(message) || ui.getModel() != PoseModels.FIT1) status(context -> message);
     }
 
     @Override public void onLensChanged(long generation) {
         stopTracking();
         clearFrame();
-        source = camera == null ? null : new FrameAnalyzer.Source(generation, ui.getModel());
+        source = camera == null ? null : new FrameAnalyzer.Source(generation, ui.getModel(),
+                ui.getFaceMode(), ui.getEnhancedFace(), ui.getFaceDevices());
         if (camera != null) {
-            status(ui.getModel() == PoseModels.FIT1 ? R.string.preparing_fit : R.string.loading);
+            status(ui.getFaceMode() ? R.string.face_preparing :
+                    ui.getModel() == PoseModels.FIT1 ? R.string.preparing_fit : R.string.loading);
         }
     }
 
@@ -365,7 +505,8 @@ public final class MainActivity extends ComponentActivity implements CameraContr
             if (source != input) return;
             stopTracking();
             clearFrame();
-            status(context -> message);
+            if (input.face()) status(R.string.face_failed);
+            else status(context -> message);
         }));
     }
 
@@ -374,11 +515,15 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         frames.reset();
         latest.set(null);
         stickyStatus = false;
+        neutral.clear();
+        neutralState();
         clearPreview();
     }
 
     private void clearPreview() {
         outputMask = 0;
+        ui.setFaceFrame(FaceFrame.EMPTY);
+        ui.setFaceBackend("");
         overlay.clear();
         nextStats = 0;
         statsText = context -> "";
@@ -409,10 +554,13 @@ public final class MainActivity extends ComponentActivity implements CameraContr
                 if (!stickyStatus) status(R.string.expired);
             }
             case STALLED -> {
+                neutral.clear();
+                neutralState();
                 stopTracking();
                 clearPreview();
                 stickyStatus = false;
-                status(R.string.stalled);
+                status(ui.getFaceMode() && ui.getEnhancedFace()
+                        ? R.string.face_stalled : R.string.stalled);
             }
             case IDLE -> {}
         }
@@ -429,10 +577,10 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         }
         var pose = frame.pose();
         outputMask = 0;
-        overlay.show(pose, frame.crop(), camera.isFrontFacing());
+        overlay.show(pose, frame.crop(), camera.isFrontFacing(), frame.face());
         long now = SystemClock.uptimeMillis();
         if (first) {
-            Log.i("PocketOSC", "Ready " + ui.getModel() + " " + pose.width() + "x" + pose.height()
+            Log.i("PocketOSC", "Ready " + ui.getCameraModel() + " " + pose.width() + "x" + pose.height()
                     + " f=" + Math.round(pose.focalPixels()) + " estimated=" + frame.approximate());
         }
         if (now >= nextStats) {
@@ -447,7 +595,18 @@ public final class MainActivity extends ComponentActivity implements CameraContr
                 return info;
             };
             ui.setStats(statsText.render(this));
-            ui.setApproximate(frame.approximate());
+            ui.setApproximate(!ui.getFaceMode() && frame.approximate());
+        }
+        if (frame.face() != null) {
+            long captured = FrameWatchdog.capturedAt(frame.deadline());
+            var face = neutral.apply(frame.face().getControls(), captured);
+            neutralState();
+            // A frame still being analyzed when Start was pressed belongs to the previous preview.
+            if (faceOutput != null && captured - faceStarted >= 0) faceOutput.submit(face, frame.deadline());
+            ui.setFaceFrame(face);
+            ui.setFaceBackend(frame.face().getBackend());
+            faceStatus(face);
+            return;
         }
         var result = frame.result();
         if (session == null) {
@@ -480,7 +639,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
                 status(context -> {
                     String transport = settings.local() ? context.getString(R.string.tracking)
                             : context.getString(R.string.sending, settings.address(), settings.port());
-                    return context.getString(R.string.output_mask, transport, labels(context, mask, settings.points()),
+                    return context.getString(R.string.output_mask, transport, labels(context, mask),
                             estimated ? context.getString(R.string.floor_note) : "");
                 });
             }
@@ -488,11 +647,11 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     public void startTracking() {
-        if (session == null) begin();
+        if (!ui.getActive()) begin();
     }
 
     public void endTracking() {
-        if (session != null) toggleTracking();
+        if (ui.getActive()) toggleTracking();
     }
 
     public JSONObject skeletonState() throws org.json.JSONException {
@@ -507,7 +666,7 @@ public final class MainActivity extends ComponentActivity implements CameraContr
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
-        state.putBoolean("camera", resumeCamera);
+        state.putString("cameraModel", resumeModel);
         super.onSaveInstanceState(state);
     }
 
@@ -517,15 +676,15 @@ public final class MainActivity extends ComponentActivity implements CameraContr
         if (granted(Manifest.permission.CAMERA)) {
             ui.setSettingsNeeded(false);
             ui.setIntro(getString(R.string.intro));
-            if (resumeCamera) openCamera();
+            resumePreview();
         }
     }
 
     @Override protected void onStop() {
         tools.detach(this);
-        boolean wasOpen = resumeCamera;
+        String wasOpen = resumeModel;
         closeCamera();
-        resumeCamera = wasOpen;
+        resumeModel = wasOpen;
         super.onStop();
     }
 }

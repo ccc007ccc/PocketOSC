@@ -6,6 +6,8 @@ import io.pocketosc.components.Kind
 import io.pocketosc.components.acceptsProgress
 import io.pocketosc.components.modelSource
 import io.pocketosc.i18n.statusText
+import io.pocketosc.pose.FACE_MODEL
+import io.pocketosc.pose.GLR_MODEL
 import io.pocketosc.pose.PoseModels
 import io.pocketosc.pose.componentId
 import io.pocketosc.online.model
@@ -45,6 +47,8 @@ private fun PocketSession.webComponents(q: JSONObject): List<String> {
     val id = when {
         q.has("offline") -> q.optString("offline").takeIf { it in offlineModelIds }
         q.has("runtime") -> components.runtimes.find { it.id == q.optString("runtime") }?.id
+        q.opt("index") == PoseModels.values().size -> FACE_MODEL
+        q.opt("index") == PoseModels.values().size + 1 -> GLR_MODEL
         else -> PoseModels.values().getOrNull(q.optInt("index", -1))?.componentId
     }
     return listOfNotNull(id)
@@ -80,6 +84,7 @@ internal suspend fun PocketSession.webEstimate(q: JSONObject): JSONObject {
     val missingRuntimes = plan.keys.filter { components.catalog[it].kind == Kind.RUNTIME }
     return JSONObject().put("title", ids.joinToString(" + ") { components.catalog[it].title })
         .put("plan", JSONObject(plan))
+        .put("dependencies", JSONArray(plan.keys.filterNot { it in ids }))
         .put("runtimes", JSONArray(missingRuntimes.filterNot { it in ids }))
         .put("qnnLicense", components.needsQnnLicense(missingRuntimes))
         .put("download", estimate.cost.download).put("required", estimate.required)
@@ -150,7 +155,7 @@ internal fun PocketSession.webTransfer(action: String, q: JSONObject, secure: Bo
     }
     val id = ids.first()
     if (action == "remove" && npuRuntimeInUse(id)) return COMPONENT_CHANGED
-    if (action == "remove" && ui.cameraOpen && id in components.catalog.plan(ui.model.componentId))
+    if (action == "remove" && ui.cameraOpen && id in components.catalog.plan(ui.cameraModel))
         return "相机正在使用这个组件。"
     val accepted = when (action) {
         "download" -> components.downloadAll(ids)
@@ -232,7 +237,7 @@ internal fun PocketSession.writeModelState(result: JSONObject, language: String,
         return result
     }
     result.put("offline", offlineState(::component, secure))
-        .put("downloads", JSONArray(PoseModels.values().map { component(it.componentId) }))
+        .put("downloads", JSONArray(PoseModels.values().map { component(it.componentId) } + listOf(component(FACE_MODEL), component(GLR_MODEL))))
         .put("runtimes", JSONArray(components.runtimes.map { component(it.id) }))
         .put("componentDisk", components.disk)
         .put("translationDisk", offlineModelIds.sumOf { components[it].disk })

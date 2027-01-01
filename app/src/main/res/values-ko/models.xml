@@ -45,7 +45,7 @@
     <string name="models_dependencies">필요 항목 %1$s</string>
     <string name="models_dependents">사용 모델 %1$s</string>
     <string name="models_source">출처 및 라이선스</string>
-    <string name="models_tracking">모델을 바꾸면 추적이 멈추고 다시 보정해야 합니다.</string>
+    <string name="models_tracking">추적을 중지한 다음 모델을 바꾸세요.</string>
     <string name="models_background">백그라운드 다운로드가 제한됩니다. 앱을 열어 두세요. 중단돼도 이어받을 수 있어요.</string>
     <string name="models_calculating">다운로드 및 여유 공간 확인 중…</string>
     <string name="models_insufficient">저장 공간을 확보한 후 다시 시도하세요.</string>

@@ -159,4 +159,17 @@ public class OscSenderTest {
         return new Quat(cy*sx*cz + sy*cx*sz, sy*cx*cz - cy*sx*sz,
                 cy*cx*sz - sy*sx*cz, cy*cx*cz + sy*sx*sz);
     }
+
+    @Test public void noSyntheticWaistOrCompactedElbowsInCustomLayouts() throws IOException {
+        Tracker t = new Tracker(new Vec3(-.1, 1, .2), Quat.IDENTITY);
+        sender.send(new TrackingFrame(1, t, null, null));
+        expect("1/position", -.1, 1, .2);
+        expect("1/rotation", 0, 0, 0);
+        sender.send(new TrackingFrame(2, null, null, t, null, null, null, t, t));
+        for (int id : new int[]{3, 7, 8}) {
+            expect(id + "/position", -.1, 1, .2);
+            expect(id + "/rotation", 0, 0, 0);
+        }
+        expectNoPacket();
+    }
 }

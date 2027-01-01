@@ -45,7 +45,7 @@
     <string name="models_dependencies">必要な項目 %1$s</string>
     <string name="models_dependents">使用中の項目 %1$s</string>
     <string name="models_source">出典とライセンス</string>
-    <string name="models_tracking">モデルを切り替えるとトラッキングが停止し、再調整が必要です。</string>
+    <string name="models_tracking">追跡を停止してからモデルを切り替えてください。</string>
     <string name="models_background">バックグラウンドでの取得が制限中です。アプリを開いたままにしてください。中断後も再開できます。</string>
     <string name="models_calculating">ダウンロード量と空き容量を確認中…</string>
     <string name="models_insufficient">空き容量を増やして再試行してください。</string>

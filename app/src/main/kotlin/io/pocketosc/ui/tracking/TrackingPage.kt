@@ -64,6 +64,8 @@ import io.pocketosc.ui.Panel
 import io.pocketosc.ui.PocketSheet
 import io.pocketosc.ui.PrimaryAction
 import io.pocketosc.ui.RowDivider
+import io.pocketosc.core.TrackerSelection
+import io.pocketosc.ui.ToggleRow
 import io.pocketosc.ui.Segments
 import io.pocketosc.ui.Symbol
 import io.pocketosc.ui.notice
@@ -76,16 +78,25 @@ internal fun TrackingPage(activity: MainActivity, wide: Boolean) {
     val stage = when {
         !activity.trackingCameraAvailable() -> TrackingStage.PHONE_GUIDE
         ui.cameraOpen -> TrackingStage.PREVIEW
-        activity.models.ready(ui.model) -> TrackingStage.STANDBY
+        activity.trackingModelReady() -> TrackingStage.STANDBY
         else -> TrackingStage.INSTALL
     }
     val open = LocalOpenModels.current
     val models = { open(ModelSection.BODY) }
     val gap = Arrangement.spacedBy(14.dp)
+    Column(Modifier.fillMaxSize().padding(top = LocalToolHeaderInset.current + 8.dp)) {
+        Segments(listOf(stringResource(R.string.body_tab), stringResource(R.string.face_tab)),
+            if (ui.faceMode) 1 else 0, enabled = !ui.active) { activity.setFaceMode(it == 1) }
+        TrackingContent(activity, wide, stage, models, gap)
+    }
+}
+
+@Composable
+private fun TrackingContent(activity: MainActivity, wide: Boolean, stage: TrackingStage,
+                            models: () -> Unit, gap: Arrangement.HorizontalOrVertical) {
+    val ui = activity.ui
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The bars float over the content. Apply insets inside the scrollable
-        // area so a card can continue beneath the glass instead of being cut off.
-        val top = LocalToolHeaderInset.current + 8.dp
+        val top = 12.dp
         val bottom = LocalToolBottomInset.current + if (stage == TrackingStage.PREVIEW) 8.dp else 18.dp
         val viewport = (maxHeight - top - bottom).coerceAtLeast(0.dp)
         val visualHeight = when (stage) {
@@ -95,10 +106,12 @@ internal fun TrackingPage(activity: MainActivity, wide: Boolean) {
             else -> (viewport * .30f).coerceIn(108.dp, 218.dp)
         }
         val controls: @Composable () -> Unit = {
-            when (stage) {
+            if (ui.faceMode) FaceControls(activity, models)
+            else when (stage) {
                 TrackingStage.PHONE_GUIDE -> PhoneGuide()
                 TrackingStage.INSTALL -> {
                     ModelTransfers(activity, models)
+                    TrackingSettings(activity, models)
                     PlacementGuide()
                 }
                 TrackingStage.STANDBY, TrackingStage.PREVIEW -> {
@@ -109,7 +122,7 @@ internal fun TrackingPage(activity: MainActivity, wide: Boolean) {
             }
         }
         // A camera opened from the browser also starts with its controls in view.
-        val scroll = key(stage) { rememberScrollState() }
+        val scroll = key(stage, ui.faceMode) { rememberScrollState() }
         if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = gap) {
             Column(Modifier.weight(1.1f).verticalScroll(rememberScrollState()).padding(top = top, bottom = bottom)) {
                 CapturePanel(activity, stage, visualHeight, models)
@@ -133,9 +146,11 @@ private fun CapturePanel(activity: MainActivity, stage: TrackingStage, height: D
             // display rotation before binding, without opening a camera on page entry.
             if (stage == TrackingStage.STANDBY || live) CameraViews(activity, visible = live)
             if (live) ViewfinderControls(activity)
-            else BodyArtwork(activity.ui.points, LocalDevice.current.headset)
+            else if (activity.ui.faceMode) FaceArtwork()
+            else BodyArtwork(activity.ui.selection, LocalDevice.current.headset)
         }
-        if (!live) Introduction(activity, stage, models)
+        if (!live && activity.ui.faceMode) FaceIntro(activity, models)
+        else if (!live) Introduction(activity, stage, models)
     }
 }
 
@@ -326,7 +341,7 @@ private fun HeightInput(ui: TrackingState) {
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
 }
 
-private enum class TrackingPicker { LENS, POINTS, SMOOTHING }
+private enum class TrackingPicker { LENS, POINTS, CUSTOM, SMOOTHING }
 
 @Composable
 private fun SettingRow(title: String, value: String, icon: Glyph, tint: Color,
@@ -335,14 +350,15 @@ private fun SettingRow(title: String, value: String, icon: Glyph, tint: Color,
 }
 
 @Composable
-private fun TrackingSettings(activity: MainActivity, models: () -> Unit) {
+internal fun TrackingSettings(activity: MainActivity, models: () -> Unit) {
     val ui = activity.ui
-    var picker by remember(ui.cameraOpen, ui.active) { mutableStateOf<TrackingPicker?>(null) }
+    var picker by remember(ui.cameraOpen, ui.active, ui.points, ui.customMask, ui.faceMode) { mutableStateOf<TrackingPicker?>(null) }
     val focus = LocalFocusManager.current
     fun show(which: TrackingPicker) { focus.clearFocus(); picker = which }
     val profiles = stringArrayResource(R.array.profiles).toList()
     Group {
-        SettingRow(stringResource(R.string.tracking_model), ui.model.label,
+        SettingRow(stringResource(if (ui.faceMode) R.string.face_model else R.string.tracking_model),
+            if (ui.faceMode) ui.faceLabel else ui.model.label,
             Glyph.Models, Color(0xff00856e), action = models)
         RowDivider(icon = ui.cameraOpen)
         if (ui.cameraOpen) {
@@ -351,13 +367,22 @@ private fun TrackingSettings(activity: MainActivity, models: () -> Unit) {
                 ?: stringResource(R.string.automatic), Glyph.Camera, Color(0xff3973c2),
                 enabled = ui.lenses.isNotEmpty()) { show(TrackingPicker.LENS) }
             RowDivider(icon = true)
-        } else {
+        } else if (!ui.faceMode) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { HeightInput(ui) }
             RowDivider()
         }
-        SettingRow(stringResource(R.string.tracking_points), stringResource(R.string.point_label, ui.points),
-            Glyph.Body, Color(0xff735ac1), enabled = !ui.active) { show(TrackingPicker.POINTS) }
-        RowDivider()
+        if (!ui.faceMode) {
+            val count = ui.selection.mask().countOneBits()
+            val label = stringResource(R.string.point_label, count)
+            SettingRow(stringResource(R.string.tracking_points),
+                when (ui.points) {
+                    0 -> stringArrayResource(R.array.point_modes).last() + " · " + label
+                    1 -> stringArrayResource(R.array.point_modes).first()
+                    else -> label
+                },
+                Glyph.Body, Color(0xff735ac1), enabled = !ui.active) { show(TrackingPicker.POINTS) }
+            RowDivider()
+        }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth / LocalDensity.current.fontScale < 320.dp) {
                 ActionRow(stringResource(R.string.smoothing, profiles[ui.profile.ordinal]),
@@ -369,11 +394,11 @@ private fun TrackingSettings(activity: MainActivity, models: () -> Unit) {
             }
         }
     }
-    Note(stringResource(if (ui.active) R.string.switch_warning else R.string.privacy))
+    if (!ui.faceMode) Note(stringResource(if (ui.active) R.string.switch_warning else R.string.privacy))
     val dismiss = { picker = null }
     when (picker) {
         TrackingPicker.LENS -> PocketSheet(stringResource(R.string.lens_title), dismiss) {
-            Note(stringResource(R.string.switch_warning))
+            Note(stringResource(if (ui.faceMode) R.string.face_lens_reset else R.string.switch_warning))
             Choices(ui.lenses.map { notice(it) }, ui.lensIndex) { index -> dismiss(); activity.selectLens(index) }
             TextButton(onClick = { dismiss(); activity.selectLens(ui.lenses.size) }) {
                 Text(stringResource(R.string.restore))
@@ -381,10 +406,31 @@ private fun TrackingSettings(activity: MainActivity, models: () -> Unit) {
         }
         TrackingPicker.POINTS -> PocketSheet(stringResource(R.string.tracking_points), dismiss) {
             Note(stringResource(R.string.point_title))
-            val counts = listOf(3, 5, 6)
+            val counts = listOf(1, 3, 5, 6, 0)
             Choices(stringArrayResource(R.array.point_modes).toList(), counts.indexOf(ui.points)) { index ->
+                if (counts[index] == 0) show(TrackingPicker.CUSTOM)
+                else {
+                    dismiss()
+                    activity.setPoints(counts[index])
+                }
+            }
+        }
+        TrackingPicker.CUSTOM -> PocketSheet(stringResource(R.string.custom_points), dismiss) {
+            var mask by remember(ui.customMask) { mutableIntStateOf(ui.customMask) }
+            Note(stringResource(R.string.custom_hint))
+            Group {
+                stringArrayResource(R.array.tracker_names).forEachIndexed { index, name ->
+                    if (index != 0) RowDivider()
+                    val bit = 1 shl index
+                    ToggleRow("${index + 1}  ·  $name", mask and bit != 0) { checked ->
+                        mask = if (checked) mask or bit else mask and bit.inv()
+                    }
+                }
+            }
+            PrimaryAction(stringResource(R.string.custom_apply) + " · " +
+                stringResource(R.string.point_label, mask.countOneBits()), enabled = mask != 0 && !ui.active) {
+                activity.setCustomPoints(mask)
                 dismiss()
-                if (!ui.active) activity.setPoints(counts[index])
             }
         }
         TrackingPicker.SMOOTHING -> PocketSheet(stringResource(R.string.smooth_title), dismiss) {
@@ -409,9 +455,9 @@ private fun Choices(options: List<String>, current: Int, select: (Int) -> Unit) 
     }
 }
 
-/** The illuminated joints follow the selected three-, five- or six-tracker layout. */
+/** The figure faces the observer. Its anatomical left is on the right of the screen. */
 @Composable
-private fun BoxScope.BodyArtwork(points: Int, headset: Boolean) {
+private fun BoxScope.BodyArtwork(points: TrackerSelection, headset: Boolean) {
     val night = LocalNight.current
     val surface = MaterialTheme.colorScheme.surface
     val sky = if (night) listOf(Color(0xff112c31), Color(0xff144239), Color(0xff152c46))
@@ -475,12 +521,14 @@ private fun BoxScope.BodyArtwork(points: Int, headset: Boolean) {
             edge(hip, knee, 4.2f, line)
             edge(knee, ankle, 4.2f, line)
             edge(ankle, at(sign * 31, 76f), 4.2f, line)
-            for (pos in listOf(shoulder, elbow, hand, hip)) joint(pos, false)
-            joint(knee, points >= 5)
-            joint(ankle, true)
+            for (pos in listOf(shoulder, hand, hip)) joint(pos, false)
+            val side = if (sign > 0) 0 else 1
+            joint(elbow, points.includes(7 + side))
+            joint(knee, points.includes(4 + side))
+            joint(ankle, points.includes(2 + side))
         }
-        joint(waist, true)
-        joint(at(0f, -25f), points == 6)
+        joint(waist, points.includes(1))
+        joint(at(0f, -25f), points.includes(6))
         drawCircle(pearl, 11.5f * unit, at(0f, -62f))
         drawCircle(line, 11.5f * unit, at(0f, -62f), style = Stroke(3.4f * unit))
         if (headset) {

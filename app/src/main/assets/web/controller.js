@@ -188,7 +188,7 @@ function chooseOption(index) {
   const {select} = menu;
   if (!select.options[index] || select.options[index].disabled) return;
   closePicker();
-  if (select.selectedIndex === index) return;
+  if (select.selectedIndex === index && !(select.id === 'points' && select.value === '0')) return;
   select.selectedIndex = index;
   syncPickers();
   select.dispatchEvent(new Event('change',{bubbles:true}));
@@ -523,7 +523,7 @@ function fadeTitle(direction, progress) {
   motion.onfinish = motion.oncancel = () => outgoing.remove();
 }
 function pageTitle(name = page) {
-  if (name === 'tracking') return t('身体追踪');
+  if (name === 'tracking') return t('追踪');
   return tabs.find(tab => tab.dataset.page === name).textContent;
 }
 // Viewing a tool never writes the phone's editor mode. Only an edit or a send carries it.
@@ -548,6 +548,7 @@ function selectPage(next, progress = 0) {
   }
   $('skeleton').hidden = page !== 'tracking';
   $('modePicker').hidden = page !== 'quest';
+  $('trackingModes').hidden = page !== 'tracking';
   updateQuestMode();
   if (snapshot) render(snapshot);
   if (direction) {
@@ -1667,6 +1668,12 @@ function populateLibrary(s) {
       link.textContent = t('来源与许可');
       link.hidden = false;
     }
+    if (state.id === 'face-holistic' || state.id === 'face-glr') {
+      const controls = $('faceDevices').cloneNode(true);
+      controls.removeAttribute('id');
+      controls.hidden = true;
+      node.querySelector('.modelRow').after(controls);
+    }
     modelCards.set(state.id,node);
     return node;
   }
@@ -1811,7 +1818,7 @@ $('captionPack').onclick = () => reviewDownload({captionPack:snapshot.offline.ca
 // Sizes next to individual runtimes describe installed files. The ZIP and the
 // download quote have separate sizes, and shared dependencies count once.
 function runtimeList(s, ids) {
-  return s.runtimes.filter(row => ids.includes(row.id)).map(row => {
+  return [...s.runtimes, ...s.downloads].filter(row => ids.includes(row.id)).map(row => {
     const bytes = s.componentFiles[row.id].reduce((total,[,count]) => total+count,0);
     return row.title+' ('+size(bytes)+')';
   }).join(' · ');
@@ -1869,8 +1876,8 @@ async function reviewDownload(key, hint = '') {
   const note = quote.sufficient ?
     t('手机会从原始来源下载并校验组件。建议使用 Wi-Fi，移动网络可能产生流量费用。') :
     t('手机存储空间不足，请清理后重试。');
-  const dependencies = quote.runtimes?.length ?
-    t('还将安装 {0}。',runtimeList(snapshot,quote.runtimes))+' ' : '';
+  const extra = quote.dependencies ?? quote.runtimes;
+  const dependencies = extra?.length ? t('还将安装 {0}。',runtimeList(snapshot,extra))+' ' : '';
   const license = quote.qnnLicense &&
     t('QNN 2.53.0 适用 Qualcomm AI Stack License。请先在手机「设置 → 关于 PocketOSC → 开源许可与模型来源」阅读条款，同意后再下载。');
   confirmComponent('download',key,t('下载 {0}？',quote.title),t('还需下载 {0}',size(quote.download)),
@@ -1929,8 +1936,8 @@ function renderModels(s) {
     !$('asrChoices').hidden && t('QNN 语音模型需单独下载，仅适用于已适配的芯片。')].filter(Boolean).join(' '));
   renderEngineGuide(s);
   $('packReady').hidden = externalModel(offline,'asr') || externalModel(offline,'mt') || !offline.asr.ready || !offline.mt.ready;
-  set('poseIntro', s.active ? t('将停止当前追踪，切换后需要重新校准。') :
-    t('选用一个模型即可，手机会自动补齐缺少的运行库。切换模型后需要重新校准。'));
+  set('poseIntro', s.active ? t('请先停止追踪，再切换模型。') : '');
+  $('models').classList.toggle('faceFirst',s.faceMode);
   set('runtimeTitle',t('共享运行库')+' · '+s.runtimes.filter(r => r.phase === 'READY').length+'/'+s.runtimes.length);
   const components = [...offline.models,...s.downloads,...s.runtimes];
   checkComponentDialog(s,components);
@@ -1964,7 +1971,7 @@ function renderComponent(s, state, index, kind, extension) {
   const supported = state.phase !== 'UNSUPPORTED' && (!offline || state.supported);
   const selected = ready && supported && (pose ? s.model === index : !cloud && !!state.selected);
   const granted = !(offline || state.inferenceRuntime) || s.offline.allowed;
-  const canSelect = granted && ready && supported && selectable && !cloud &&
+  const canSelect = granted && ready && supported && selectable && !(pose && s.active) && !cloud &&
     !(offline && (s.offline.blocked || s.offline.checkingModel));
   const editable = supported && (state.phase === 'MISSING' || state.phase === 'FAILED');
   const needsFile = editable && !!state.imports?.length;
@@ -1976,7 +1983,12 @@ function renderComponent(s, state, index, kind, extension) {
     .reduce((sum,row) => sum+row.total-row.bytes,0) : 0;
   const networkBytes = Math.max(0,state.total-state.bytes-imported);
   const remaining = size(networkBytes);
-  const used = pose && selected && s.cameraOpen;
+  const used = pose && s.cameraOpen && (selected || (state.id === 'face-holistic' && s.faceMode && s.enhancedFace));
+  const faceDevices = node.querySelector('.faceDevices');
+  if (faceDevices) {
+    faceDevices.hidden = !selected;
+    if (selected) renderFaceDevices(s,faceDevices);
+  }
   const recommended = offline && state.recommended && supported;
   if (offline) {
     const devices = node.querySelector('.modelDevices');
@@ -2017,8 +2029,6 @@ function renderComponent(s, state, index, kind, extension) {
   primary.disabled = primary.hidden || needsFile || !granted || !(editable || state.canPause || canSelect && !selected);
   primary.onclick = () => {
     if (ready && offline) return request('selectModel', {...key,device:state.device});
-    if (ready && pose && s.active) return confirmAction(t('切换姿态模型？'),state.title,
-      t('将停止当前追踪，切换后需要重新校准。'),t('切换'),() => request('model',key));
     if (editable) return reviewDownload(key);
     request(ready ? 'model' : 'pause',key);
   };
@@ -2050,69 +2060,207 @@ function renderComponent(s, state, index, kind, extension) {
   cancel.onclick = () => confirmComponent('cancel',key,t('取消下载 {0}？',state.title), '',
     t('清除未完成的进度，保留已安装和其他任务正在下载的组件。'), t('取消下载'));
 }
+const faceSettings = ['nativeFace','expressions','hands','upper'];
+const facePreferences = s => Object.fromEntries(faceSettings.map(key => [key,s[key]]));
+const trackersDialog = $('trackersDialog');
+let editingTrackers;
+function openTrackers() {
+  const s = snapshot;
+  if (s.active || s.faceMode || trackersDialog.open) return;
+  editingTrackers = {previousPoints:s.points, previousCustom:s.customMask, mask:s.customMask};
+  $('trackerSwitches').replaceChildren(...s.names.map((name,i) => {
+    const label = document.createElement('label'), input = document.createElement('input');
+    label.className = 'switch line';
+    input.type = 'checkbox';
+    input.setAttribute('role','switch');
+    const bit = 1 << i;
+    input.checked = !!(editingTrackers.mask & bit);
+    input.onchange = () => {
+      editingTrackers.mask = input.checked ? editingTrackers.mask | bit : editingTrackers.mask & ~bit;
+      $('saveTrackers').disabled = !editingTrackers.mask;
+    };
+    label.append((i+1)+' · '+name,input,document.createElement('span'));
+    return label;
+  }));
+  $('saveTrackers').disabled = false;
+  trackersDialog.showModal();
+}
+$('editPoints').onclick = openTrackers;
+$('cancelTrackers').onclick = $('dismissTrackers').onclick = () => trackersDialog.close();
+$('saveTrackers').onclick = () => {
+  if (editingTrackers.mask && !snapshot.active && !snapshot.faceMode) {
+    trackersDialog.close();
+    request('points',{points:0,...editingTrackers});
+  }
+};
+function faceSelectionLocked(s) {
+  return s.active || s.benchmarkRunning || s.neutral === 'SAMPLING';
+}
+function renderFaceDevices(s, controls) {
+  const runtime = s.runtimes.find(item => item.id === 'qnn');
+  for (const row of controls.children) {
+    const model = row.dataset.model, detail = model === 'face-glr';
+    row.hidden = detail && !s.enhancedFace;
+    const previous = detail ? s.glrDevice : s.holisticDevice;
+    for (const option of row.querySelectorAll('[data-device]')) {
+      const device = option.dataset.device;
+      const missing = device === 'NPU' && !s.glrNpuReady;
+      option.hidden = device === 'NPU' && !s.glrNpu;
+      const install = missing && (runtime?.phase === 'MISSING' || runtime?.phase === 'FAILED');
+      pressed(option, !missing && previous === device);
+      option.classList.toggle('needDownload',!!install);
+      option.disabled = row.hidden || option.hidden || faceSelectionLocked(s) ||
+        (missing ? !install || runtime.inferenceRuntime && !s.offline.allowed : previous === device);
+      if (device === 'NPU') {
+        const title = install ? t('下载 NPU 扩展（{0}）',size(runtime.total-runtime.bytes)) : 'NPU · QNN HTP';
+        option.title = title;
+        option.setAttribute('aria-label',title);
+      }
+      option.onclick = missing ? () => {
+        openModels('pose');
+        reviewDownload({runtime:'qnn'},t('安装后再次选择 NPU 即可试用，当前设置保持不变。'));
+      } : () => request('faceDevice',{faceMode:true,enhancedFace:s.enhancedFace,model,device,previous});
+    }
+  }
+}
 function renderTracking(s) {
-  const available = s.downloads[s.model].phase === 'READY';
+  const needsNpu = s.faceMode && s.enhancedFace && s.glrDevice === 'NPU' && !s.glrNpuReady;
+  const available = s.downloads[s.model].phase === 'READY' && !needsNpu;
   const cameraSupported = s.cameraSupported !== false;
+  const face = !!s.faceMode;
+  if (trackersDialog.open && (face || s.active || editingTrackers.previousCustom !== s.customMask ||
+      editingTrackers.previousPoints !== s.points)) trackersDialog.close();
+  $('trackingModes').dataset.mode = face ? '1' : '0';
+  pressed($('bodyMode'),!face);
+  pressed($('faceMode'),face);
+  $('bodyMode').disabled = $('faceMode').disabled = s.active;
   $('skeleton').dataset.camera = String(s.cameraOpen);
-  $('bodyArt').dataset.points = s.points;
+  $('skeleton').dataset.face = String(face);
+  $('bodyArt').toggleAttribute('hidden',face);
+  $('faceArt').toggleAttribute('hidden',!face);
+  const selection = s.selectedMask;
+  for (const node of document.querySelectorAll('#bodyArt [data-tracker]'))
+    node.style.opacity = selection & (1 << (+node.dataset.tracker-1)) ? '1' : '0';
+  $('faceFields').hidden = !face;
+  $('faceProfiles').dataset.mode = s.enhancedFace ? '1' : '0';
+  pressed($('basicFace'),!s.enhancedFace);
+  pressed($('enhancedFace'),!!s.enhancedFace);
+  $('basicFace').disabled = $('enhancedFace').disabled = faceSelectionLocked(s);
+  if (face) renderFaceDevices(s,$('faceDevices'));
+  $('faceLevels').hidden = !s.cameraOpen;
+  $('avatarFace').hidden = !face || !s.active || !s.nativeFace || typeof s.avatarFace !== 'boolean';
+  set('avatarFace',$('avatarFace').hidden ? '' : s.avatarFace ? t('当前角色已启用原生面捕。') :
+    t('当前角色未开启原生面捕。请换用已适配的角色，或试用 VRCFT v2 兼容选项。'));
+  $('bodyFields').hidden = face;
+  $('editPoints').hidden = face || s.points !== 0;
+  $('editPoints').disabled = s.active;
   $('trackingTitle').hidden = s.cameraOpen;
   $('status').classList.toggle('active', s.cameraOpen);
-  set('status', s.status || (s.cameraOpen ? t('身体追踪') : ''));
+  set('status',face && !s.cameraOpen ? '' : s.status || (s.cameraOpen ? t('身体追踪') : ''));
   set('stats',s.stats);
   set('direction',s.width ? (s.width > s.heightPx ? t('横屏') : t('竖屏'))+(s.front ? ' · '+t('镜像') : '') : '');
-  const framing = t('先让全身从头到脚入镜。根据空间调整拍摄角度，也可尝试高位俯拍或广角镜头。');
-  set('hint', s.cameraOpen ? framing : !cameraSupported ? t('请用能拍到全身的手机运行身体追踪，再打开手机的网页控制。') :
-    !available ? t('在姿态模型中选择并下载一个模型') :
+  const framing = face ? '' :
+    t('先让全身从头到脚入镜。根据空间调整拍摄角度，也可尝试高位俯拍或广角镜头。');
+  const remote = face ? t('请使用带摄像头的手机。') : t('请用能拍到全身的手机运行身体追踪，再打开手机的网页控制。');
+  set('hint',s.cameraOpen ? framing : !cameraSupported ? remote : !available ?
+    (face ? '' : t('在姿态模型中选择并下载一个模型')) :
     !s.foreground ? t('请将手机上的 PocketOSC 切到前台') : !s.cameraAllowed ? t('首次使用请在手机上打开相机并授权') : framing);
   $('camera').hidden = s.cameraOpen || !cameraSupported || !s.foreground || !available || !s.cameraAllowed;
   $('closeCamera').hidden = !s.cameraOpen;
   $('chooseModel').hidden = s.cameraOpen || available || !cameraSupported;
+  set('chooseModel',needsNpu ? t('模型中心') : face ? t('下载面部捕捉模型') : t('选择姿态模型'));
+  set('trackingModelName',face ? t('面部捕捉模型') : t('姿态模型'));
   set('currentModel',available ? s.models[s.model] : t('尚未选择'));
   $('actions').hidden = !s.cameraOpen;
-  $('meter').hidden = !s.active;
+  $('meter').hidden = face || !s.active;
   $('meter').value = s.progress;
   $('start').hidden = s.active;
-  set('start',s.address ? t('校准并发送 OSC') : t('开始本机校准'));
-  $('stop').hidden = $('restart').hidden = !s.active;
-  $('height').disabled = $('points').disabled = s.active;
+  set('start',face ? (s.address ? t('开始并发送 OSC') : t('开始捕捉')) :
+    (s.address ? t('校准并发送 OSC') : t('开始本机校准')));
+  $('stop').hidden = !s.active;
+  $('restart').hidden = face || !s.active;
+  $('height').disabled = $('points').disabled = face || s.active;
   if (!heightDirty && document.activeElement !== $('height')) $('height').value = s.height;
-  $('heightActions').hidden = s.active || (!heightDirty && !(s.cameraOpen && !validHeight()));
+  $('heightActions').hidden = face || s.active || (!heightDirty && !(s.cameraOpen && !validHeight()));
   set('heightTip',validHeight() ? t('开始校准时自动保存') : t('身高应在 50 到 300 厘米之间。'));
   $('saveHeight').disabled = !validHeight();
-  $('start').disabled = !s.ready || !validHeight();
+  const sampling = face && s.neutral === 'SAMPLING', centered = face && s.neutral === 'READY';
+  $('start').disabled = !s.ready || sampling || (!face && !validHeight());
+  $('neutralControls').hidden = !face || !s.cameraOpen || s.active;
+  $('neutralProgress').hidden = !sampling;
+  $('neutralProgress').value = s.neutralProgress;
+  set('neutralTip',sampling ? t('目视屏幕中央，放松表情并保持不动。') :
+    centered ? t('已校准正视位置，关闭或切换镜头后清除。') :
+    s.neutral === 'RETRY' ? t('未校准。请睁眼、自然闭嘴，面向屏幕再试。') : '');
+  set('faceNeutral',sampling ? t('取消校准') : centered ? t('清除校准') : t('校准正视'));
+  $('faceNeutral').disabled = !sampling && !centered && (!s.ready || !(s.faceVisible & 1));
+  for (const label of document.querySelectorAll('#faceLevels [data-group]'))
+    label.hidden = !s[label.dataset.group];
   if (document.activeElement !== $('points')) $('points').value = s.points;
   $('lens').disabled = !s.cameraOpen || s.lenses.length < 2;
   options($('lens'),$('lens').disabled ? [t('自动选镜')] : s.lenses,$('lens').disabled ? 0 : s.lens);
   [...$('profiles').children].forEach((node,i) => pressed(node,i === s.smoothing));
-  set('trackingNote',(s.approximate ? t('焦距使用估计值。') : '')+t('移动手机、调整角度或切换镜头、模型后需重新校准。应用切到后台后，相机和追踪会停止。'));
+  set('trackingNote',face ? '' :
+    (s.approximate ? t('焦距使用估计值。') : '')+t('移动手机、调整角度或切换镜头、模型后需重新校准。应用切到后台后，相机和追踪会停止。'));
   $('profiles').dataset.mode = s.smoothing;
+  for (const id of faceSettings) {
+    $(id).disabled = s.active;
+    $(id).checked = s[id];
+  }
+  document.querySelectorAll('#faceLevels progress').forEach((meter,i) => meter.value = s.faceMeters[i] ?? 0);
   const points = document.querySelector('.readout');
-  if (points.children.length !== s.points) points.replaceChildren(...s.names.slice(0,s.points).map(name => {
+  const names = face ? [t('脸部'),t('左手'),t('右手'),t('上身')] : s.names;
+  const mask = face ? 15 : selection, live = face ? s.faceVisible : s.mask;
+  const ids = names.map((_,i) => i).filter(i => mask & (1<<i));
+  set('selectedPoints',ids.map(i => names[i]).join(' · '));
+  if (points.children.length !== ids.length) points.replaceChildren(...ids.map(() => {
     const node = document.createElement('span');
     node.setAttribute('role','img');
-    node.textContent = name;
     return node;
   }));
   [...points.children].forEach((node,i) => {
-    const on = Boolean(s.mask & (1<<i));
+    const id = ids[i], on = !!(live & (1<<id));
+    if (node.textContent !== names[id]) node.textContent = names[id];
     node.classList.toggle('ok',on);
     node.setAttribute('aria-label', node.textContent+' · '+t(on ? '追踪中' : '未追踪'));
   });
   draw(s);
 }
+for (const enhancedFace of [false,true]) $(enhancedFace ? 'enhancedFace' : 'basicFace').onclick = () => {
+  if (snapshot.enhancedFace !== enhancedFace)
+    request('faceProfile',{enhancedFace,previous:snapshot.enhancedFace});
+};
+for (const faceMode of [false,true]) $(faceMode ? 'faceMode' : 'bodyMode').onclick = () => {
+  if (snapshot.faceMode !== faceMode) request('trackingMode',{faceMode,previous:snapshot.faceMode});
+};
+$('faceNeutral').onclick = () => request('faceNeutral',{previous:snapshot.neutral});
+for (const id of faceSettings) $(id).onchange = () => {
+  const previous = facePreferences(snapshot);
+  request('faceOptions',{previous,...previous,[id]:$(id).checked});
+};
 $('height').oninput = () => { heightDirty = true; renderTracking(snapshot) };
 $('saveHeight').onclick = () => request('height',{height:+$('height').value});
-$('points').onchange = () => { $('points').blur(); request('points',{points:+$('points').value}) };
+$('points').onchange = () => {
+  const points = +$('points').value;
+  $('points').blur();
+  if (!points) {
+    $('points').value = snapshot.points;
+    syncPickers();
+    openTrackers();
+  } else request('points',{points,previousPoints:snapshot.points});
+};
 $('lens').onchange = () => { $('lens').blur(); request('lens',{index:$('lens').selectedIndex}) };
-$('start').onclick = () => request('start',{height:+$('height').value,...destination(snapshot)});
-$('restart').onclick = () => request('restart',destination(snapshot));
-for (const id of ['camera','closeCamera','stop']) $(id).onclick = () => request(id);
+$('start').onclick = () => request('start',{faceMode:snapshot.faceMode,enhancedFace:snapshot.enhancedFace,...destination(snapshot),
+  ...(snapshot.faceMode ? {neutral:snapshot.neutral,...facePreferences(snapshot)} : {height:+$('height').value,selectedMask:snapshot.selectedMask})});
+$('restart').onclick = () => request('restart',{selectedMask:snapshot.selectedMask,...destination(snapshot)});
+$('camera').onclick = () => request('camera',{faceMode:snapshot.faceMode,enhancedFace:snapshot.enhancedFace});
+for (const id of ['closeCamera','stop']) $(id).onclick = () => request(id);
 function draw(s) {
   const canvas = $('view'), ctx = canvas.getContext('2d'), ratio = Math.min(2,window.devicePixelRatio || 1);
   const w = Math.round(canvas.clientWidth*ratio), h = Math.round(canvas.clientHeight*ratio);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
   ctx.clearRect(0,0,w,h);
-  $('empty').hidden = s.cameraOpen && s.joints.some(Boolean);
+  $('empty').hidden = s.cameraOpen && (s.joints.some(Boolean) || s.faceMode && s.faceVisible !== 0);
   if (!s.cameraOpen || !s.width || !s.heightPx || !w || !h) return;
   const scale = Math.min((w-16)/s.width,(h-16)/s.heightPx);
   const a = s.width*scale, b = s.heightPx*scale, x = (w-a)/2, y = (h-b)/2;

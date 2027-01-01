@@ -20,6 +20,8 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.pocketosc.core.Observation;
+import io.pocketosc.core.TrackerSelection;
 import io.pocketosc.pose.PoseModels;
 import io.pocketosc.pose.PoseEngine;
 
@@ -143,6 +145,58 @@ final class ReplayChecks {
                 socket.receive(new DatagramPacket(new byte[128], 128));
                 throw new AssertionError("Extra OSC packet");
             } catch (SocketTimeoutException expected) { /* silence */ }
+        }
+    }
+
+    /** Replay the exact same observations through different masks, then verify each UDP datagram. */
+    static void selections(Context context, Bundle out) throws Exception {
+        try (var video = publicClip(context)) {
+            for (var model : PoseModels.values()) {
+                Observation[] poses = new Observation[77];
+                try (var estimator = model.open(context)) {
+                    for (int i = 0; i < poses.length; i++) {
+                        Bitmap image = video.getFrameAtIndex(i < 12 ? 21 : i - 12);
+                        poses[i] = estimator.estimate(image, (i + 1L) * 200_000_000L, 1200);
+                        if (!image.isRecycled()) image.recycle();
+                    }
+                }
+                for (int mask : new int[]{1, 64, 132, 192, TrackerSelection.ALL}) {
+                    var failure = new AtomicReference<String>();
+                    try (var socket = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));
+                         var session = new TrackingSession(new TrackingSession.Settings(170, "127.0.0.1",
+                                 socket.getLocalPort(), new TrackerSelection(mask)), failure::set)) {
+                        socket.setSoTimeout(1500);
+                        boolean aligned = false;
+                        int complete = 0, received = 0, union = 0;
+                        for (int i = 0; i < poses.length; i++) {
+                            var frame = session.process(poses[i]).trackers();
+                            if (frame == null) continue;
+                            if (!aligned) {
+                                readPair(socket, "head");
+                                aligned = true;
+                            }
+                            require((frame.mask() & ~mask) == 0, "Unselected tracker produced by " + model);
+                            for (int id = 1; id <= 8; id++) {
+                                if (frame.tracker(id) == null) continue;
+                                readPair(socket, Integer.toString(id));
+                                if (i >= 12) received++;
+                            }
+                            if (i >= 12) {
+                                if (frame.mask() == mask) complete++;
+                                union |= frame.mask();
+                            }
+                        }
+                        out.putString(model.name() + "_" + mask, "complete=" + complete + "/65 pairs=" + received);
+                        require(union == mask && complete > 0 && failure.get() == null,
+                                model + " mask " + mask + " received " + union + " " + failure.get());
+                        socket.setSoTimeout(120);
+                        try {
+                            socket.receive(new DatagramPacket(new byte[128], 128));
+                            throw new AssertionError("Unexpected extra tracker packet");
+                        } catch (SocketTimeoutException expected) { /* silence */ }
+                    }
+                }
+            }
         }
     }
 

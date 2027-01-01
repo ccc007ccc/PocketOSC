@@ -3,7 +3,7 @@
     <string name="app_name">PocketOSC</string>
     <string name="locale_system">跟随系统</string>
     <string name="tracker_separator">、</string>
-    <string name="intro">先让全身入镜，移动时保持髋、膝和脚可见。空间不足时，可试试广角镜头，或把手机架高、稍向下拍。</string>
+    <string name="intro">先让全身入镜，移动时保持髋部和选中的部位可见。空间不足时可试试广角镜头，或架高手机、稍向下拍。</string>
     <string name="open">打开相机</string>
     <string name="close">关闭相机</string>
     <string name="setup">相机画面在手机上处理。MediaPipe 会向 Google 发送使用和性能统计。</string>
@@ -20,11 +20,11 @@
     <string name="status_line">%1$d × %2$d   %3$d FPS   分析 %4$d ms</string>
     <string name="expired">画面延迟过高，本帧已跳过。</string>
     <string name="delivery">" · 交付 %1$d ms"</string>
-    <string name="valid">" · 腰脚 %1$d FPS"</string>
+    <string name="valid">" · 选中 %1$d FPS"</string>
     <string name="calibrating">校准中 %1$d%%　请保持站姿</string>
     <string name="sending">正在发送 OSC · %1$s:%2$d</string>
     <string name="tracking">本机追踪中</string>
-    <string name="lost">暂时无法定位腰部，已暂停输出。请回到画面中间。</string>
+    <string name="lost">暂时无法定位选中的部位。请让髋部和追踪点入镜。</string>
     <string name="detected">已看到腰和双脚，可开始校准。</string>
     <string name="empty">请让全身入镜。空间不足时，可试试广角镜头或从高处稍向下拍。</string>
     <string name="local_permission">未获局域网权限。可在 OSC 目标中选择仅本机。</string>
@@ -56,10 +56,21 @@
     <string name="floor_note">（估算地面）</string>
     <string name="rotation_note">方向已切换，请站好后重新校准。</string>
     <string-array name="tracker_names">
-        <item>腰</item><item>左脚</item><item>右脚</item><item>左膝</item><item>右膝</item><item>胸口</item>
+        <item>腰</item>
+        <item>左脚</item>
+        <item>右脚</item>
+        <item>左膝</item>
+        <item>右膝</item>
+        <item>胸口</item>
+        <item>左肘</item>
+        <item>右肘</item>
     </string-array>
     <string-array name="point_modes">
-        <item>3 点 · 腰和双脚</item><item>5 点 · 加双膝（推荐）</item><item>6 点 · 再加胸口，需露出双肩</item>
+        <item>仅腰部 · 1 点</item>
+        <item>3 点 · 腰和双脚</item>
+        <item>5 点 · 加双膝（推荐）</item>
+        <item>6 点 · 再加胸口，需露出双肩</item>
+        <item>自定义</item>
     </string-array>
     <string name="point_label">%1$d 点</string>
     <string name="point_title">追踪点 · 更改后请重新做游戏内校准</string>

@@ -45,7 +45,7 @@
     <string name="models_dependencies">Needs %1$s</string>
     <string name="models_dependents">Used by %1$s</string>
     <string name="models_source">Source and license</string>
-    <string name="models_tracking">Switching models stops tracking and requires calibration.</string>
+    <string name="models_tracking">Stop tracking before switching models.</string>
     <string name="models_background">Keep the app in front. Background downloads are restricted. Interrupted downloads can resume.</string>
     <string name="models_calculating">Checking download and disk space…</string>
     <string name="models_insufficient">Free up space and try again.</string>

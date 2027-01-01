@@ -136,4 +136,21 @@ public class TrackingSessionTest {
             assertNull(error.get());
         }
     }
+
+    @Test public void selectedOnlyAndMissingOnlyFramesKeepCalibration() {
+        var target = new OscTarget("", 9000);
+        var knee = new io.pocketosc.core.TrackerSelection(16);
+        try (var sparse = new TrackingSession(target.tracking(175, knee), e -> fail(e))) {
+            for (int i = 0; i < 20; i++) sparse.process(stance(i));
+            assertEquals(16, sparse.process(stance(20)).trackers().mask());
+            var missing = stance(21);
+            var joints = new EnumMap<>(missing.joints());
+            joints.remove(RIGHT_KNEE);
+            var result = sparse.process(new Observation(missing.timestampNanos(), 720, 720, 720, joints));
+            assertTrue(result.calibrated());
+            assertNull(result.trackers());
+            assertEquals(16, sparse.process(stance(22)).trackers().mask());
+        }
+        assertEquals(1, target.tracking(175, 1).selection().mask());
+    }
 }

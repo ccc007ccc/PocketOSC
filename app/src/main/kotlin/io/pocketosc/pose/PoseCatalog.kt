@@ -8,7 +8,18 @@ private const val GOOGLE = "https://storage.googleapis.com/mediapipe-models"
 private const val FIT = "https://huggingface.co/momolesang/InstantHMR/resolve/fcde80ffe1181c946ef99251484c80083e8faede"
 
 /** The only tracking-specific part of dependency resolution. */
+internal const val FACE_MODEL = "face-holistic"
+internal const val FACE_LABEL = "MediaPipe Holistic"
+internal const val GLR_MODEL = "face-glr"
+internal const val GLR_LABEL = "Google GLR v4 Small + Holistic"
+
 internal object PoseCatalog {
+    @JvmField val HOLISTIC = Artifact("holistic_landmarker.task", 13_683_609,
+        "e2dab61191e2dcd0a15f943d8e3ed1dce13c82dfa597b9dd39f562975a50c3f8",
+        "$GOOGLE/holistic_landmarker/holistic_landmarker/float16/1/holistic_landmarker.task")
+    @JvmField val GLR = Artifact("glr_head_small_v4.tflite", 33_359_088,
+        "3bc19356b095dd4973e9781c771eb0838787f7dc5c3e1544b56c7670d01cb174",
+        "https://huggingface.co/google/glr-v4/resolve/e7139c988ea7c1c6f0fc481fc0a5d7198f0f217a/v4_0/tflite/glr_head_small/model.tflite")
     @JvmField val FULL = Artifact("pose_landmarker_full.task", 9_398_198,
         "5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1",
         "$GOOGLE/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task")
@@ -48,4 +59,8 @@ internal fun poseComponents() = PoseModels.values().map {
     val fit = it == PoseModels.FIT1
     Component(it.componentId, it.label, if (fit) "1.1" else "1", Kind.MODEL, it.files,
         if (fit) listOf("mediapipe", "qnn") else listOf("mediapipe"))
-}
+} + listOf(
+    Component(FACE_MODEL, FACE_LABEL, "1", Kind.MODEL, listOf(PoseCatalog.HOLISTIC), listOf("mediapipe")),
+    Component(GLR_MODEL, GLR_LABEL, "4.0", Kind.MODEL, listOf(PoseCatalog.GLR),
+        listOf(FACE_MODEL)),
+)

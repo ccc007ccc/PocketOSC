@@ -14,6 +14,10 @@ import java.util.function.Consumer;
 import io.pocketosc.core.Observation;
 import io.pocketosc.pose.PoseEstimator;
 import io.pocketosc.pose.PoseModels;
+import io.pocketosc.pose.FaceAnalysis;
+import io.pocketosc.pose.FaceDevices;
+import io.pocketosc.pose.HolisticEngine;
+import io.pocketosc.solve.PoseSolver.Smoothing;
 
 /** Lives on CameraController's serial analysis thread. No live camera buffers leave this class. */
 final class FrameAnalyzer implements AutoCloseable {
@@ -24,20 +28,22 @@ final class FrameAnalyzer implements AutoCloseable {
     }
     volatile TimingListener timings;
 
-    record Source(long generation, PoseModels model) {}
+    record Source(long generation, PoseModels model, boolean face, boolean enhanced, FaceDevices devices) {}
+    volatile Smoothing smoothing = Smoothing.STABLE;
     /** A frame dropped before inference has no pose or crop and an expired deadline. */
     record Frame(Source source, TrackingSession session, Observation pose, RectF crop,
                  TrackingSession.Result result, boolean approximate, int fps, int validFps,
-                 int deliveryMs, int analysisMs, long deadline) {
+                 int deliveryMs, int analysisMs, long deadline, FaceAnalysis face) {
         static Frame dropped(Source source, TrackingSession session, long deadline) {
             return new Frame(source, session, null, null, session == null ? null : session.expired(),
-                    false, 0, 0, -1, 0, deadline);
+                    false, 0, 0, -1, 0, deadline, null);
         }
     }
 
     private final Context context;
     private Source opened;
     private PoseEstimator estimator;
+    private HolisticEngine holistic;
     private long windowStart;
     private int count, fps, valid, validFps;
     private TrackingSession measuredSession;
@@ -54,11 +60,12 @@ final class FrameAnalyzer implements AutoCloseable {
             if (opened != source) {
                 close();
                 opened = source;
-                estimator = source.model().open(context);
+                if (source.face()) holistic = HolisticEngine.open(context, source.enhanced(), source.devices());
+                else estimator = source.model().open(context);
                 windowStart = SystemClock.elapsedRealtimeNanos();
                 count = fps = valid = validFps = 0;
             }
-            if (estimator == null) return; // An initialization or inference failure needs explicit retry.
+            if (estimator == null && holistic == null) return; // An initialization or inference failure needs explicit retry.
             // Delivery and cold starts both consume the same end-to-end budget.
             if (FrameWatchdog.expired(System.nanoTime(), deadline)) {
                 onResult.accept(Frame.dropped(source, session, deadline));
@@ -78,21 +85,26 @@ final class FrameAnalyzer implements AutoCloseable {
             Bitmap upright = rotate(image.toBitmap(), info.getRotationDegrees());
             long prepared = SystemClock.elapsedRealtimeNanos();
             Observation pose;
+            FaceAnalysis face = null;
             try {
                 if (FrameWatchdog.expired(System.nanoTime(), deadline)) {
                     onResult.accept(Frame.dropped(source, session, deadline));
                     return;
                 }
-                pose = estimator.estimate(upright, info.getTimestamp(), focal);
+                if (holistic != null) {
+                    face = holistic.estimate(upright, info.getTimestamp(), focal, smoothing);
+                    pose = face.getPose();
+                } else pose = estimator.estimate(upright, info.getTimestamp(), focal);
             } finally {
                 if (!upright.isRecycled()) upright.recycle();
             }
             var result = session == null ? null : session.process(pose, deadline);
             boolean expired = FrameWatchdog.expired(System.nanoTime(), deadline);
-            if (!expired && result != null && result.completeLowerBody()) valid++;
+            if (!expired && result != null && result.trackers() != null
+                    && result.trackers().mask() == session.settings.selection().mask()) valid++;
             long end = SystemClock.elapsedRealtimeNanos();
             var listener = timings;
-            if (listener != null) listener.sample(source.model(), end, delivery, prepared - start, end - start,
+            if (listener != null && !source.face()) listener.sample(source.model(), end, delivery, prepared - start, end - start,
                     !pose.joints().isEmpty(), estimator instanceof PoseEstimator.Profiled m ? m.timingNanos() : null);
             count++;
             if (end - windowStart >= 1_000_000_000L) {
@@ -103,12 +115,12 @@ final class FrameAnalyzer implements AutoCloseable {
                 count = 0;
             }
             onResult.accept(new Frame(source, session, pose, crop, result, approximate, fps, validFps,
-                    delivery < 0 ? -1 : (int) (delivery / 1_000_000L), (int) ((end - start) / 1_000_000L), deadline));
+                    delivery < 0 ? -1 : (int) (delivery / 1_000_000L), (int) ((end - start) / 1_000_000L), deadline, face));
         } catch (RuntimeException | LinkageError error) {
             Log.e("PocketOSC", "Analysis failed for " + source.model(), error);
             close();
             opened = source;
-            onFailure.accept(source.model() == PoseModels.FIT1
+            onFailure.accept(source.face() ? context.getString(R.string.face_failed) : source.model() == PoseModels.FIT1
                     ? "Fit1 或 NPU 不可用，请切换到 MediaPipe Full 或 Lite。"
                     : "模型运行失败，请切换模型或重新打开相机");
         }
@@ -135,13 +147,15 @@ final class FrameAnalyzer implements AutoCloseable {
     @Override public void close() {
         // Native teardown can fail after releasing the lease. Detach first so a
         // retry or camera reopen never closes the same native estimator twice.
+        HolisticEngine oldFace = holistic;
+        holistic = null;
         PoseEstimator old = estimator;
         estimator = null;
         opened = null;
         measuredSession = null;
-        if (old == null) return;
         try {
-            old.close();
+            if (oldFace != null) oldFace.close();
+            if (old != null) old.close();
         } catch (RuntimeException | LinkageError error) {
             Log.w("PocketOSC", "Unable to close pose estimator", error);
         }

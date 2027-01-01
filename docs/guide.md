@@ -2,12 +2,12 @@
 
 [Home](../README.md) · [简体中文](guide.zh-CN.md) · [Get the APK](https://github.com/ccc007ccc/PocketOSC/releases/latest)
 
-[Chat](#chat) · [Captions](#continuous-captions-from-the-phone-mic) · [Web control](#web-control) · [Monitor](#monitoring-and-broadcasts) · [Models](#models) · [Extensions](#extensions) · [LAN models](#lan-models) · [Online services](#online-services) · [Body tracking](#body-tracking)
+[Chat](#chat) · [Captions](#continuous-captions-from-the-phone-mic) · [Web control](#web-control) · [Monitor](#monitoring-and-broadcasts) · [Models](#models) · [Extensions](#extensions) · [LAN models](#lan-models) · [Online services](#online-services) · [Body tracking](#body-tracking) · [Face tracking](#face-tracking)
 
 ## Send your first message
 
 1. Connect your phone and the device running VRChat to the same trusted local network. Enable OSC in the VRChat Quick Menu. On Android 17 and later, allow local network access when prompted.
-2. Tap **Choose device** at the top and use **Discover**. Select the Quest for standalone play or the computer running VRChat for PC VR. **Select automatically** prefers the last device you used. If discovery fails, choose **Manual** and enter the local IPv4 address and UDP port. VRChat listens on 9000 by default.
+2. Tap **Choose device** at the top and use **Discover**. Select the Quest for standalone play or the computer running VRChat for PC VR or desktop play. **Select automatically** prefers the last device you used. If discovery fails, choose **Manual** and enter the local IPv4 address and UDP port. VRChat listens on 9000 by default.
 3. In **Chat**, type a short message and tap **Send once**. Other players may see it. To review the message on the [in-game keyboard](https://docs.vrchat.com/docs/osc-as-input-controller) first, open the extra actions and use **Fill in-game draft**. Plain text works without models, microphone access or an ADB connection.
 
 Chat, captions and tracking share the **OSC target**. **This device** means the device running PocketOSC. If PocketOSC and VRChat run on the same Quest, discovery shows `127.0.0.1` and the game's advertised UDP port. From a phone, choose the headset’s LAN address. Choose **Disable OSC** for calibration and preview without sending packets. Stop tasks that use the target before switching devices. OSC uses UDP, so the app cannot confirm delivery or visibility. Check [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) in VRChat.
@@ -67,7 +67,7 @@ Finish dictation, live typing or broadcasting before starting captions. You can 
 | --- | --- |
 | First connected controller | Set the OSC target, edit and post messages, manage phrases, live display and page playback, find paired devices, connect to Android devices, view live heart rate, edit broadcast templates and manage tracking models and unused runtimes |
 | Captions in the browser | Set whether to follow the game mic before starting. Adjust languages and formatting when both services are accessible. View capture and mic status, retry and skip notices and the latest sent caption. Stop captions |
-| Camera permission granted on the phone with PocketOSC in the foreground | Open the camera, choose lenses, view the skeleton, calibrate and control tracking |
+| Camera permission granted on the phone with PocketOSC in the foreground | Open the phone camera, select lenses and trackers, view the skeleton and face indicators, calibrate and control tracking |
 | **Allow model and extension management** | Download, pause, select and warm up speech and translation models and choose processors. Over HTTPS, run tests, remove models, browse configured catalogs, install or update extensions and manage language packs. Changes persist |
 | **Allow online services and LAN sharing** | Over HTTPS, select and use configured services, connect to or share models and discover LAN extensions. Hosting an installed extension also requires model and extension access. Check where audio or text will go and review possible charges before confirming |
 | **Allow Bluetooth heart sensor controls** | Over HTTPS, use the app device to find, connect or disconnect a sensor. Grant Android Bluetooth permissions on that device first |
@@ -136,13 +136,15 @@ Speech and translation sizes cover model files. Tracking sizes include dependenc
 | Speech | Qwen3-ASR-1.7B · QNN HTP | 2.23 GiB | For compatible Snapdragon phones with more memory. Requires matching runtimes |
 | Tracking | MediaPipe Full | 18.4 MiB | Start here to check framing and calibration |
 | Tracking | MediaPipe Lite | 15.0 MiB | Lower load. Compare frame rate and foot tracking on your phone |
+| Face | MediaPipe Holistic | 22.5 MiB | Face, hands and upper body for one person. About 13.1 MiB with the shared runtime installed |
+| Face | Google GLR v4 Small + Holistic | 54.3 MiB | Enhanced adds 31.8 MiB. The optional NPU on compatible HTP V79 phones needs another 57.3 MiB for ONNX Runtime and QNN unless already installed |
 | Tracking | Fit1 · NPU | 165.1 MiB | Requires Qualcomm HTP V79. **Noncommercial use only**. See [license and notices](../app/src/main/assets/FIT1-NOTICES.md) |
 
 ### Choosing CPU, GPU or NPU
 
 1. Choose CPU, GPU (Vulkan) or NPU (Hexagon) on a selected **GGUF** model card. All three use the same weights. On supported devices, the first tap on NPU offers a separate extension (6.00 MiB on SM8750). Once installed, tap again to run the built-in check. The app saves your choice only if the check passes.
 2. **QNN HTP** uses separate speech models and runtimes. It requires an exact match for SM8650, SM8750, SM8850, SM8950 or SM8975. The GGUF Hexagon option also covers SM8550. Both NPU implementations have been tested on SM8750 only. Other phones, including MediaTek Dimensity devices, can use CPU and try Vulkan where available. MediaTek NPU support is still unavailable.
-3. Open **Settings → Performance test** or tap **Test** on an installed model. Test any ready speech, translation or tracking model on its own. If you have a recognizer and translator, you can also pair them. Pick a processor for each GGUF model without changing your everyday settings. GPU can be slower than CPU. Use **Settings → Warm-up** to load local models before your first request.
+3. Open **Settings → Performance test** or tap **Test** on an installed model. Test a ready speech, translation or full-body model on its own. If you have a recognizer and translator, you can also pair them. Pick a processor for each GGUF model without changing your everyday settings. GPU can be slower than CPU. Use **Settings → Warm-up** to load local models before your first request.
 
 Speech and translation use a synthetic English clip and a reference sentence. Tracking uses a full-body photo you select. For a web test, the browser scales it to at most 1280 pixels on the long edge and sends a re-encoded JPEG over the secure connection to the app device. The app processes the photo in memory without saving a copy. Tests leave the camera and microphone off, skip online accounts and send no OSC messages. Still-image timing does not predict live camera frame rates.
 
@@ -166,7 +168,7 @@ Selecting an installed offline recognizer starts loading it on that device. You 
 
 ## LAN models
 
-**Use the same version on both devices.** These direct connection steps apply to 0.7.0. [Version 0.6.5](https://github.com/ccc007ccc/PocketOSC/blob/v0.6.5/docs/guide.md#lan-models) uses a different protocol and cannot connect to this build. Connect both devices to the same trusted IPv4 subnet over Wi-Fi or Ethernet. Allow local network access and notifications when prompted.
+**Use the same version on both devices.** These direct connection steps apply to 0.8.0. [Version 0.6.5](https://github.com/ccc007ccc/PocketOSC/blob/v0.6.5/docs/guide.md#lan-models) uses a different protocol and cannot connect to this build. Connect both devices to the same trusted IPv4 subnet over Wi-Fi or Ethernet. Allow local network access and notifications when prompted.
 
 1. **On the phone**, install and select the offline models you want to share. Go to **Settings → Models & services → LAN models → Share on this device**. Check the list and tap **Start sharing**. The phone offers one ready local model per task. Stop sharing before changing models.
 2. **On the headset**, open **Settings → LAN models → Find a device** and select the phone. You can also open **LAN models** from **Captions** when models are missing. If discovery fails, enter the phone’s displayed `IP:port`. Guest Wi-Fi may block connections between devices.
@@ -190,12 +192,40 @@ The model picker filters known models by task. You can still enter private deplo
 
 ## Body tracking
 
-1. In **Body**, select a pose model. Tap **Open camera** and grant access. Adjust your position and the camera to fit the space. Frame your whole body from head to feet, with room to lift a foot and squat. MediaPipe can miss you if your head is out of view on the first scan. Keep your hips, knees and feet visible as you move. In tight spaces, try a wide-angle lens or raise the phone and tilt it down slightly. The app prefers the rear ultrawide lens. Try 1× if your feet look too small, or add light if they are hard to see.
-2. Choose **Disable OSC** to preview locally. Enter your height in centimeters and choose the tracker count. Tap **Calibrate** and face the camera. Stand still for about a second with feet slightly apart and flat. Lift each foot and squat to check the skeleton and active trackers.
-3. Stop tracking, select your VRChat target and tap **Calibrate and send OSC**. Complete [full-body calibration in VRChat](https://docs.vrchat.com/docs/full-body-tracking). Repeat in-game calibration after changing the tracker count. Recalibrate after changing the lens, model or phone orientation, moving the mount or resetting your headset space.
+1. In **Tracking → Full body**, select a pose model. Tap **Open camera** and grant access. Adjust your position and the camera to fit the space. Frame your whole body from head to feet, with room to lift a foot and squat. MediaPipe can miss you if your head is out of view on the first scan. Keep your hips and selected body parts visible as you move. In tight spaces, try a wide-angle lens or raise the phone and tilt it down slightly. The app prefers the rear ultrawide lens. Try 1× if your feet look too small, or add light if they are hard to see.
+2. Choose **Disable OSC** to preview locally. Enter your height in centimeters and choose your trackers. Tap **Calibrate** and face the camera. Stand still for about a second with feet slightly apart and flat. Lift each foot and squat to check the skeleton and active trackers.
+3. Stop tracking, select your VRChat target and tap **Calibrate and send OSC**. Complete [full-body calibration in VRChat](https://docs.vrchat.com/docs/full-body-tracking). Repeat in-game calibration after changing any tracker, even if the count stays the same. Recalibrate after changing the lens, model or phone orientation, moving the mount or resetting your headset space.
 4. Keep PocketOSC in the foreground on the phone. Locking the screen or switching apps closes the camera and stops tracking. For a dark display, use **Settings → Keep screen black and awake**. Hold for one second to exit. You can view the skeleton in the headset browser.
 
-Three trackers cover the waist and feet. The default five add knees. Six add the chest. The headset and controllers track your head and hands. [OSC tracker](https://docs.vrchat.com/docs/osc-trackers) IDs 1–6 correspond to waist, left foot, right foot, left knee, right knee and chest. The first valid output after calibration includes a one-time head position and yaw alignment. Missing points pause individually. Losing the waist pauses the entire frame. If the solver uses the shoulders and hips to estimate the floor, recalibrate when your feet return to view. Monocular depth, occlusion, foot rotation and multiple people in frame can affect results.
+Use **Tracking mode** before opening the camera or after stopping tracking. The phone and web controller share one layout.
+
+| Layout | Continuous output |
+| --- | --- |
+| Waist only | Waist. After calibration, your feet may leave the frame if the camera can still resolve your hips and torso |
+| 3 trackers | Waist and both feet |
+| 5 trackers (default) | Waist, feet and knees |
+| 6 trackers | Add the chest. Keep both shoulders in view |
+| Custom | Toggle any of eight body parts. Select at least one and tap **Save selection**. Close to cancel. Presets preserve your last custom layout |
+
+To add just elbows, select **Custom** and enable only **7 Left elbow** and **8 Right elbow**. Keep shoulders, elbows and hips visible. Calibrate as above. PocketOSC places the trackers slightly above the elbows on the upper arms. For Quest standalone use the headset address. For PC VR use the computer address. The camera on the phone supplies the data. See [Quest 3 and 2D apps](headsets.zh-CN.md#quest-3-的肘部追踪) (Chinese).
+
+PocketOSC assigns [OSC tracker](https://docs.vrchat.com/docs/osc-trackers) IDs 1 through 8 to the waist, left foot, right foot, left knee, right knee, chest, left elbow and right elbow. Left and right always refer to your body. Selecting only your right foot and right elbow still sends IDs 3 and 8. The first valid output after calibration also sends a one-time `head` position and yaw for alignment. The headset and controllers track your head and hands. VRChat assigns body parts during calibration. Results for a particular layout depend on the avatar and IK.
+
+Missing points pause individually. Loss of the hip reference pauses all trackers, even if the waist is deselected. If the solver estimates the floor from your shoulders and hips, recalibrate when your feet return to view. Depth from one camera, occlusion, turning and other people in the frame can affect the results. The selected FPS counter counts only frames with all selected points available.
+
+## Face tracking
+
+For VRChat desktop players on PC, no headset is required. Enable OSC on the computer and connect the phone and PC to the same trusted network.
+
+1. Open **Tracking → Face tracking**, choose **Basic** or **Enhanced · Tongue**, then tap **Get the face model**. Both modes track the face, hands and upper body. Choose CPU or GPU for Holistic. Enhanced also lets you select CPU, GPU or a compatible NPU for GLR. Both default to GPU. If NPU has a download icon, tap it to install the runtime, then tap it again to select it. The phone and browser share these choices.
+2. Mount the phone near the monitor at eye level. Tap **Open camera**. Keep your face and both shoulders in view, with your hands near your chest. Blink, open your mouth, clench a fist and lift an arm to check the four detection indicators and activity meters. In Enhanced mode, stick out your tongue and check the **Tongue out** meter. Preview alone sends no OSC.
+3. If the head or gaze appears off-center, tap **Center gaze and head**. Look at the center of the monitor, keep your eyes open and relax your expression. This step is optional. Closing or switching cameras clears it. No height entry or standing calibration is needed.
+4. Select the **computer running VRChat**, check the port and tap **Start and send OSC**. Choose **Disable OSC** for local use. On the PC, check [OSC Debug](https://docs.vrchat.com/docs/osc-debugging) before troubleshooting the avatar.
+5. **VRChat native face tracking** is on by default. Your avatar needs **Face Tracking → Use All Tracking Keys** in the VRC Avatar Descriptor. When OSCQuery reports avatar support, the phone and web controller display the result. For older avatars enable **VRCFT v2 compatibility** for VRCFT v2. **Finger curls and grip** and **Upper body and arms** have separate switches. Stop tracking before changing the outputs or switching tabs. Switching tabs closes the camera. With all four groups off, native blink and gaze stay on.
+
+Native face tracking sends all 102 bytes to `/tracking/face/v1`. Basic maps 63 slots and Enhanced maps 68. Your avatar needs a `TongueOut` binding to show tongue motion. Fingers, arms and torso use custom PocketOSC parameters. Desktop avatars do not automatically gain hand and body IK. See [parameter reference and setup](face-tracking.md).
+
+The phone processes camera frames locally. Keep PocketOSC in the foreground. Web control can show a coarse upper-body skeleton, detection status, calibration progress and meters. Camera images, the face mesh and finger coordinates stay off the web controller. MediaPipe sends usage and performance statistics to Google. Use OSC and web control on a trusted network. Stop sending and close the camera when finished.
 
 ## Check for updates
 

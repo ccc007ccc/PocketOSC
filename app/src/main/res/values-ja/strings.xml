@@ -3,7 +3,7 @@
     <string name="app_name">PocketOSC</string>
     <string name="locale_system">システムに合わせる</string>
     <string name="tracker_separator">、</string>
-    <string name="intro">まず全身を映し、動くときも腰、膝、足先が見えるようにします。狭い場所では広角レンズを使うか、スマホを高めに置いて少し下に向けてみてください。</string>
+    <string name="intro">まず全身を映し、動くときも腰と選択した部位が見えるようにしてください。狭い場所では広角レンズを使うか、スマホを少し上から下に向けてください。</string>
     <string name="open">カメラを開く</string>
     <string name="close">カメラを閉じる</string>
     <string name="setup">カメラの映像は端末内で処理されます。MediaPipe は使用状況とパフォーマンスの統計を Google に送信します。</string>
@@ -20,11 +20,11 @@
     <string name="status_line">%1$d × %2$d · %3$d FPS · 解析 %4$d ms</string>
     <string name="expired">遅延が大きいためフレームをスキップしました。</string>
     <string name="delivery">" · 転送 %1$d ms"</string>
-    <string name="valid">" · 腰と両足 %1$d FPS"</string>
+    <string name="valid">" · 選択点 %1$d FPS"</string>
     <string name="calibrating">調整中 %1$d%% · 動かないでください</string>
     <string name="sending">OSC 送信中 · %1$s:%2$d</string>
     <string name="tracking">端末内でトラッキング中</string>
-    <string name="lost">腰を検出できず、出力を一時停止しました。画面の中央に戻ってください。</string>
+    <string name="lost">出力を一時停止しました。腰と選択した部位をカメラに映してください。</string>
     <string name="detected">腰と両足を検出しました。キャリブレーションを開始できます。</string>
     <string name="empty">全身を映してください。狭い場所では広角レンズを使うか、スマホを高めに置いて少し下に向けてみてください。</string>
     <string name="local_permission">ローカルネットワークへのアクセスが許可されていません。OSC 送信先にこの端末を選べます。</string>
@@ -66,11 +66,15 @@
         <item>左膝</item>
         <item>右膝</item>
         <item>胸</item>
+        <item>左ひじ</item>
+        <item>右ひじ</item>
     </string-array>
     <string-array name="point_modes">
+        <item>腰のみ · 1 点</item>
         <item>3 点 · 腰と両足</item>
         <item>5 点 · 両膝を追加（推奨）</item>
         <item>6 点 · 胸も追加。両肩を映してください。</item>
+        <item>カスタム</item>
     </string-array>
     <string name="point_label">%1$d 点</string>
     <string name="point_title">トラッカー数 · 変更後はゲーム内で再調整してください</string>

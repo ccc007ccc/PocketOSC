@@ -42,6 +42,13 @@ internal fun oscDevices(records: Collection<OscDevice>): List<OscDevice> = recor
     }
     .sortedWith(compareBy({ it.name.lowercase() }, { it.target.host }, { it.target.port }))
 
+/** No fallback to another VRChat service when the selected host or UDP port differs. */
+internal fun faceQueryDevice(devices: List<OscDevice>, target: OscTarget): OscDevice? =
+    devices.singleOrNull { it.target == target }?.takeIf {
+        isVrChatService(it.name) && (it.queryPort ?: 0) in 1..65535 &&
+            target.endpoint?.address?.isSiteLocalAddress == true
+    }
+
 internal fun preferredOscDevice(devices: List<OscDevice>, name: String?, previous: OscTarget?): OscDevice? {
     val target = previous?.localGame(devices)
     val named = if (name == null) emptyList() else devices.filter { it.name.equals(name, ignoreCase = true) }

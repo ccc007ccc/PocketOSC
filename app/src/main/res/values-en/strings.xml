@@ -3,7 +3,7 @@
     <string name="app_name">PocketOSC</string>
     <string name="locale_system">System default</string>
     <string name="tracker_separator">", "</string>
-    <string name="intro">Start with your whole body in view. Keep your hips, knees and feet visible as you move. In tight spaces, try a wide-angle lens or raise the phone and tilt it down slightly.</string>
+    <string name="intro">Start with your whole body in view. Keep your hips and selected body parts visible as you move. In tight spaces try a wide-angle lens or a higher camera angle.</string>
     <string name="open">Open camera</string>
     <string name="close">Close camera</string>
     <string name="setup">Your phone processes camera images locally. MediaPipe sends usage and performance statistics to Google.</string>
@@ -20,11 +20,11 @@
     <string name="status_line">%1$d × %2$d · %3$d FPS · Analysis %4$d ms</string>
     <string name="expired">Skipped a delayed frame.</string>
     <string name="delivery">" · Delivery %1$d ms"</string>
-    <string name="valid">" · Hips and feet %1$d FPS"</string>
+    <string name="valid">" · Selected %1$d FPS"</string>
     <string name="calibrating">Calibrating %1$d%% · Hold still</string>
     <string name="sending">Sending OSC · %1$s:%2$d</string>
     <string name="tracking">Tracking locally</string>
-    <string name="lost">Output paused because your hips are out of view. Move back to the center.</string>
+    <string name="lost">Output paused. Keep your hips and selected body parts in view.</string>
     <string name="detected">Hips and both feet detected. Ready to calibrate.</string>
     <string name="empty">Step into full view. If space is tight, try a wide-angle lens or raise the phone and tilt it down slightly.</string>
     <string name="local_permission">Local network access is off. You can choose this phone as the OSC target.</string>
@@ -66,11 +66,15 @@
         <item>Left knee</item>
         <item>Right knee</item>
         <item>Chest</item>
+        <item>Left elbow</item>
+        <item>Right elbow</item>
     </string-array>
     <string-array name="point_modes">
+        <item>Waist only · 1 tracker</item>
         <item>3 trackers · Hip and both feet</item>
         <item>5 trackers · Add both knees (recommended)</item>
         <item>6 trackers · Add chest. Keep shoulders visible.</item>
+        <item>Custom</item>
     </string-array>
     <string name="point_label">Trackers · %1$d</string>
     <string name="point_title">Trackers · Recalibrate in the game after changing</string>

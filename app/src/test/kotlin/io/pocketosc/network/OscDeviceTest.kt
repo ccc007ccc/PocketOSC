@@ -2,6 +2,9 @@ package io.pocketosc.network
 
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -72,6 +75,46 @@ class OscDeviceTest {
         assertEquals(false, connection.readMuted(loopback) { devices })
         assertNull(connection.readMuted(loopback) { listOf(remote) })
         assertNull(connection.readMuted(OscTarget(LOCAL_OSC_HOST)) { devices })
+    }
+
+    @Test fun faceStatusRequiresOneDiscoveredGameAtTheSelectedHostAndPort() {
+        val game = pc.copy(queryPort = 43171)
+        assertEquals(game, faceQueryDevice(listOf(game, quest), game.target))
+        assertNull(faceQueryDevice(listOf(game), quest.target))
+        assertNull(faceQueryDevice(listOf(game), game.target.copy(port = 9102)))
+        assertNull(faceQueryDevice(listOf(game, game.copy(queryPort = 43172)), game.target))
+        assertNull(faceQueryDevice(listOf(pc), pc.target))
+        assertNull(faceQueryDevice(listOf(game.copy(name = "OSCBridge")), game.target))
+        val local = game.copy(target = OscTarget(LOCAL_OSC_HOST))
+        assertNull(faceQueryDevice(listOf(local), local.target))
+    }
+
+    @Test fun nativeFaceQueryReadsOnlyTheSingleAvatarCapabilityBoolean() {
+        val host = InetAddress.getByName("127.0.0.1") as Inet4Address
+        fun ask(body: String, code: Int = 200): Boolean? = ServerSocket(0, 1, host).use { server ->
+            server.soTimeout = 2000
+            val request = CompletableFuture.supplyAsync {
+                server.accept().use { client ->
+                    client.soTimeout = 2000
+                    val input = client.getInputStream().bufferedReader()
+                    val line = input.readLine()
+                    while (!input.readLine().isNullOrEmpty()) Unit
+                    client.getOutputStream().write(("HTTP/1.1 $code OK\r\nContent-Length: " +
+                        body.toByteArray().size + "\r\n\r\n" + body).toByteArray())
+                    line
+                }
+            }
+            val result = queryAvatarFace(host, server.localPort) {}
+            assertEquals("GET /avatar/avatarfullfacetracking?VALUE HTTP/1.1", request.get(3, TimeUnit.SECONDS))
+            result
+        }
+        for (v in listOf(true, false))
+            assertEquals(v, ask("""{"FULL_PATH":"/avatar/avatarfullfacetracking","VALUE":[$v]}"""))
+        for (invalid in listOf("null", "[]", "[1]", "[false,true]", "[\"true\"]"))
+            assertNull(ask("""{"VALUE":$invalid}"""))
+        assertNull(ask("""{"FULL_PATH":"/avatar/parameters/UserFaceTracking","VALUE":[true]}"""))
+        assertNull(ask("""{"VALUE":[true]}""", 404))
+        assertNull(ask("invalid"))
     }
 
     @Test fun onlyExplicitMuteSelfBooleansDetermineMicState() {

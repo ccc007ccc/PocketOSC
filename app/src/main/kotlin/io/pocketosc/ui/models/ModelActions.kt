@@ -13,6 +13,8 @@ import io.pocketosc.PocketSession
 import io.pocketosc.R
 import io.pocketosc.components.Kind
 import io.pocketosc.components.acceptsProgress
+import io.pocketosc.pose.FACE_MODEL
+import io.pocketosc.pose.GLR_MODEL
 import io.pocketosc.pose.PoseModels
 import io.pocketosc.pose.componentId
 import io.pocketosc.translation.ModelPair
@@ -183,9 +185,10 @@ internal fun ModelActionHost(activity: MainActivity, dialogs: ModelDialogs) {
             }
             ModelAction.REMOVE -> {
                 val model = PoseModels.values().find { it.componentId == id }
-                if (model != null || library.catalog[id].kind == Kind.RUNTIME) {
+                if (model != null || id == FACE_MODEL || id == GLR_MODEL || library.catalog[id].kind == Kind.RUNTIME) {
                     dialogs.current = null
-                    if (!operation.valid(tools) || model != null && activity.ui.model == model && activity.ui.cameraOpen ||
+                    if (!operation.valid(tools) || activity.ui.cameraOpen &&
+                        id in library.catalog.plan(activity.ui.cameraModel) ||
                         !library.remove(id))
                         unavailable()
                 } else {
