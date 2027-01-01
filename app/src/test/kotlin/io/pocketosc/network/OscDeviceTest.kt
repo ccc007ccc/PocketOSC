@@ -98,7 +98,7 @@ class OscDeviceTest {
                     client.soTimeout = 2000
                     val input = client.getInputStream().bufferedReader()
                     val line = input.readLine()
-                    while (!input.readLine().isNullOrEmpty()) Unit
+                    while (!input.readLine().isNullOrEmpty()) { /* Skip HTTP headers. */ }
                     client.getOutputStream().write(("HTTP/1.1 $code OK\r\nContent-Length: " +
                         body.toByteArray().size + "\r\n\r\n" + body).toByteArray())
                     line

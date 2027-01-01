@@ -553,9 +553,11 @@ class VoiceTranslationTest {
             var heard = 0
             var translated = 0
             val stopped = CompletableDeferred<String>()
+            val reply = CompletableDeferred<Unit>()
             start(onlineSpeech = true, onlineText = true, options = TranslationOptions(listOf("zh")),
                 recognizer = Recognizer {
                     heard++
+                    reply.await()
                     if (recognition) throw OnlineException(OnlineError.PARAMETERS, 400)
                     TranslationLine("en", "Hello.")
                 }, translator = Translator { _, _ ->
@@ -563,6 +565,7 @@ class VoiceTranslationTest {
                     throw OnlineException(OnlineError.PARAMETERS, 400)
                 }, onFailure = { stopped.complete(it) })
             source.sentence()
+            reply.complete(Unit)
             val reason = stopped.await()
             assertTrue(reason, reason.contains(if (recognition) "语音识别" else "文字翻译"))
             assertTrue(reason, reason.contains("HTTP 400"))
@@ -576,12 +579,17 @@ class VoiceTranslationTest {
         var attempts = 0
         val stopped = CompletableDeferred<String>()
         val rateLimit = OnlineException(OnlineError.RATE_LIMIT, 429)
+        val reply = CompletableDeferred<Unit>()
         start(onlineText = true, translator = Translator { _, _ ->
             attempts++
+            reply.await()
             throw rateLimit
-        }, onFailure = { reason -> voice.stop(); stopped.complete(reason) })
+        }, onFailure = { stopped.complete(it) })
+        // sentence() waits for the recorder's next read. A terminal response stops that loop.
         source.sentence()
+        reply.complete(Unit)
         assertEquals(rateLimit.notice(), stopped.await())
+        assertFalse(voice.captureReady)
         assertEquals(1, attempts)
         assertTrue(captions.isEmpty())
     }
